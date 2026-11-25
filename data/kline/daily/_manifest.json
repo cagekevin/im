@@ -1,0 +1,31 @@
+{
+  "fetched_at": "2026-11-25T04:30:52.669Z",
+  "period": "daily",
+  "ktype": 2,
+  "mode": "incr",
+  "window": 2,
+  "latest_trading_day": {
+    "US": "2026-11-25"
+  },
+  "stat": {
+    "new": 1,
+    "updated": 0,
+    "unchanged": 0,
+    "basis-refresh": 0,
+    "full-refresh": 0,
+    "failed": 0,
+    "addedBars": 740,
+    "revisedBars": 0
+  },
+  "items": [
+    {
+      "code": "US.WDC",
+      "name": "US.WDC",
+      "type": "STOCK",
+      "action": "new",
+      "count": 740,
+      "last": 20261124,
+      "pages": 2
+    }
+  ]
+}

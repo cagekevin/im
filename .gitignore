@@ -1,0 +1,32 @@
+# Python 环境（可重建，不推）
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pipcache/
+
+# 依赖与构建
+node_modules/
+dist/
+build/
+
+# 运行时产物：日志、缓存、临时文件
+*.log
+.futu-appdata/
+*.bak
+*.bak-*
+
+# 本地凭据（绝不上传）
+.env
+*.pem
+appkey
+private_key*
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# IM 会话收件箱（含聊天原文与附件，属私密内容）
+.dsh-im/inbound/
