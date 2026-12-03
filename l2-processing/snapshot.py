@@ -80,6 +80,9 @@ def main():
     ap.add_argument("--noise", default="")
     ap.add_argument("--conclusion", default="")
     ap.add_argument("--gaps", default="")
+    ap.add_argument("--data-date", default="",
+                    help="数据截止日（K线最后一个交易日）。不填则等于日期——但复盘常在次日早上做，"
+                         "那时两者不同，必须分开记，否则以后会把'11-26 的快照'读成'11-26 的数据'")
     args = ap.parse_args()
 
     if args.diff:
@@ -103,6 +106,7 @@ def main():
 
         data = {
             "日期": datetime.date.today().isoformat(),
+            "数据截止": args.data_date or datetime.date.today().isoformat(),
             "观察集": args.scope,
             "证据区": evidence,
             "缺口区": args.gaps.split(";") if args.gaps else [],

@@ -45,43 +45,6 @@ def load_result(path):
     return recs, names
 
 
-def load_realtime():
-    r = subprocess.run([PY, os.path.join(ROOT, "l1-base", "datasources", "fetch.py"), "--mode", "quote"],
-                       capture_output=True, text=True, timeout=60)
-    day = {}
-    for line in r.stdout.split("\n"):
-        if not line.strip():
-            continue
-        try:
-            x = json.loads(line)
-        except Exception:
-            continue
-        if x["field"] in ("last_price", "prev_close"):
-            day.setdefault(x["symbol"], {})[x["field"]] = x["value"]
-    return day
-
-
-def load_kline_change(symbols):
-    out = {}
-    kdir = os.path.join(ROOT, "data", "kline", "daily")
-    for s in symbols:
-        p = os.path.join(kdir, s + ".json")
-        if not os.path.exists(p):
-            continue
-        try:
-            d = json.load(open(p, encoding="utf-8"))
-            bars = d.get("bars", [])
-            if len(bars) < 2 or not bars[-2].get("close"):
-                continue
-            chg = (bars[-1]["close"] / bars[-2]["close"] - 1) * 100
-            date = str(bars[-1].get("date", ""))
-            ts = date[:4] + "-" + date[4:6] + "-" + date[6:8] if len(date) == 8 else date
-            out[s] = (chg, ts)
-        except Exception:
-            continue
-    return out
-
-
 TRACE = []   # 全局溯源：每个打印的数字都记 (symbol, field, value)
 
 
@@ -108,7 +71,7 @@ def fmt_value(field, v):
     return "%.4f" % v
 
 
-def print_table(rows, recs, names, day, title, limit=0, kchg=None, fields=None):
+def print_table(rows, recs, names, title, limit=0, fields=None):
     if not rows:
         return
     fields = fields or discover_fields(recs)
@@ -116,9 +79,11 @@ def print_table(rows, recs, names, day, title, limit=0, kchg=None, fields=None):
     print("%s（%d 个）" % (title, len(rows)))
     print("-" * 66)
 
-    # 列宽：标的 14，当日涨跌 9，其余按字段名长度给足（不截断列名）
-    widths = [14, 9] + [max(len(f), 8) + 2 for f in fields]
-    labels = ["标的", "当日涨跌"] + fields
+    # 列宽：标的 14，其余按字段名长度给足（不截断列名）
+    # 单日涨跌是普通加工字段（当日涨跌百分比），由 discover_fields 自动列出，
+    # 不再由本脚本另算一份——ADR-0004 一个公式只有一份
+    widths = [14] + [max(len(f), 8) + 2 for f in fields]
+    labels = ["标的"] + fields
 
     def row_line(cells):
         return "".join(("%-*s" % (w, c)) for w, c in zip(widths, cells))
@@ -128,14 +93,7 @@ def print_table(rows, recs, names, day, title, limit=0, kchg=None, fields=None):
     shown = rows[:limit] if limit else rows
     for s in shown:
         d = recs.get(s, {})
-        dd = day.get(s, {})
-        if dd.get("last_price") and dd.get("prev_close"):
-            chg = "%.1f%%" % ((dd["last_price"] / dd["prev_close"] - 1) * 100)
-        elif kchg and s in kchg:
-            chg = "%.1f%%*" % kchg[s][0]
-        else:
-            chg = "—"
-        cells = [names.get(s, s)[:12], chg]
+        cells = [names.get(s, s)[:12]]
         for f in fields:
             v = d.get(f)
             if v is not None:
@@ -162,8 +120,6 @@ def main():
         _ctx.__enter__()
 
     recs, names = load_result(args.result)
-    day = load_realtime()
-    kchg = load_kline_change(list(recs))
 
     fields = discover_fields(recs)
     if args.sort:
@@ -176,12 +132,8 @@ def main():
     else:
         ordered = sorted(recs.keys())
 
-    if kchg:
-        dates = sorted(set(v[1] for v in kchg.values()))
-        print("数据日期: %s（* = K线收盘价算）" % ",".join(dates[-2:]))
-
     if args.no_layers:
-        print_table(ordered, recs, names, day, "全部", limit=args.limit, kchg=kchg, fields=fields)
+        print_table(ordered, recs, names, "全部", limit=args.limit, fields=fields)
     else:
         mk = [x for x in ordered if classify(x) == "大盘"]
         ast = [x for x in ordered if classify(x) == "跨资产"]
@@ -189,13 +141,13 @@ def main():
         print("\n" + "=" * 66)
         print("【第一层·大盘】")
         print("=" * 66)
-        print_table(mk, recs, names, day, "大盘指数", kchg=kchg, fields=fields)
+        print_table(mk, recs, names, "大盘指数", fields=fields)
         if ast:
-            print_table(ast, recs, names, day, "跨资产", kchg=kchg, fields=fields)
+            print_table(ast, recs, names, "跨资产", fields=fields)
         print("\n" + "=" * 66)
         print("【第二层·行业】")
         print("=" * 66)
-        print_table(ind, recs, names, day, "行业与主题", limit=args.limit, kchg=kchg, fields=fields)
+        print_table(ind, recs, names, "行业与主题", limit=args.limit, fields=fields)
 
     if args.out:
         _ctx.__exit__(None, None, None)

@@ -119,7 +119,20 @@ def resolve_symbol_set(name):
             raise RuntimeError("OpenD 拉分组失败: " + out.stderr[-200:])
         if not syms:
             raise RuntimeError("OpenD 返回空分组（组名=%s），不是空组就是接口异常" % group)
+        # 分组变了就自动同步派生清单——用户加/删标的后，这里跟得上
+        added, removed, changed = refresh_derived_watchlist(syms, group)
+        if added:
+            print("[执行器] 分组新增 %d 个，已写进抓数清单: %s" % (len(added), ",".join(added)), file=sys.stderr)
+        if removed:
+            print("[执行器] 分组移除 %d 个，已从抓数清单删掉: %s" % (len(removed), ",".join(removed)), file=sys.stderr)
+        if changed:
+            print("[执行器] 类型变化 %d 个: %s" % (len(changed),
+                  "; ".join("%s %s→%s" % c for c in changed)), file=sys.stderr)
         return syms
+    if name == "通信服务":
+        # GICS 通信服务行业标准 ETF（见 l3-analysis/watchlists/通信服务.md）
+        # 只放行业级 ETF，不放个股、不放细分主题
+        return ["US.XLC", "US.VOX", "US.IYZ", "US.FCOM"]
     if name == "shepherd:核心":
         return ["US.SPY", "US.QQQ", "US.DIA", "US.SOXX", "US.SMH",
                 "US.XLE", "US.XLF", "US.GLD", "US.HYG", "US.TLT"]
@@ -148,6 +161,61 @@ def lookup_symbol_identity(codes):
     if missing_truth:
         print("[执行器] 警告：查不到真实身份 %s，name/type 将留空" % ",".join(missing_truth), file=sys.stderr)
     return out
+
+
+def refresh_derived_watchlist(syms, group_name):
+    """把「分组当前成员」同步到两个派生文件。
+
+    分组是用户在富途里维护的，symbols.json 和 symbol_types.json 只是它的缓存。
+    用户加/删标的，这里必须跟着变——否则 K线不会抓、类型查不到，
+    而错误会静默传播：2026-11-26 我在富途加了 IYZ，但 symbols.json 仍是 80 个、
+    symbol_types.json 里也没有它，L2 只能报"类型未知"，我还以为那是数据源的问题。
+
+    返回 (新增, 移除, 类型变化) 三个列表，供调用方打印——不静默改。
+    """
+    import datetime
+    truth = lookup_symbol_identity(syms)
+
+    # ---- 1) symbols.json：REST 抓 K线用的清单，必须等于当前分组 ----
+    path = paths.watchlist_snapshot()
+    old_codes = []
+    if os.path.exists(path):
+        try:
+            old_codes = [x["code"] for x in json.load(open(path, encoding="utf-8")).get("symbols", [])]
+        except Exception:
+            old_codes = []
+    data = {"fetched_at": datetime.date.today().isoformat(), "count": len(syms),
+            "symbols": [{"code": s,
+                         "name": truth.get(s, {}).get("name", ""),
+                         "type": truth.get(s, {}).get("stock_type", "")} for s in syms]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+    # ---- 2) symbol_types.json：类型注册表。合并，不删旧的 ----
+    # 不删是因为别的池（如 通信服务）可能还在用不在本分组里的标的
+    tpath = paths.symbol_types()
+    reg = {"source": "futu_opend get_stock_basicinfo", "fetched_at": "", "types": {}}
+    if os.path.exists(tpath):
+        try:
+            reg = json.load(open(tpath, encoding="utf-8"))
+            reg.setdefault("types", {})
+        except Exception:
+            pass
+    changed = []
+    for s, v in truth.items():
+        if not v.get("stock_type"):
+            continue                      # 查不到就留旧值，不用空覆盖好数据
+        old = reg["types"].get(s) or {}
+        if old.get("stock_type") != v["stock_type"] or old.get("name") != v["name"]:
+            changed.append((s, old.get("stock_type"), v["stock_type"]))
+        reg["types"][s] = {"name": v.get("name", ""), "stock_type": v["stock_type"]}
+    reg["fetched_at"] = datetime.date.today().isoformat()
+    with open(tpath, "w", encoding="utf-8") as f:
+        json.dump(reg, f, ensure_ascii=False, indent=2)
+
+    return ([s for s in syms if s not in old_codes],
+            [s for s in old_codes if s not in syms],
+            changed)
 
 
 def ensure_kline(symbols, days):
@@ -191,6 +259,32 @@ def ensure_kline(symbols, days):
         notes.append("REST进程失败:" + r.stderr[-150:])
     if still_missing:
         notes.append("补拉后仍缺:%d个(%s)" % (len(still_missing), ",".join(still_missing[:5])))
+
+    # ★ 拉完必须重建 L1 统一产出（8字段 jsonl），否则 L2 读不到新标的。
+    # 曾经漏了这步：K线文件已落地（740天、名字类型都对），但 L1 产出没更新，
+    # L2 静默跳过这些标的，只输出老标的的结果——不报错，看起来像"跑成功了"。
+    # 只要有新拉到的（missing 里有不在 still_missing 的），就重建；
+    # 不能要求"全部成功"才重建——部分成功时已拉到的不重建，L2 照样读不到。
+    newly_ok = [s for s in missing if s not in still_missing]
+    if newly_ok:
+        rebuild = subprocess.run(
+            [PY, os.path.join(ROOT, "l1-base", "futu-rest", "adapter.py"), "kline"],
+            capture_output=True, text=True, timeout=300)
+        if rebuild.returncode != 0:
+            notes.append("L1产出重建失败:" + (rebuild.stderr or "")[-150:])
+        else:
+            out_path = paths.l1_kline_jsonl()
+            with open(out_path, "w", encoding="utf-8") as f:
+                f.write(rebuild.stdout)
+            # 验证：新标的真的进产出文件了吗
+            present = set()
+            for line in open(out_path, encoding="utf-8"):
+                rr = json.loads(line)
+                if rr["field"] == "close":
+                    present.add(rr["symbol"])
+            absent = [s for s in symbols if s not in present]
+            if absent:
+                notes.append("L1产出重建后仍缺:%d个(%s)" % (len(absent), ",".join(absent[:5])))
     return still_missing, notes
 
 
@@ -248,9 +342,9 @@ def main():
     for item in data_items:
         if item.startswith("K线"):
             missing, notes = ensure_kline(symbols, 250)
-            if missing:
-                print("[执行器] 补拉K线:", len(missing), "个", file=sys.stderr)
-                gaps += ["补拉K线:" + n for n in notes if n]
+            if missing or notes:
+                print("[执行器] K线补齐:", len(missing), "个待补", file=sys.stderr)
+            gaps += ["K线:" + n for n in notes if n]
 
     # 加工项（池内百分位是横截面指标，由 L2 全池一起算，执行器只传标的列表）
     out_file, err = run_process(parse_list(req.get("加工项", "")), req.get("id"), symbols)

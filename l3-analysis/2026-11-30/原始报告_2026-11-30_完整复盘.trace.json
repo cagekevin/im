@@ -1,0 +1,9134 @@
+{
+  "cells": [
+    {
+      "symbol": "US.DIA",
+      "field": "当日涨跌百分比",
+      "value": 1.2628
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "200日均线的5日变化率",
+      "value": 0.0203
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.1218
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "5日涨跌百分比",
+      "value": 3.5411
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "20日涨跌百分比",
+      "value": -2.7866
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "60日涨跌百分比",
+      "value": -3.9891
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "距250日高点百分比",
+      "value": -6.0678
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "自身250日价格分位",
+      "value": 54.8
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7647
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.7784
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.3256
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "20日涨跌历史强度分位",
+      "value": 14.4044
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.0814
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "200日均线斜率历史分位",
+      "value": 0.5587
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内5日涨幅百分位",
+      "value": 79.2208
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内20日涨幅百分位",
+      "value": 74.026
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内60日涨幅百分位",
+      "value": 75.3247
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内120日涨幅百分位",
+      "value": 72.7273
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内250日涨幅百分位",
+      "value": 68.4211
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.DIA",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "当日涨跌百分比",
+      "value": 1.8299
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "200日均线的5日变化率",
+      "value": 0.0398
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.3127
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "5日涨跌百分比",
+      "value": 3.622
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "20日涨跌百分比",
+      "value": -3.5985
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "60日涨跌百分比",
+      "value": -6.6328
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "距250日高点百分比",
+      "value": -10.0233
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "自身250日价格分位",
+      "value": 44.4
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "当日收益率标准差倍数",
+      "value": 0.94
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.5683
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6684
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "20日涨跌历史强度分位",
+      "value": 18.5596
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.0502
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "200日均线斜率历史分位",
+      "value": 16.946
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内5日涨幅百分位",
+      "value": 80.5195
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内20日涨幅百分位",
+      "value": 70.1299
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内60日涨幅百分位",
+      "value": 64.9351
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内120日涨幅百分位",
+      "value": 62.3377
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内250日涨幅百分位",
+      "value": 76.3158
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.IWM",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "当日涨跌百分比",
+      "value": 2.6911
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "200日均线的5日变化率",
+      "value": 0.108
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.6086
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "5日涨跌百分比",
+      "value": 0.9224
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "20日涨跌百分比",
+      "value": -8.9957
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "60日涨跌百分比",
+      "value": -8.1171
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "距250日高点百分比",
+      "value": -14.3051
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "自身250日价格分位",
+      "value": 41.2
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8946
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.4831
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.7757
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "20日涨跌历史强度分位",
+      "value": 4.0166
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.6583
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "200日均线斜率历史分位",
+      "value": 5.7728
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内5日涨幅百分位",
+      "value": 36.3636
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内20日涨幅百分位",
+      "value": 46.7532
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内60日涨幅百分位",
+      "value": 63.6364
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内120日涨幅百分位",
+      "value": 53.2468
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内250日涨幅百分位",
+      "value": 57.8947
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.QQQ",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "当日涨跌百分比",
+      "value": 1.6213
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "200日均线的5日变化率",
+      "value": 0.107
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.0693
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "5日涨跌百分比",
+      "value": 1.7391
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "20日涨跌百分比",
+      "value": -5.3343
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "60日涨跌百分比",
+      "value": -4.5777
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "距250日高点百分比",
+      "value": -6.5166
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "自身250日价格分位",
+      "value": 46.4
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8149
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.1789
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.6738
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "20日涨跌历史强度分位",
+      "value": 4.7091
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.6848
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "200日均线斜率历史分位",
+      "value": 5.2142
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内5日涨幅百分位",
+      "value": 50.6494
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内20日涨幅百分位",
+      "value": 62.3377
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内60日涨幅百分位",
+      "value": 71.4286
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内120日涨幅百分位",
+      "value": 68.8312
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内250日涨幅百分位",
+      "value": 67.1053
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "当日涨跌百分比",
+      "value": 2.1225
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "200日均线的5日变化率",
+      "value": -0.8011
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9743
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "5日涨跌百分比",
+      "value": -0.2327
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "20日涨跌百分比",
+      "value": -9.271
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "60日涨跌百分比",
+      "value": -16.977
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "距250日高点百分比",
+      "value": -32.567
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "自身250日价格分位",
+      "value": 1.6
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "当日收益率标准差倍数",
+      "value": 0.9841
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.9305
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.9617
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "20日涨跌历史强度分位",
+      "value": 3.1856
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "200日均线斜率历史Z分数",
+      "value": -3.4946
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内5日涨幅百分位",
+      "value": 23.3766
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内20日涨幅百分位",
+      "value": 45.4545
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内60日涨幅百分位",
+      "value": 37.6623
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内120日涨幅百分位",
+      "value": 41.5584
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内250日涨幅百分位",
+      "value": 28.9474
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.GLD",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "当日涨跌百分比",
+      "value": 0.1176
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "200日均线的5日变化率",
+      "value": -0.025
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.2428
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "5日涨跌百分比",
+      "value": 0.1045
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "20日涨跌百分比",
+      "value": -0.7385
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "60日涨跌百分比",
+      "value": -2.2208
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "距250日高点百分比",
+      "value": -2.6804
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "自身250日价格分位",
+      "value": 18.0
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "当日收益率标准差倍数",
+      "value": 0.4251
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.4988
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.1734
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "20日涨跌历史强度分位",
+      "value": 11.6343
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.7518
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内5日涨幅百分位",
+      "value": 25.974
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内20日涨幅百分位",
+      "value": 80.5195
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内60日涨幅百分位",
+      "value": 79.2208
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内120日涨幅百分位",
+      "value": 64.9351
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内250日涨幅百分位",
+      "value": 52.6316
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.HYG",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "当日涨跌百分比",
+      "value": 6.1995
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "200日均线的5日变化率",
+      "value": -1.4183
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.091
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "5日涨跌百分比",
+      "value": -0.6054
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "20日涨跌百分比",
+      "value": -16.6667
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "60日涨跌百分比",
+      "value": -33.2995
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "距250日高点百分比",
+      "value": -62.6894
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "自身250日价格分位",
+      "value": 1.6
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "当日收益率标准差倍数",
+      "value": 1.6848
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 3.0509
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8109
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "20日涨跌历史强度分位",
+      "value": 5.4017
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.3631
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "200日均线斜率历史分位",
+      "value": 2.6071
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内5日涨幅百分位",
+      "value": 20.7792
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内20日涨幅百分位",
+      "value": 20.7792
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内60日涨幅百分位",
+      "value": 9.0909
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内120日涨幅百分位",
+      "value": 16.8831
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内250日涨幅百分位",
+      "value": 23.6842
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.SLV",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "当日涨跌百分比",
+      "value": -1.1795
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "200日均线的5日变化率",
+      "value": -0.0967
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.5555
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "5日涨跌百分比",
+      "value": 1.145
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "20日涨跌百分比",
+      "value": 0.1479
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "60日涨跌百分比",
+      "value": -0.0123
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "距250日高点百分比",
+      "value": -7.3635
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "自身250日价格分位",
+      "value": 21.6
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "当日收益率标准差倍数",
+      "value": -1.6135
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -1.6731
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.0369
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "20日涨跌历史强度分位",
+      "value": 54.5706
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.6314
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "200日均线斜率历史分位",
+      "value": 26.0708
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内5日涨幅百分位",
+      "value": 38.961
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内20日涨幅百分位",
+      "value": 83.1169
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内60日涨幅百分位",
+      "value": 81.8182
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内120日涨幅百分位",
+      "value": 63.6364
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内250日涨幅百分位",
+      "value": 38.1579
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.TLT",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.USO",
+      "field": "当日涨跌百分比",
+      "value": -1.5155
+    },
+    {
+      "symbol": "US.USO",
+      "field": "200日均线的5日变化率",
+      "value": 1.154
+    },
+    {
+      "symbol": "US.USO",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.3635
+    },
+    {
+      "symbol": "US.USO",
+      "field": "5日涨跌百分比",
+      "value": -0.2317
+    },
+    {
+      "symbol": "US.USO",
+      "field": "20日涨跌百分比",
+      "value": -18.0867
+    },
+    {
+      "symbol": "US.USO",
+      "field": "60日涨跌百分比",
+      "value": -2.3946
+    },
+    {
+      "symbol": "US.USO",
+      "field": "距250日高点百分比",
+      "value": -18.7341
+    },
+    {
+      "symbol": "US.USO",
+      "field": "自身250日价格分位",
+      "value": 68.0
+    },
+    {
+      "symbol": "US.USO",
+      "field": "当日收益率标准差倍数",
+      "value": -0.4907
+    },
+    {
+      "symbol": "US.USO",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -0.8343
+    },
+    {
+      "symbol": "US.USO",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7001
+    },
+    {
+      "symbol": "US.USO",
+      "field": "20日涨跌历史强度分位",
+      "value": 2.0776
+    },
+    {
+      "symbol": "US.USO",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.8021
+    },
+    {
+      "symbol": "US.USO",
+      "field": "200日均线斜率历史分位",
+      "value": 69.6462
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内5日涨幅百分位",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内20日涨幅百分位",
+      "value": 16.8831
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内60日涨幅百分位",
+      "value": 77.9221
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内120日涨幅百分位",
+      "value": 76.6234
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内250日涨幅百分位",
+      "value": 98.6842
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.USO",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "当日涨跌百分比",
+      "value": -7.9326
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "200日均线的5日变化率",
+      "value": -0.3492
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.2833
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "5日涨跌百分比",
+      "value": -6.0008
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "20日涨跌百分比",
+      "value": 28.6617
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "60日涨跌百分比",
+      "value": 24.3063
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "距250日高点百分比",
+      "value": -43.1616
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "自身250日价格分位",
+      "value": 38.8
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "当日收益率标准差倍数",
+      "value": -0.7796
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -2.3794
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 3.0521
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "20日涨跌历史强度分位",
+      "value": 95.2909
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.4951
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "200日均线斜率历史分位",
+      "value": 78.7709
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内5日涨幅百分位",
+      "value": 2.5974
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内20日涨幅百分位",
+      "value": 100.0
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内60日涨幅百分位",
+      "value": 100.0
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内120日涨幅百分位",
+      "value": 51.9481
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内250日涨幅百分位",
+      "value": 15.7895
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.VXX",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "当日涨跌百分比",
+      "value": 3.7397
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "200日均线的5日变化率",
+      "value": 0.1517
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.5687
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "5日涨跌百分比",
+      "value": 1.9478
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "20日涨跌百分比",
+      "value": -11.8526
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "60日涨跌百分比",
+      "value": -12.0482
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "距250日高点百分比",
+      "value": -20.9011
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "自身250日价格分位",
+      "value": 43.2
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "当日收益率标准差倍数",
+      "value": 1.1492
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.8661
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.494
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "20日涨跌历史强度分位",
+      "value": 2.3546
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.6364
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "200日均线斜率历史分位",
+      "value": 4.8417
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内5日涨幅百分位",
+      "value": 54.5455
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内20日涨幅百分位",
+      "value": 33.7662
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内60日涨幅百分位",
+      "value": 49.3506
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内120日涨幅百分位",
+      "value": 44.1558
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内250日涨幅百分位",
+      "value": 75.0
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.AIQ",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "当日涨跌百分比",
+      "value": 2.0015
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "200日均线的5日变化率",
+      "value": 0.7875
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.3627
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "5日涨跌百分比",
+      "value": 3.7745
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "20日涨跌百分比",
+      "value": -24.1698
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "60日涨跌百分比",
+      "value": -11.368
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "距250日高点百分比",
+      "value": -26.3872
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "自身250日价格分位",
+      "value": 68.0
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "当日收益率标准差倍数",
+      "value": 0.4519
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.7575
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6764
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "20日涨跌历史强度分位",
+      "value": 0.1385
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.7241
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "200日均线斜率历史分位",
+      "value": 76.9088
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内5日涨幅百分位",
+      "value": 83.1169
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内20日涨幅百分位",
+      "value": 6.4935
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内60日涨幅百分位",
+      "value": 53.2468
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内120日涨幅百分位",
+      "value": 97.4026
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内250日涨幅百分位",
+      "value": 93.4211
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.ARKG",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "当日涨跌百分比",
+      "value": 0.6769
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "200日均线的5日变化率",
+      "value": -0.2724
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.0949
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "5日涨跌百分比",
+      "value": -2.561
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "20日涨跌百分比",
+      "value": -3.7081
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "60日涨跌百分比",
+      "value": -14.7917
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "距250日高点百分比",
+      "value": -22.7938
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "自身250日价格分位",
+      "value": 7.6
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "当日收益率标准差倍数",
+      "value": 0.3434
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.5556
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6181
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "20日涨跌历史强度分位",
+      "value": 25.3463
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.5536
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "200日均线斜率历史分位",
+      "value": 31.4711
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内5日涨幅百分位",
+      "value": 14.2857
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内20日涨幅百分位",
+      "value": 68.8312
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内60日涨幅百分位",
+      "value": 44.1558
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内120日涨幅百分位",
+      "value": 58.4416
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内250日涨幅百分位",
+      "value": 26.3158
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.AWAY",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "当日涨跌百分比",
+      "value": 3.5238
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "200日均线的5日变化率",
+      "value": -0.5822
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.1044
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "5日涨跌百分比",
+      "value": 4.3448
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "20日涨跌百分比",
+      "value": -9.4554
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "60日涨跌百分比",
+      "value": -14.0097
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "距250日高点百分比",
+      "value": -27.2771
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "自身250日价格分位",
+      "value": 3.2
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "当日收益率标准差倍数",
+      "value": 1.1161
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.4832
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.2249
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "20日涨跌历史强度分位",
+      "value": 8.7258
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.7451
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内5日涨幅百分位",
+      "value": 90.9091
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内20日涨幅百分位",
+      "value": 40.2597
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内60日涨幅百分位",
+      "value": 45.4545
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内120日涨幅百分位",
+      "value": 36.3636
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内250日涨幅百分位",
+      "value": 30.2632
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.BOTZ",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "当日涨跌百分比",
+      "value": 3.4229
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "200日均线的5日变化率",
+      "value": 1.3772
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.5024
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "5日涨跌百分比",
+      "value": 3.8372
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "20日涨跌百分比",
+      "value": -3.4692
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "60日涨跌百分比",
+      "value": 21.425
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "距250日高点百分比",
+      "value": -5.9217
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "自身250日价格分位",
+      "value": 96.8
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "当日收益率标准差倍数",
+      "value": 0.9558
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.3049
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.4116
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "20日涨跌历史强度分位",
+      "value": 25.2078
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "200日均线斜率历史Z分数",
+      "value": 2.38
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "200日均线斜率历史分位",
+      "value": 98.8827
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内5日涨幅百分位",
+      "value": 87.013
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内20日涨幅百分位",
+      "value": 71.4286
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内60日涨幅百分位",
+      "value": 98.7013
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内120日涨幅百分位",
+      "value": 100.0
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内250日涨幅百分位",
+      "value": 97.3684
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.BUG",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "当日涨跌百分比",
+      "value": 3.0159
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "200日均线的5日变化率",
+      "value": 0.8083
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.8171
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "5日涨跌百分比",
+      "value": 1.3802
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "20日涨跌百分比",
+      "value": -6.9619
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "60日涨跌百分比",
+      "value": 4.4366
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "距250日高点百分比",
+      "value": -11.1909
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "自身250日价格分位",
+      "value": 81.2
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "当日收益率标准差倍数",
+      "value": 1.026
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.4006
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.3398
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "20日涨跌历史强度分位",
+      "value": 6.7867
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "200日均线斜率历史Z分数",
+      "value": 1.3478
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "200日均线斜率历史分位",
+      "value": 92.9236
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内5日涨幅百分位",
+      "value": 48.0519
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内20日涨幅百分位",
+      "value": 54.5455
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内60日涨幅百分位",
+      "value": 88.3117
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内120日涨幅百分位",
+      "value": 87.013
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内250日涨幅百分位",
+      "value": 92.1053
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.CIBR",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "当日涨跌百分比",
+      "value": 4.5687
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "200日均线的5日变化率",
+      "value": -0.8391
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.5587
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "5日涨跌百分比",
+      "value": 3.475
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "20日涨跌百分比",
+      "value": -19.1831
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "60日涨跌百分比",
+      "value": -31.7686
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "距250日高点百分比",
+      "value": -36.4023
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "当日收益率标准差倍数",
+      "value": 1.1525
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.0964
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.819
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.662
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8459
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内5日涨幅百分位",
+      "value": 77.9221
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内20日涨幅百分位",
+      "value": 15.5844
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内60日涨幅百分位",
+      "value": 14.2857
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内120日涨幅百分位",
+      "value": 32.4675
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内250日涨幅百分位",
+      "value": 46.0526
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.COPX",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "当日涨跌百分比",
+      "value": 3.7466
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "200日均线的5日变化率",
+      "value": -0.4842
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.8979
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "5日涨跌百分比",
+      "value": 2.2848
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "20日涨跌百分比",
+      "value": -11.3531
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "60日涨跌百分比",
+      "value": -21.2317
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "距250日高点百分比",
+      "value": -36.7256
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "当日收益率标准差倍数",
+      "value": 1.1873
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.7305
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.2997
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "20日涨跌历史强度分位",
+      "value": 6.6482
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8038
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "200日均线斜率历史分位",
+      "value": 0.7449
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内5日涨幅百分位",
+      "value": 59.7403
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内20日涨幅百分位",
+      "value": 36.3636
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内60日涨幅百分位",
+      "value": 28.5714
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内120日涨幅百分位",
+      "value": 22.0779
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内250日涨幅百分位",
+      "value": 35.5263
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.DRIV",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "当日涨跌百分比",
+      "value": 7.28
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "200日均线的5日变化率",
+      "value": -1.2448
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.2554
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "5日涨跌百分比",
+      "value": 1.2075
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "20日涨跌百分比",
+      "value": -23.6333
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "60日涨跌百分比",
+      "value": -35.4668
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "距250日高点百分比",
+      "value": -54.3101
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "当日收益率标准差倍数",
+      "value": 1.5498
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.5983
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6766
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.2112
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "200日均线斜率历史分位",
+      "value": 23.8806
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内5日涨幅百分位",
+      "value": 42.8571
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内20日涨幅百分位",
+      "value": 7.7922
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内60日涨幅百分位",
+      "value": 6.4935
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内120日涨幅百分位",
+      "value": 5.1948
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内250日涨幅百分位",
+      "value": 10.5263
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.DRNZ",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "当日涨跌百分比",
+      "value": 1.6616
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "200日均线的5日变化率",
+      "value": -0.1553
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.8619
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "5日涨跌百分比",
+      "value": -1.2319
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "20日涨跌百分比",
+      "value": -11.7647
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "60日涨跌百分比",
+      "value": -15.2697
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "距250日高点百分比",
+      "value": -28.1076
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "自身250日价格分位",
+      "value": 13.6
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6811
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.2401
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8208
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.9391
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.133
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内5日涨幅百分位",
+      "value": 18.1818
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内20日涨幅百分位",
+      "value": 35.0649
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内60日涨幅百分位",
+      "value": 40.2597
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内120日涨幅百分位",
+      "value": 31.1688
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内250日涨幅百分位",
+      "value": 78.9474
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.DTCR",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "当日涨跌百分比",
+      "value": 1.6287
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "200日均线的5日变化率",
+      "value": -0.2469
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.3283
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "5日涨跌百分比",
+      "value": 2.7818
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "20日涨跌百分比",
+      "value": -2.5
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "60日涨跌百分比",
+      "value": -4.9103
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "距250日高点百分比",
+      "value": -18.1102
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "自身250日价格分位",
+      "value": 30.4
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7461
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.2848
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7221
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "20日涨跌历史强度分位",
+      "value": 29.2244
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.0682
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "200日均线斜率历史分位",
+      "value": 24.581
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内5日涨幅百分位",
+      "value": 67.5325
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内20日涨幅百分位",
+      "value": 76.6234
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内60日涨幅百分位",
+      "value": 68.8312
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内120日涨幅百分位",
+      "value": 79.2208
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内250日涨幅百分位",
+      "value": 31.5789
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.EBIZ",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "当日涨跌百分比",
+      "value": 0.8972
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "200日均线的5日变化率",
+      "value": 0.1307
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "价格相对200日均线的Z分数",
+      "value": 2.0602
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "5日涨跌百分比",
+      "value": 3.0581
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "20日涨跌百分比",
+      "value": 7.2235
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "60日涨跌百分比",
+      "value": 7.5356
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "距250日高点百分比",
+      "value": -5.4296
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "自身250日价格分位",
+      "value": 82.0
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "当日收益率标准差倍数",
+      "value": 0.513
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.7456
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.4533
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "20日涨跌历史强度分位",
+      "value": 83.518
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.4156
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "200日均线斜率历史分位",
+      "value": 37.0577
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内5日涨幅百分位",
+      "value": 72.7273
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内20日涨幅百分位",
+      "value": 96.1039
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内60日涨幅百分位",
+      "value": 94.8052
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内120日涨幅百分位",
+      "value": 92.2078
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内250日涨幅百分位",
+      "value": 40.7895
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.ESPO",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "当日涨跌百分比",
+      "value": -1.0741
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "200日均线的5日变化率",
+      "value": -0.391
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.5282
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "5日涨跌百分比",
+      "value": -4.9824
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "20日涨跌百分比",
+      "value": -28.4577
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "60日涨跌百分比",
+      "value": -30.2678
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "距250日高点百分比",
+      "value": -50.8141
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "自身250日价格分位",
+      "value": 4.8
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "当日收益率标准差倍数",
+      "value": -0.2664
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -0.2661
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 0.999
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "20日涨跌历史强度分位",
+      "value": 5.6042
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.103
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "200日均线斜率历史分位",
+      "value": 40.9326
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内5日涨幅百分位",
+      "value": 3.8961
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内20日涨幅百分位",
+      "value": 2.5974
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内60日涨幅百分位",
+      "value": 15.5844
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内120日涨幅百分位",
+      "value": 67.5325
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内250日涨幅百分位",
+      "value": 2.6316
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.ETHA",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "当日涨跌百分比",
+      "value": 1.1566
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "200日均线的5日变化率",
+      "value": -0.203
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.103
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "5日涨跌百分比",
+      "value": -0.8034
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "20日涨跌百分比",
+      "value": -5.1514
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "60日涨跌百分比",
+      "value": -9.798
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "距250日高点百分比",
+      "value": -22.4316
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "自身250日价格分位",
+      "value": 10.4
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6671
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.018
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.526
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "20日涨跌历史强度分位",
+      "value": 11.0803
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.5357
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "200日均线斜率历史分位",
+      "value": 4.8417
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内5日涨幅百分位",
+      "value": 19.4805
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内20日涨幅百分位",
+      "value": 63.6364
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内60日涨幅百分位",
+      "value": 58.4416
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内120日涨幅百分位",
+      "value": 40.2597
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内250日涨幅百分位",
+      "value": 63.1579
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.FAN",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "当日涨跌百分比",
+      "value": 2.2502
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "200日均线的5日变化率",
+      "value": -0.2548
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.7705
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "5日涨跌百分比",
+      "value": 3.7917
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "20日涨跌百分比",
+      "value": -6.3093
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "60日涨跌百分比",
+      "value": -15.2239
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "距250日高点百分比",
+      "value": -25.6058
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "自身250日价格分位",
+      "value": 2.8
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "当日收益率标准差倍数",
+      "value": 0.98
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.4406
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.4701
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "20日涨跌历史强度分位",
+      "value": 16.759
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.4768
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "200日均线斜率历史分位",
+      "value": 37.4302
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内5日涨幅百分位",
+      "value": 84.4156
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内20日涨幅百分位",
+      "value": 58.4416
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内60日涨幅百分位",
+      "value": 41.5584
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内120日涨幅百分位",
+      "value": 59.7403
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内250日涨幅百分位",
+      "value": 19.7368
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.FINX",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "当日涨跌百分比",
+      "value": 0.6166
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "200日均线的5日变化率",
+      "value": 0.0648
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "价格相对200日均线的Z分数",
+      "value": 2.6293
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "5日涨跌百分比",
+      "value": 3.3756
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "20日涨跌百分比",
+      "value": 6.2522
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "60日涨跌百分比",
+      "value": 10.3464
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "距250日高点百分比",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "自身250日价格分位",
+      "value": 99.6
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "当日收益率标准差倍数",
+      "value": 0.3901
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.6461
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6561
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "20日涨跌历史强度分位",
+      "value": 92.7978
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.1026
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "200日均线斜率历史分位",
+      "value": 53.4451
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内5日涨幅百分位",
+      "value": 76.6234
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内20日涨幅百分位",
+      "value": 93.5065
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内60日涨幅百分位",
+      "value": 97.4026
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内120日涨幅百分位",
+      "value": 88.3117
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内250日涨幅百分位",
+      "value": 65.7895
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.FIW",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "当日涨跌百分比",
+      "value": 7.1593
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "200日均线的5日变化率",
+      "value": -0.7628
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.9276
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "5日涨跌百分比",
+      "value": 9.9722
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "20日涨跌百分比",
+      "value": -2.6436
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "60日涨跌百分比",
+      "value": -18.8979
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "距250日高点百分比",
+      "value": -31.6471
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "自身250日价格分位",
+      "value": 18.4
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "当日收益率标准差倍数",
+      "value": 1.6256
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 3.2903
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.024
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "20日涨跌历史强度分位",
+      "value": 31.3019
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.4537
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内5日涨幅百分位",
+      "value": 98.7013
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内20日涨幅百分位",
+      "value": 75.3247
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内60日涨幅百分位",
+      "value": 33.7662
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内120日涨幅百分位",
+      "value": 74.026
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内250日涨幅百分位",
+      "value": 43.4211
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.GDX",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "当日涨跌百分比",
+      "value": 0.3565
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "200日均线的5日变化率",
+      "value": -0.1438
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.6516
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "5日涨跌百分比",
+      "value": 3.1136
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "20日涨跌百分比",
+      "value": -13.5177
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "60日涨跌百分比",
+      "value": -15.5922
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "距250日高点百分比",
+      "value": -18.5239
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "自身250日价格分位",
+      "value": 14.4
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "当日收益率标准差倍数",
+      "value": 0.1706
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.2484
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.4561
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "20日涨跌历史强度分位",
+      "value": 2.3853
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.6042
+    },
+    {
+      "symbol": "US.HGmain",
+      "field": "200日均线斜率历史分位",
+      "value": 6.8508
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "当日涨跌百分比",
+      "value": -0.2295
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "200日均线的5日变化率",
+      "value": 0.2073
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.8266
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "5日涨跌百分比",
+      "value": 5.2731
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "20日涨跌百分比",
+      "value": 1.5309
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "60日涨跌百分比",
+      "value": 3.4911
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "距250日高点百分比",
+      "value": -1.7821
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "自身250日价格分位",
+      "value": 96.8
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "当日收益率标准差倍数",
+      "value": -0.1326
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -0.2177
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6412
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "20日涨跌历史强度分位",
+      "value": 53.3241
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.2881
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "200日均线斜率历史分位",
+      "value": 53.2588
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内5日涨幅百分位",
+      "value": 94.8052
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内20日涨幅百分位",
+      "value": 87.013
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内60日涨幅百分位",
+      "value": 87.013
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内120日涨幅百分位",
+      "value": 89.6104
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内250日涨幅百分位",
+      "value": 73.6842
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.HRTS",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "当日涨跌百分比",
+      "value": 7.0796
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "200日均线的5日变化率",
+      "value": -0.4195
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.3772
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "5日涨跌百分比",
+      "value": 4.2412
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "20日涨跌百分比",
+      "value": -13.4287
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "60日涨跌百分比",
+      "value": -24.4658
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "距250日高点百分比",
+      "value": -56.7679
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "自身250日价格分位",
+      "value": 2.8
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "当日收益率标准差倍数",
+      "value": 1.6678
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.6992
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6184
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "20日涨跌历史强度分位",
+      "value": 16.482
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.7916
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "200日均线斜率历史分位",
+      "value": 24.581
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内5日涨幅百分位",
+      "value": 89.6104
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内20日涨幅百分位",
+      "value": 28.5714
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内60日涨幅百分位",
+      "value": 20.7792
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内120日涨幅百分位",
+      "value": 7.7922
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内250日涨幅百分位",
+      "value": 32.8947
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.HYDR",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "当日涨跌百分比",
+      "value": -0.6164
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "200日均线的5日变化率",
+      "value": -0.2913
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.5996
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "5日涨跌百分比",
+      "value": -3.4778
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "20日涨跌百分比",
+      "value": -25.9243
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "60日涨跌百分比",
+      "value": -22.6764
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "距250日高点百分比",
+      "value": -38.925
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "当日收益率标准差倍数",
+      "value": -0.2155
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -0.2251
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.0445
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.707
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.4427
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "200日均线斜率历史分位",
+      "value": 34.9421
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内5日涨幅百分位",
+      "value": 7.7922
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内20日涨幅百分位",
+      "value": 3.8961
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内60日涨幅百分位",
+      "value": 25.974
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内120日涨幅百分位",
+      "value": 57.1429
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内250日涨幅百分位",
+      "value": 9.2105
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.IBIT",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "当日涨跌百分比",
+      "value": 2.3121
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "200日均线的5日变化率",
+      "value": -0.2874
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.1173
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "5日涨跌百分比",
+      "value": 3.1672
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "20日涨跌百分比",
+      "value": -1.498
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "60日涨跌百分比",
+      "value": -5.392
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "距250日高点百分比",
+      "value": -16.5461
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "自身250日价格分位",
+      "value": 19.6
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "当日收益率标准差倍数",
+      "value": 1.0946
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.0487
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8717
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "20日涨跌历史强度分位",
+      "value": 26.8698
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.5521
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "200日均线斜率历史分位",
+      "value": 1.3035
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内5日涨幅百分位",
+      "value": 75.3247
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内20日涨幅百分位",
+      "value": 79.2208
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内60日涨幅百分位",
+      "value": 67.5325
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内120日涨幅百分位",
+      "value": 55.8442
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内250日涨幅百分位",
+      "value": 56.5789
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.ITA",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "当日涨跌百分比",
+      "value": 2.9634
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "200日均线的5日变化率",
+      "value": -0.0416
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.4372
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "5日涨跌百分比",
+      "value": 1.245
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "20日涨跌百分比",
+      "value": -3.3628
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "60日涨跌百分比",
+      "value": -10.1129
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "距250日高点百分比",
+      "value": -16.1842
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "自身250日价格分位",
+      "value": 24.0
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "当日收益率标准差倍数",
+      "value": 1.104
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.9783
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.6976
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "20日涨跌历史强度分位",
+      "value": 14.2659
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "200日均线斜率历史Z分数",
+      "value": -3.2752
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内5日涨幅百分位",
+      "value": 44.1558
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内20日涨幅百分位",
+      "value": 72.7273
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内60日涨幅百分位",
+      "value": 57.1429
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内120日涨幅百分位",
+      "value": 50.6494
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内250日涨幅百分位",
+      "value": 82.8947
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.IYZ",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "当日涨跌百分比",
+      "value": 5.3044
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "200日均线的5日变化率",
+      "value": -0.8816
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.0378
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "5日涨跌百分比",
+      "value": 0.1146
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "20日涨跌百分比",
+      "value": -20.8069
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "60日涨跌百分比",
+      "value": -31.8908
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "距250日高点百分比",
+      "value": -58.8166
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "当日收益率标准差倍数",
+      "value": 0.9833
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.8804
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.9123
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "20日涨跌历史强度分位",
+      "value": 9.0909
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.6554
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "200日均线斜率历史分位",
+      "value": 5.5556
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内5日涨幅百分位",
+      "value": 27.2727
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内20日涨幅百分位",
+      "value": 14.2857
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内60日涨幅百分位",
+      "value": 12.987
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内120日涨幅百分位",
+      "value": 1.2987
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内250日涨幅百分位",
+      "value": 22.3684
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.JEDI",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "当日涨跌百分比",
+      "value": 2.0619
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "200日均线的5日变化率",
+      "value": -0.2028
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.1628
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "5日涨跌百分比",
+      "value": 2.0256
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "20日涨跌百分比",
+      "value": 4.438
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "60日涨跌百分比",
+      "value": 1.3413
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "距250日高点百分比",
+      "value": -14.3752
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "自身250日价格分位",
+      "value": 59.6
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6869
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.2112
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7633
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "20日涨跌历史强度分位",
+      "value": 65.2355
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8352
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "200日均线斜率历史分位",
+      "value": 1.1173
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内5日涨幅百分位",
+      "value": 55.8442
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内20日涨幅百分位",
+      "value": 90.9091
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内60日涨幅百分位",
+      "value": 84.4156
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内120日涨幅百分位",
+      "value": 77.9221
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内250日涨幅百分位",
+      "value": 72.3684
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.JETS",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "当日涨跌百分比",
+      "value": 4.4072
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "200日均线的5日变化率",
+      "value": -0.7252
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.0018
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "5日涨跌百分比",
+      "value": 1.8487
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "20日涨跌百分比",
+      "value": -7.098
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "60日涨跌百分比",
+      "value": -21.1647
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "距250日高点百分比",
+      "value": -37.6743
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "当日收益率标准差倍数",
+      "value": 1.888
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.8533
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5113
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "20日涨跌历史强度分位",
+      "value": 18.144
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.1776
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内5日涨幅百分位",
+      "value": 51.9481
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内20日涨幅百分位",
+      "value": 53.2468
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内60日涨幅百分位",
+      "value": 29.8701
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内120日涨幅百分位",
+      "value": 25.974
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内250日涨幅百分位",
+      "value": 25.0
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.KARS",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "当日涨跌百分比",
+      "value": 3.2522
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "200日均线的5日变化率",
+      "value": -0.1719
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.6662
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "5日涨跌百分比",
+      "value": -3.1852
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "20日涨跌百分比",
+      "value": -21.2008
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "60日涨跌百分比",
+      "value": -24.4175
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "距250日高点百分比",
+      "value": -47.6827
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "自身250日价格分位",
+      "value": 13.2
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "当日收益率标准差倍数",
+      "value": 0.5615
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.3008
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.3168
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.8006
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.8461
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "200日均线斜率历史分位",
+      "value": 27.5605
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内5日涨幅百分位",
+      "value": 9.0909
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内20日涨幅百分位",
+      "value": 12.987
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内60日涨幅百分位",
+      "value": 22.0779
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内120日涨幅百分位",
+      "value": 20.7792
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内250日涨幅百分位",
+      "value": 88.1579
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2016",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "当日涨跌百分比",
+      "value": 3.8487
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "200日均线的5日变化率",
+      "value": -1.3302
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.8606
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "5日涨跌百分比",
+      "value": -1.7461
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "20日涨跌百分比",
+      "value": -12.9188
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "60日涨跌百分比",
+      "value": -23.1793
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "距250日高点百分比",
+      "value": -56.0831
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "自身250日价格分位",
+      "value": 1.6
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7898
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.2632
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5994
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "20日涨跌历史强度分位",
+      "value": 15.5125
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.3471
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "200日均线斜率历史分位",
+      "value": 6.1453
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内5日涨幅百分位",
+      "value": 15.5844
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内20日涨幅百分位",
+      "value": 29.8701
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内60日涨幅百分位",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内120日涨幅百分位",
+      "value": 2.5974
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内250日涨幅百分位",
+      "value": 5.2632
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2047",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "当日涨跌百分比",
+      "value": 3.528
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "200日均线的5日变化率",
+      "value": -0.2462
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.1043
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "5日涨跌百分比",
+      "value": -0.4133
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "20日涨跌百分比",
+      "value": -4.6139
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "60日涨跌百分比",
+      "value": -4.5754
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "距250日高点百分比",
+      "value": -24.4179
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "自身250日价格分位",
+      "value": 15.6
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "当日收益率标准差倍数",
+      "value": 1.0937
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 3.2208
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.9448
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "20日涨跌历史强度分位",
+      "value": 9.4183
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.7481
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "200日均线斜率历史分位",
+      "value": 0.3724
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内5日涨幅百分位",
+      "value": 22.0779
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内20日涨幅百分位",
+      "value": 64.9351
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内60日涨幅百分位",
+      "value": 72.7273
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内120日涨幅百分位",
+      "value": 61.039
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内250日涨幅百分位",
+      "value": 61.8421
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2089",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "当日涨跌百分比",
+      "value": 6.5773
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "200日均线的5日变化率",
+      "value": -0.6697
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.8208
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "5日涨跌百分比",
+      "value": 9.6261
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "20日涨跌百分比",
+      "value": -1.7836
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "60日涨跌百分比",
+      "value": -17.2934
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "距250日高点百分比",
+      "value": -29.4459
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "自身250日价格分位",
+      "value": 21.2
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "当日收益率标准差倍数",
+      "value": 1.5194
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 3.0742
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.0233
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "20日涨跌历史强度分位",
+      "value": 33.3795
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.4106
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内5日涨幅百分位",
+      "value": 97.4026
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内20日涨幅百分位",
+      "value": 77.9221
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内60日涨幅百分位",
+      "value": 36.3636
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内120日涨幅百分位",
+      "value": 75.3247
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内250日涨幅百分位",
+      "value": 50.0
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2110",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "当日涨跌百分比",
+      "value": 0.333
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "200日均线的5日变化率",
+      "value": -0.0914
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.2592
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "5日涨跌百分比",
+      "value": 4.0398
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "20日涨跌百分比",
+      "value": 7.6482
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "60日涨跌百分比",
+      "value": 4.661
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "距250日高点百分比",
+      "value": -3.5961
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "自身250日价格分位",
+      "value": 89.2
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "当日收益率标准差倍数",
+      "value": 0.1955
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.3502
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7908
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "20日涨跌历史强度分位",
+      "value": 94.4598
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.5938
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "200日均线斜率历史分位",
+      "value": 35.1955
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内5日涨幅百分位",
+      "value": 88.3117
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内20日涨幅百分位",
+      "value": 97.4026
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内60日涨幅百分位",
+      "value": 89.6104
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内120日涨幅百分位",
+      "value": 84.4156
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内250日涨幅百分位",
+      "value": 59.2105
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2225",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "当日涨跌百分比",
+      "value": 1.927
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "200日均线的5日变化率",
+      "value": -1.1601
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.1906
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "5日涨跌百分比",
+      "value": 2.8942
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "20日涨跌百分比",
+      "value": -8.779
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "60日涨跌百分比",
+      "value": -9.33
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "距250日高点百分比",
+      "value": -42.2438
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "自身250日价格分位",
+      "value": 6.0
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8635
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.3026
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5086
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "20日涨跌历史强度分位",
+      "value": 11.7729
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.2702
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "200日均线斜率历史分位",
+      "value": 3.1657
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内5日涨幅百分位",
+      "value": 70.1299
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内20日涨幅百分位",
+      "value": 48.0519
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内60日涨幅百分位",
+      "value": 59.7403
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内120日涨幅百分位",
+      "value": 38.961
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内250日涨幅百分位",
+      "value": 18.4211
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23548",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "当日涨跌百分比",
+      "value": 4.4004
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "200日均线的5日变化率",
+      "value": -1.5406
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.0582
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "5日涨跌百分比",
+      "value": 0.8115
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "20日涨跌百分比",
+      "value": -21.4392
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "60日涨跌百分比",
+      "value": -38.3923
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "距250日高点百分比",
+      "value": -57.723
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "当日收益率标准差倍数",
+      "value": 0.9787
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.4345
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.4657
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "20日涨跌历史强度分位",
+      "value": 4.3662
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8211
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "200日均线斜率历史分位",
+      "value": 3.2381
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内5日涨幅百分位",
+      "value": 35.0649
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内20日涨幅百分位",
+      "value": 11.6883
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内60日涨幅百分位",
+      "value": 3.8961
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内120日涨幅百分位",
+      "value": 10.3896
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内250日涨幅百分位",
+      "value": 3.9474
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23700",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "当日涨跌百分比",
+      "value": 3.0992
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "200日均线的5日变化率",
+      "value": -0.696
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.5489
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "5日涨跌百分比",
+      "value": -4.3297
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "20日涨跌百分比",
+      "value": -34.2349
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "60日涨跌百分比",
+      "value": -36.1419
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "距250日高点百分比",
+      "value": -55.0944
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "自身250日价格分位",
+      "value": 1.2
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6245
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.8011
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.2828
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.9651
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.4693
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "200日均线斜率历史分位",
+      "value": 59.707
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内5日涨幅百分位",
+      "value": 5.1948
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内20日涨幅百分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内60日涨幅百分位",
+      "value": 5.1948
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内120日涨幅百分位",
+      "value": 15.5844
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内250日涨幅百分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23920",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "当日涨跌百分比",
+      "value": 5.3374
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "200日均线的5日变化率",
+      "value": -1.0298
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9337
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "5日涨跌百分比",
+      "value": -6.8065
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "20日涨跌百分比",
+      "value": -25.0403
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "60日涨跌百分比",
+      "value": -44.6428
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "距250日高点百分比",
+      "value": -66.8849
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "自身250日价格分位",
+      "value": 1.2
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6419
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.1102
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7295
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "20日涨跌历史强度分位",
+      "value": 11.3537
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8448
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "200日均线斜率历史分位",
+      "value": 4.3956
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内5日涨幅百分位",
+      "value": 1.2987
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内20日涨幅百分位",
+      "value": 5.1948
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内60日涨幅百分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内120日涨幅百分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内250日涨幅百分位",
+      "value": 1.3158
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23921",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "当日涨跌百分比",
+      "value": 7.9574
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "200日均线的5日变化率",
+      "value": 0.6697
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.6207
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "5日涨跌百分比",
+      "value": -3.0268
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "20日涨跌百分比",
+      "value": -29.6199
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "60日涨跌百分比",
+      "value": -32.6494
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "距250日高点百分比",
+      "value": -48.2741
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "自身250日价格分位",
+      "value": 43.2
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "当日收益率标准差倍数",
+      "value": 1.0017
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.4762
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.4721
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "20日涨跌历史强度分位",
+      "value": 0.8451
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.636
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "200日均线斜率历史分位",
+      "value": 38.2857
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内5日涨幅百分位",
+      "value": 10.3896
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内20日涨幅百分位",
+      "value": 1.2987
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内60日涨幅百分位",
+      "value": 10.3896
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内120日涨幅百分位",
+      "value": 19.4805
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内250日涨幅百分位",
+      "value": 100.0
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23925",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "当日涨跌百分比",
+      "value": 4.4528
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "200日均线的5日变化率",
+      "value": 0.0455
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.4396
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "5日涨跌百分比",
+      "value": -7.0142
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "20日涨跌百分比",
+      "value": -14.4053
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "60日涨跌百分比",
+      "value": -18.0809
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "距250日高点百分比",
+      "value": -38.0609
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "自身250日价格分位",
+      "value": 29.2
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8123
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.0477
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.521
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "20日涨跌历史强度分位",
+      "value": 3.3803
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.917
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "200日均线斜率历史分位",
+      "value": 2.4762
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内5日涨幅百分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内20日涨幅百分位",
+      "value": 25.974
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内60日涨幅百分位",
+      "value": 35.0649
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内120日涨幅百分位",
+      "value": 28.5714
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内250日涨幅百分位",
+      "value": 85.5263
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23979",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "当日涨跌百分比",
+      "value": 1.968
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "200日均线的5日变化率",
+      "value": -1.1502
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9861
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "5日涨跌百分比",
+      "value": 1.1867
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "20日涨跌百分比",
+      "value": -14.513
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "60日涨跌百分比",
+      "value": -40.9565
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "距250日高点百分比",
+      "value": -56.1539
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7042
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.6847
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 0.9723
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "20日涨跌历史强度分位",
+      "value": 13.662
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.2954
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "200日均线斜率历史分位",
+      "value": 1.7143
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内5日涨幅百分位",
+      "value": 41.5584
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内20日涨幅百分位",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内60日涨幅百分位",
+      "value": 1.2987
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内120日涨幅百分位",
+      "value": 12.987
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内250日涨幅百分位",
+      "value": 13.1579
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST23987",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "当日涨跌百分比",
+      "value": 1.5126
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "200日均线的5日变化率",
+      "value": -0.5074
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.003
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "5日涨跌百分比",
+      "value": -2.9619
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "20日涨跌百分比",
+      "value": -9.2931
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "60日涨跌百分比",
+      "value": -15.0577
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "距250日高点百分比",
+      "value": -36.3869
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "自身250日价格分位",
+      "value": 1.6
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "当日收益率标准差倍数",
+      "value": 0.3485
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.5572
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.599
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "20日涨跌历史强度分位",
+      "value": 12.4654
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.1224
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "200日均线斜率历史分位",
+      "value": 21.9739
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内5日涨幅百分位",
+      "value": 11.6883
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内20日涨幅百分位",
+      "value": 44.1558
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内60日涨幅百分位",
+      "value": 42.8571
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内120日涨幅百分位",
+      "value": 42.8571
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内250日涨幅百分位",
+      "value": 7.8947
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2462",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "当日涨跌百分比",
+      "value": 0.3107
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "200日均线的5日变化率",
+      "value": 0.0608
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.5266
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "5日涨跌百分比",
+      "value": 2.2696
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "20日涨跌百分比",
+      "value": 2.8789
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "60日涨跌百分比",
+      "value": 5.9163
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "距250日高点百分比",
+      "value": -3.5834
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "自身250日价格分位",
+      "value": 72.0
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "当日收益率标准差倍数",
+      "value": 0.3794
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.3456
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 0.9108
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "20日涨跌历史强度分位",
+      "value": 65.7895
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.5304
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "200日均线斜率历史分位",
+      "value": 5.7728
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内5日涨幅百分位",
+      "value": 58.4416
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内20日涨幅百分位",
+      "value": 89.6104
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内60日涨幅百分位",
+      "value": 90.9091
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内120日涨幅百分位",
+      "value": 80.5195
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内250日涨幅百分位",
+      "value": 60.5263
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2472",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "当日涨跌百分比",
+      "value": 1.5478
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "200日均线的5日变化率",
+      "value": 0.0118
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.3452
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "5日涨跌百分比",
+      "value": 0.9763
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "20日涨跌百分比",
+      "value": -5.6258
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "60日涨跌百分比",
+      "value": -12.7144
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "距250日高点百分比",
+      "value": -14.1871
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "自身250日价格分位",
+      "value": 52.8
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8089
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.5591
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.9275
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "20日涨跌历史强度分位",
+      "value": 8.7258
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "200日均线斜率历史Z分数",
+      "value": -3.2498
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "200日均线斜率历史分位",
+      "value": 0.1862
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内5日涨幅百分位",
+      "value": 37.6623
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内20日涨幅百分位",
+      "value": 61.039
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内60日涨幅百分位",
+      "value": 48.0519
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内120日涨幅百分位",
+      "value": 70.1299
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内250日涨幅百分位",
+      "value": 80.2632
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2481",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "当日涨跌百分比",
+      "value": 2.1375
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "200日均线的5日变化率",
+      "value": -0.003
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.9743
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "5日涨跌百分比",
+      "value": 0.2619
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "20日涨跌百分比",
+      "value": -9.3943
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "60日涨跌百分比",
+      "value": -11.1474
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "距250日高点百分比",
+      "value": -17.1753
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "自身250日价格分位",
+      "value": 24.4
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6995
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.655
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.366
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "20日涨跌历史强度分位",
+      "value": 6.3712
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8625
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "200日均线斜率历史分位",
+      "value": 5.2142
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内5日涨幅百分位",
+      "value": 29.8701
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内20日涨幅百分位",
+      "value": 41.5584
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内60日涨幅百分位",
+      "value": 54.5455
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内120日涨幅百分位",
+      "value": 48.0519
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内250日涨幅百分位",
+      "value": 48.6842
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2518",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "当日涨跌百分比",
+      "value": 7.7681
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "200日均线的5日变化率",
+      "value": -1.0384
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9413
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "5日涨跌百分比",
+      "value": 0.304
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "20日涨跌百分比",
+      "value": -6.8264
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "60日涨跌百分比",
+      "value": -27.2824
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "距250日高点百分比",
+      "value": -52.1169
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "自身250日价格分位",
+      "value": 3.2
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "当日收益率标准差倍数",
+      "value": 1.1083
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.9352
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7461
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "20日涨跌历史强度分位",
+      "value": 37.8116
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.2342
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "200日均线斜率历史分位",
+      "value": 9.311
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内5日涨幅百分位",
+      "value": 31.1688
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内20日涨幅百分位",
+      "value": 55.8442
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内60日涨幅百分位",
+      "value": 18.1818
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内120日涨幅百分位",
+      "value": 9.0909
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内250日涨幅百分位",
+      "value": 17.1053
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2539",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "当日涨跌百分比",
+      "value": -0.2585
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "200日均线的5日变化率",
+      "value": -0.4354
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.7632
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "5日涨跌百分比",
+      "value": 1.9454
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "20日涨跌百分比",
+      "value": 8.2002
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "60日涨跌百分比",
+      "value": 6.2708
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "距250日高点百分比",
+      "value": -15.2698
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "自身250日价格分位",
+      "value": 66.8
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "当日收益率标准差倍数",
+      "value": -0.1063
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -0.1601
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5064
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "20日涨跌历史强度分位",
+      "value": 87.3362
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.437
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "200日均线斜率历史分位",
+      "value": 3.663
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内5日涨幅百分位",
+      "value": 53.2468
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内20日涨幅百分位",
+      "value": 98.7013
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内60日涨幅百分位",
+      "value": 92.2078
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内120日涨幅百分位",
+      "value": 90.9091
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内250日涨幅百分位",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2544",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "当日涨跌百分比",
+      "value": 1.3982
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "200日均线的5日变化率",
+      "value": -0.2211
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.1778
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "5日涨跌百分比",
+      "value": 0.5979
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "20日涨跌百分比",
+      "value": -5.787
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "60日涨跌百分比",
+      "value": -6.3171
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "距250日高点百分比",
+      "value": -15.7623
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "自身250日价格分位",
+      "value": 8.0
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7351
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.216
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6541
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "20日涨跌历史强度分位",
+      "value": 4.8476
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.6169
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内5日涨幅百分位",
+      "value": 33.7662
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内20日涨幅百分位",
+      "value": 59.7403
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内60日涨幅百分位",
+      "value": 66.2338
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内120日涨幅百分位",
+      "value": 54.5455
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内250日涨幅百分位",
+      "value": 47.3684
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2583",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "当日涨跌百分比",
+      "value": 0.9735
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "200日均线的5日变化率",
+      "value": -0.0243
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.0123
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "5日涨跌百分比",
+      "value": 0.1812
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "20日涨跌百分比",
+      "value": -7.7844
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "60日涨跌百分比",
+      "value": -11.7466
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "距250日高点百分比",
+      "value": -18.1044
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "自身250日价格分位",
+      "value": 19.2
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "当日收益率标准差倍数",
+      "value": 0.4233
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.6549
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5471
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "20日涨跌历史强度分位",
+      "value": 12.1884
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.3263
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "200日均线斜率历史分位",
+      "value": 11.3594
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内5日涨幅百分位",
+      "value": 28.5714
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内20日涨幅百分位",
+      "value": 50.6494
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内60日涨幅百分位",
+      "value": 51.9481
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内120日涨幅百分位",
+      "value": 46.7532
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内250日涨幅百分位",
+      "value": 36.8421
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2594",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "当日涨跌百分比",
+      "value": 2.503
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "200日均线的5日变化率",
+      "value": -0.1609
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.7308
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "5日涨跌百分比",
+      "value": 2.5603
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "20日涨跌百分比",
+      "value": -12.4867
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "60日涨跌百分比",
+      "value": -13.4966
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "距250日高点百分比",
+      "value": -18.0083
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "自身250日价格分位",
+      "value": 5.2
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6142
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.394
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.2697
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "20日涨跌历史强度分位",
+      "value": 3.7396
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.4296
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "200日均线斜率历史分位",
+      "value": 4.6555
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内5日涨幅百分位",
+      "value": 63.6364
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内20日涨幅百分位",
+      "value": 31.1688
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内60日涨幅百分位",
+      "value": 46.7532
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内120日涨幅百分位",
+      "value": 49.3506
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内250日涨幅百分位",
+      "value": 44.7368
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIST2653",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "当日涨跌百分比",
+      "value": 4.5592
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "200日均线的5日变化率",
+      "value": -0.5915
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.1524
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "5日涨跌百分比",
+      "value": 1.7302
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "20日涨跌百分比",
+      "value": -9.3042
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "60日涨跌百分比",
+      "value": -25.5723
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "距250日高点百分比",
+      "value": -39.4169
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "当日收益率标准差倍数",
+      "value": 1.8187
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.4866
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.3672
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "20日涨跌历史强度分位",
+      "value": 13.9889
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.5222
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内5日涨幅百分位",
+      "value": 49.3506
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内20日涨幅百分位",
+      "value": 42.8571
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内60日涨幅百分位",
+      "value": 19.4805
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内120日涨幅百分位",
+      "value": 27.2727
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内250日涨幅百分位",
+      "value": 34.2105
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.LIT",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "当日涨跌百分比",
+      "value": 2.2595
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "200日均线的5日变化率",
+      "value": 0.0663
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.0092
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "5日涨跌百分比",
+      "value": 2.3066
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "20日涨跌百分比",
+      "value": -4.5481
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "60日涨跌百分比",
+      "value": -3.2432
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "距250日高点百分比",
+      "value": -10.4576
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "自身250日价格分位",
+      "value": 51.2
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8368
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.5945
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.9054
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "20日涨跌历史强度分位",
+      "value": 16.0665
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.3674
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "200日均线斜率历史分位",
+      "value": 8.3799
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内5日涨幅百分位",
+      "value": 61.039
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内20日涨幅百分位",
+      "value": 66.2338
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内60日涨幅百分位",
+      "value": 76.6234
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内120日涨幅百分位",
+      "value": 71.4286
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内250日涨幅百分位",
+      "value": 53.9474
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.MAGS",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "当日涨跌百分比",
+      "value": -0.2624
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "200日均线的5日变化率",
+      "value": 0.2216
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "价格相对200日均线的Z分数",
+      "value": 2.0298
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "5日涨跌百分比",
+      "value": 2.6091
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "20日涨跌百分比",
+      "value": 2.5629
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "60日涨跌百分比",
+      "value": 7.1395
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "距250日高点百分比",
+      "value": -1.8925
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "自身250日价格分位",
+      "value": 97.6
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "当日收益率标准差倍数",
+      "value": -0.1543
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -0.2845
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8435
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "20日涨跌历史强度分位",
+      "value": 68.2825
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "200日均线斜率历史Z分数",
+      "value": 1.8039
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "200日均线斜率历史分位",
+      "value": 95.7169
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内5日涨幅百分位",
+      "value": 64.9351
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内20日涨幅百分位",
+      "value": 88.3117
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内60日涨幅百分位",
+      "value": 93.5065
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内120日涨幅百分位",
+      "value": 94.8052
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内250日涨幅百分位",
+      "value": 64.4737
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.MDEV",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "当日涨跌百分比",
+      "value": 6.7485
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "200日均线的5日变化率",
+      "value": -0.4645
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.6803
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "5日涨跌百分比",
+      "value": 2.9586
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "20日涨跌百分比",
+      "value": -14.7059
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "60日涨跌百分比",
+      "value": -29.9799
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "距250日高点百分比",
+      "value": -47.9821
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "自身250日价格分位",
+      "value": 2.8
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "当日收益率标准差倍数",
+      "value": 1.5271
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.564
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.0241
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "20日涨跌历史强度分位",
+      "value": 23.4072
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.0637
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "200日均线斜率历史分位",
+      "value": 40.9683
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内5日涨幅百分位",
+      "value": 71.4286
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内20日涨幅百分位",
+      "value": 23.3766
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内60日涨幅百分位",
+      "value": 16.8831
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内120日涨幅百分位",
+      "value": 14.2857
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内250日涨幅百分位",
+      "value": 51.3158
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.MSOS",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "当日涨跌百分比",
+      "value": 1.5879
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "200日均线的5日变化率",
+      "value": -1.0831
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "价格相对200日均线的Z分数",
+      "value": -2.0438
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "5日涨跌百分比",
+      "value": 3.9736
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "20日涨跌百分比",
+      "value": -6.7898
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "60日涨跌百分比",
+      "value": -26.9304
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "距250日高点百分比",
+      "value": -51.7849
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "当日收益率标准差倍数",
+      "value": 0.5859
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.8822
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5059
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "20日涨跌历史强度分位",
+      "value": 17.156
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.9979
+    },
+    {
+      "symbol": "US.PLmain",
+      "field": "200日均线斜率历史分位",
+      "value": 1.8785
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "当日涨跌百分比",
+      "value": 3.637
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "200日均线的5日变化率",
+      "value": 0.0284
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.037
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "5日涨跌百分比",
+      "value": 0.4511
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "20日涨跌百分比",
+      "value": -14.8009
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "60日涨跌百分比",
+      "value": -16.6551
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "距250日高点百分比",
+      "value": -28.4098
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "自身250日价格分位",
+      "value": 38.4
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "当日收益率标准差倍数",
+      "value": 0.8713
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.3513
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.6986
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.8006
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.6479
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内5日涨幅百分位",
+      "value": 32.4675
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内20日涨幅百分位",
+      "value": 22.0779
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内60日涨幅百分位",
+      "value": 38.961
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内120日涨幅百分位",
+      "value": 33.7662
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内250日涨幅百分位",
+      "value": 77.6316
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.QTUM",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "当日涨跌百分比",
+      "value": 3.6986
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "200日均线的5日变化率",
+      "value": -1.3495
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9424
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "5日涨跌百分比",
+      "value": 2.4819
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "20日涨跌百分比",
+      "value": -13.7977
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "60日涨跌百分比",
+      "value": -40.464
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "距250日高点百分比",
+      "value": -58.5319
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "当日收益率标准差倍数",
+      "value": 1.0568
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.5564
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.4728
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "20日涨跌历史强度分位",
+      "value": 14.5429
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.8209
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "200日均线斜率历史分位",
+      "value": 0.3724
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内5日涨幅百分位",
+      "value": 62.3377
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内20日涨幅百分位",
+      "value": 27.2727
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内60日涨幅百分位",
+      "value": 2.5974
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内120日涨幅百分位",
+      "value": 3.8961
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内250日涨幅百分位",
+      "value": 6.5789
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.REMX",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "当日涨跌百分比",
+      "value": 1.6826
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "200日均线的5日变化率",
+      "value": -1.3746
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9811
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "5日涨跌百分比",
+      "value": 8.8608
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "20日涨跌百分比",
+      "value": -8.9762
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "60日涨跌百分比",
+      "value": -33.8266
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "距250日高点百分比",
+      "value": -61.6532
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "当日收益率标准差倍数",
+      "value": 0.4842
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.8733
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8036
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "20日涨跌历史强度分位",
+      "value": 12.9358
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.5227
+    },
+    {
+      "symbol": "US.SImain",
+      "field": "200日均线斜率历史分位",
+      "value": 1.547
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "当日涨跌百分比",
+      "value": 9.2696
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "200日均线的5日变化率",
+      "value": -1.2735
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.8042
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "5日涨跌百分比",
+      "value": 9.1536
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "20日涨跌百分比",
+      "value": -11.9623
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "60日涨跌百分比",
+      "value": -34.9565
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "距250日高点百分比",
+      "value": -50.6478
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "当日收益率标准差倍数",
+      "value": 1.8704
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.8155
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5053
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "20日涨跌历史强度分位",
+      "value": 15.7778
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.1175
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "200日均线斜率历史分位",
+      "value": 1.5094
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内5日涨幅百分位",
+      "value": 96.1039
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内20日涨幅百分位",
+      "value": 32.4675
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内60日涨幅百分位",
+      "value": 7.7922
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内120日涨幅百分位",
+      "value": 35.0649
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内250日涨幅百分位",
+      "value": 27.6316
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.SLVR",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "当日涨跌百分比",
+      "value": 4.1661
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "200日均线的5日变化率",
+      "value": 0.1339
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.0737
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "5日涨跌百分比",
+      "value": -1.6582
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "20日涨跌百分比",
+      "value": -21.6515
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "60日涨跌百分比",
+      "value": -20.0589
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "距250日高点百分比",
+      "value": -34.2124
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "自身250日价格分位",
+      "value": 37.2
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7111
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.0521
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.886
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.108
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.0421
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "200日均线斜率历史分位",
+      "value": 11.7318
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内5日涨幅百分位",
+      "value": 16.8831
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内20日涨幅百分位",
+      "value": 10.3896
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内60日涨幅百分位",
+      "value": 31.1688
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内120日涨幅百分位",
+      "value": 29.8701
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内250日涨幅百分位",
+      "value": 89.4737
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.SMH",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "当日涨跌百分比",
+      "value": 4.7586
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "200日均线的5日变化率",
+      "value": 0.2303
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.9237
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "5日涨跌百分比",
+      "value": -2.8126
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "20日涨跌百分比",
+      "value": -21.7292
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "60日涨跌百分比",
+      "value": -19.7378
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "距250日高点百分比",
+      "value": -38.5536
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "自身250日价格分位",
+      "value": 38.8
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7677
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.1973
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.8622
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "20日涨跌历史强度分位",
+      "value": 1.5235
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.6237
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "200日均线斜率历史分位",
+      "value": 32.216
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内5日涨幅百分位",
+      "value": 12.987
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内20日涨幅百分位",
+      "value": 9.0909
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内60日涨幅百分位",
+      "value": 32.4675
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内120日涨幅百分位",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内250日涨幅百分位",
+      "value": 94.7368
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.SOXX",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "当日涨跌百分比",
+      "value": 5.3754
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "200日均线的5日变化率",
+      "value": -1.0636
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9281
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "5日涨跌百分比",
+      "value": 1.1466
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "20日涨跌百分比",
+      "value": -10.0291
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "60日涨跌百分比",
+      "value": -21.6205
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "距250日高点百分比",
+      "value": -49.885
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "自身250日价格分位",
+      "value": 2.0
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "当日收益率标准差倍数",
+      "value": 1.4375
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.3683
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6475
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "20日涨跌历史强度分位",
+      "value": 13.0194
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.5467
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "200日均线斜率历史分位",
+      "value": 1.676
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内5日涨幅百分位",
+      "value": 40.2597
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内20日涨幅百分位",
+      "value": 38.961
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内60日涨幅百分位",
+      "value": 27.2727
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内120日涨幅百分位",
+      "value": 11.6883
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内250日涨幅百分位",
+      "value": 21.0526
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.TAN",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "当日涨跌百分比",
+      "value": 3.6089
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "200日均线的5日变化率",
+      "value": -0.3574
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.3959
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "5日涨跌百分比",
+      "value": 1.3168
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "20日涨跌百分比",
+      "value": -7.79
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "60日涨跌百分比",
+      "value": -10.8252
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "距250日高点百分比",
+      "value": -43.1842
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "自身250日价格分位",
+      "value": 8.0
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "当日收益率标准差倍数",
+      "value": 1.11
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.8452
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.6624
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "20日涨跌历史强度分位",
+      "value": 14.5429
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.5379
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "200日均线斜率历史分位",
+      "value": 0.5587
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内5日涨幅百分位",
+      "value": 46.7532
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内20日涨幅百分位",
+      "value": 49.3506
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内60日涨幅百分位",
+      "value": 55.8442
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内120日涨幅百分位",
+      "value": 23.3766
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内250日涨幅百分位",
+      "value": 81.5789
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.UFO",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "当日涨跌百分比",
+      "value": -4.466
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "200日均线的5日变化率",
+      "value": -0.5726
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.2386
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "5日涨跌百分比",
+      "value": -4.0936
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "20日涨跌百分比",
+      "value": 7.1895
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "60日涨跌百分比",
+      "value": -8.4651
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "距250日高点百分比",
+      "value": -41.7751
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "自身250日价格分位",
+      "value": 7.2
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "当日收益率标准差倍数",
+      "value": -1.2707
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": -1.4386
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.1321
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "20日涨跌历史强度分位",
+      "value": 77.2853
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.2942
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "200日均线斜率历史分位",
+      "value": 39.4786
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内5日涨幅百分位",
+      "value": 6.4935
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内20日涨幅百分位",
+      "value": 94.8052
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内60日涨幅百分位",
+      "value": 62.3377
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内120日涨幅百分位",
+      "value": 45.4545
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内250日涨幅百分位",
+      "value": 11.8421
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.UNG",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "当日涨跌百分比",
+      "value": 5.6406
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "200日均线的5日变化率",
+      "value": -1.5284
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.9101
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "5日涨跌百分比",
+      "value": 3.6429
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "20日涨跌百分比",
+      "value": -16.7709
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "60日涨跌百分比",
+      "value": -32.1747
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "距250日高点百分比",
+      "value": -55.6257
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "自身250日价格分位",
+      "value": 2.4
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "当日收益率标准差倍数",
+      "value": 1.4947
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.0842
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.3944
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "20日涨跌历史强度分位",
+      "value": 4.8476
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "200日均线斜率历史Z分数",
+      "value": -1.9795
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "200日均线斜率历史分位",
+      "value": 1.3035
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内5日涨幅百分位",
+      "value": 81.8182
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内20日涨幅百分位",
+      "value": 19.4805
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内60日涨幅百分位",
+      "value": 11.6883
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内120日涨幅百分位",
+      "value": 18.1818
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内250日涨幅百分位",
+      "value": 14.4737
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.URNM",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "当日涨跌百分比",
+      "value": 4.2625
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "5日涨跌百分比",
+      "value": 2.7333
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "20日涨跌百分比",
+      "value": -17.106
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "60日涨跌百分比",
+      "value": -24.2007
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "距250日高点百分比",
+      "value": -52.2467
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "当日收益率标准差倍数",
+      "value": 1.0809
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内5日涨幅百分位",
+      "value": 66.2338
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内20日涨幅百分位",
+      "value": 18.1818
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内60日涨幅百分位",
+      "value": 23.3766
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内120日涨幅百分位",
+      "value": 6.4935
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.WATS",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "当日涨跌百分比",
+      "value": 2.0558
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "200日均线的5日变化率",
+      "value": 0.9173
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.1362
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "5日涨跌百分比",
+      "value": 4.9321
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "20日涨跌百分比",
+      "value": -7.7638
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "60日涨跌百分比",
+      "value": 1.8315
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "距250日高点百分比",
+      "value": -10.8021
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "自身250日价格分位",
+      "value": 88.0
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "当日收益率标准差倍数",
+      "value": 0.914
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.2105
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.3245
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "20日涨跌历史强度分位",
+      "value": 12.3269
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "200日均线斜率历史Z分数",
+      "value": 2.25
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "200日均线斜率历史分位",
+      "value": 99.8138
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内5日涨幅百分位",
+      "value": 93.5065
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内20日涨幅百分位",
+      "value": 51.9481
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内60日涨幅百分位",
+      "value": 85.7143
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内120日涨幅百分位",
+      "value": 98.7013
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内250日涨幅百分位",
+      "value": 86.8421
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.WCLD",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "当日涨跌百分比",
+      "value": 1.6923
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "200日均线的5日变化率",
+      "value": -0.5585
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.1699
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "5日涨跌百分比",
+      "value": 3.8068
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "20日涨跌百分比",
+      "value": -0.5821
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "60日涨跌百分比",
+      "value": -8.8995
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "距250日高点百分比",
+      "value": -20.5533
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "自身250日价格分位",
+      "value": 4.4
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "当日收益率标准差倍数",
+      "value": 1.2375
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.6505
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.3337
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "20日涨跌历史强度分位",
+      "value": 47.7839
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.6983
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "200日均线斜率历史分位",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内5日涨幅百分位",
+      "value": 85.7143
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内20日涨幅百分位",
+      "value": 81.8182
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内60日涨幅百分位",
+      "value": 61.039
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内120日涨幅百分位",
+      "value": 66.2338
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内250日涨幅百分位",
+      "value": 39.4737
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.WOOD",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "当日涨跌百分比",
+      "value": 2.8562
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "200日均线的5日变化率",
+      "value": -0.5378
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "价格相对200日均线的Z分数",
+      "value": -1.7997
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "5日涨跌百分比",
+      "value": 2.2492
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "20日涨跌百分比",
+      "value": -6.4856
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "60日涨跌百分比",
+      "value": -12.0162
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "距250日高点百分比",
+      "value": -25.8084
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "自身250日价格分位",
+      "value": 3.6
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "当日收益率标准差倍数",
+      "value": 0.9416
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 2.0378
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 2.1643
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "20日涨跌历史强度分位",
+      "value": 10.9418
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "200日均线斜率历史Z分数",
+      "value": -2.896
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "200日均线斜率历史分位",
+      "value": 0.9311
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内5日涨幅百分位",
+      "value": 57.1429
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内20日涨幅百分位",
+      "value": 57.1429
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内60日涨幅百分位",
+      "value": 50.6494
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内120日涨幅百分位",
+      "value": 37.6623
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内250日涨幅百分位",
+      "value": 42.1053
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.XAR",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "当日涨跌百分比",
+      "value": 1.2133
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "200日均线的5日变化率",
+      "value": 0.4799
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.0458
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "5日涨跌百分比",
+      "value": 9.9778
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "20日涨跌百分比",
+      "value": 0.45
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "60日涨跌百分比",
+      "value": -4.1543
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "距250日高点百分比",
+      "value": -6.5173
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "自身250日价格分位",
+      "value": 89.2
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "当日收益率标准差倍数",
+      "value": 0.4048
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.7689
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8994
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "20日涨跌历史强度分位",
+      "value": 41.9668
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.1226
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "200日均线斜率历史分位",
+      "value": 52.1415
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内5日涨幅百分位",
+      "value": 100.0
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内20日涨幅百分位",
+      "value": 85.7143
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内60日涨幅百分位",
+      "value": 74.026
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内120日涨幅百分位",
+      "value": 96.1039
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内250日涨幅百分位",
+      "value": 90.7895
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.XBI",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "当日涨跌百分比",
+      "value": 1.2644
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "200日均线的5日变化率",
+      "value": 0.3459
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.5356
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "5日涨跌百分比",
+      "value": 1.281
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "20日涨跌百分比",
+      "value": -10.246
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "60日涨跌百分比",
+      "value": -4.7126
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "距250日高点百分比",
+      "value": -11.9252
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "自身250日价格分位",
+      "value": 74.4
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "当日收益率标准差倍数",
+      "value": 0.6624
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.0535
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.5905
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "20日涨跌历史强度分位",
+      "value": 4.0166
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.0233
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "200日均线斜率历史分位",
+      "value": 57.3557
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内5日涨幅百分位",
+      "value": 45.4545
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内20日涨幅百分位",
+      "value": 37.6623
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内60日涨幅百分位",
+      "value": 70.1299
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内120日涨幅百分位",
+      "value": 81.8182
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内250日涨幅百分位",
+      "value": 96.0526
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.XLE",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "当日涨跌百分比",
+      "value": 1.1502
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "200日均线的5日变化率",
+      "value": 0.1438
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.1079
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "5日涨跌百分比",
+      "value": 2.8427
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "20日涨跌百分比",
+      "value": 0.3864
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "60日涨跌百分比",
+      "value": -0.5221
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "距250日高点百分比",
+      "value": -3.4459
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "自身250日价格分位",
+      "value": 85.6
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "当日收益率标准差倍数",
+      "value": 0.7515
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.39
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.8498
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "20日涨跌历史强度分位",
+      "value": 40.3047
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "200日均线斜率历史Z分数",
+      "value": -0.67
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "200日均线斜率历史分位",
+      "value": 28.8641
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内5日涨幅百分位",
+      "value": 68.8312
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内20日涨幅百分位",
+      "value": 84.4156
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内60日涨幅百分位",
+      "value": 80.5195
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内120日涨幅百分位",
+      "value": 83.1169
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内250日涨幅百分位",
+      "value": 69.7368
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.XLF",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "当日涨跌百分比",
+      "value": 0.4117
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "200日均线的5日变化率",
+      "value": 0.167
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "价格相对200日均线的Z分数",
+      "value": 2.7391
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "5日涨跌百分比",
+      "value": 3.1382
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "20日涨跌百分比",
+      "value": 5.1032
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "60日涨跌百分比",
+      "value": 9.0738
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "距250日高点百分比",
+      "value": 0.0
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "自身250日价格分位",
+      "value": 99.6
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "当日收益率标准差倍数",
+      "value": 0.3279
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 0.5684
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.7336
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "20日涨跌历史强度分位",
+      "value": 89.8892
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "200日均线斜率历史Z分数",
+      "value": 0.1531
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "200日均线斜率历史分位",
+      "value": 56.0521
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内5日涨幅百分位",
+      "value": 74.026
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内20日涨幅百分位",
+      "value": 92.2078
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内60日涨幅百分位",
+      "value": 96.1039
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内120日涨幅百分位",
+      "value": 85.7143
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内250日涨幅百分位",
+      "value": 84.2105
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "当日涨跌百分比",
+      "value": 2.2777
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "200日均线的5日变化率",
+      "value": 0.6118
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.1759
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "5日涨跌百分比",
+      "value": 4.8012
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "20日涨跌百分比",
+      "value": -3.8677
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "60日涨跌百分比",
+      "value": 1.1686
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "距250日高点百分比",
+      "value": -5.4777
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "自身250日价格分位",
+      "value": 90.4
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "当日收益率标准差倍数",
+      "value": 1.154
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "当日收益率相对历史中位波动率倍数",
+      "value": 1.4527
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "当前20日波动率相对历史中位倍数",
+      "value": 1.2588
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "20日涨跌历史强度分位",
+      "value": 22.0222
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "200日均线斜率历史Z分数",
+      "value": 1.314
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "200日均线斜率历史分位",
+      "value": 90.8752
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内5日涨幅百分位",
+      "value": 92.2078
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内20日涨幅百分位",
+      "value": 67.5325
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内60日涨幅百分位",
+      "value": 83.1169
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内120日涨幅百分位",
+      "value": 93.5065
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内250日涨幅百分位",
+      "value": 71.0526
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内20日下跌标的占比",
+      "value": 82.0513
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内价格在MA200之上标的占比",
+      "value": 24.6753
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内beta中位数",
+      "value": 1.3637
+    },
+    {
+      "symbol": "US.XSW",
+      "field": "池内beta大于1.2标的占比",
+      "value": 55.2632
+    }
+  ]
+}

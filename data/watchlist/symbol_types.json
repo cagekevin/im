@@ -1,6 +1,6 @@
 {
   "source": "futu_opend get_stock_basicinfo",
-  "fetched_at": "2026-11-25",
+  "fetched_at": "2026-12-03",
   "types": {
     "US.AIQ": {
       "name": "人工智能与科技ETF-Global X",
@@ -348,6 +348,10 @@
     },
     "US.XSW": {
       "name": "SPDR标普软件与服务ETF",
+      "stock_type": "ETF"
+    },
+    "US.IYZ": {
+      "name": "美国电信ETF-iShares",
       "stock_type": "ETF"
     }
   }

@@ -1,0 +1,57 @@
+{
+  "fetched_at": "2026-12-03T07:33:10.758Z",
+  "period": "30m",
+  "ktype": 8,
+  "mode": "incr",
+  "window": 1,
+  "latest_trading_day": {
+    "US": "2026-12-03"
+  },
+  "stat": {
+    "new": 3,
+    "updated": 0,
+    "unchanged": 1,
+    "basis-refresh": 0,
+    "full-refresh": 0,
+    "failed": 0,
+    "addedBars": 1110,
+    "revisedBars": 0
+  },
+  "items": [
+    {
+      "code": "US.SPY",
+      "name": "标普500ETF-SPDR",
+      "type": "ETF",
+      "action": "unchanged",
+      "count": 370,
+      "last": 20261202
+    },
+    {
+      "code": "US.QQQ",
+      "name": "纳指100ETF-Invesco QQQ Trust",
+      "type": "ETF",
+      "action": "new",
+      "count": 370,
+      "last": 20261202,
+      "pages": 1
+    },
+    {
+      "code": "US.DIA",
+      "name": "道琼斯工业平均指数ETF-State Street SPDR",
+      "type": "ETF",
+      "action": "new",
+      "count": 370,
+      "last": 20261202,
+      "pages": 1
+    },
+    {
+      "code": "US.IWM",
+      "name": "罗素2000ETF-iShares",
+      "type": "ETF",
+      "action": "new",
+      "count": 370,
+      "last": 20261202,
+      "pages": 1
+    }
+  ]
+}

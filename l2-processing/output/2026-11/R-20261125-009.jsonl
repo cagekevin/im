@@ -1,0 +1,42 @@
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": -0.7695, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "5日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": 0.8399, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "20日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": -5.9771, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "60日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": -0.2761, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "200日均线的5日变化率", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": -1.8068, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "价格相对200日均线的Z分数", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": -12.2269, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "距250日高点百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.XLC", "name": "通讯服务行业精选指数ETF-SPDR", "value": 4.4, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "自身250日价格分位", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": -1.1487, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "5日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": -1.5203, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "20日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": -5.7045, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "60日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": -0.2309, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "200日均线的5日变化率", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": -1.9388, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "价格相对200日均线的Z分数", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": -11.7972, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "距250日高点百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.VOX", "name": "通讯服务ETF-Vanguard", "value": 3.6, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "自身250日价格分位", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": -3.5257, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "5日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": -6.7643, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "20日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": -13.973, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "60日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": 0.0159, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "200日均线的5日变化率", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": -2.1179, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "价格相对200日均线的Z分数", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": -18.9912, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "距250日高点百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.IYZ", "name": "美国电信ETF-iShares", "value": 20.0, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "自身250日价格分位", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": -1.1338, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "5日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": -1.5012, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "20日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": -5.6117, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "60日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": -0.2357, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "200日均线的5日变化率", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": -1.9524, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "价格相对200日均线的Z分数", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": -11.9336, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "距250日高点百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.FCOM", "name": "Fidelity MSCI Telecommunication Services Index ETF", "value": 3.6, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "自身250日价格分位", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": -1.865, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "5日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": -6.6107, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "20日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": -6.0602, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "60日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": 0.1135, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "200日均线的5日变化率", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": -0.3065, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "价格相对200日均线的Z分数", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": -7.7411, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "距250日高点百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.SPY", "name": "标普ETF", "value": 44.0, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "自身250日价格分位", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": -2.8693, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "5日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": -11.5286, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "20日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": -10.8811, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "60日涨跌百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": 0.1241, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "200日均线的5日变化率", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": -0.844, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "价格相对200日均线的Z分数", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": -16.0019, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "距250日高点百分比", "raw": "计算值", "request": "R-20261125-009"}
+{"symbol": "US.QQQ", "name": "纳指ETF", "value": 38.4, "unit": "数值", "ts": "2026-11-24", "source": "l2_processed", "field": "自身250日价格分位", "raw": "计算值", "request": "R-20261125-009"}

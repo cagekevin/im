@@ -239,6 +239,8 @@ def ma200_slope_historical_percentile(closes):
 ITEM_REGISTRY = {
     "200日均线的5日变化率": ("moving_average_200_change_5day", "200日均线的5日变化率", None),
     "价格相对200日均线的Z分数": ("price_zscore_against_200day_average", "价格相对200日均线的Z分数", None),
+    # 单日涨跌：和 N日涨跌 同一个函数（N=1），不另写一份公式（ADR-0004）
+    "当日涨跌": ("return_over_n_days", "当日涨跌百分比", 1),
     "5日涨跌": ("return_over_n_days", "5日涨跌百分比", 5),
     "20日涨跌": ("return_over_n_days", "20日涨跌百分比", 20),
     "60日涨跌": ("return_over_n_days", "60日涨跌百分比", 60),

@@ -17,7 +17,7 @@ import datetime
 
 import paths
 
-L3 = os.path.join(paths.ROOT, "l3-analysis")
+L3 = paths.L3_DOCS
 
 
 def is_date(name):
