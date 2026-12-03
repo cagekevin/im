@@ -33,7 +33,7 @@ agents/        AI 角色定义（各治理/分析场景的行为准则）
 | SEC 一手披露 | `l1-base/sec-edgar/README.md` · 配置 `rules/config/SEC数据源配置.md` |
 | 怎么写代码（宪法） | `rules/编码准则.md` |
 | **东西该放哪** | `rules/目录约定.md` · 唯一代码入口 `l2-processing/paths.py` |
-| **我犯过什么错** | `rules/犯错清单.md`（28 条真实案例，每条有证据和代价） |
+| **我犯过什么错** | `rules/犯错清单.md`（38 条真实案例，每条有证据和代价） |
 | 全部规则索引 | `rules/规则总览.md` |
 | 治理（ADR/债务） | `governance/治理制度.md` |
 | AI 各角色行为准则 | `agents/` |
