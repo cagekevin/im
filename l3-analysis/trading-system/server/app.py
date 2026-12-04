@@ -5,21 +5,22 @@
 - GET 不落盘、不写事件（架构 4.1 总则 2）
 - 不在服务里拼 scan + derive + decide —— 那就是第三条链路
 
-启：
-    python3 l2-processing/server/app.py          # 127.0.0.1:8765
-    PORT=9000 python3 l2-processing/server/app.py
+启（页面是 L3，在 trading-system/server/）：
+    python3 l3-analysis/trading-system/server/app.py          # 127.0.0.1:8765
+    PORT=9000 python3 l3-analysis/trading-system/server/app.py
 
-写事件隔离（P4-d 要等 G-3，但验收必须能写）：
-    TRADING_STATE_DIR=/tmp/trading-test python3 server/app.py
+写事件隔离（验收必须能写）：
+    TRADING_STATE_DIR=/tmp/trading-test python3 l3-analysis/trading-system/server/app.py
     这样 events.jsonl 落在临时目录，真账本保持 0 字节。
 """
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))   # l2-processing
-sys.path.insert(0, HERE)                    # server
-sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "l3-analysis", "trading-system")))  # L3
+# 页面是 L3：它渲染 L3 的判定。L2 在 l2-processing/。
+sys.path.insert(0, HERE)                                                   # server（read_model / store）
+sys.path.insert(0, os.path.dirname(HERE))                                  # trading-system（L3：decide/executor）
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing")))  # L2
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402

@@ -10,8 +10,11 @@ import tempfile
 import unittest
 
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading-system"))
 sys.path.insert(0, L2)
-sys.path.insert(0, os.path.join(L2, "server"))
+sys.path.insert(0, os.path.join(L2, "trading"))          # 交易线 L2：events / writer
+sys.path.insert(0, os.path.join(L3, "server"))
+sys.path.insert(0, L3)
 
 import events      # noqa: E402
 import executor    # noqa: E402

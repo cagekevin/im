@@ -14,9 +14,10 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+# executor 是 L3：它编排判定并写事件，不留在 L2（否则 L2 依赖 L3）。
+# 本目录自带 decide / notify / build_site_data；L2 的 scan/events/writer 在上一层。
 sys.path.insert(0, _HERE)
-# decide 是 L3，住在 l3-analysis/trading-system/（Plan7 P7-d）
-sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "l3-analysis", "trading-system")))
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import concepts
 import constants

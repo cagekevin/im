@@ -18,7 +18,10 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# build_site_data 是 L3：它把 L2 的 Fact 组装成给人看的页面数据。
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import concepts
 import constants

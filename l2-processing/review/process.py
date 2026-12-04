@@ -21,11 +21,14 @@ import os
 import json
 import argparse
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# review/ 是复盘线 L2：只算指标。根目录拿 indicators/paths/scan。
+sys.path.insert(0, os.path.dirname(_HERE))
+
 import indicators
 import paths
 import scan
 
-ROOT = paths.ROOT
 # 标的类型来自 L1 查回的注册表（不硬编码、不靠代码前缀猜）
 SYMBOL_TYPES = paths.symbol_types()
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
@@ -496,7 +499,7 @@ def main():
     if args.symbols:
         syms = [x.strip() for x in args.symbols.split(",") if x.strip()]
     else:
-        wl = os.path.join(ROOT, "data", "watchlist", "symbols.json")
+        wl = paths.watchlist_snapshot()   # 路径 owner 在 paths.py；清单已迁到 L3 config/
         syms = [s["code"] for s in json.load(open(wl, encoding="utf-8"))["symbols"]]
 
     wanted = [x.strip() for x in args.items.split(",") if x.strip()] if args.items else (

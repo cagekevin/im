@@ -10,9 +10,12 @@ import tempfile
 import unittest
 
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading-system"))
 sys.path.insert(0, L2)
-# snapshot_page 属服务层（import read_model），所以从 server/ 取——见 Plan5 §四
-sys.path.insert(0, os.path.join(L2, "server"))
+sys.path.insert(0, os.path.join(L2, "trading"))
+# snapshot_page 是 L3 呈现层（import read_model），两者都在 trading-system/server/
+sys.path.insert(0, os.path.join(L3, "server"))
+sys.path.insert(0, L3)
 
 import paths
 import read_model

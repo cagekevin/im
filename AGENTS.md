@@ -14,7 +14,9 @@
 l1-base/       基础数据层：只搬数据（raw 原样），产出 8 字段统一记录
                  数据源：datasources/(腾讯/Yahoo) · futu-rest(K线) · futu-opend(实时) · sec-edgar(SEC一手披露)
 l2-processing/ 数据加工层：只算数不判断（均线变化率/Z分数/涨跌/回撤/百分位）
-l3-analysis/   大模型分析层：唯一判断权（Big News/剧本第几幕/路况灯）
+                 层内分线：trading/(交易线 events/writer/money/concepts/reset) · review/(复盘线 process)
+l3-analysis/   大模型分析层：唯一判断权 + 触发 + 呈现（Big News/剧本/路况灯/页面/通知）
+                 层内分线：trading-system/(蓝黄梯子) · review-system/(复盘 Shepherd 视角)
 rules/         跨层规则 + config/ 配置
 governance/    治理（ADR 记方向、债务账本、脚本唯一入口）
 agents/        AI 角色定义（各治理/分析场景的行为准则）
@@ -25,10 +27,10 @@ agents/        AI 角色定义（各治理/分析场景的行为准则）
 | 想知道 | 去哪 |
 |---|---|
 | 三层怎么分、判断权在哪 | `rules/三层架构.md` |
-| 核心判断规则（Big News） | `l3-analysis/分析框架.md` |
-| 判断方法论源头（Shepherd skill） | `l3-analysis/skill/shepherd-perspective/SKILL.md`（案例/原话在 `references/`） |
-| 剧本本身（牛市引擎换代） | `l3-analysis/watchlist-美股牛市引擎与AI应用层.md` |
-| 三层怎么沟通（需求单/结果单） | `rules/层间协议.md` · 范本 `l3-analysis/requests/示例-*.md` |
+| 核心判断规则（Big News） | `l3-analysis/review-system/分析框架.md` |
+| 判断方法论源头（Shepherd skill） | `l3-analysis/review-system/skill/shepherd-perspective/SKILL.md`（案例/原话在 `references/`） |
+| 剧本本身（牛市引擎换代） | `l3-analysis/review-system/watchlist-美股牛市引擎与AI应用层.md` |
+| 三层怎么沟通（需求单/结果单） | `rules/层间协议.md` · 范本在 `l3-analysis/review-system/` 各日期目录 |
 | 数据长什么样、怎么统一 | `rules/数据规范.md` · `rules/统一数据格式.md` |
 | SEC 一手披露 | `l1-base/sec-edgar/README.md` · 配置 `rules/config/SEC数据源配置.md` |
 | 怎么写代码（宪法） | `rules/编码准则.md` |

@@ -1,7 +1,7 @@
 """需求单执行器：读需求单 → 调 L1 抓数 → 调 L2 加工 → 出结果单。只调度，不判断。
 
 用法：
-  python run_request.py --file ../l3-analysis/requests/R-20261125-001.md
+  python run_request.py --file 2026-11-25/需求单_R-20261125-001.md
   python run_request.py --file ... --dry    # 只解析不执行
 
 职责边界：
@@ -18,11 +18,19 @@ import json
 import subprocess
 import argparse
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# review-system 是复盘线 L3：需求单执行器（触发 L1/L2）。L2 在 l2-processing/。
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
+
 import constants
 import paths
 
 ROOT = paths.ROOT
-PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+PY = sys.executable   # 用当前解释器，不用写死的 .venv/Scripts/python.exe（Windows 路径，macOS 上不存在）
+# process.py 是复盘线 L2，在 l2-processing/review/；check_group_fairness.py 是本线 L3。
+L2_PROCESS = os.path.join(ROOT, "l2-processing", "review", "process.py")
+L3_FAIRNESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_group_fairness.py")
 WATCHLIST = paths.watchlist_snapshot()
 
 
@@ -131,7 +139,7 @@ def resolve_symbol_set(name):
                   "; ".join("%s %s→%s" % c for c in changed)), file=sys.stderr)
         return syms
     if name == "通信服务":
-        # GICS 通信服务行业标准 ETF（见 l3-analysis/watchlists/通信服务.md）
+        # GICS 通信服务行业标准 ETF（见 l3-analysis/review-system/watchlists/通信服务.md）
         # 只放行业级 ETF，不放个股、不放细分主题
         return ["US.XLC", "US.VOX", "US.IYZ", "US.FCOM"]
     if name == "shepherd:核心":
@@ -270,7 +278,7 @@ def ensure_kline(symbols, days):
 
 def run_process(proc_items, req_id, symbols=None):
     """调 L2 算指标，把需求单的加工项原样传给 L2（表驱动执行）。"""
-    script = os.path.join(os.path.dirname(__file__), "process.py")
+    script = L2_PROCESS
     out_file = paths.l2_data(request_date(req_id), req_id)
     items = ",".join(proc_items)
     # 横截面 250 日指标要 251 个交易日才够算（涨幅需要 N+1 个点）
@@ -303,7 +311,7 @@ def main():
     # 池子歪了，池内百分位就全是假的——所以每次用到分组都核一遍，不靠人记得跑
     group_notes = []
     if req.get("标的集", "").startswith("futu:"):
-        r = subprocess.run([PY, os.path.join(os.path.dirname(__file__), "check_group_fairness.py")],
+        r = subprocess.run([PY, L3_FAIRNESS],
                            capture_output=True, text=True, timeout=120)
         group_notes = [l for l in (r.stdout or "").split("\n") if l.strip()]
         if r.returncode != 0:

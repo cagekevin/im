@@ -21,8 +21,9 @@ import tempfile
 import unittest
 
 _MODULE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _MODULE_DIR)
-sys.path.insert(0, os.path.join(_MODULE_DIR, "..", "l3-analysis", "trading-system"))  # L3 decide
+sys.path.insert(0, _MODULE_DIR)                                   # L2 根：scan / paths / periods
+sys.path.insert(0, os.path.join(_MODULE_DIR, "trading"))          # 交易线 L2：events / writer / money
+sys.path.insert(0, os.path.join(_MODULE_DIR, "..", "l3-analysis", "trading-system"))  # L3 decide/executor
 
 import decide
 import events

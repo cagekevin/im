@@ -97,29 +97,37 @@ data/kline/          ← L1 的元数据
                                     server/snapshot_page.py
 ```
 
+> **2026-12-05 层界修正**：上面这整块（decide / executor / notify / server/*）现在都在
+> `l3-analysis/trading-system/`。页面展示的是 L3 判定，owner 是 L3；留在 L2 就要 `import decide`，
+> 等于 L2 依赖 L3。**L2 生产代码不许 import L3。**
+
 ### 2.4 模块清单（当前真实路径）
 
 | 模块 | 层 | 干什么 | **不干什么** |
 |---|---|---|---|
-| `paths.py` | 叶子 | 所有路径；`l1_levels()` 探测 L1 能力 | 不读配置、不下判断 |
-| `periods.py` | 叶子 | 周期名的语法：几分钟、中文名、谁更长、5 日窗口几根 | 不回答"有没有数据" |
-| `timeutil.py` | 叶子 | 美东时区、`now_iso` / `days_between` / `lag_min` | 不判断"多旧算过期" |
-| `constants.py` | 叶子 | **只剩 `INDICES`**（四指数） | 不再有 `LEVELS` / `LEVEL_CN` |
-| `money.py` | 叶子 | 佣金：买 1 元、卖 1 元 | 不决定"要不要因为费不开" |
+| `paths.py` | 叶子(L2) | 所有路径；`l1_levels()` 探测 L1 能力 | 不读配置、不下判断 |
+| `periods.py` | 叶子(L2) | 周期名的语法：几分钟、中文名、谁更长、5 日窗口几根 | 不回答"有没有数据" |
+| `timeutil.py` | 叶子(L2) | 美东时区、`now_iso` / `days_between` / `lag_min` | 不判断"多旧算过期" |
+| `constants.py` | 叶子(L2) | **只剩 `INDICES`**（四指数） | 不再有 `LEVELS` / `LEVEL_CN` |
+| `money.py` | 叶子(L2) | 佣金：买 1 元、卖 1 元 | 不决定"要不要因为费不开" |
 | `indicators.py` | L2 | 梯子 EMA(24/23)/(89/90)、CD 公式 | 不接收 period 参数、不判断 |
 | `scan.py` | L2 | 读 Bar → Fact/Signal；扫描范围；周线聚合兜底 | 不做判定、不写盘、不读配置 |
-| `store.py` | L2 | Fact 按天落盘与读取 | 不重算 |
 | `concepts.py` | L2 | 概念 → 成员、按子类分组 | 不算命中率 |
-| `events.py` | 执行 | 事件校验 + `derive()` 推导 + 账本行 `_pair`/`_buy_side` | 不写盘、不下判断 |
-| `l3/.../decide.py` | **L3** | 意图配置读取、对账、verdict、五步判定 | **不写盘、不取当前时间** |
-| `executor.py` | 执行 | 编排一轮；`open_event()` 组装事件 | 不自己判断、不直接开文件写 |
-| `writer.py` | 执行 | **唯一写入口**：锁 + 幂等 + 原子追加 | 不推导状态、不下判断 |
-| `notify.py` | 执行 | Decision/Anomaly → Message 入库 | 不推送、不自己 build |
-| `reset.py` | 工具 | 清空判断产物，保留 Fact 与 K 线 | 不碰数据产物 |
-| `server/read_model.py` | 呈现 | 一次 `build()` 产出 `/api/daily` 全部字段 | 不自己拼 scan+decide、不写盘 |
-| `server/app.py` | 呈现 | HTTP 路由；校验请求 → 调 verdict → 写/回 422 | **不含任何业务 if** |
-| `server/snapshot_page.py` | 呈现 | 冻结单文件 HTML | 不重算历史、不覆盖历史日 |
-| `server/web/` | 呈现 | 渲染 DOM / 蜡烛 / 卡片 | 不算 EMA/CD/额度、不判断能不能开 |
+| `events.py` | L2 | 事件校验 + `derive()` 推导 + 账本行 `_pair`/`_buy_side` | 不写盘、不下判断 |
+| `writer.py` | L2 | **唯一写入口**：锁 + 幂等 + 原子追加 | 不推导状态、不下判断 |
+| `reset.py` | L2 工具 | 清空判断产物，保留 Fact 与 K 线 | 不碰数据产物 |
+| `decide.py` | **L3** | 意图配置读取、对账、verdict、五步判定 | **不写盘、不取当前时间** |
+| `executor.py` | **L3** | 编排一轮；`open_event()` 组装事件 | 不自己判断、不直接开文件写 |
+| `notify.py` | **L3** | Decision/Anomaly → Message 入库 | 不推送、不自己 build |
+| `build_site_data.py` | **L3** | 把 L2 Fact 组装成页面数据 | 不算任何数、不判断 |
+| `server/read_model.py` | **L3** | 一次 `build()` 产出 `/api/daily` 全部字段 | 不自己拼 scan+decide、不写盘 |
+| `server/app.py` | **L3** | HTTP 路由；校验请求 → 调 verdict → 写/回 422 | **不含任何业务 if** |
+| `server/store.py` | **L3** | Fact 按天落盘与读取 | 不重算 |
+| `server/snapshot_page.py` | **L3** | 冻结单文件 HTML | 不重算历史、不覆盖历史日 |
+| `server/web/` | **L3** | 渲染 DOM / 蜡烛 / 卡片 | 不算 EMA/CD/额度、不判断、不硬编码展示词 |
+
+> 以上 L3 模块的真实路径前缀都是 `l3-analysis/trading-system/`；L2 模块前缀是 `l2-processing/`。
+> `store.py` 已从 L2 移到 L3 的 `server/` 下（它 `import executor`，是 L3 内部落盘）。
 
 ### 2.5 四条硬规则（怎么验证）
 
@@ -127,8 +135,8 @@ data/kline/          ← L1 的元数据
 |---|---|---|
 | 1 | **能力靠探测，不写在代码或配置里** | `python3 -c "import paths; print(paths.l1_levels())"` —— 加一个 `data/kline/60m/` 目录，不改代码就出现 |
 | 2 | **意图只在 L3 的 config/，只有 `decide.py` 读** | `grep -rn "l3_config_dir\|intent_path\|watchlist_snapshot" l2-processing/` —— 除 `paths.py` 提供函数外无命中 |
-| 3 | **判断只有一个出口** | `test ! -f l2-processing/decide.py` 且 `grep -n "import decide" l2-processing/scan.py l2-processing/indicators.py` 为空；`grep -nE "action ==\|in_pool" l2-processing/server/app.py` 为空 |
-| 4 | **写只有一个入口** | `grep -rn "open(.*[\"']a" l2-processing/server server/web` —— 只允许命中 `writer.py` |
+| 3 | **判断只有一个出口，L2 不依赖 L3** | `grep -rn "import decide\|import executor\|import notify\|import read_model" l2-processing/ --include=*.py \| grep -v /tests/` 为空；`grep -nE "action ==\|in_pool" l3-analysis/trading-system/server/app.py` 为空 |
+| 4 | **写只有一个入口** | `grep -rn "open(.*[\"']a" l3-analysis/trading-system/server server/web` —— 只允许命中 `writer.py`（在 L2） |
 
 **现状：四条都通过。**
 
@@ -148,7 +156,7 @@ data/kline/          ← L1 的元数据
 16:05  POST /api/run/full
 ```
 
-但 `server/app.py` 里**这三个端点一个都没有**，`executor.run()` 只是 CLI。
+但 `l3-analysis/trading-system/server/app.py` 里**这三个端点一个都没有**，`executor.run()` 只是 CLI。
 所谓"机器人"现在要人手敲命令，**没有任何东西会自己醒**。
 这是架构缺口，不是功能细节：没有 tick，`notify.generate(b)` 复用同一份 b 那条铁律也没有触发点。
 
@@ -321,31 +329,22 @@ REST 通道是通的（`l1-base`），**没跑全量**。PRD 要 5 周期看全�
 ## 四、怎么跑
 
 ```bash
+# 服务 / 判定 / 消息 / 快照 都在 L3（页面与编排归 L3）
+python3 l3-analysis/trading-system/server/app.py          # 默认 8765
+PORT=8799 python3 l3-analysis/trading-system/server/app.py
+python3 l3-analysis/trading-system/executor.py --level daily        # dry-run
+python3 l3-analysis/trading-system/executor.py --level daily --write
+python3 l3-analysis/trading-system/notify.py
+python3 l3-analysis/trading-system/server/snapshot_page.py --date 2026-12-04
+
+# L2：扫描 / 重置（只算数、只管真相）
 cd l2-processing
-
-# 服务（默认 8765，PORT 可覆盖）
-python3 server/app.py
-PORT=8799 python3 server/app.py
-
-# 扫描 → Fact/Signal（只算不写）
 python3 scan.py --level daily --json
-
-# 判定（默认 dry-run，加 --write 才落事件）
-python3 executor.py --level daily
-python3 executor.py --level daily --write
-
-# 消息（只入库）
-python3 notify.py
-
-# 快照
-python3 server/snapshot_page.py --date 2026-12-04
-
-# 清空判断产物（保留 Fact 与 K 线）
 python3 reset.py --yes
 ```
 
-**写事件的唯一入口**：`writer.append()`。命令行 `python3 writer.py <type> <symbol> <level> ...`、
-页面 `POST /api/events`、机器人 `executor.py --write`，三者走同一个函数。
+**写事件的唯一入口**：`writer.append()`（L2）。页面 `POST /api/events`、机器人
+`l3-analysis/trading-system/executor.py --write`，二者走同一个函数。
 
 ---
 

@@ -23,7 +23,11 @@ import os
 import sys
 from dataclasses import asdict
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# store 是 L3 的落盘层：写 Fact/消息。L2 在 l2-processing/。
+sys.path.insert(0, _HERE)                                                  # server
+sys.path.insert(0, os.path.dirname(_HERE))                                 # trading-system（L3）
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "..", "l2-processing")))  # L2
 
 import executor
 import paths

@@ -11,7 +11,7 @@
 - 长期文档（规则/框架/watchlist）不进月份目录，它们是活的、会一直改。
 
 三个层的产物归属（容易放错的地方）：
-- 需求单 = L3 的意图 → l3-analysis/requests/
+- 需求单 = L3 的意图 → l3-analysis/review-system/<日期>/
 - 结果单 = L2 的答复 → l2-processing/output/  （不是 requests/，那是 L3 的地盘）
 - 数据   = L2 的产物 → l2-processing/output/
 """
@@ -19,8 +19,11 @@ import os
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-# 长期文档（不随日期增长）
-L3_DOCS = os.path.join(ROOT, "l3-analysis")
+# 长期文档（不随日期增长）。L3 层内分线：复盘 / 交易各一个文件夹。
+L3_ROOT = os.path.join(ROOT, "l3-analysis")
+L3_DOCS = os.path.join(L3_ROOT, "review-system")   # 复盘线的 L3（兼容旧名）
+L3_REVIEW = L3_DOCS                                 # 复盘线
+L3_TRADING = os.path.join(L3_ROOT, "trading-system")  # 交易线
 
 
 def month_of(date):
@@ -68,8 +71,8 @@ def l2_signals(date):
 # 一天一个文件夹，这一天 L3 产生的所有东西都在里面，看"上周"就是看几个文件夹。
 
 def l3_day_dir(date):
-    """L3 某一天的全部东西：l3-analysis/2026-11-25/"""
-    d = os.path.join(ROOT, "l3-analysis", date)
+    """复盘线 L3 某一天的全部东西：l3-analysis/review-system/2026-11-25/"""
+    d = os.path.join(L3_REVIEW, date)
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -80,8 +83,13 @@ def l3_request(date, request_id):
 
 
 def l3_watchlists_readme():
-    """观察清单注册表（L3 的观察意图，长期文档）。"""
-    return os.path.join(ROOT, "l3-analysis", "watchlists", "README.md")
+    """观察清单注册表（复盘线 L3 的观察意图，长期文档）。"""
+    return os.path.join(L3_REVIEW, "watchlists", "README.md")
+
+
+def l3_concepts():
+    """概念注册表（复盘线 L3 的长期文档）。"""
+    return os.path.join(L3_REVIEW, "concepts", "concepts.json")
 
 
 def l3_snapshot(date):
@@ -103,8 +111,8 @@ def l3_ai_report(date, name):
 
 def all_l3_snapshots():
     """所有快照的完整路径，按日期排序。
-    快照散在各天的文件夹里，所以要遍历 l3-analysis 下所有日期目录。"""
-    base = os.path.join(ROOT, "l3-analysis")
+    快照散在复盘线各天的文件夹里，遍历 review-system 下所有日期目录。"""
+    base = L3_REVIEW
     out = []
     if not os.path.isdir(base):
         return out
@@ -172,7 +180,7 @@ def l1_levels():
 
 def trading_dir():
     """交易系统根目录。页面、状态、快照都在它下面。"""
-    return os.path.join(ROOT, "l3-analysis", "trading-system")
+    return L3_TRADING
 
 
 def trading_mockup_data():

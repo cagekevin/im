@@ -22,7 +22,9 @@ import shutil
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = L2  # 测试从 l2-processing/ 跑
+L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading-system"))
 
 # (说明, 文件, 原文, 改成, 应该变红的测试)
 CASES = [
@@ -51,15 +53,15 @@ CASES = [
      "tests.test_events_api.TestLagIsExplained.test_signal_and_lag_use_the_same_value"),
 
     ("移出不在池的票不再拒绝（静默写成功）",
-     "server/app.py",
-     "    if not in_pool:\n        # 不在池，但历史上移出过",
-     "    if False and not in_pool:\n        # 不在池，但历史上移出过",
+     "decide.py",
+     '    return {"ok": False, "code": "not_in_pool",\n            "message": "该标的不在观察池，没有可移出的对象"}',
+     '    return {"ok": True}',
      "tests.test_events_api.TestWatchRemove.test_not_in_pool_is_rejected_not_silently_written"),
 
     ("所有 already_open 都当 deduped（分不清同 Bar 与推进 Bar）",
-     "server/app.py",
-     "                dup = _open_by_signal(symbol, level, d.signalAt or d.date)\n                if dup:",
-     "                dup = _open_by_signal(symbol, level, d.signalAt or d.date)\n                if True:",
+     "decide.py",
+     '        dup = _open_by_signal(symbol, level, d.signalAt or d.date)\n        if dup:',
+     '        dup = _open_by_signal(symbol, level, d.signalAt or d.date)\n        if True:',
      "tests.test_events_api.TestDuplicateSubmit.test_new_bar_after_advance_is_already_open"),
 
     ("移出不检查原因（空原因也写）",
@@ -97,7 +99,15 @@ def run_test(name):
 def main():
     ok = True
     for desc, rel, old, new, test in CASES:
-        path = os.path.join(ROOT, rel)
+        # 2026-12-05 两层迁移：server/* + executor.py → L3 trading-system/；
+        # events.py/writer.py → L2 trading/；其余仍在 L2 根。
+        if rel.startswith("server/") or rel in ("executor.py", "decide.py", "notify.py"):
+            base = L3
+        elif rel in ("events.py", "writer.py", "money.py", "concepts.py", "reset.py"):
+            base = os.path.join(L2, "trading")
+        else:
+            base = L2
+        path = os.path.join(base, rel)
         bak = path + ".bak_mut"
         shutil.copy2(path, bak)
         try:

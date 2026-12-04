@@ -183,7 +183,8 @@
     var opens = d.watchlist.filter(function (w) { return w.action === "open"; }).length;
     var closes = d.positions.length;
     var cards = h("div", "grid cards");
-    cards.appendChild(card(UI.decisionAction.open || "可开仓", opens,
+    // 展示词只从后端下发的 UI 取。缺配置就不写死一份——那是第二份真相。
+    cards.appendChild(card(UI.decisionAction.open, opens,
       opens ? "按额度与概念排序后" : "没有满足五步条件的标的"));
     cards.appendChild(card("持仓", closes, closes ? "逐笔盯下沿" : "无持仓"));
     cards.appendChild(card("异常", d.anomalies.length, d.anomalies.length ? "只显示，不处理" : "无"));

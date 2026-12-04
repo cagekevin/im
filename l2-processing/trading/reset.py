@@ -20,7 +20,9 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.dirname(_HERE))
 
 import paths
 
@@ -69,7 +71,7 @@ def main():
     # events.jsonl 必须是空文件而不是不存在
     open(paths.events_path(), "w").close()
     print("\n已重置：events.jsonl 清空（0 字节），messages / snapshots 已删")
-    print("下一步：python3 executor.py        # 先 dry-run 看一轮")
+    print("下一步：python3 l3-analysis/trading-system/executor.py        # 先 dry-run 看一轮")
     return 0
 
 

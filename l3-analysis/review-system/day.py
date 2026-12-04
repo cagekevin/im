@@ -15,6 +15,10 @@ import json
 import argparse
 import datetime
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# review-system 是复盘线 L3：按日期查看 L3 产出。L2 在 l2-processing/。
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
+
 import paths
 
 L3 = paths.L3_DOCS
@@ -115,7 +119,7 @@ def main():
 
     dirs = date_dirs()
     if not dirs:
-        print("l3-analysis 下还没有任何日期目录。")
+        print("l3-analysis/review-system 下还没有任何日期目录。")
         return
 
     if args.recent:

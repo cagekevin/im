@@ -18,7 +18,7 @@ import os
 
 import paths
 
-DEFAULT_PATH = os.path.join(paths.ROOT, "l3-analysis", "concepts", "concepts.json")
+DEFAULT_PATH = paths.l3_concepts()
 
 
 def load_raw(path=None):

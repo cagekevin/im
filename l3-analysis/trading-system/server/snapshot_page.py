@@ -10,21 +10,22 @@
    这里不出现任何指标公式。
 
 为什么单独一个文件、不叫 snapshot.py：
-`l2-processing/snapshot.py` 已被 L3 六区快照占用（`快照_YYYY-MM-DD.json`，给分析用）。
+`l3-analysis/review-system/snapshot.py` 是 L3 六区快照（`快照_YYYY-MM-DD.json`，给分析用）。
 两个都叫"快照"，`import snapshot` 取谁取决于 sys.path 顺序——那就是同名两份。
 
-**为什么在 server/ 而不是 l2-processing/ 根目录（2026-12-05 移层）：**
-它 `import read_model`，而 read_model 在 server/。留在根目录就是"叶子反过来依赖上层"，
-`import` 能不能成取决于 sys.path 的插入顺序——那是靠运气跑，不是靠结构跑。
-L3 的消费者只需要产物（HTML），不需要 import 这个模块。
+**为什么在 L3 的 server/（2026-12-05 两层修正）：**
+它渲染的是 L3 的判定 + 依据，owner 是 L3，页面就该归 L3。
+它 `import read_model`，两者都在 server/，放一起依赖方向干净。
+L2 不该 import 它——消费者只需要产物（HTML）。
 """
 import html
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))   # l2-processing：constants / paths / timeutil
-sys.path.insert(0, HERE)                    # server：read_model
+sys.path.insert(0, HERE)                                                   # server：read_model
+sys.path.insert(0, os.path.dirname(HERE))                                  # trading-system：decide
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing")))  # L2：constants / paths / timeutil
 
 import constants  # noqa: E402
 import decide     # noqa: E402

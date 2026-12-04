@@ -22,6 +22,11 @@ import os
 import json
 import collections
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# review-system 是复盘线 L3：核查分组公平性（只报告偏差，不改）。
+# L2 在 l2-processing/；OpenD 适配器的路径在下面 ROOT 定义后补。
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
+
 import constants
 import paths
 import scan

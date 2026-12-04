@@ -14,7 +14,10 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _L2)
+sys.path.insert(0, os.path.join(_L2, "trading"))
+sys.path.insert(0, os.path.abspath(os.path.join(_L2, "..", "l3-analysis", "trading-system")))
 
 import events
 import notify

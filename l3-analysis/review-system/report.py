@@ -17,13 +17,14 @@ import sys
 import os
 import json
 import argparse
-import subprocess
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# review-system 是复盘线 L3：原始报告只排版，不判断。L2 在 l2-processing/。
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import constants
 import paths
-
-ROOT = paths.ROOT
-PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 
 MARKET = list(constants.INDICES)
 ASSETS = ["US.GLD", "US.TLT", "US.HYG", "US.VXX", "US.SLV", "US.USO"]

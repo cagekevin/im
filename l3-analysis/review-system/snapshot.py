@@ -13,9 +13,11 @@ import json
 import argparse
 import datetime
 
-import paths
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# review-system 是复盘线 L3：六区快照（判断留痕）。L2 在 l2-processing/。
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
-ROOT = paths.ROOT
+import paths
 
 
 def all_snapshot_paths():

@@ -35,7 +35,7 @@ node lib/futu-client.mjs selftest
 4. 之后按需跑 `kline.mjs` / `fundamentals.mjs` / `watchlist.mjs`
 
 ## 角色（遵守编码准则）
-这些脚本**只负责抓数据**，不做任何"是不是信号"的判断。判断由大模型按 `l3-analysis/分析框架.md` 执行。抓回来的数据按 `rules/数据规范.md` 校验 5 字段契约。
+这些脚本**只负责抓数据**，不做任何"是不是信号"的判断。判断由大模型按 `l3-analysis/review-system/分析框架.md` 执行。抓回来的数据按 `rules/数据规范.md` 校验 5 字段契约。
 
 ## 已知硬规则（来自富途文档）
 - `-12006` = 鉴权失败 → 停，去核对 AppKey/公钥，重试无用
