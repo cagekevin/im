@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processin
 
 import paths
 
-L3 = paths.L3_DOCS
+L3 = paths.L3_REVIEW_OUTPUT
 
 
 def is_date(name):

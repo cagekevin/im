@@ -21,9 +21,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 # 长期文档（不随日期增长）。L3 层内分线：复盘 / 交易各一个文件夹。
 L3_ROOT = os.path.join(ROOT, "l3-analysis")
-L3_DOCS = os.path.join(L3_ROOT, "review-system")   # 复盘线的 L3（兼容旧名）
-L3_REVIEW = L3_DOCS                                 # 复盘线
-L3_TRADING = os.path.join(L3_ROOT, "trading-system")  # 交易线
+L3_REVIEW = os.path.join(L3_ROOT, "review-system")   # 复盘线
+L3_REVIEW_OUTPUT = os.path.join(L3_REVIEW, "output") # 复盘线按天产物
+L3_REVIEW_CONFIG = os.path.join(L3_REVIEW, "config") # 复盘线意图/注册表
+L3_TRADING = os.path.join(L3_ROOT, "trading-system") # 交易线
 
 
 def month_of(date):
@@ -81,8 +82,8 @@ def l2_signals(date):
 # 一天一个文件夹，这一天 L3 产生的所有东西都在里面，看"上周"就是看几个文件夹。
 
 def l3_day_dir(date):
-    """复盘线 L3 某一天的全部东西：l3-analysis/review-system/2026-11-25/"""
-    d = os.path.join(L3_REVIEW, date)
+    """复盘线 L3 某一天的全部东西：l3-analysis/review-system/output/2026-11-25/"""
+    d = os.path.join(L3_REVIEW_OUTPUT, date)
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -93,13 +94,13 @@ def l3_request(date, request_id):
 
 
 def l3_watchlists_readme():
-    """观察清单注册表（复盘线 L3 的观察意图，长期文档）。"""
-    return os.path.join(L3_REVIEW, "watchlists", "README.md")
+    """观察清单注册表（复盘线 L3 的观察意图，配置）。"""
+    return os.path.join(L3_REVIEW_CONFIG, "watchlists", "README.md")
 
 
 def l3_concepts():
-    """概念注册表（复盘线 L3 的长期文档）。"""
-    return os.path.join(L3_REVIEW, "concepts", "concepts.json")
+    """概念注册表（复盘线 L3 的意图，配置）。"""
+    return os.path.join(L3_REVIEW_CONFIG, "concepts", "concepts.json")
 
 
 def l3_snapshot(date):
@@ -121,8 +122,8 @@ def l3_ai_report(date, name):
 
 def all_l3_snapshots():
     """所有快照的完整路径，按日期排序。
-    快照散在复盘线各天的文件夹里，遍历 review-system 下所有日期目录。"""
-    base = L3_REVIEW
+    快照散在复盘线各天的文件夹里，遍历 review-system/output 下所有日期目录。"""
+    base = L3_REVIEW_OUTPUT
     out = []
     if not os.path.isdir(base):
         return out

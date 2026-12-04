@@ -139,7 +139,7 @@ def resolve_symbol_set(name):
                   "; ".join("%s %s→%s" % c for c in changed)), file=sys.stderr)
         return syms
     if name == "通信服务":
-        # GICS 通信服务行业标准 ETF（见 l3-analysis/review-system/watchlists/通信服务.md）
+        # GICS 通信服务行业标准 ETF（见 l3-analysis/review-system/config/watchlists/通信服务.md）
         # 只放行业级 ETF，不放个股、不放细分主题
         return ["US.XLC", "US.VOX", "US.IYZ", "US.FCOM"]
     if name == "shepherd:核心":
