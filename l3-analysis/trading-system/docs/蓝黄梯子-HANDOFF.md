@@ -26,111 +26,121 @@
 
 ---
 
-## 二、架构：这条线的模块和依赖
+## 二、现在的架构（2026-12-05，唯一版本）
+
+**这一节只描述现在的样子。** 历史错误、修过什么、曾经放在哪，一律不写在这里——
+看 Plan7。这里写的东西必须能拿 grep 或命令验证。
 
 只讲交易系统这条线。`process.py` / `build_site_data.py` / `report.py` / `run_request.py` /
-`snapshot.py` / `day.py` / `check_group_fairness.py` 都不在这条线上，不用管。
+`snapshot.py` / `day.py` / `check_group_fairness.py` 都不在这条线上。
 
-### 2.1 数据流（一条链，不允许分叉）
+### 2.1 三层各回答一个问题
 
-```
-data/kline/{level}/US.XXX.json          L1 原始 K 线，只读
-            │
-            ▼
-        scan.py ──────── Bar → Fact / Signal（丢最后一根未完成 Bar）
-            │              Fact：梯子值、位置、涨跌、回撤、百分位
-            │              Signal：cd_buy / cd_sell / cross_up / break_down
-            ▼
-        store.py ─────── Fact 按天落盘 output/YYYY-MM/facts-YYYY-MM-DD.jsonl
-            │
-            ▼
-      events.derive() ── 读 state/events.jsonl → 观察池 / 持仓 / 账本 / 异常
-            │
-            ▼
-       decide.py ─────── Fact + Signal + 状态 → Decision（open/close/skip）
-            │
-            ▼
-      executor.py ────── 编排：scan → derive → decide；把 Decision 组装成事件
-            │
-            ▼
-       writer.py ─────── 唯一写入口：锁 + 幂等 + fsync → state/events.jsonl
-            │
-            ├──▶ notify.py ──── Decision/Anomaly → state/messages.jsonl（不推送）
-            │
-            └──▶ read_model.py ─ 再 build 一次 → 页面要的 JSON
-                        │
-                        ├──▶ server/app.py ── HTTP 五个 GET + 一个 POST
-                        │            │
-                        │            ▼
-                        │      server/web/ ── 前端三视图
-                        │
-                        └──▶ server/snapshot_page.py ── snapshots/YYYY-MM-DD.html
-```
-
-### 2.2 模块清单
-
-| 模块 | 干什么 | **不干什么** | 被谁调用 |
+| 层 | 它只回答 | 它凭什么回答 | 它**不能**做什么 |
 |---|---|---|---|
-| `constants.py` | 级别 `LEVELS`、中文名 `LEVEL_CN`、四指数 `INDICES` | 不含任何逻辑 | 几乎所有人 |
-| `timeutil.py` | 美东时区、`now_iso`、`days_between`、`lag_min`、`age_days` | 不判断"多旧算过期" | scan / events / executor |
-| `money.py` | 佣金：买 1 元、卖 1 元 | 不决定"要不要因为费而不开" | executor / read_model |
-| `paths.py` | 所有路径（K 线、Fact、事件、消息、快照） | 不建目录业务，不读文件 | 所有人 |
-| `concepts.py` | 概念 → 成员、按子类分组 | 不算命中率 | decide / read_model |
-| `indicators.py` | 梯子 EMA(24/23)、EMA(89/90)、CD 公式 | 不判断信号、不比上下沿 | scan |
-| `scan.py` | 读 Bar → Fact / Signal；扫描范围 | 不做判定、不写盘 | executor / read_model |
-| `store.py` | Fact 按天落盘与读取，按 `(symbol,level,asOf,calcRev)` 取最新 | 不重算 | executor / read_model |
-| `events.py` | 事件流校验 + `derive()` 推导状态 + `_pair`/`_buy_side` 账本行 | 不写盘、不判定 | executor / read_model |
-| `decide.py` | 五步判定，输出 `Decision`（唯一判断权） | 不写盘、不读文件、不取当前时间 | executor / app |
-| `executor.py` | 编排一轮：scan→derive→decide；`open_event()` 组装 open 事件 | 不自己判断、不自己开文件写 | CLI / app |
-| `writer.py` | **唯一写入口**：锁 + 幂等键 + 原子追加 | 不推导状态、不下判断 | executor / app / CLI |
-| `notify.py` | Decision/Anomaly → Message 入库 | **不推送**、不自己 build（tick 传同一个 b） | executor（应）/ CLI |
-| `reset.py` | 清空判断产物（事件/消息/快照），保留 Fact 与 K 线 | 不碰数据产物 | 人 |
-| `server/read_model.py` | **页面唯一组装点**：一次 `build()` 产出 `/api/daily` 的全部字段 | 不再 scan/decide 一遍；不写盘 | app / snapshot_page |
-| `server/app.py` | HTTP 路由：5 个 GET + `POST /api/events` | 不含判断、不拼数据、不自算 | 浏览器 |
-| `server/snapshot_page.py` | 读模型冻结成单文件 HTML | 不重算历史、不覆盖历史日 | 人 / cron |
-| `server/web/` | 渲染：`app.js` 拼 DOM、`chart.js` 画蜡烛、`style.css` 卡片化 | **不算 EMA/CD/额度、不判断能不能开** | 浏览器 |
+| **L1** | **我有什么？** | 外部数据源 + `data/kline/{level}/*.json` 目录事实 | 不知道"你要什么"，不加工 |
+| **L2** | **按公式算出来是多少？** | L1 的元数据 + 调用方传进来的参数 | **不读配置、不下判断、不决定要哪些周期** |
+| **L3** | **我要什么？该不该？** | L2 的 Fact/Signal + L1 的能力事实 + 自己的配置 | 不猜"有没有"——那是 L1 回答的 |
 
-### 2.3 依赖方向（三条硬规则）
+**配置 = 意图 = 只能在 L3。** 因为"我要看哪些票、哪些周期、本金多少、同概念最多几笔"
+每一条都是"我要"，不是"是什么"。L2 一旦自己去读配置，判断权就偷偷下沉了一层。
 
-1. **叶子不能反向依赖**：`timeutil` / `constants` / `money` / `paths` 不 import 项目内其他模块。
-   `snapshot_page.py` 之所以放在 `server/` 而不是 `l2-processing/` 根目录，就是因为它 import `read_model`。
-2. **判断只有一个出口**：只有 `decide.py` 能产出"开/平/跳过"。`scan` 只算数、`read_model` 只搬、前端只渲染。
-3. **写只有一个入口**：只有 `writer.append()` 能落 `events.jsonl`。CLI、页面、机器人三条路都走它。
+### 2.2 目录就是分层（整理后）
 
-**现状：这三条都没被破坏。** 没有循环依赖，没有第二个写入口，前端没有自己算。
+```
+l3-analysis/trading-system/
+├── decide.py        ← L3 唯一的代码：意图 / 对账 / verdict / 五步判定
+├── config/          ← L3 的意图：intent / symbols / symbol_types / discipline / ui
+├── docs/            ← 全部文档（本文件也在里面）
+├── mockup/          ← 参照实现，不是契约
+├── state/           ← events.jsonl（唯一真相）+ messages.jsonl
+└── snapshots/       ← 每日静态快照
 
-### 2.4 现在架构哪里不对
+l2-processing/       ← L2 + 执行层 + 呈现层
+l1-base/             ← L1：只拉数据
+data/kline/          ← L1 的元数据
+```
 
-| # | 问题 | 说明 |
+**L3 的代码就一个文件 `decide.py`，26 KB。** 它不在 `l2-processing/` 里了（Plan7 P7-d 搬的）。
+用 `sys.path.insert` 指过去再 `import decide`，**没有 `__init__.py`**——不需要把它做成包。
+
+### 2.3 数据流（一条链）
+
+```
+外部源 → l1-base/ → data/kline/{level}/US.XXX.json     【L1：原样元数据】
+                            │
+                            ▼
+                  scan.py + indicators.py               【L2：只算数】
+                  Bar → Fact / Signal（丢未收盘根）
+                  weekly 缺失时从日线聚合（_aggregate_weekly）
+                            │
+                            ▼
+        l3-analysis/trading-system/decide.py             【L3：唯一判断出口】
+        · intent()        读"我要什么"
+        · check_coverage() 对账：我要的 ∩ L1 有的
+        · open_verdict / remove_verdict
+        · decide()        五步判定 → Decision
+                            │
+                            ▼
+        executor.py 编排 → writer.append()              【执行：只写不判】
+                            │                            锁 + 幂等 + fsync
+                            ▼
+                  state/events.jsonl  ← 唯一真相（只追加）
+                            │
+              ┌─────────────┴──────────────┐
+              ▼                            ▼
+       notify.py（只入库）          read_model.py（页面唯一组装点）
+       state/messages.jsonl                │
+                                    server/app.py（5 GET + 1 POST）
+                                           │
+                                    server/web/（只渲染）
+                                    server/snapshot_page.py
+```
+
+### 2.4 模块清单（当前真实路径）
+
+| 模块 | 层 | 干什么 | **不干什么** |
+|---|---|---|---|
+| `paths.py` | 叶子 | 所有路径；`l1_levels()` 探测 L1 能力 | 不读配置、不下判断 |
+| `periods.py` | 叶子 | 周期名的语法：几分钟、中文名、谁更长、5 日窗口几根 | 不回答"有没有数据" |
+| `timeutil.py` | 叶子 | 美东时区、`now_iso` / `days_between` / `lag_min` | 不判断"多旧算过期" |
+| `constants.py` | 叶子 | **只剩 `INDICES`**（四指数） | 不再有 `LEVELS` / `LEVEL_CN` |
+| `money.py` | 叶子 | 佣金：买 1 元、卖 1 元 | 不决定"要不要因为费不开" |
+| `indicators.py` | L2 | 梯子 EMA(24/23)/(89/90)、CD 公式 | 不接收 period 参数、不判断 |
+| `scan.py` | L2 | 读 Bar → Fact/Signal；扫描范围；周线聚合兜底 | 不做判定、不写盘、不读配置 |
+| `store.py` | L2 | Fact 按天落盘与读取 | 不重算 |
+| `concepts.py` | L2 | 概念 → 成员、按子类分组 | 不算命中率 |
+| `events.py` | 执行 | 事件校验 + `derive()` 推导 + 账本行 `_pair`/`_buy_side` | 不写盘、不下判断 |
+| `l3/.../decide.py` | **L3** | 意图配置读取、对账、verdict、五步判定 | **不写盘、不取当前时间** |
+| `executor.py` | 执行 | 编排一轮；`open_event()` 组装事件 | 不自己判断、不直接开文件写 |
+| `writer.py` | 执行 | **唯一写入口**：锁 + 幂等 + 原子追加 | 不推导状态、不下判断 |
+| `notify.py` | 执行 | Decision/Anomaly → Message 入库 | 不推送、不自己 build |
+| `reset.py` | 工具 | 清空判断产物，保留 Fact 与 K 线 | 不碰数据产物 |
+| `server/read_model.py` | 呈现 | 一次 `build()` 产出 `/api/daily` 全部字段 | 不自己拼 scan+decide、不写盘 |
+| `server/app.py` | 呈现 | HTTP 路由；校验请求 → 调 verdict → 写/回 422 | **不含任何业务 if** |
+| `server/snapshot_page.py` | 呈现 | 冻结单文件 HTML | 不重算历史、不覆盖历史日 |
+| `server/web/` | 呈现 | 渲染 DOM / 蜡烛 / 卡片 | 不算 EMA/CD/额度、不判断能不能开 |
+
+### 2.5 四条硬规则（怎么验证）
+
+| # | 规则 | 验证命令 |
 |---|---|---|
-| 1 | **`decide.py` 做判断，却住在 `l2-processing/`** | `rules/三层架构.md` 说「L1/L2 碰判断就是 bug」，而 `decide.py` 文件头自称「L3 规则判定」。**目录名和层名打架**。代码本身没问题，是命名和分层文档需要对齐：要么把判定单独放进 `l3-analysis/`，要么承认"交易系统的 L3 就是 `l2-processing/decide.py`"并改文档 |
-| 2 | **没有 tick 入口，"机器人自动跑"不存在** | 架构 7.5 写了 `09:25 prepare / 每根K线 tick / 16:05 full`，但 `server/app.py` 里**没有 `/api/run/tick`、`/api/run/full`、`/api/jobs`**。`executor.run()` 只是 CLI。所谓"机器人"现在要人手敲命令，**没有任何东西会自己醒** |
-| 3 | **`executor.build()` 一次算全部，每次请求都重跑** | `read_model.daily()` 每次调用都跑一遍全量扫描（123 只）。页面点一次按钮、刷新一次，就是一轮全扫。当前 P95 还能接受，但接上 tick 后会和定时任务抢 |
-| 4 | **`open_event()` 住在 `executor.py`** | 它是"事件形状"的 owner，理论上更该在 `events.py`。现在放在 executor 是因为它需要 `build()` 的上下文（params / fact_index / watchlist）。这是有意的取舍，但要知道：**改事件字段必须改 executor** |
-| 5 | **配置写在 L2 的地盘、能力写在代码里**（2026-12-05 修） | `constants.LEVELS` 曾替 L1 声明"我有五个周期"，而磁盘上 weekly 是空目录；`symbols.json` 曾放在 `data/`（L1 地盘）。已改为：**能力靠 `paths.l1_levels()` 探测；意图（要哪些周期/标的/本金/纪律）只在 `l3-analysis/trading-system/config/`；L2 只接收参数，不读配置** |
-| 6 | **`decide.py` 曾住在 `l2-processing/`** | L3 发意图，但代码住在"加工层"目录。已搬到 `l3-analysis/trading-system/decide.py`（Plan7 P7-d），5 处 import 加了 L3 路径。**没有 `__init__.py`——用 sys.path 直接 import，不需要把它做成包** |
+| 1 | **能力靠探测，不写在代码或配置里** | `python3 -c "import paths; print(paths.l1_levels())"` —— 加一个 `data/kline/60m/` 目录，不改代码就出现 |
+| 2 | **意图只在 L3 的 config/，只有 `decide.py` 读** | `grep -rn "l3_config_dir\|intent_path\|watchlist_snapshot" l2-processing/` —— 除 `paths.py` 提供函数外无命中 |
+| 3 | **判断只有一个出口** | `test ! -f l2-processing/decide.py` 且 `grep -n "import decide" l2-processing/scan.py l2-processing/indicators.py` 为空；`grep -nE "action ==\|in_pool" l2-processing/server/app.py` 为空 |
+| 4 | **写只有一个入口** | `grep -rn "open(.*[\"']a" l2-processing/server server/web` —— 只允许命中 `writer.py` |
 
-**2.5 已修：周期表 / 纪律文案 / 状态词不再写死在代码里（2026-12-05）**
+**现状：四条都通过。**
 
-原来是三处硬编码：`constants.py` 的 `LEVELS`/`LEVEL_CN`、`app.js` 再抄一份周期表、`app.js` 的 `RULES` 六条纪律。
-现在全部落到 `rules/config/`，**后端读、API 下发、前端只渲染**：
+### 2.6 还没做的（不混进本节）
 
-| 配置 | owner | 谁读 | 下发 |
-|---|---|---|---|
-| `levels.json` | 周期枚举 + 收盘规整 + 默认周期 | `constants.py` | `/api/health` 的 `levels` / `defaultLevel` |
-| `discipline.json` | 六条纪律的**文案** | `constants.py` | `/api/health` 的 `discipline` |
-| `ui.json` | action / position 的中文名 | `constants.py` | `/api/health` 的 `ui` |
+本节只讲"已经对的部分"。下面的缺口全部在第三章，不要在这里找：
 
-验证方式（真做过）：临时往 `levels.json` 插一个 `60m`，
-`constants.LEVELS` / `scan.LEVELS` / `events.VALID_LEVELS` / CLI 的 `choices` / 前端按钮**全部跟着变，零改代码**。
-
-`scan.py` 原来的 `if level == "daily": ... elif level == "weekly":` 也删了，
-改成读配置的 `snapCloseToEt`。
-
-**注意：** `read_model.py` 里还有 8 处 `"daily"`，那些**不是漏配**，是 PRD 5.1 的规则
-（破位数、概念、简表都只看日线）。改它们要动规则，不是动配置。
-
----
+- tick 入口不存在，机器人不会自己醒
+- L3 说要 3 个周期，执行仍只扫 `daily`
+- 共振级算法没写（现在显示"算不出"）
+- 纪律 6 条判定没写（页面是静态文案）
+- 消息只有入库，没有 `/api/messages`，也没有推送
 
 ## 三、没写的代码（这就是全部欠账）
 
@@ -237,15 +247,15 @@ data/kline/{level}/US.XXX.json          L1 原始 K 线，只读
 
 ### D. 数据链路：代码没写，不是没数据
 
-#### D-1 周线聚合 —— `scan.py:179` 是个空壳
+#### D-1 周线聚合 —— 已修（Plan7 P7-g）
 
-```python
-if level == "weekly" and not os.path.exists(path):
-    return [], "weekly_not_aggregated"
-```
+`data/kline/weekly/` 仍是空目录，但**这不再是"没有"**：
+`scan._aggregate_weekly()` 会从日线按自然周聚合出 OHLC（156 根），
+`/api/stock/{sym}?levels=weekly` 能出图，`source` 标 `derived:weekly<-daily`。
 
-`data/kline/weekly/` 是空目录。**日线 123 只齐全，聚合代码一行没有**，于是周线永远拿不到。
-A-1 的共振级第一层就是周线，所以共振级从根上算不出来。
+L1 侧 `l1-base/futu-rest/lib/periods.mjs` 其实支持 `weekly: {ktype: 3}`，只是没拉。
+L1 拉不到 → L2 算，这是兜底链，不是缺陷。
+**只有日线也没有时**才报 `aggregate_failed`，共振级显示"算不出"。
 
 补法：日线 → 周线（按自然周取 O/H/L/C，`ts` 取周内最后一根收盘时刻）。
 
