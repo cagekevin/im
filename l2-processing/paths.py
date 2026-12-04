@@ -12,8 +12,8 @@
 
 三个层的产物归属（容易放错的地方）：
 - 需求单 = L3 的意图 → l3-analysis/review-system/<日期>/
-- 结果单 = L2 的答复 → l2-processing/output/  （不是 requests/，那是 L3 的地盘）
-- 数据   = L2 的产物 → l2-processing/output/
+- 结果单 = 复盘线 L2 的答复 → l2-processing/output/review/YYYY-MM/
+- Fact/Signal = 交易线 L2 的产物 → l2-processing/output/trading/YYYY-MM/
 """
 import os
 
@@ -40,29 +40,39 @@ def _month_dir(base, date):
 
 
 # ---------- L2 产物 ----------
+#
+# 2026-12-05 按线拆开：output/trading/YYYY-MM（facts/signals）与
+# output/review/YYYY-MM（R-*.jsonl / 结果单）。同一月份目录不混两条线的产物。
+# line 只有两个值：trading / review；不认其它值，避免拼出第三条线。
 
-def l2_output_dir(date):
-    return _month_dir(os.path.join(ROOT, "l2-processing", "output"), date)
+L2_LINES = ("trading", "review")
+
+
+def l2_output_dir(date, line):
+    """某条线某月的产物目录。line 必须是 trading / review。"""
+    if line not in L2_LINES:
+        raise ValueError("L2 产物线只能是 %s，收到 %r" % ("/".join(L2_LINES), line))
+    return _month_dir(os.path.join(ROOT, "l2-processing", "output", line), date)
 
 
 def l2_data(date, request_id):
-    """L2 加工出的数据（8字段 jsonl）。"""
-    return os.path.join(l2_output_dir(date), request_id + ".jsonl")
+    """复盘线 L2 加工出的数据（8字段 jsonl）。"""
+    return os.path.join(l2_output_dir(date, "review"), request_id + ".jsonl")
 
 
 def l2_result(date, request_id):
-    """L2 给 L3 的结果单（满足/部分满足/失败 + 缺口）。"""
-    return os.path.join(l2_output_dir(date), request_id + "-结果.md")
+    """复盘线 L2 给 L3 的结果单（满足/部分满足/失败 + 缺口）。"""
+    return os.path.join(l2_output_dir(date, "review"), request_id + "-结果.md")
 
 
 def l2_facts(date):
-    """某天跑出来的 Fact 快照（只追加，读时按主键取最后一份）。"""
-    return os.path.join(l2_output_dir(date), "facts-%s.jsonl" % date)
+    """交易线某天跑出来的 Fact 快照（只追加，读时按主键取最后一份）。"""
+    return os.path.join(l2_output_dir(date, "trading"), "facts-%s.jsonl" % date)
 
 
 def l2_signals(date):
-    """某天跑出来的 Signal，和 Fact 同一次运行（同一个 runId）。"""
-    return os.path.join(l2_output_dir(date), "signals-%s.jsonl" % date)
+    """交易线某天跑出来的 Signal，和 Fact 同一次运行（同一个 runId）。"""
+    return os.path.join(l2_output_dir(date, "trading"), "signals-%s.jsonl" % date)
 
 
 # ---------- L3 产物（按天，因为 L3 是人看的） ----------

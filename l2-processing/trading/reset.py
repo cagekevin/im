@@ -10,7 +10,7 @@
 - `snapshots/*.html`        快照（历史日永不覆盖，所以重来必须手工删）
 
 **不删什么（数据产物，规则错了它们也不错）**
-- `output/YYYY-MM/facts-*.jsonl`  Fact 是纯算术，不含判断
+- `output/trading/YYYY-MM/facts-*.jsonl`  Fact 是纯算术，不含判断
 - `l1-base/data/kline/**`         L1 原始 K 线
 - `state/shadow.json`             影子进度，要不要重置由人定
 
@@ -56,7 +56,7 @@ def main():
         print("  （已经是干净的）")
 
     print("\n保留（数据产物）：")
-    print("  output/*/facts-*.jsonl    Fact 是算术，不含判断")
+    print("  output/trading/*/facts-*.jsonl   Fact 是算术，不含判断")
     print("  l1-base/data/kline/**     L1 原始 K 线")
 
     if not force:
