@@ -181,6 +181,8 @@ th.act, td.act { text-align: right; white-space: nowrap; }
 .btn-remove { color: var(--muted); }
 .btn-remove:hover { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 .btn:disabled, .btn.busy { opacity: .5; cursor: progress; }
+/* 周期切换：L1 没数据的档不装成可选 */
+.tab-off { opacity: .42; cursor: not-allowed; }
 
 /* 「为什么买 / 信号→成交 / 谁写的」：窄一点、灰一点，但必须看得见 */
 td.why-cell {

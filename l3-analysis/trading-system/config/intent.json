@@ -1,8 +1,12 @@
 {
   "_说明": "L3 的意图。**只有 L3（decide.py）能读**。L1 不知道它的存在，L2 只接收它转成的参数。",
   "_为什么在这": "配置 = 我要什么 = 意图。L1 只回答'我有什么'（探测），L2 只回答'算出来多少'（公式）。放错位置，判断权就偷偷下沉一层。",
-  "version": "2026-12-05.1",
-  "wantLevels": ["daily"],
+  "version": "2026-12-05.2",
+  "wantLevels": [
+    "daily",
+    "30m",
+    "weekly"
+  ],
   "defaultLevel": "daily",
   "_wantLevels说明": "这一轮要算哪些周期。实际能算几个，由 paths.l1_levels() 探测后对账，缺的记 anomaly，不静默跳过。",
   "changelog": [
@@ -11,6 +15,12 @@
       "date": "2026-12-05",
       "change": "从 levels.json 拆出来，只留意图（要哪些周期 + 默认展示哪个）。能力探测归 paths.l1_levels()，周期语法归 periods.py",
       "by": "用户：配置只能在 L3，因为 L3 要发意图"
+    },
+    {
+      "version": "2026-12-05.2",
+      "date": "2026-12-05",
+      "change": "wantLevels 改为 daily/30m/weekly（PRD 要的），让对账在真实配置下生效",
+      "by": "用户审计发现：之前只写 daily，对账是假通过"
     }
   ]
 }

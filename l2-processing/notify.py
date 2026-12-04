@@ -44,6 +44,10 @@ ANOMALY_SEVERITY = {
     "stale_data": "info",           # 逐只落后，页面能看
     "out_of_scope": "info",         # 41 只旧文件的常态
     "missing_data": "info",         # 清单里缺文件，页面能看
+    "level_partial": "info",        # 周期覆盖不足，页面能看
+    "level_missing": "warn",        # L1 没给、L2 也算不出
+    "level_derived": "info",        # L1 没给但 L2 能兜底，不是故障
+    "level_invalid": "warn",        # 意图里的周期名不认识
 }
 
 

@@ -100,6 +100,12 @@
     }, ok ? 8000 : 12000);
   }
 
+  // 共振级：算不出就说算不出，**不许用 1 兜底**（P7-f）
+  function resonanceText(v) {
+    if (v === null || v === undefined || v === "" || isNaN(v)) return "算不出";
+    return Number(v) + " 级";
+  }
+
   // 分钟 → 人话。账本上"滞后 1020"没人有感觉，"滞后 17 小时"才有。
   function lagText(min) {
     if (min === null || min === undefined || isNaN(min)) return "滞后未知";
@@ -414,7 +420,7 @@
         total + " 个概念成员，没有一个在本次扫描的 " + d.brief.length +
         " 只里，所以命中数必然是 0。"));
       note.appendChild(h("div", "why",
-        "不是“今天没共振”，是“没数据”。要真统计，得先把成员加进 data/watchlist/symbols.json。"));
+        "不是“今天没共振”，是“没数据”。要真统计，得先把成员加进 l3-analysis/trading-system/config/symbols.json。"));
       sec.appendChild(note);
       return sec;
     }
@@ -575,7 +581,7 @@
         r.appendChild(cellOf("成本价", "num", num(p.entry)));
         r.appendChild(cellOf("数量", "num",
           p.qty === null || p.qty === undefined ? "—" : Number(p.qty).toFixed(2)));
-        r.appendChild(cellOf("共振", "num", p.resonance || 1));
+        r.appendChild(cellOf("共振", "num", resonanceText(p.resonance)));
         r.appendChild(cellOf("买入理由", "why-cell", buyText(p)));
         r.appendChild(cellOf("信号 → 成交", "why-cell", flowText(p)));
         r.appendChild(cellOf("买入成本", "num", costText(p)));
@@ -626,7 +632,7 @@
         td.appendChild(link);
         r.appendChild(td);
         r.appendChild(cellOf("级别", null, x.level));
-        r.appendChild(cellOf("共振", "num", x.resonance || 1));
+        r.appendChild(cellOf("共振", "num", resonanceText(x.resonance)));
         r.appendChild(cellOf("观察天", "num", x.watchDays === null || x.watchDays === undefined ? "—" : x.watchDays));
         r.appendChild(cellOf("开仓", "num", (x.openDate || "—") + " @ " + num(x.entry)));
         r.appendChild(cellOf("平仓", "num", (x.closeDate || "—") + " @ " + num(x.exit)));
@@ -740,10 +746,17 @@
     // 周期切换
     var tabs = h("div", "tabs");
     LEVELS.forEach(function (lv) {
-      var b = h("button", "tab" + (lv[0] === level ? " on" : ""), lv[1]);
-      b.addEventListener("click", function () {
-        location.href = "/?symbol=" + encodeURIComponent(symbol) + "&level=" + lv[0];
-      });
+      var hasData = Number(lv.symbols || 0) > 0;
+      var label = lv.cn + (hasData ? "" : "（未接入）");
+      var b = h("button", "tab" + (lv.key === level ? " on" : "") + (hasData ? "" : " tab-off"), label);
+      b.title = hasData ? ("L1 有 " + lv.symbols + " 只") : "L1 没有这个周期的数据";
+      if (hasData) {
+        b.addEventListener("click", function () {
+          location.href = "/?symbol=" + encodeURIComponent(symbol) + "&level=" + lv.key;
+        });
+      } else {
+        b.disabled = true;
+      }
       tabs.appendChild(b);
     });
     view.appendChild(tabs);
@@ -857,9 +870,9 @@
       // 周期表从后端拿。拿不到就明确报错，不退回写死的五个——
       // 那会让人以为"配置改了没生效"，其实是被前端兜底盖住了。
       var health = await api("/api/health");
-      LEVELS = (health.levels || []).map(function (x) { return [x.key, x.cn]; });
+      LEVELS = health.levels || [];   // 保留 symbols 覆盖数：没数据的档要置灰
       if (!LEVELS.length) throw new Error("后端没有下发周期表（levels 为空）");
-      if (!level) level = health.defaultLevel || LEVELS[0][0];
+      if (!level) level = health.defaultLevel || (LEVELS.find(function (x) { return x.symbols > 0; }) || {}).key;
       UI = health.ui || UI;
       DISCIPLINE = health.discipline || [];
 

@@ -148,7 +148,7 @@ def _disk_symbols(level):
 
 
 def _scope_codes():
-    """L1 的标的清单（data/watchlist/symbols.json）。读不到返回 None，不猜。"""
+    """L3 的标的清单（l3-analysis/trading-system/config/symbols.json）。读不到返回 None，不猜。"""
     path = paths.watchlist_snapshot()
     if not os.path.exists(path):
         return None

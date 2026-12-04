@@ -180,9 +180,16 @@ def check_coverage(want=None, capable=None, symbols=None):
             continue
 
         if (capable.get(lv) or {}).get("symbols", 0) == 0:
-            out.append({
-                "kind": "level_missing", "level": lv,
-                "detail": "L3 要 %s，但 L1 没有任何 %s 数据" % (lv, lv)})
+            # L1 没给，不等于"没有"：L2 可能能从已有元数据算出来（周线←日线）。
+            # 混为一谈会报一条假的 level_missing，让人以为系统没能力。
+            if lv == "weekly" and (capable.get("daily") or {}).get("symbols", 0) > 0:
+                out.append({
+                    "kind": "level_derived", "level": lv,
+                    "detail": "L1 未提供 %s，L2 从日线聚合（可用）" % lv})
+            else:
+                out.append({
+                    "kind": "level_missing", "level": lv,
+                    "detail": "L3 要 %s，但 L1 没给、L2 也没有可加工的元数据" % lv})
             continue
 
         if syms:

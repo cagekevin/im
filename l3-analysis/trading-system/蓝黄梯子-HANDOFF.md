@@ -143,7 +143,7 @@ data/kline/{level}/US.XXX.json          L1 原始 K 线，只读
 | PRD | 5.5：周→日→4h→2h→30m 逐级向下，**命中即+1，断一层就停**；只统计同方向 CD |
 | 现状 | `decide.py:46` 的 `resonance: int = 1` 永远从观察池抄一个值，而观察池那个值来自 `watch_add`，永远是 1。**没有任何地方算过共振级** |
 | 连带 | `decide.py:290` 的 `detail="CD %s · 共振 %s 级"` 永远打印"共振 1 级"；排序主键 `sort_key` 按共振级降序，等于所有票同级、排序退化成 CD 日期 |
-| 缺什么 | ① `scan.py:179` 的 `weekly_not_aggregated` 分支——周线聚合根本没实现，`data/kline/weekly/` 是空目录；② 一个跨周期的 `resonance(symbol, signals_by_level)` 函数（owner 待定）；③ `watch_add` 要带上算出来的共振级 |
+| 缺什么 | ① 跨周期的 `resonance(symbol, signals_by_level)` 函数（owner 待定）——现在共振级是"算不出"，不再兜成 1 级；② `watch_add` 要带上算出来的共振级。<br>**周线聚合已修**（Plan7 P7-g）：L1 没给时 `scan._aggregate_weekly()` 从日线聚合，`source` 标 `derived:weekly<-daily` |
 | 算做完 | 造一个"周✓日✓4h✗"的标的，共振级必须 = 2 且链路能显示断了哪一层 |
 
 #### A-2 概念共振的 5 日窗口 —— **只算了当日一根**
