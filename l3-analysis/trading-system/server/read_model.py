@@ -15,9 +15,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 读模型是 L3 的呈现层：组装 L3 判定 + L2 Fact 给页面。
-sys.path.insert(0, HERE)                                                   # server（store）
-sys.path.insert(0, os.path.dirname(HERE))                                  # trading-system（L3）
-sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing")))  # L2
+_L2 = os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing"))
+sys.path.insert(0, HERE)                     # server（store）
+sys.path.insert(0, os.path.dirname(HERE))    # trading-system（L3）
+sys.path.insert(0, _L2)                      # L2 根（scan / paths / indicators）
+sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线（events / writer / money）
 
 import store  # noqa: E402
 import concepts

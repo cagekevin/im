@@ -18,9 +18,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 页面是 L3：它渲染 L3 的判定。L2 在 l2-processing/。
-sys.path.insert(0, HERE)                                                   # server（read_model / store）
-sys.path.insert(0, os.path.dirname(HERE))                                  # trading-system（L3：decide/executor）
-sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing")))  # L2
+_L2 = os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing"))
+sys.path.insert(0, HERE)                     # server（read_model / store）
+sys.path.insert(0, os.path.dirname(HERE))    # trading-system（L3：decide/executor）
+sys.path.insert(0, _L2)                      # L2 根（scan / paths / indicators）
+sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线（events / writer / money / concepts）
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402

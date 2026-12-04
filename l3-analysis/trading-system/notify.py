@@ -27,8 +27,10 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # notify 是 L3：它把 Decision 变成给人看的消息。L2 在 l2-processing/。
+_L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
 sys.path.insert(0, _HERE)
-sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
+sys.path.insert(0, _L2)
+sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线：events / writer
 
 import events
 import executor

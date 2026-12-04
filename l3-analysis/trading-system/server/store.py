@@ -25,9 +25,11 @@ from dataclasses import asdict
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # store 是 L3 的落盘层：写 Fact/消息。L2 在 l2-processing/。
-sys.path.insert(0, _HERE)                                                  # server
-sys.path.insert(0, os.path.dirname(_HERE))                                 # trading-system（L3）
-sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "..", "l2-processing")))  # L2
+_L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "..", "l2-processing"))
+sys.path.insert(0, _HERE)                     # server
+sys.path.insert(0, os.path.dirname(_HERE))    # trading-system（L3）
+sys.path.insert(0, _L2)                       # L2 根（scan / paths）
+sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线（events / writer）
 
 import executor
 import paths

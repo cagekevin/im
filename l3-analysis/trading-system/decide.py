@@ -23,7 +23,7 @@ from dataclasses import dataclass, asdict
 # 方向只有一个：L3 → L2。L2 永远不 import 本模块。
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
-for _p in (_L2, _HERE):
+for _p in (_L2, os.path.join(_L2, "trading"), _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
