@@ -1,0 +1,1511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>蓝黄梯子观察与纪律辅助系统（v1.0）· 交互 Mockup</title>
+  <script src="vendor/tailwind.js"></script>
+  <style>
+    /* Inter 字体已移除外部依赖，回退到系统字体栈 */
+    :root {
+      --bg-canvas: #f5f6f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f8fafc;
+      --border-hairline: #e2e8f0;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* 自定义滚动条与轻量过渡 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    .nav-btn.active {
+      background-color: #0f172a;
+      color: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+    }
+    .tf-chip.active {
+      background-color: #1d4ed8;
+      color: #ffffff;
+      border-color: #1d4ed8;
+    }
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+  </style>
+<script>window.__DATA__ = {"date": "2026-12-03", "request": "R-20261204-001", "market": [{"symbol": "SPY", "name": "标普500ETF-SPDR", "close": 739.18, "blueUp": 744.14, "blueDn": 732.47, "breached": false, "position": 1, "blueOverYellow": 0}, {"symbol": "QQQ", "name": "纳指100ETF-Invesco QQQ Trust", "close": 672.16, "blueUp": 675.94, "blueDn": 659.97, "breached": false, "position": 1, "blueOverYellow": 0}, {"symbol": "DIA", "name": "道琼斯工业平均指数ETF-State Street SPDR", "close": 511.73, "blueUp": 513.03, "blueDn": 506.08, "breached": false, "position": 1, "blueOverYellow": 0}, {"symbol": "IWM", "name": "罗素2000ETF-iShares", "close": 276.71, "blueUp": 276.0, "blueDn": 271.27, "breached": false, "position": 2, "blueOverYellow": 0}], "breachCount": 0, "quotaPct": 100, "concepts": [{"concept": "量子计算", "sub": null, "level": "日线", "members": 5, "haveData": 0, "buyHits": 0, "sellHits": 0}, {"concept": "比特币", "sub": "自挖矿", "level": "日线", "members": 13, "haveData": 0, "buyHits": 0, "sellHits": 0}, {"concept": "比特币", "sub": "交易/持有", "level": "日线", "members": 3, "haveData": 0, "buyHits": 0, "sellHits": 0}, {"concept": "比特币", "sub": "矿机", "level": "日线", "members": 3, "haveData": 0, "buyHits": 0, "sellHits": 0}], "stocks": [{"symbol": "AIQ", "name": "人工智能与科技ETF-Global X", "close": 57.9, "blueUp": 58.15, "blueDn": 56.58, "yellowUp": 61.06, "yellowDn": 59.8, "blueMid": 57.37, "yellowMid": 60.43, "position": 1, "blueOverYellow": 0, "chg20": -3.29, "chg60": -9.69, "distHigh": -17.45, "pct250": 47.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "ARKG", "name": "基因进化ETF-ARK", "close": 45.95, "blueUp": 45.46, "blueDn": 43.23, "yellowUp": 46.13, "yellowDn": 44.04, "blueMid": 44.34, "yellowMid": 45.09, "position": 2, "blueOverYellow": 0, "chg20": -7.53, "chg60": -0.78, "distHigh": -19.06, "pct250": 76.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "AWAY", "name": "ETFMG旅游科技ETF", "close": 16.49, "blueUp": 16.93, "blueDn": 16.68, "yellowUp": 17.57, "yellowDn": 17.34, "blueMid": 16.81, "yellowMid": 17.45, "position": 0, "blueOverYellow": 0, "chg20": -9.35, "chg60": -7.98, "distHigh": -22.18, "pct250": 10.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "BOTZ", "name": "Global X Robotics & Artificial Intelligence Thematic ETF", "close": 31.44, "blueUp": 31.33, "blueDn": 30.69, "yellowUp": 33.74, "yellowDn": 33.24, "blueMid": 31.01, "yellowMid": 33.49, "position": 2, "blueOverYellow": 0, "chg20": -4.18, "chg60": -10.63, "distHigh": -24.44, "pct250": 6.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "BUG", "name": "网络安全ETF-Global X", "close": 56.73, "blueUp": 49.09, "blueDn": 47.05, "yellowUp": 45.56, "yellowDn": 43.78, "blueMid": 48.07, "yellowMid": 44.67, "position": 2, "blueOverYellow": 1, "chg20": 20.75, "chg60": 38.81, "distHigh": 0, "pct250": 99.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "CIBR", "name": "第一信托纳斯达克网络安全ETF", "close": 110.74, "blueUp": 100.31, "blueDn": 96.84, "yellowUp": 98.43, "yellowDn": 95.41, "blueMid": 98.57, "yellowMid": 96.92, "position": 2, "blueOverYellow": 1, "chg20": 13.74, "chg60": 17.21, "distHigh": 0, "pct250": 99.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "COPX", "name": "铜矿ETF-Global X", "close": 64.39, "blueUp": 67.3, "blueDn": 65.12, "yellowUp": 76.93, "yellowDn": 74.98, "blueMid": 66.21, "yellowMid": 75.95, "position": 0, "blueOverYellow": 0, "chg20": -13.64, "chg60": -32.41, "distHigh": -33.24, "pct250": 4.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "DIA", "name": "道琼斯工业平均指数ETF-State Street SPDR", "close": 511.73, "blueUp": 513.03, "blueDn": 506.08, "yellowUp": 517.24, "yellowDn": 511.54, "blueMid": 509.55, "yellowMid": 514.39, "position": 1, "blueOverYellow": 0, "chg20": -3.9, "chg60": -2.0, "distHigh": -5.3, "pct250": 58.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "DRIV", "name": "自动驾驶及电动车ETF-Global X", "close": 27.82, "blueUp": 28.25, "blueDn": 27.51, "yellowUp": 31.41, "yellowDn": 30.82, "blueMid": 27.88, "yellowMid": 31.11, "position": 1, "blueOverYellow": 0, "chg20": -5.5, "chg60": -19.43, "distHigh": -34.46, "pct250": 4.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "DRNZ", "name": "REX Drone ETF", "close": 14.94, "blueUp": 14.85, "blueDn": 14.26, "yellowUp": 18.18, "yellowDn": 17.63, "blueMid": 14.56, "yellowMid": 17.91, "position": 2, "blueOverYellow": 0, "chg20": -0.8, "chg60": -27.58, "distHigh": -49.1, "pct250": 5.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "DTCR", "name": "Global X Data Center & Digital Infrastructure ETF", "close": 24.04, "blueUp": 24.64, "blueDn": 24.03, "yellowUp": 26.48, "yellowDn": 25.93, "blueMid": 24.34, "yellowMid": 26.21, "position": 1, "blueOverYellow": 0, "chg20": -7.36, "chg60": -15.44, "distHigh": -25.66, "pct250": 20.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "EBIZ", "name": "Global X E-Commerce ETF", "close": 27.58, "blueUp": 28.42, "blueDn": 28.08, "yellowUp": 28.89, "yellowDn": 28.58, "blueMid": 28.25, "yellowMid": 28.73, "position": 0, "blueOverYellow": 0, "chg20": -10.1, "chg60": -1.92, "distHigh": -19.57, "pct250": 19.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "ESPO", "name": "VanEck Vectors Video Gaming & eSports ETF", "close": 101.27, "blueUp": 101.98, "blueDn": 100.89, "yellowUp": 99.25, "yellowDn": 98.18, "blueMid": 101.43, "yellowMid": 98.72, "position": 1, "blueOverYellow": 1, "chg20": 0.15, "chg60": 5.42, "distHigh": -6.25, "pct250": 78.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "ETHA", "name": "以太坊ETF-iShares", "close": 36.45, "blueUp": 43.39, "blueDn": 41.57, "yellowUp": 49.29, "yellowDn": 47.77, "blueMid": 42.48, "yellowMid": 48.53, "position": 0, "blueOverYellow": 0, "chg20": -33.41, "chg60": -34.61, "distHigh": -52.52, "pct250": 2.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "FAN", "name": "First Trust环球风能ETF", "close": 22.14, "blueUp": 21.84, "blueDn": 21.59, "yellowUp": 22.74, "yellowDn": 22.51, "blueMid": 21.71, "yellowMid": 22.62, "position": 2, "blueOverYellow": 0, "chg20": -3.86, "chg60": -6.86, "distHigh": -18.18, "pct250": 24.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "FINX", "name": "Global X FinTech Thematic ETF", "close": 22.55, "blueUp": 23.44, "blueDn": 22.88, "yellowUp": 24.74, "yellowDn": 24.23, "blueMid": 23.16, "yellowMid": 24.49, "position": 0, "blueOverYellow": 0, "chg20": -9.87, "chg60": -13.44, "distHigh": -26.16, "pct250": 2.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "FIW", "name": "First Trust Water ETF", "close": 120.0, "blueUp": 116.93, "blueDn": 115.43, "yellowUp": 112.15, "yellowDn": 110.64, "blueMid": 116.18, "yellowMid": 111.39, "position": 2, "blueOverYellow": 1, "chg20": 1.22, "chg60": 12.93, "distHigh": 0, "pct250": 99.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "GDX", "name": "黄金矿业ETF-VanEck", "close": 81.07, "blueUp": 80.68, "blueDn": 77.94, "yellowUp": 85.6, "yellowDn": 83.04, "blueMid": 79.31, "yellowMid": 84.32, "position": 2, "blueOverYellow": 0, "chg20": -4.16, "chg60": -18.5, "distHigh": -30.02, "pct250": 22.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "GLD", "name": "黄金ETF-SPDR", "close": 342.82, "blueUp": 350.03, "blueDn": 344.26, "yellowUp": 375.1, "yellowDn": 370.39, "blueMid": 347.15, "yellowMid": 372.74, "position": 0, "blueOverYellow": 0, "chg20": -7.97, "chg60": -15.01, "distHigh": -30.87, "pct250": 4.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "HGmain", "name": "铜期货主连 (2703)", "close": 5.59, "blueUp": 5.97, "blueDn": 5.78, "yellowUp": 6.33, "yellowDn": 6.17, "blueMid": 5.87, "yellowMid": 6.25, "position": 0, "blueOverYellow": 0, "chg20": -9.98, "chg60": -14.4, "distHigh": -19.1, "pct250": 10.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "HRTS", "name": "Tema GLP-1, Obesity & Cardiometabolic ETF", "close": 39.28, "blueUp": 38.73, "blueDn": 38.38, "yellowUp": 37.62, "yellowDn": 37.28, "blueMid": 38.56, "yellowMid": 37.45, "position": 2, "blueOverYellow": 1, "chg20": -1.41, "chg60": 7.53, "distHigh": -1.41, "pct250": 97.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "HYDR", "name": "GLOBAL X HYDROGEN ETF", "close": 36.51, "blueUp": 34.11, "blueDn": 32.84, "yellowUp": 39.64, "yellowDn": 38.35, "blueMid": 33.47, "yellowMid": 38.99, "position": 2, "blueOverYellow": 0, "chg20": 2.47, "chg60": -21.43, "distHigh": -49.83, "pct250": 24.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "HYG", "name": "债券指数ETF-iShares iBoxx高收益公司债", "close": 76.33, "blueUp": 76.49, "blueDn": 76.25, "yellowUp": 76.9, "yellowDn": 76.67, "blueMid": 76.37, "yellowMid": 76.78, "position": 1, "blueOverYellow": 0, "chg20": -1.02, "chg60": -1.91, "distHigh": -2.54, "pct250": 21.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "IBIT", "name": "比特币ETF-iShares", "close": 29.67, "blueUp": 37.82, "blueDn": 36.41, "yellowUp": 41.54, "yellowDn": 40.49, "blueMid": 37.11, "yellowMid": 41.02, "position": 0, "blueOverYellow": 0, "chg20": -34.55, "chg60": -33.01, "distHigh": -46.48, "pct250": 0, "cdBuy": 0, "cdSell": 0}, {"symbol": "ITA", "name": "iShares安硕美国航空航天与国防ETF", "close": 73.74, "blueUp": 71.13, "blueDn": 69.58, "yellowUp": 72.95, "yellowDn": 71.49, "blueMid": 70.36, "yellowMid": 72.22, "position": 2, "blueOverYellow": 0, "chg20": 3.93, "chg60": 0.92, "distHigh": -12.54, "pct250": 38.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "IWM", "name": "罗素2000ETF-iShares", "close": 276.71, "blueUp": 276.0, "blueDn": 271.27, "yellowUp": 281.76, "yellowDn": 277.69, "blueMid": 273.64, "yellowMid": 279.73, "position": 2, "blueOverYellow": 0, "chg20": -2.57, "chg60": -4.54, "distHigh": -9.06, "pct250": 50.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "IYZ", "name": "美国电信ETF-iShares", "close": 40.79, "blueUp": 39.25, "blueDn": 38.34, "yellowUp": 40.51, "yellowDn": 39.74, "blueMid": 38.79, "yellowMid": 40.12, "position": 2, "blueOverYellow": 0, "chg20": 6.11, "chg60": -3.36, "distHigh": -10.55, "pct250": 54.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "JEDI", "name": "Defiance Drone and Modern Warfare ETF", "close": 19.1, "blueUp": 19.53, "blueDn": 18.56, "yellowUp": 23.16, "yellowDn": 22.19, "blueMid": 19.04, "yellowMid": 22.67, "position": 1, "blueOverYellow": 0, "chg20": -0.93, "chg60": -25.1, "distHigh": -54.97, "pct250": 4.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "JETS", "name": "航空ETF-U.S. Global", "close": 28.94, "blueUp": 28.74, "blueDn": 28.05, "yellowUp": 28.86, "yellowDn": 28.16, "blueMid": 28.39, "yellowMid": 28.51, "position": 2, "blueOverYellow": 0, "chg20": -1.77, "chg60": 3.28, "distHigh": -13.69, "pct250": 63.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "KARS", "name": "KraneShares Electric Vehicles & Future Mobility Index ETF", "close": 23.97, "blueUp": 24.56, "blueDn": 24.1, "yellowUp": 27.3, "yellowDn": 26.9, "blueMid": 24.33, "yellowMid": 27.1, "position": 0, "blueOverYellow": 0, "chg20": -7.88, "chg60": -20.23, "distHigh": -36.94, "pct250": 4.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2016", "name": "半导体设备与材料", "close": 5321.51, "blueUp": 5512.75, "blueDn": 5257.35, "yellowUp": 6325.18, "yellowDn": 6092.02, "blueMid": 5385.05, "yellowMid": 6208.6, "position": 1, "blueOverYellow": 0, "chg20": -4.57, "chg60": -23.8, "distHigh": -43.99, "pct250": 23.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2047", "name": "太阳能", "close": 2002.28, "blueUp": 2183.31, "blueDn": 2066.16, "yellowUp": 2515.35, "yellowDn": 2401.69, "blueMid": 2124.73, "yellowMid": 2458.52, "position": 0, "blueOverYellow": 0, "chg20": -24.86, "chg60": -21.81, "distHigh": -55.04, "pct250": 2.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2089", "name": "航空航天与国防", "close": 7492.92, "blueUp": 7407.73, "blueDn": 7186.73, "yellowUp": 7599.94, "yellowDn": 7385.84, "blueMid": 7297.23, "yellowMid": 7492.89, "position": 2, "blueOverYellow": 0, "chg20": 3.13, "chg60": -1.92, "distHigh": -21.11, "pct250": 40.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2110", "name": "黄金", "close": 2510.07, "blueUp": 2493.9, "blueDn": 2398.51, "yellowUp": 2626.36, "yellowDn": 2536.98, "blueMid": 2446.21, "yellowMid": 2581.67, "position": 2, "blueOverYellow": 0, "chg20": -3.31, "chg60": -17.11, "distHigh": -27.71, "pct250": 24.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2225", "name": "餐厅", "close": 1105.01, "blueUp": 1069.19, "blueDn": 1052.12, "yellowUp": 1034.39, "yellowDn": 1016.59, "blueMid": 1060.66, "yellowMid": 1025.49, "position": 2, "blueOverYellow": 1, "chg20": 1.55, "chg60": 10.63, "distHigh": -2.6, "pct250": 93.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23548", "name": "无人机概念股", "close": 1007.37, "blueUp": 976.51, "blueDn": 951.83, "yellowUp": 1036.08, "yellowDn": 1011.24, "blueMid": 964.17, "yellowMid": 1023.66, "position": 2, "blueOverYellow": 0, "chg20": 5.5, "chg60": -2.26, "distHigh": -38.96, "pct250": 15.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23700", "name": "稀土概念", "close": 1858.16, "blueUp": 1883.72, "blueDn": 1782.88, "yellowUp": 2263.73, "yellowDn": 2162.54, "blueMid": 1833.3, "yellowMid": 2213.13, "position": 1, "blueOverYellow": 0, "chg20": -1.49, "chg60": -31.29, "distHigh": -53.81, "pct250": 5.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23920", "name": "加密储备概念", "close": 369.77, "blueUp": 471.17, "blueDn": 441.73, "yellowUp": 574.96, "yellowDn": 546.2, "blueMid": 456.45, "yellowMid": 560.58, "position": 0, "blueOverYellow": 0, "chg20": -35.41, "chg60": -43.42, "distHigh": -57.66, "pct250": 0.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23921", "name": "加密矿企", "close": 1036.23, "blueUp": 1066.46, "blueDn": 976.23, "yellowUp": 1422.16, "yellowDn": 1329.69, "blueMid": 1021.35, "yellowMid": 1375.92, "position": 1, "blueOverYellow": 0, "chg20": 1.91, "chg60": -42.85, "distHigh": -61.14, "pct250": 6.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23925", "name": "存储概念", "close": 8786.87, "blueUp": 8686.59, "blueDn": 8156.07, "yellowUp": 9950.08, "yellowDn": 9455.62, "blueMid": 8421.33, "yellowMid": 9702.85, "position": 2, "blueOverYellow": 0, "chg20": -3.54, "chg60": -30.52, "distHigh": -39.42, "pct250": 50.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23979", "name": "光通信", "close": 4396.79, "blueUp": 4328.98, "blueDn": 4138.03, "yellowUp": 4684.28, "yellowDn": 4514.79, "blueMid": 4233.51, "yellowMid": 4599.54, "position": 2, "blueOverYellow": 0, "chg20": 4.77, "chg60": -11.32, "distHigh": -31.37, "pct250": 42.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST23987", "name": "锂矿概念股", "close": 643.13, "blueUp": 691.2, "blueDn": 664.75, "yellowUp": 839.78, "yellowDn": 813.25, "blueMid": 677.98, "yellowMid": 826.51, "position": 0, "blueOverYellow": 0, "chg20": -14.04, "chg60": -36.08, "distHigh": -55.61, "pct250": 3.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2462", "name": "独立电力生产商", "close": 3562.85, "blueUp": 3493.45, "blueDn": 3358.21, "yellowUp": 3687.73, "yellowDn": 3554.32, "blueMid": 3425.83, "yellowMid": 3621.02, "position": 2, "blueOverYellow": 0, "chg20": 10.92, "chg60": -9.23, "distHigh": -29.82, "pct250": 14.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2472", "name": "受监管电力", "close": 1755.09, "blueUp": 1722.61, "blueDn": 1703.34, "yellowUp": 1692.16, "yellowDn": 1670.1, "blueMid": 1712.98, "yellowMid": 1681.13, "position": 2, "blueOverYellow": 1, "chg20": 1.22, "chg60": 6.64, "distHigh": -2.58, "pct250": 82.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2481", "name": "多元化银行", "close": 2904.66, "blueUp": 3003.96, "blueDn": 2946.03, "yellowUp": 3101.03, "yellowDn": 3051.09, "blueMid": 2974.99, "yellowMid": 3076.06, "position": 0, "blueOverYellow": 0, "chg20": -8.0, "chg60": -13.07, "distHigh": -14.66, "pct250": 50.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2518", "name": "明星科技股", "close": 3945.97, "blueUp": 4017.31, "blueDn": 3915.92, "yellowUp": 4200.51, "yellowDn": 4121.18, "blueMid": 3966.61, "yellowMid": 4160.85, "position": 1, "blueOverYellow": 0, "chg20": -4.35, "chg60": -8.82, "distHigh": -14.36, "pct250": 40.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2539", "name": "激光雷达概念", "close": 242.14, "blueUp": 233.71, "blueDn": 218.02, "yellowUp": 273.39, "yellowDn": 258.11, "blueMid": 225.87, "yellowMid": 265.75, "position": 2, "blueOverYellow": 0, "chg20": 6.17, "chg60": -20.39, "distHigh": -45.09, "pct250": 11.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2544", "name": "固态电池", "close": 1069.65, "blueUp": 1062.64, "blueDn": 1045.17, "yellowUp": 1022.1, "yellowDn": 1004.07, "blueMid": 1053.91, "yellowMid": 1013.09, "position": 2, "blueOverYellow": 1, "chg20": 5.61, "chg60": 9.0, "distHigh": -16.12, "pct250": 62.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2583", "name": "核电", "close": 1661.91, "blueUp": 1624.2, "blueDn": 1591.46, "yellowUp": 1672.61, "yellowDn": 1641.89, "blueMid": 1607.83, "yellowMid": 1657.25, "position": 2, "blueOverYellow": 0, "chg20": 1.74, "chg60": -2.75, "distHigh": -10.92, "pct250": 33.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2594", "name": "量子计算概念", "close": 1033.42, "blueUp": 1078.26, "blueDn": 1051.48, "yellowUp": 1131.23, "yellowDn": 1108.52, "blueMid": 1064.87, "yellowMid": 1119.88, "position": 0, "blueOverYellow": 0, "chg20": -7.05, "chg60": -11.06, "distHigh": -17.24, "pct250": 21.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIST2653", "name": "机器人概念股", "close": 4185.93, "blueUp": 4323.17, "blueDn": 4202.3, "yellowUp": 4558.58, "yellowDn": 4466.41, "blueMid": 4262.74, "yellowMid": 4512.49, "position": 0, "blueOverYellow": 0, "chg20": -9.85, "chg60": -11.61, "distHigh": -16.54, "pct250": 9.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "LIT", "name": "锂电池技术ETF-Global X", "close": 57.42, "blueUp": 58.33, "blueDn": 57.09, "yellowUp": 65.56, "yellowDn": 64.54, "blueMid": 57.71, "yellowMid": 65.05, "position": 1, "blueOverYellow": 0, "chg20": -7.21, "chg60": -22.16, "distHigh": -37.06, "pct250": 4.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "MAGS", "name": "Roundhill Magnificent Seven ETF", "close": 67.06, "blueUp": 68.37, "blueDn": 66.8, "yellowUp": 69.28, "yellowDn": 67.98, "blueMid": 67.58, "yellowMid": 68.63, "position": 1, "blueOverYellow": 0, "chg20": -4.58, "chg60": -3.26, "distHigh": -9.74, "pct250": 58.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "MDEV", "name": "FIRST TRUST INDXX MEDICAL DEVICES ETF", "close": 22.37, "blueUp": 22.56, "blueDn": 22.23, "yellowUp": 21.55, "yellowDn": 21.38, "blueMid": 22.4, "yellowMid": 21.47, "position": 1, "blueOverYellow": 1, "chg20": -3.78, "chg60": 9.93, "distHigh": -3.78, "pct250": 93.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "MSOS", "name": "ADVISORSHARES PURE US CANNABIS ETF", "close": 3.62, "blueUp": 3.81, "blueDn": 3.57, "yellowUp": 4.3, "yellowDn": 4.08, "blueMid": 3.69, "yellowMid": 4.19, "position": 1, "blueOverYellow": 0, "chg20": -16.4, "chg60": -28.32, "distHigh": -45.89, "pct250": 5.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "PLmain", "name": "铂金期货主连 (2701)", "close": 1313, "blueUp": 1429.36, "blueDn": 1365.28, "yellowUp": 1619.54, "yellowDn": 1559.65, "blueMid": 1397.32, "yellowMid": 1589.59, "position": 0, "blueOverYellow": 0, "chg20": -13.54, "chg60": -26.41, "distHigh": -52.65, "pct250": 2.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "QQQ", "name": "纳指100ETF-Invesco QQQ Trust", "close": 672.16, "blueUp": 675.94, "blueDn": 659.97, "yellowUp": 700.02, "yellowDn": 687.89, "blueMid": 667.95, "yellowMid": 693.96, "position": 1, "blueOverYellow": 0, "chg20": -2.86, "chg60": -6.07, "distHigh": -11.52, "pct250": 46.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "QTUM", "name": "Defiance Quantum ETF", "close": 133.29, "blueUp": 129.03, "blueDn": 124.81, "yellowUp": 138.96, "yellowDn": 135.55, "blueMid": 126.92, "yellowMid": 137.25, "position": 2, "blueOverYellow": 0, "chg20": 2.1, "chg60": -9.55, "distHigh": -20.65, "pct250": 48.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "REMX", "name": "稀土元素和战略金属ETF-VanEck", "close": 49.13, "blueUp": 49.43, "blueDn": 47.91, "yellowUp": 61.44, "yellowDn": 60.07, "blueMid": 48.67, "yellowMid": 60.75, "position": 1, "blueOverYellow": 0, "chg20": -5.03, "chg60": -35.64, "distHigh": -55.14, "pct250": 4.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "SImain", "name": "白银期货主连 (2703)", "close": 44.72, "blueUp": 48.36, "blueDn": 45.68, "yellowUp": 57.21, "yellowDn": 54.72, "blueMid": 47.02, "yellowMid": 55.96, "position": 0, "blueOverYellow": 0, "chg20": -13.72, "chg60": -30.22, "distHigh": -61.65, "pct250": 3.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "SLV", "name": "白银ETF-iShares", "close": 41.53, "blueUp": 43.13, "blueDn": 41.9, "yellowUp": 51.11, "yellowDn": 50.01, "blueMid": 42.52, "yellowMid": 50.56, "position": 0, "blueOverYellow": 0, "chg20": -11.94, "chg60": -31.6, "distHigh": -60.67, "pct250": 4.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "SLVR", "name": "Sprott Silver Miners & Physical Silver ETF", "close": 42.62, "blueUp": 43.56, "blueDn": 41.76, "yellowUp": 50.68, "yellowDn": 48.95, "blueMid": 42.66, "yellowMid": 49.82, "position": 1, "blueOverYellow": 0, "chg20": -11.13, "chg60": -33.44, "distHigh": -48.87, "pct250": 4.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "SMH", "name": "半导体指数ETF-VanEck", "close": 469.17, "blueUp": 483.5, "blueDn": 461.8, "yellowUp": 533.34, "yellowDn": 516.12, "blueMid": 472.65, "yellowMid": 524.73, "position": 1, "blueOverYellow": 0, "chg20": -6.96, "chg60": -18.3, "distHigh": -29.86, "pct250": 42.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "SOXX", "name": "半导体ETF-iShares", "close": 147.3, "blueUp": 148.33, "blueDn": 140.99, "yellowUp": 164.21, "yellowDn": 158.17, "blueMid": 144.66, "yellowMid": 161.19, "position": 1, "blueOverYellow": 0, "chg20": -1.89, "chg60": -16.88, "distHigh": -32.49, "pct250": 44.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "SPY", "name": "标普500ETF-SPDR", "close": 739.18, "blueUp": 744.14, "blueDn": 732.47, "yellowUp": 753.59, "yellowDn": 744.79, "blueMid": 738.3, "yellowMid": 749.19, "position": 1, "blueOverYellow": 0, "chg20": -3.6, "chg60": -2.8, "distHigh": -5.12, "pct250": 57.6, "cdBuy": 0, "cdSell": 0}, {"symbol": "TAN", "name": "太阳能ETF-Invesco", "close": 39.35, "blueUp": 39.94, "blueDn": 38.65, "yellowUp": 45.19, "yellowDn": 43.95, "blueMid": 39.29, "yellowMid": 44.57, "position": 1, "blueOverYellow": 0, "chg20": -14.06, "chg60": -17.57, "distHigh": -46.77, "pct250": 4.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "TLT", "name": "20+年以上美国国债ETF-iShares", "close": 79.87, "blueUp": 80.71, "blueDn": 80.1, "yellowUp": 80.83, "yellowDn": 80.24, "blueMid": 80.4, "yellowMid": 80.54, "position": 0, "blueOverYellow": 0, "chg20": -1.92, "chg60": -1.08, "distHigh": -8.59, "pct250": 11.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "UFO", "name": "PROCURE ETF TRUST II SPACE ETF", "close": 40.77, "blueUp": 40.12, "blueDn": 38.88, "yellowUp": 42.82, "yellowDn": 41.63, "blueMid": 39.5, "yellowMid": 42.23, "position": 2, "blueOverYellow": 0, "chg20": 3.45, "chg60": -5.32, "distHigh": -39.79, "pct250": 19.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "UNG", "name": "美国天然气ETF", "close": 10.31, "blueUp": 10.18, "blueDn": 9.84, "yellowUp": 10.44, "yellowDn": 10.14, "blueMid": 10.01, "yellowMid": 10.29, "position": 2, "blueOverYellow": 0, "chg20": 11.22, "chg60": 2.18, "distHigh": -38.99, "pct250": 22.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "URNM", "name": "铀矿ETF-Sprott", "close": 38.91, "blueUp": 39.75, "blueDn": 38.32, "yellowUp": 46.71, "yellowDn": 45.23, "blueMid": 39.04, "yellowMid": 45.97, "position": 1, "blueOverYellow": 0, "chg20": -5.6, "chg60": -31.71, "distHigh": -53.67, "pct250": 4.8, "cdBuy": 0, "cdSell": 0}, {"symbol": "USO", "name": "美国原油ETF", "close": 140.18, "blueUp": 145.66, "blueDn": 141.7, "yellowUp": 144.34, "yellowDn": 140.3, "blueMid": 143.68, "yellowMid": 142.32, "position": 0, "blueOverYellow": 1, "chg20": -3.6, "chg60": -6.53, "distHigh": -17.31, "pct250": 71.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "VXX", "name": "标普500短期期货恐慌指数ETN-iPath", "close": 19.13, "blueUp": 21.62, "blueDn": 19.97, "yellowUp": 20.84, "yellowDn": 19.69, "blueMid": 20.8, "yellowMid": 20.27, "position": 0, "blueOverYellow": 1, "chg20": 12.13, "chg60": 4.54, "distHigh": -51.46, "pct250": 23.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "WATS", "name": "Corgi Battery Energy Storage Systems ETF", "close": 16.91, "blueUp": 16.61, "blueDn": 16.32, "yellowUp": 19.17, "yellowDn": 18.99, "blueMid": 16.46, "yellowMid": 19.08, "position": 2, "blueOverYellow": 0, "chg20": -6.99, "chg60": -19.78, "distHigh": -47.6, "pct250": 0, "cdBuy": 0, "cdSell": 0}, {"symbol": "WCLD", "name": "WISDOMTREE TRUST CLOUD COMPUTING FD", "close": 43.13, "blueUp": 42.23, "blueDn": 40.99, "yellowUp": 40.89, "yellowDn": 39.66, "blueMid": 41.61, "yellowMid": 40.28, "position": 2, "blueOverYellow": 1, "chg20": -0.69, "chg60": 10.87, "distHigh": -7.74, "pct250": 94.0, "cdBuy": 0, "cdSell": 0}, {"symbol": "WOOD", "name": "全球木材与林业ETF-iShares", "close": 62.65, "blueUp": 64.84, "blueDn": 64.04, "yellowUp": 67.31, "yellowDn": 66.61, "blueMid": 64.44, "yellowMid": 66.96, "position": 0, "blueOverYellow": 0, "chg20": -7.42, "chg60": -11.72, "distHigh": -23.31, "pct250": 1.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "XAR", "name": "SPDR标普航天与国防ETF", "close": 235.29, "blueUp": 227.24, "blueDn": 220.82, "yellowUp": 241.23, "yellowDn": 235.21, "blueMid": 224.03, "yellowMid": 238.22, "position": 2, "blueOverYellow": 0, "chg20": 4.33, "chg60": -4.57, "distHigh": -20.66, "pct250": 20.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "XBI", "name": "标普生物科技ETF-SPDR", "close": 164.62, "blueUp": 156.52, "blueDn": 152.02, "yellowUp": 154.78, "yellowDn": 150.4, "blueMid": 154.27, "yellowMid": 152.59, "position": 2, "blueOverYellow": 1, "chg20": 3.47, "chg60": 3.29, "distHigh": -2.91, "pct250": 97.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "XLE", "name": "能源指数ETF-SPDR", "close": 62.83, "blueUp": 63.78, "blueDn": 62.55, "yellowUp": 63.3, "yellowDn": 62.05, "blueMid": 63.16, "yellowMid": 62.68, "position": 1, "blueOverYellow": 1, "chg20": -1.09, "chg60": -3.22, "distHigh": -10.27, "pct250": 80.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "XLF", "name": "金融行业ETF-SPDR", "close": 56.6, "blueUp": 57.15, "blueDn": 56.35, "yellowUp": 56.42, "yellowDn": 55.67, "blueMid": 56.75, "yellowMid": 56.04, "position": 1, "blueOverYellow": 1, "chg20": -4.39, "chg60": -0.46, "distHigh": -4.39, "pct250": 78.4, "cdBuy": 0, "cdSell": 0}, {"symbol": "XLP", "name": "日常消费品精选行业指数ETF-SPDR", "close": 91.7, "blueUp": 91.17, "blueDn": 89.98, "yellowUp": 87.72, "yellowDn": 86.55, "blueMid": 90.57, "yellowMid": 87.13, "position": 2, "blueOverYellow": 1, "chg20": -0.26, "chg60": 11.14, "distHigh": -1.06, "pct250": 97.2, "cdBuy": 0, "cdSell": 0}, {"symbol": "XSW", "name": "SPDR标普软件与服务ETF", "close": 209.32, "blueUp": 205.62, "blueDn": 200.96, "yellowUp": 200.2, "yellowDn": 195.7, "blueMid": 203.29, "yellowMid": 197.95, "position": 2, "blueOverYellow": 1, "chg20": -0.8, "chg60": 7.73, "distHigh": -3.16, "pct250": 95.2, "cdBuy": 0, "cdSell": 0}], "gaps": ["只有日线；30分钟/2小时/4小时/周线的 CD 与梯子未接入", "观察池、持仓、账本需多日累积，当前为空", "概念共振只有日线一档"]}; /* 由 loadData() 异步填充 */</script>
+
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 全局顶部约束横幅 & 主导航 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <!-- 强约束声明条 -->
+    <div class="bg-amber-50/90 border-b border-amber-200/80 px-4 py-1.5 text-[11.5px] text-amber-950">
+      <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1 font-semibold bg-amber-200/80 text-amber-950 px-2 py-0.5 rounded-md">
+            MOCKUP v1.0 · 模拟演示
+          </span>
+          <span><b>梯子：</b>真实公式 蓝梯 EMA(High,24)/EMA(Low,23)、黄梯 EMA(High,89)/EMA(Low,90)；</span>
+          <span><b>CD 信号：</b>通达信原公式，已与 Futu 逐日核对一致；</span>
+          <span><b>仅记账不下真单：</b>10万模拟本金，单笔固定1万，不替代实盘执行。</span>
+        </div>
+        <span class="text-amber-800/90 tabular-nums">快照基准：2026-12-03（收盘）· 真实数据</span>
+      </div>
+    </div>
+
+    <!-- 主导航栏 -->
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-tight">
+          蓝黄
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-base tracking-tight text-slate-900">蓝黄梯子观察与纪律辅助系统</span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v1.0</span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">纪律优先于参数 · 先大盘后个股 · 新老仓分治 · 同级别闭环</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/80" role="tablist" aria-label="主视图切换">
+        <button data-view="daily" class="nav-btn active px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer">
+          ① 每日观察台
+        </button>
+        <button data-view="detail" class="nav-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer">
+          ② 标的详情与复盘
+        </button>
+        <button data-view="ledger" class="nav-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer">
+          ③ 模拟账本与纪律
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 轻量消息提示条（替代 alert） -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-900 text-white text-xs sm:text-sm px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center gap-2.5">
+    <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+    <span id="toastText"></span>
+  </div>
+
+  <!-- 主内容容器 -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- ===================================================================== -->
+    <!-- 视图一：每日观察台                                                      -->
+    <!-- ===================================================================== -->
+    <section id="view-daily" class="view-panel space-y-5">
+
+      <!-- 1. 大盘状态 → 新开仓额度条 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-2xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">大盘状态 → 新开仓资金额度</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium border border-blue-200/70">
+              新老仓分治：大盘只管新仓，老仓只看个股蓝梯下沿
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-slate-500">
+            <span>模拟切换破位指数数（演示联动）：</span>
+            <div id="macroBreachButtons" class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              <button data-breach="0" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">0/4</button>
+              <button data-breach="1" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">1/4</button>
+              <button data-breach="2" class="breach-opt active px-2 py-0.5 rounded-md font-medium tabular-nums bg-slate-900 text-white cursor-pointer">2/4</button>
+              <button data-breach="3" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">3/4</button>
+              <button data-breach="4" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">4/4</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+          <!-- 四个指数卡片 -->
+          <div id="macroIndexGrid" class="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+
+          <!-- 右侧新开仓额度计算卡 -->
+          <div class="lg:col-span-4 bg-slate-50 border border-slate-200/90 rounded-xl p-3.5 flex flex-col justify-between">
+            <div class="flex items-baseline justify-between">
+              <span class="text-xs font-medium text-slate-600">新开仓资金额度（上限）</span>
+              <span id="quotaRatioBadge" class="text-lg font-bold text-amber-700 tabular-nums">50% · ¥50,000</span>
+            </div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden my-2">
+              <div id="quotaBarFill" class="h-full bg-amber-500 transition-all duration-200" style="width: 50%;"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11.5px] text-slate-600 tabular-nums">
+              <span>已占新仓：<b id="usedNewQuotaText" class="text-slate-900">¥20,000</b>（2笔）</span>
+              <span>剩余可用：<b id="remNewQuotaText" class="text-emerald-700">¥30,000</b>（3笔）</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+          <p>
+            <b>规则说明：</b>额度是<b>资金上限</b>，不是必须打满；哪怕今日 0 信号不开仓也完全合规。<b>已有持仓（老仓）</b>不看大盘破位，只盯个股对应级别蓝梯下沿，破位就走、没破就拿。
+          </p>
+          <span class="text-[11px] text-slate-400">当前破位口径：收盘 &lt; 日线蓝梯下沿（近似）</span>
+        </div>
+      </div>
+
+      <!-- 2. 今日待执行动作摘要 -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">可开仓信号（穿出上沿）</div>
+          <div id="kpiReadyOpen" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">2 只</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">需同时满足：CD在池 + 穿出 + 额度余量 + 现金≥1万</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">持仓平仓预警（盯下沿）</div>
+          <div id="kpiHoldAlert" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">2 笔</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">1 笔接近蓝梯下沿，收盘破下沿即触发平仓</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">观察池待人工清理</div>
+          <div id="kpiPendingRemove" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">1 只</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">系统不自动移除，已破下沿/失效需人工确认移出</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">当前可用新开仓余量</div>
+          <div id="kpiRemQuotaCard" class="text-2xl font-bold text-blue-700 mt-1 tabular-nums">¥30,000</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">单笔固定 ¥10,000（本金 ¥100,000）</div>
+        </div>
+      </div>
+
+      <!-- 3. 观察池与信号列表 + 多级别连续共振说明 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              观察池与信号列表
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
+                CD 触发入池 · 仅人工移除 · 共振级按大级别向下连续计数
+              </span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              共振级规则：从大级别向下逐级检查是否命中 CD，<b>高一级未出则不向低一级延伸</b>（中间断掉即停止计数）。
+            </p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-500">排序：</span>
+            <select id="watchlistSort" class="border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 text-slate-700 font-medium cursor-pointer">
+              <option value="resonance_desc">共振级（高 → 低）</option>
+              <option value="dist_asc">距蓝梯上沿（近 → 远）</option>
+              <option value="days_desc">观察天数（长 → 短）</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 连续共振链示例条（SPY 3级） -->
+        <div class="bg-purple-50/60 border border-purple-200/70 rounded-xl p-3 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-purple-950">
+            <span class="font-semibold">连续共振示例 · SPY（3 级）：</span>
+            <span class="text-purple-800/90">周线 → 日线 → 4小时连续命中 CD，2小时断掉，30分钟不计入。</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium">
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">周线 ✓</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">日线 ✓</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">4h ✓</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-200">2h ✗(断)</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-400 line-through">30m</span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-[13px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 text-left">
+                <th class="py-2.5 px-1.5 w-6"></th>
+                <th class="py-2.5 px-2.5">标的</th>
+                <th class="py-2.5 px-2.5">共振级</th>
+                <th class="py-2.5 px-2.5">链路明细</th>
+                <th class="py-2.5 px-2.5">CD 触发日</th>
+                <th class="py-2.5 px-2.5 text-right">观察天数</th>
+                <th class="py-2.5 px-2.5 text-right">现价 / 上沿</th>
+                <th class="py-2.5 px-2.5 text-right">距上沿</th>
+                <th class="py-2.5 px-2.5">状态</th>
+                <th class="py-2.5 px-2.5 text-right">操作（模拟）</th>
+              </tr>
+            </thead>
+            <tbody id="watchlistTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 4. 概念共振表 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">概念共振表（滚动窗口）</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+              仅缩小观察范围 · 不放大仓位上限
+            </span>
+          </div>
+          <span class="text-xs text-slate-500">按“概念 → 子类 → 级别”分组统计窗口内出信号成员占比</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-[13px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 text-left">
+                <th class="py-2.5 px-2.5">概念</th>
+                <th class="py-2.5 px-2.5">子类</th>
+                <th class="py-2.5 px-2.5">级别</th>
+                <th class="py-2.5 px-2.5 text-right">成员数</th>
+                <th class="py-2.5 px-2.5 text-right">抄底CD</th>
+                <th class="py-2.5 px-2.5 text-right">卖出CD</th>
+                <th class="py-2.5 px-2.5 text-right">占比</th>
+                <th class="py-2.5 px-2.5">共振状态</th>
+                <th class="py-2.5 px-2.5">代表标的</th>
+              </tr>
+            </thead>
+            <tbody id="conceptTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 视图二：标的详情与复盘页                                                -->
+    <!-- ===================================================================== -->
+    <section id="view-detail" class="view-panel hidden space-y-5">
+
+      <!-- 标的与历史快照控制条 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="block text-[11px] text-slate-500 font-medium">选择标的</label>
+            <select id="detailSymbolSelect" class="mt-0.5 border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-900 bg-slate-50 cursor-pointer">
+              <option value="QQQ">QQQ · 纳指100ETF</option>
+              <option value="IONQ">IONQ · 量子计算</option>
+              <option value="XBI">XBI · 生物科技ETF</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] text-slate-500 font-medium">历史日期快照（只读，不重算未来）</label>
+            <select id="detailSnapshotSelect" class="mt-0.5 border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-800 bg-slate-50 cursor-pointer">
+              <option value="2026-11-06">2026-11-06（最新收盘快照）</option>
+              <option value="2026-11-04">2026-11-04（历史快照）</option>
+              <option value="2026-10-27">2026-10-27（CD 触发日快照）</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="detailHeroStats" class="flex flex-wrap items-center gap-4 text-xs sm:text-sm tabular-nums"></div>
+      </div>
+
+      <!-- 多周期梯子图（支持 1 / 2 / 4 周期并排切换） -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">多周期蓝黄梯子结构（可多选并排：1满屏 / 2上下 / 4四宫格）</h2>
+            <p class="text-xs text-slate-500">
+              明确标注数据可用性与缺口：<b>日线、周线</b>可用；<b>30分钟</b>样本受限（仅29日）；<b>4小时、2小时</b>当前为数据缺口占位，不作完整回测依据。
+            </p>
+          </div>
+          <div id="detailTfChips" class="flex flex-wrap items-center gap-1.5">
+            <button data-tf="daily" class="tf-chip active px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              日线 <span class="opacity-75">[可用]</span>
+            </button>
+            <button data-tf="weekly" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              周线 <span class="opacity-75">[可用]</span>
+            </button>
+            <button data-tf="30m" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              30分 <span class="opacity-75">[29日受限]</span>
+            </button>
+            <button data-tf="4h" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              4小时 <span class="opacity-75">[缺口占位]</span>
+            </button>
+            <button data-tf="2h" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              2小时 <span class="opacity-75">[缺口占位]</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="detailChartGrid" class="grid grid-cols-1 gap-4"></div>
+
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+          <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-blue-600 inline-block"></i>蓝梯上下沿 EMA(High,24)/EMA(Low,23)</span>
+          <span class="inline-flex items-center gap-1.5"><i class="w-4 border-t-2 border-dashed border-blue-800 inline-block"></i>蓝梯中心线</span>
+          <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-amber-600 inline-block"></i>黄梯中心线</span>
+          <span class="inline-flex items-center gap-1.5"><span class="text-amber-500 font-bold">▲</span>收盘穿出蓝梯上沿</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color:#39FF14;font-weight:700;text-shadow:0 0 1px #0f172a">▲</span>CD 抄底（模拟）</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color:#E879F9;font-weight:700;text-shadow:0 0 1px #0f172a">▼</span>CD 卖出（模拟）</span>
+        </div>
+      </div>
+
+      <!-- 下半部：左侧只追加事件时间线 + 右侧观察与复盘分离区 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- 事件时间线（只追加不删改） -->
+        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">历史事件时间线</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">只追加 · 不删改</span>
+          </div>
+          <div id="detailTimeline" class="space-y-3 border-l-2 border-slate-200 ml-2 pl-4"></div>
+        </div>
+
+        <!-- 观察与复盘分离区（盖图重走 + 行为复盘） -->
+        <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">观察事实与行为复盘（严格分栏，互不污染）</h2>
+              <p class="text-xs text-slate-500">左栏只写客观盘面事实；右栏只写个人执行行为、情绪与“盖图重走”结论。</p>
+            </div>
+            <button id="toggleCoverModeBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer">
+              遮盖右侧走势（盖图重走演练）
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- 左栏：观察事实 -->
+            <div class="bg-slate-50 border border-slate-200/90 rounded-xl p-3.5">
+              <div class="text-xs font-bold text-slate-800 mb-1.5 flex items-center justify-between">
+                <span>一、观察事实（客观）</span>
+                <span class="text-[11px] font-normal text-slate-500">不掺杂情绪与理由</span>
+              </div>
+              <p id="factTextDisplay" class="text-xs text-slate-700 leading-relaxed bg-white border border-slate-200/80 rounded-lg p-2.5"></p>
+            </div>
+
+            <!-- 右栏：行为复盘与盖图重走 -->
+            <div class="bg-slate-50 border border-slate-200/90 rounded-xl p-3.5 space-y-2.5">
+              <div class="text-xs font-bold text-slate-800 flex items-center justify-between">
+                <span>二、行为复盘 & 盖图重走</span>
+                <span class="text-[11px] font-normal text-slate-500">四问：按打法/瑕疵/纪律/情绪</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                  <input id="revFollowedRule" type="checkbox" checked class="rounded text-slate-900" />
+                  <span>按打法上下车</span>
+                </label>
+                <select id="revEmotionSelect" class="bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-700 cursor-pointer">
+                  <option value="平稳执行（无情绪干扰）">情绪：平稳执行</option>
+                  <option value="恐高/怕回吐（差点提前卖）">情绪：恐高/怕回吐</option>
+                  <option value="侥幸/扛单倾向">情绪：侥幸/扛单倾向</option>
+                </select>
+              </div>
+
+              <textarea id="revCoverNoteInput" rows="3" placeholder="记录盖图重走判断：遮住后续K线从上车/信号处重放，你会做同样决定吗？卖出参考是否同级别闭环？" class="w-full text-xs bg-white border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-slate-400"></textarea>
+
+              <div class="flex justify-end">
+                <button id="saveReviewBtn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition cursor-pointer">
+                  追加保存复盘记录
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 已保存的复盘历史 -->
+          <div>
+            <div class="text-xs font-semibold text-slate-600 mb-2">已归档行为复盘记录</div>
+            <div id="reviewHistoryList" class="space-y-2 max-h-44 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 视图三：模拟账本与纪律台                                                -->
+    <!-- ===================================================================== -->
+    <section id="view-ledger" class="view-panel hidden space-y-5">
+
+      <!-- 10万模拟账户资金概览 -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">模拟初始本金（固定单笔 ¥10,000）</div>
+          <div class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">¥100,000</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">仅模拟记账，不下真实订单</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">当前持仓占用本金</div>
+          <div id="ledgerOpenCapital" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">¥20,000</div>
+          <div id="ledgerOpenCountHint" class="text-[11.5px] text-slate-500 mt-1">当前持有 2 笔模拟仓位</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">可用现金</div>
+          <div id="ledgerCash" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">¥80,000</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">现金或大盘新开额度不足时不强开</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">已实现模拟盈亏（闭环统计）</div>
+          <div id="ledgerRealizedPnl" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">+¥760</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">按卖出参考点（蓝梯下沿）闭环</div>
+        </div>
+      </div>
+
+      <!-- 模拟交易账本 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">模拟交易账本（由事件推导 · 同级别闭环校验）</h2>
+            <p class="text-xs text-slate-500">
+              观察天数 = 穿出日 − CD日；持有天数 = 平仓日 − 开仓日。持仓中可点击“模拟破下沿平仓”检验同级别退出纪律。
+            </p>
+          </div>
+          <span class="text-[11px] px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium">
+            不卖弱换强 · 满仓/超额度顺延排队
+          </span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-[13px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 text-left">
+                <th class="py-2.5 px-2">标的</th>
+                <th class="py-2.5 px-2">级别</th>
+                <th class="py-2.5 px-2 text-right">共振级</th>
+                <th class="py-2.5 px-2 text-right">观察天数</th>
+                <th class="py-2.5 px-2">开仓日</th>
+                <th class="py-2.5 px-2 text-right">入场价</th>
+                <th class="py-2.5 px-2">平仓日</th>
+                <th class="py-2.5 px-2 text-right">出场价</th>
+                <th class="py-2.5 px-2 text-right">持有天</th>
+                <th class="py-2.5 px-2 text-right">收益率</th>
+                <th class="py-2.5 px-2 text-right">最大浮盈</th>
+                <th class="py-2.5 px-2 text-right">最大浮亏</th>
+                <th class="py-2.5 px-2">平仓原因 / 闭环</th>
+                <th class="py-2.5 px-2 text-right">模拟动作</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerTableBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 纪律自查清单 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">核心纪律自查清单（“核心在纪律，不在参数”）</h2>
+            <p class="text-xs text-slate-500">盘后逐条核对执行情况；若出现偏差，如实勾选“存在偏差”并在复盘区留痕。</p>
+          </div>
+          <span id="disciplineScoreBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            已核对合规：5 / 6 项
+          </span>
+        </div>
+
+        <div id="disciplineChecklist" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white py-4 px-4 sm:px-6 text-xs text-slate-500">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <span>蓝黄梯子观察与纪律辅助系统（v1.0）交互 Mockup · 所有行情、CD 与盈亏均为模拟演示数据</span>
+      <span>原则：不预测点位 · 破位就走 · 新老仓分治 · 观察与复盘分离</span>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * 蓝黄梯子观察与纪律辅助系统（v1.0）可交互 Mockup 状态与渲染逻辑
+     * 说明：所有数据均为 Mockup 演示数据，用于验证业务闭环与交互流程。
+     * =========================================================================
+     */
+
+    const TOTAL_CAPITAL = 100000;
+    const POSITION_SIZE = 10000;
+    const QUOTA_MAP = {
+      0: { ratio: 1.0, label: '100% · ¥100,000', pct: 100 },
+      1: { ratio: 0.75, label: '75% · ¥75,000', pct: 75 },
+      2: { ratio: 0.50, label: '50% · ¥50,000', pct: 50 },
+      3: { ratio: 0.25, label: '25% · ¥25,000', pct: 25 },
+      4: { ratio: 0.0, label: '0% · ¥0', pct: 0 }
+    };
+
+    const state = {
+      activeView: 'daily',
+      breachCount: 0,  // 由 loadData() 填充
+      macroIndices: [],  // 由 loadData() 填充
+      watchlist: [
+        {
+          id: 'w-qqq',
+          symbol: 'QQQ',
+          name: '纳指100ETF',
+          resonance: 5,
+          chain: '周✓ → 日✓ → 4h✓ → 2h✓ → 30m✓',
+          cdDate: '10-27',
+          watchDays: 8,
+          price: 651.20,
+          upper: 649.80,
+          lower: 644.57,
+          status: '可开仓', // 可开仓 | 观察中 | 失效待移除
+          level: '日线'
+        },
+        {
+          id: 'w-spy',
+          symbol: 'SPY',
+          name: '标普500ETF',
+          resonance: 3,
+          chain: '周✓ → 日✓ → 4h✓ → 2h✗(停)',
+          cdDate: '10-28',
+          watchDays: 7,
+          price: 592.40,
+          upper: 590.55,
+          lower: 584.10,
+          status: '可开仓',
+          level: '日线'
+        },
+        {
+          id: 'w-ionq',
+          symbol: 'IONQ',
+          name: '量子计算',
+          resonance: 2,
+          chain: '周✓ → 日✓ → 4h✗(停)',
+          cdDate: '11-03',
+          watchDays: 3,
+          price: 18.45,
+          upper: 18.85,
+          lower: 16.90,
+          status: '观察中',
+          level: '日线'
+        },
+        {
+          id: 'w-gdx',
+          symbol: 'GDX',
+          name: '黄金矿业ETF',
+          resonance: 1,
+          chain: '周✓ → 日✗(停)',
+          cdDate: '10-21',
+          watchDays: 12,
+          price: 36.10,
+          upper: 38.40,
+          lower: 36.80,
+          status: '失效待移除',
+          level: '日线'
+        }
+      ],
+      concepts: [
+        { concept: '量子计算', sub: '—', level: '日线', members: 5, buyHits: 3, sellHits: 0, samples: 'IONQ, RGTI, QBTS' },
+        { concept: '量子计算', sub: '—', level: '30分钟', members: 5, buyHits: 1, sellHits: 0, samples: 'IONQ' },
+        { concept: '比特币', sub: '自挖矿', level: '日线', members: 13, buyHits: 4, sellHits: 0, samples: 'MARA, RIOT, IREN, HUT' },
+        { concept: '比特币', sub: '自挖矿', level: '4小时', members: 13, buyHits: 0, sellHits: 6, samples: 'MARA, CLSK, IREN...' },
+        { concept: '比特币', sub: '交易/持有', level: '日线', members: 3, buyHits: 1, sellHits: 0, samples: 'COIN' },
+        { concept: '比特币', sub: '交易/持有', level: '4小时', members: 3, buyHits: 0, sellHits: 2, samples: 'COIN, HOOD' },
+        { concept: '半导体', sub: '设备/代工', level: '日线', members: 8, buyHits: 0, sellHits: 0, samples: '—' }
+      ],
+      // 视图二状态
+      detailSymbol: 'QQQ',
+      detailSnapshot: '2026-11-06',
+      selectedTimeframes: ['daily'],
+      coverChartMode: false,
+      detailProfiles: {
+        QQQ: {
+          title: 'QQQ · 纳指100ETF',
+          price: 651.20,
+          chg: '+1.24%',
+          resonance: 5,
+          cdDate: '10-27',
+          watchDays: 8,
+          lower: 644.57,
+          readyState: '可开仓',
+          fact: '2026-11-06 收盘 651.20，日线收盘站上蓝梯上沿（649.80），处于观察池第 8 天；大盘当前 2/4 破位，对应新开仓额度上限 50%（¥50,000）。',
+          events: [
+            { date: '10-25', tag: 'CD', text: '周线出现 CD 提示（模拟），大级别开始回撤观察。' },
+            { date: '10-27', tag: '入池', text: '日线出现 CD 提示，标的进入观察池（仅人工移除）。' },
+            { date: '11-06', tag: '穿出', text: '日线收盘穿出蓝梯上沿（651.20 > 649.80），状态转为“可开仓”。' }
+          ],
+          reviews: [
+            { date: '2026-11-06', rule: true, emotion: '平稳执行（无情绪干扰）', note: '盖图重走至 11-06 收盘：穿出上沿确认后，严格按单笔 ¥10,000 模拟建仓，卖出参考锁定日线蓝梯下沿。' }
+          ]
+        },
+        IONQ: {
+          title: 'IONQ · 量子计算',
+          price: 18.45,
+          chg: '+2.10%',
+          resonance: 2,
+          cdDate: '11-03',
+          watchDays: 3,
+          lower: 16.90,
+          readyState: '观察中',
+          fact: '2026-11-06 收盘 18.45，仍在蓝梯带内，距上沿 18.85 约 -2.12%；所属“量子计算”概念日线窗口内 3/5 出信号（集体确认），但尚未穿出蓝梯上沿。',
+          events: [
+            { date: '10-20', tag: 'CD', text: '周线出现 CD 提示（模拟）。' },
+            { date: '11-03', tag: '入池', text: '日线出现 CD 提示，进入观察池，等待收盘穿出蓝梯上沿确认。' }
+          ],
+          reviews: [
+            { date: '2026-11-05', rule: true, emotion: '平稳执行（无情绪干扰）', note: '概念虽有共振但尚未穿出蓝梯上沿，不提前抢跑，继续观察。' }
+          ]
+        },
+        XBI: {
+          title: 'XBI · 生物科技ETF',
+          price: 118.90,
+          chg: '+0.85%',
+          resonance: 4,
+          cdDate: '10-03',
+          watchDays: 6,
+          lower: 114.20,
+          readyState: '持仓中',
+          fact: '2026-11-06 收盘 118.90，老仓持有中，日线蓝梯下沿位于 114.20，未跌破下沿；大盘破位不影响该老仓持有判断。',
+          events: [
+            { date: '10-03', tag: '入池', text: '日线出现 CD 提示，进入观察池。' },
+            { date: '10-09', tag: '穿出', text: '日线收盘穿出蓝梯上沿，触发模拟开仓 ¥10,000（入场 108.20）。' }
+          ],
+          reviews: [
+            { date: '2026-11-06', rule: true, emotion: '恐高/怕回吐（差点提前卖）', note: '浮盈已超 +9%，盖图重走提醒自己：未破日线蓝梯下沿不因涨多提前卖飞。' }
+          ]
+        }
+      },
+      // 视图三模拟账本
+      ledger: [
+        {
+          id: 'T-01',
+          symbol: 'XBI',
+          level: '日线',
+          resonance: 4,
+          watchDays: 6,
+          openDate: '10-09',
+          entryPrice: 108.20,
+          closeDate: '—',
+          exitPrice: 118.90,
+          holdDays: 20,
+          returnPct: 9.89,
+          maxGainPct: 12.40,
+          maxLossPct: -1.80,
+          reason: '持仓中（盯日线蓝梯下沿）',
+          status: 'OPEN',
+          isNewQuotaTrack: true
+        },
+        {
+          id: 'T-02',
+          symbol: 'XLK',
+          level: '日线',
+          resonance: 3,
+          watchDays: 4,
+          openDate: '09-28',
+          entryPrice: 265.40,
+          closeDate: '—',
+          exitPrice: 279.40,
+          holdDays: 27,
+          returnPct: 5.28,
+          maxGainPct: 8.10,
+          maxLossPct: -2.10,
+          reason: '持仓中（盯日线蓝梯下沿）',
+          status: 'OPEN',
+          isNewQuotaTrack: true
+        },
+        {
+          id: 'T-03',
+          symbol: 'SOXX',
+          level: '日线',
+          resonance: 2,
+          watchDays: 9,
+          openDate: '09-12',
+          entryPrice: 198.40,
+          closeDate: '09-26',
+          exitPrice: 191.20,
+          holdDays: 10,
+          returnPct: -3.63,
+          maxGainPct: 2.20,
+          maxLossPct: -5.40,
+          reason: '破下沿（同级别闭环）',
+          status: 'CLOSED',
+          isNewQuotaTrack: false
+        },
+        {
+          id: 'T-04',
+          symbol: 'GLD',
+          level: '日线',
+          resonance: 3,
+          watchDays: 3,
+          openDate: '08-28',
+          entryPrice: 318.60,
+          closeDate: '09-19',
+          exitPrice: 342.10,
+          holdDays: 16,
+          returnPct: 7.38,
+          maxGainPct: 9.80,
+          maxLossPct: -0.90,
+          reason: '破下沿（同级别闭环）',
+          status: 'CLOSED',
+          isNewQuotaTrack: false
+        }
+      ],
+      disciplineItems: [
+        { id: 'd1', title: '先大盘后个股 · 新老仓分治', desc: '仅按大盘破位控制新开仓资金上限；老仓不因大盘破位强行清仓。', ok: true },
+        { id: 'd2', title: '梯子为主 · CD 为副', desc: 'CD 仅作观察提示，必须等对应级别收盘穿出蓝梯上沿才视为确认。', ok: true },
+        { id: 'd3', title: '同级别闭环（卖出参考点）', desc: '买入/加仓依据哪个级别，卖出参考就看哪个级别的蓝梯下沿。', ok: true },
+        { id: 'd4', title: '破位就走 · 不扛单', desc: '收盘跌破对应级别蓝梯下沿即触发退出，不心存侥幸扛单。', ok: true },
+        { id: 'd5', title: '末日仓位 ≤ 1% · 不卖弱换强', desc: '严控极端波动品种仓位；现金或额度不足时不强开、不卖弱换强。', ok: true },
+        { id: 'd6', title: '观察与复盘分离 · 盖图重走', desc: '客观事实与个人行为分栏记录，盘后完成盖图重走校验。', ok: false }
+      ]
+    };
+
+    function showToast(msg) {
+      const banner = document.getElementById('toastBanner');
+      const text = document.getElementById('toastText');
+      text.textContent = msg;
+      banner.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 2800);
+    }
+
+    function getQuotaMetrics() {
+      const q = QUOTA_MAP[state.breachCount] || QUOTA_MAP[2];
+      const maxNewQuota = Math.round(TOTAL_CAPITAL * q.ratio);
+      const openPositions = state.ledger.filter(x => x.status === 'OPEN');
+      const openCapital = openPositions.length * POSITION_SIZE;
+      const cash = TOTAL_CAPITAL - openCapital;
+      // 演示口径：将当前活跃新仓跟踪笔数视作已占新仓额度
+      const usedNewQuota = Math.min(maxNewQuota, openPositions.length * POSITION_SIZE);
+      const remNewQuota = Math.max(0, maxNewQuota - usedNewQuota);
+      return { q, maxNewQuota, openPositions, openCapital, cash, usedNewQuota, remNewQuota };
+    }
+
+    // -----------------------------------------------------------------------
+    // 视图切换
+    // -----------------------------------------------------------------------
+    function switchView(viewName) {
+      state.activeView = viewName;
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
+      });
+      document.querySelectorAll('.view-panel').forEach(sec => {
+        sec.classList.toggle('hidden', sec.id !== `view-${viewName}`);
+      });
+      if (viewName === 'detail') renderDetailView();
+      if (viewName === 'ledger') renderLedgerView();
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    // -----------------------------------------------------------------------
+    // 视图一：每日观察台渲染
+    // -----------------------------------------------------------------------
+    // 用真实数据构建观察池：只有 CD 抄底信号的标的才进池
+    // 观察池：只有 CD 抄底信号的标的进池。数据来自 data.json 的 stocks。
+    function buildWatchlistFromReal() {
+      const R = (window.__DATA__ && window.__DATA__.stocks) || [];
+      const pool = R.filter(x => x.cdBuy === 1);
+      if (pool.length === 0) return [];
+      return pool.map(x => ({
+        id: 'real-' + x.symbol,
+        symbol: x.symbol,
+        name: x.name,
+        resonance: 1,                       // 多级别共振级待各周期数据接入后算
+        chain: '日线 ✓（其余级别待接入）',
+        cdDate: (window.__DATA__.date || '').slice(5),
+        watchDays: 0,
+        price: x.close,
+        upper: x.blueUp,
+        lower: x.blueDn,
+        status: x.close > x.blueUp ? '可开仓' : '观察中',
+        level: '日线',
+        distHigh: x.distHigh,
+        pct250: x.pct250
+      }));
+    }
+
+    function renderDailyView() {
+      // 观察池由 data.json 驱动
+      if (window.__DATA__) {
+        state.watchlist = buildWatchlistFromReal();
+      }
+      const { q, openPositions, remNewQuota, usedNewQuota } = getQuotaMetrics();
+
+      // macroIndices 已在 loadData() 里按真实数据填好，这里不再覆盖
+
+
+      document.querySelectorAll('.breach-opt').forEach(btn => {
+        const b = Number(btn.dataset.breach);
+        const isAct = b === state.breachCount;
+        btn.className = `breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer ${
+          isAct ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-200/70'
+        }`;
+      });
+
+      document.getElementById('macroIndexGrid').innerHTML = state.macroIndices.map(m => {
+        const raw = (window.__DATA__.market || []).find(x => x.symbol === m.symbol) || {};
+        const posText = raw.position === 2 ? '站上蓝梯' : (raw.position === 0 ? '跌破蓝梯' : '在蓝梯内');
+        const byText = raw.blueOverYellow === 1 ? '蓝在黄上' : (raw.blueOverYellow === 0 ? '蓝在黄下' : '');
+        return `
+        <div class="border ${m.breached ? 'border-rose-200 bg-rose-50/40' : 'border-emerald-200 bg-emerald-50/30'} rounded-xl p-3">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm text-slate-900">${m.symbol}</span>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              m.breached ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+            }">${posText}</span>
+          </div>
+          <div class="text-xs text-slate-600 mt-0.5">${m.name}</div>
+          <div class="my-1.5">${miniLadderSVG({...raw, ...m, close: raw.close, blueUp: raw.blueUp, blueDn: raw.blueDn, yellowMid: raw.yellowMid, position: raw.position})}</div>
+          <div class="text-[11px] text-slate-500 tabular-nums">收 ${raw.close} · 蓝 ${raw.blueDn}~${raw.blueUp}</div>
+          <div class="text-[11px] text-slate-400">${byText}</div>
+        </div>`;
+      }).join('');
+
+      document.getElementById('quotaRatioBadge').textContent = q.label;
+      const fillEl = document.getElementById('quotaBarFill');
+      fillEl.style.width = `${q.pct}%`;
+      fillEl.className = `h-full transition-all duration-200 ${
+        q.pct === 0 ? 'bg-rose-500' : q.pct >= 75 ? 'bg-emerald-500' : 'bg-amber-500'
+      }`;
+      document.getElementById('usedNewQuotaText').textContent = `¥${usedNewQuota.toLocaleString()}（${Math.floor(usedNewQuota / POSITION_SIZE)}笔）`;
+      document.getElementById('remNewQuotaText').textContent = `¥${remNewQuota.toLocaleString()}（${Math.floor(remNewQuota / POSITION_SIZE)}笔）`;
+
+      // 摘要卡片
+      const readyList = state.watchlist.filter(w => w.status === '可开仓');
+      const pendingRemoveList = state.watchlist.filter(w => w.status === '失效待移除');
+      document.getElementById('kpiReadyOpen').textContent = `${readyList.length} 只`;
+      document.getElementById('kpiHoldAlert').textContent = `${openPositions.length} 笔`;
+      document.getElementById('kpiPendingRemove').textContent = `${pendingRemoveList.length} 只`;
+      document.getElementById('kpiRemQuotaCard').textContent = `¥${remNewQuota.toLocaleString()}`;
+
+      // 观察池排序与渲染
+      const sortMode = document.getElementById('watchlistSort').value;
+      const list = [...state.watchlist].sort((a, b) => {
+        if (sortMode === 'resonance_desc') return b.resonance - a.resonance;
+        if (sortMode === 'days_desc') return b.watchDays - a.watchDays;
+        const distA = (a.upper - a.price) / a.upper;
+        const distB = (b.upper - b.price) / b.upper;
+        return distA - distB;
+      });
+
+      const tbody = document.getElementById('watchlistTableBody');
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-slate-400">观察池当前为空（仅 CD 触发自动入池，移出需人工操作）</td></tr>`;
+      } else {
+        tbody.innerHTML = list.map(item => {
+          const distPct = (((item.price - item.upper) / item.upper) * 100).toFixed(2);
+          const distClass = Number(distPct) >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-700';
+          const statusBadge =
+            item.status === '可开仓'
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">可开仓</span>`
+              : item.status === '观察中'
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">观察中</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-100 text-rose-800">失效待移除</span>`;
+
+          const canOpen = item.status === '可开仓' && remNewQuota >= POSITION_SIZE && (TOTAL_CAPITAL - openPositions.length * POSITION_SIZE) >= POSITION_SIZE;
+
+          return `
+            <tr class="${item.status === '失效待移除' ? 'bg-slate-50/70 text-slate-500' : 'hover:bg-slate-50/60'}">
+              <td class="py-2.5 px-1.5">
+                <button data-expand="${item.id}" class="expand-btn text-slate-400 hover:text-slate-900 cursor-pointer transition-transform duration-150" title="展开K线">▶</button>
+              </td>
+              <td class="py-2.5 px-2.5">
+                <button data-jump-symbol="${item.symbol}" class="jump-detail-btn font-bold text-slate-900 hover:text-blue-700 underline decoration-slate-300 cursor-pointer">${item.symbol}</button>
+                <span class="text-xs text-slate-400 ml-1">${item.name}</span>
+              </td>
+              <td class="py-2.5 px-2.5 tabular-nums font-bold text-purple-700">${item.resonance} 级</td>
+              <td class="py-2.5 px-2.5 text-xs text-slate-600">${item.chain}</td>
+              <td class="py-2.5 px-2.5 tabular-nums">${item.cdDate}</td>
+              <td class="py-2.5 px-2.5 text-right tabular-nums">${item.watchDays} 天</td>
+              <td class="py-2.5 px-2.5 text-right tabular-nums">${item.price.toFixed(2)} / ${item.upper.toFixed(2)}</td>
+              <td class="py-2.5 px-2.5 text-right tabular-nums ${distClass}">${Number(distPct) >= 0 ? '+' : ''}${distPct}%</td>
+              <td class="py-2.5 px-2.5">${statusBadge}</td>
+              <td class="py-2.5 px-2.5 text-right whitespace-nowrap space-x-1.5">
+                ${
+                  item.status === '可开仓'
+                    ? `<button data-sim-open="${item.id}" class="sim-open-btn px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                        canOpen
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
+                          : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      }" ${canOpen ? '' : 'disabled'}>模拟开仓 ¥1万</button>`
+                    : ''
+                }
+                <button data-manual-remove="${item.id}" class="manual-remove-btn px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition cursor-pointer">
+                  人工移出
+                </button>
+              </td>
+            </tr>
+            <tr id="expand-${item.id}" class="hidden">
+              <td colspan="10" class="p-0">
+                <div class="bg-slate-50/80 border-y border-slate-200 px-4 py-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 text-xs">
+                      <span class="font-bold text-slate-900">${item.symbol} · ${item.level}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">CD 触发 ${item.cdDate}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[11px] bg-purple-100 text-purple-800">共振 ${item.resonance} 级</span>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] text-slate-500">
+                      <span>CD 触发时距 250 日高点 <b class="text-rose-700">-${(18 + item.resonance * 2).toFixed(1)}%</b></span>
+                      <span>当时自身分位 <b class="text-slate-700">${Math.max(2, 30 - item.resonance * 5)}</b></span>
+                      <span>观察 <b class="text-slate-700">${item.watchDays} 天</b></span>
+                    </div>
+                  </div>
+                  <div class="bg-white border border-slate-200 rounded-lg p-1.5">
+                    ${buildMockLadderSvg('daily', item.price, item.resonance)}
+                  </div>
+                  <div class="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
+                    <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-blue-600 inline-block"></i>蓝梯上下沿</span>
+                    <span class="inline-flex items-center gap-1.5"><i class="w-4 border-t-2 border-dashed border-blue-800 inline-block"></i>蓝梯中心</span>
+                    <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-amber-600 inline-block"></i>黄梯中心</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="text-amber-500 font-bold">▲</span>穿出上沿</span>
+                    <span class="inline-flex items-center gap-1.5"><span style="color:#39FF14;font-weight:700;text-shadow:0 0 1px #0f172a">▲</span>CD 抄底</span>
+                    <span class="inline-flex items-center gap-1.5"><span style="color:#E879F9;font-weight:700;text-shadow:0 0 1px #0f172a">▼</span>CD 卖出</span>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // 绑定行内动作
+      document.querySelectorAll('.jump-detail-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sym = btn.dataset.jumpSymbol;
+          if (state.detailProfiles[sym]) {
+            state.detailSymbol = sym;
+            switchView('detail');
+          } else {
+            showToast(`当前演示档位提供 QQQ / IONQ / XBI 详情快照`);
+          }
+        });
+      });
+
+      // 展开/收起 K 线
+      document.querySelectorAll('.expand-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.expand;
+          const row = document.getElementById(`expand-${id}`);
+          if (!row) return;
+          const isHidden = row.classList.contains('hidden');
+          row.classList.toggle('hidden', !isHidden);
+          btn.textContent = isHidden ? '▼' : '▶';
+          btn.classList.toggle('rotate-90', isHidden);
+        });
+      });
+
+      document.querySelectorAll('.manual-remove-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.manualRemove;
+          const target = state.watchlist.find(w => w.id === id);
+          state.watchlist = state.watchlist.filter(w => w.id !== id);
+          showToast(`已人工从观察池移出 ${target ? target.symbol : id}`);
+          renderDailyView();
+        });
+      });
+
+      document.querySelectorAll('.sim-open-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.simOpen;
+          const idx = state.watchlist.findIndex(w => w.id === id);
+          if (idx === -1) return;
+          const w = state.watchlist[idx];
+          state.ledger.unshift({
+            id: `T-0${state.ledger.length + 1}`,
+            symbol: w.symbol,
+            level: w.level,
+            resonance: w.resonance,
+            watchDays: w.watchDays,
+            openDate: '11-06',
+            entryPrice: w.price,
+            closeDate: '—',
+            exitPrice: w.price,
+            holdDays: 1,
+            returnPct: 0.0,
+            maxGainPct: 0.0,
+            maxLossPct: 0.0,
+            reason: `持仓中（盯${w.level}蓝梯下沿）`,
+            status: 'OPEN',
+            isNewQuotaTrack: true
+          });
+          if (state.detailProfiles[w.symbol]) {
+            state.detailProfiles[w.symbol].events.push({
+              date: '11-06',
+              tag: '开仓',
+              text: `满足四项条件（CD在池 + 穿出上沿 + 额度余量 + 现金≥1万），模拟开仓 ¥10,000 @ ${w.price.toFixed(2)}。`
+            });
+          }
+          state.watchlist.splice(idx, 1);
+          showToast(`已模拟开仓 ${w.symbol} ¥10,000（@ ${w.price.toFixed(2)}），并记入模拟账本`);
+          renderDailyView();
+        });
+      });
+
+      // 概念共振表
+      document.getElementById('conceptTableBody').innerHTML = state.concepts.map(c => {
+        const hits = c.buyHits + c.sellHits;
+        const pct = ((hits / c.members) * 100).toFixed(1);
+        // 共振状态按"占多数的那一侧"判定
+        const dominant = c.buyHits >= c.sellHits ? 'buy' : 'sell';
+        const dominantHits = Math.max(c.buyHits, c.sellHits);
+        const dominantPct = dominantHits / c.members;
+        let stBadge;
+        if (dominantHits === 0) {
+          stBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">无</span>`;
+        } else if (dominantPct >= 0.3) {
+          stBadge = dominant === 'buy'
+            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">集体抄底</span>`
+            : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-fuchsia-100 text-fuchsia-800">集体卖出</span>`;
+        } else {
+          stBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">观察</span>`;
+        }
+        const buyCell = c.buyHits > 0
+          ? `<span class="inline-flex items-center gap-1 font-semibold" style="color:#16a34a"><span style="color:#39FF14;text-shadow:0 0 1px #0f172a">▲</span>${c.buyHits}</span>`
+          : `<span class="text-slate-300">—</span>`;
+        const sellCell = c.sellHits > 0
+          ? `<span class="inline-flex items-center gap-1 font-semibold" style="color:#a21caf"><span style="color:#E879F9;text-shadow:0 0 1px #0f172a">▼</span>${c.sellHits}</span>`
+          : `<span class="text-slate-300">—</span>`;
+        return `
+          <tr class="hover:bg-slate-50/60">
+            <td class="py-2.5 px-2.5 font-semibold text-slate-900">${c.concept}</td>
+            <td class="py-2.5 px-2.5 text-slate-600">${c.sub}</td>
+            <td class="py-2.5 px-2.5 text-slate-700">${c.level}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${c.members}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${buyCell}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${sellCell}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${pct}%</td>
+            <td class="py-2.5 px-2.5">${stBadge}</td>
+            <td class="py-2.5 px-2.5 text-xs text-slate-500">${c.samples}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    document.querySelectorAll('.breach-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.breachCount = Number(btn.dataset.breach);
+        renderDailyView();
+      });
+    });
+    document.getElementById('watchlistSort').addEventListener('change', renderDailyView);
+
+    // -----------------------------------------------------------------------
+    // 视图二：标的详情与复盘页渲染
+    // -----------------------------------------------------------------------
+    const TF_META = {
+      daily: { name: '日线', avail: '数据可用', badgeClass: 'bg-emerald-100 text-emerald-800', note: '完整日线样本（EMA23±1×ATR14 近似）' },
+      weekly: { name: '周线', avail: '数据可用', badgeClass: 'bg-emerald-100 text-emerald-800', note: '由日线聚合（大周期方向参考）' },
+      '30m': { name: '30 分钟', avail: '样本受限（29日）', badgeClass: 'bg-amber-100 text-amber-800', note: '本地分钟样本仅 29 个交易日，不作长期回测' },
+      '4h': { name: '4 小时', avail: '数据缺口占位', badgeClass: 'bg-rose-100 text-rose-800', note: '当前为数据缺口占位演示，非真实完整序列' },
+      '2h': { name: '2 小时', avail: '数据缺口占位', badgeClass: 'bg-rose-100 text-rose-800', note: '当前为数据缺口占位演示，非真实完整序列' }
+    };
+
+    function buildMockLadderSvg(tfKey, basePrice, seedShift) {
+      const w = 1100;
+      const h = state.selectedTimeframes.length === 1 ? 320 : 210;
+      const padL = 46, padR = 20, padT = 18, padB = 24;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const n = 48;
+
+      const closes = [];
+      const blueMid = [];
+      const blueUpper = [];
+      const blueLower = [];
+      const yellowMid = [];
+
+      let p = basePrice * (0.94 + seedShift * 0.01);
+      let emaB = p;
+      let emaY = p * 0.97;
+      const atr = basePrice * 0.014;
+
+      for (let i = 0; i < n; i++) {
+        const wave = Math.sin((i + seedShift * 5) * 0.24) * atr * 1.4 + Math.cos(i * 0.55) * atr * 0.5;
+        const drift = (i / n) * basePrice * 0.06;
+        p = Math.max(basePrice * 0.75, basePrice * 0.93 + drift + wave);
+        emaB = emaB * 0.88 + p * 0.12;
+        emaY = emaY * 0.95 + p * 0.05;
+        closes.push(p);
+        blueMid.push(emaB);
+        blueUpper.push(emaB + atr);
+        blueLower.push(emaB - atr);
+        yellowMid.push(emaY);
+      }
+
+      const allVals = [...closes, ...blueUpper, ...blueLower, ...yellowMid];
+      const minV = Math.min(...allVals) * 0.992;
+      const maxV = Math.max(...allVals) * 1.008;
+      const xAt = i => padL + (i / (n - 1)) * plotW;
+      const yAt = v => padT + (1 - (v - minV) / (maxV - minV || 1)) * plotH;
+
+      const pathFrom = arr => arr.map((v, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`).join(' ');
+
+      // 穿出标记（收盘 > 蓝上沿 且 前一根 <= 蓝上沿）
+      const breakouts = [];
+      for (let i = 1; i < n; i++) {
+        if (closes[i - 1] <= blueUpper[i - 1] && closes[i] > blueUpper[i]) {
+          breakouts.push(`<path d="M ${xAt(i).toFixed(1)} ${(yAt(closes[i]) - 7).toFixed(1)} l -4 -7 l 8 0 z" fill="#f59e0b" />`);
+        }
+      }
+
+      // CD 标记：抄底 = 荧光绿向上箭头；卖出 = 粉紫色向下箭头
+      const cdIdx1 = Math.min(n - 6, Math.max(4, 14 + seedShift * 3));
+      const cdIdx2 = Math.min(n - 3, Math.max(8, 36 + seedShift * 2));
+      const CD_BUY = '#39FF14';   // 荧光绿：抄底
+      const CD_SELL = '#E879F9';  // 粉紫：卖出
+      function cdArrow(idx, dir) {
+        const x = xAt(idx).toFixed(1);
+        const yBase = dir === 'up' ? yAt(closes[idx]) + 16 : yAt(closes[idx]) - 16;
+        const col = dir === 'up' ? CD_BUY : CD_SELL;
+        // 向上：箭头朝上，标在 K 线下方；向下：箭头朝下，标在 K 线上方
+        const tri = dir === 'up'
+          ? `<path d="M ${x} ${(yBase - 11).toFixed(1)} l -6 10 l 12 0 z" fill="${col}" stroke="#0f172a" stroke-width="0.6"/>`
+          : `<path d="M ${x} ${(yBase + 11).toFixed(1)} l -6 -10 l 12 0 z" fill="${col}" stroke="#0f172a" stroke-width="0.6"/>`;
+        const label = dir === 'up' ? '抄底' : '卖出';
+        const ly = dir === 'up' ? yBase + 12 : yBase - 12;
+        return tri + `<text x="${x}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${col}" stroke="#0f172a" stroke-width="0.3" paint-order="stroke">${label}</text>`;
+      }
+      const cdDots = cdArrow(cdIdx1, 'up') + cdArrow(cdIdx2, 'down');
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="chart-svg">
+          <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#f1f5f9" />
+          <line x1="${padL}" y1="${padT + plotH / 2}" x2="${w - padR}" y2="${padT + plotH / 2}" stroke="#f1f5f9" />
+          <line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="#cbd5e1" />
+          <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" font-size="10" fill="#94a3b8">${maxV.toFixed(1)}</text>
+          <text x="${padL - 6}" y="${h - padB}" text-anchor="end" font-size="10" fill="#94a3b8">${minV.toFixed(1)}</text>
+
+          <path d="${pathFrom(blueUpper)}" fill="none" stroke="#2563eb" stroke-width="1.4" />
+          <path d="${pathFrom(blueLower)}" fill="none" stroke="#2563eb" stroke-width="1.4" />
+          <path d="${pathFrom(blueMid)}" fill="none" stroke="#1d4ed8" stroke-width="1.1" stroke-dasharray="4 3" />
+          <path d="${pathFrom(yellowMid)}" fill="none" stroke="#d97706" stroke-width="1.6" />
+          <path d="${pathFrom(closes)}" fill="none" stroke="#0f172a" stroke-width="1.5" />
+
+          ${breakouts.join('')}
+          ${cdDots}
+        </svg>
+      `;
+    }
+
+    function renderDetailView() {
+      const sym = state.detailSymbol;
+      const snap = state.detailSnapshot;
+      const prof = state.detailProfiles[sym];
+
+      document.getElementById('detailSymbolSelect').value = sym;
+      document.getElementById('detailSnapshotSelect').value = snap;
+
+      const snapFactor = snap === '2026-11-06' ? 1 : snap === '2026-11-04' ? 0.985 : 0.92;
+      const dispPrice = (prof.price * snapFactor).toFixed(2);
+
+      document.getElementById('detailHeroStats').innerHTML = `
+        <div><span class="text-slate-500">快照收盘：</span><b class="text-slate-900">${dispPrice}</b></div>
+        <div><span class="text-slate-500">共振级：</span><b class="text-purple-700">${prof.resonance} 级</b></div>
+        <div><span class="text-slate-500">CD 触发：</span><b class="text-slate-900">${prof.cdDate}</b></div>
+        <div><span class="text-slate-500">蓝梯下沿：</span><b class="text-blue-700">${(prof.lower * snapFactor).toFixed(2)}</b></div>
+        <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-800">${prof.readyState}</span>
+      `;
+
+      // 多周期 chip 状态
+      document.querySelectorAll('.tf-chip').forEach(chip => {
+        chip.classList.toggle('active', state.selectedTimeframes.includes(chip.dataset.tf));
+      });
+
+      // 网格布局：1个满屏 / 2个上下 / 4个四宫格
+      const count = state.selectedTimeframes.length;
+      const gridEl = document.getElementById('detailChartGrid');
+      gridEl.className = `grid gap-4 ${count >= 4 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`;
+
+      const coverOverlay = state.coverChartMode
+        ? `<div class="absolute inset-0 bg-slate-900/95 text-white flex flex-col items-center justify-center p-4 text-center rounded-xl z-10">
+             <div class="text-sm font-bold text-amber-300">盖图重走遮罩已开启</div>
+             <p class="text-xs text-slate-300 mt-1 max-w-sm">遮挡右侧/后续走势，先依据买入/卖出纪律做独立判断，再取消遮罩对照。</p>
+           </div>`
+        : '';
+
+      gridEl.innerHTML = state.selectedTimeframes.map((tfKey, idx) => {
+        const meta = TF_META[tfKey];
+        const seedShift = (sym.charCodeAt(0) % 5) + idx * 2 + (snap === '2026-10-27' ? 1 : 0);
+        return `
+          <div class="relative border border-slate-200 rounded-xl p-3.5 bg-slate-50/40">
+            ${coverOverlay}
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-slate-900">${prof.title} · ${meta.name}</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.badgeClass}">${meta.avail}</span>
+              </div>
+              <span class="text-[11.5px] text-slate-500">${meta.note}</span>
+            </div>
+            <div class="bg-white border border-slate-200/80 rounded-lg p-2">
+              ${buildMockLadderSvg(tfKey, Number(dispPrice), seedShift)}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 事件时间线
+      document.getElementById('detailTimeline').innerHTML = prof.events.map(ev => `
+        <div class="relative bg-slate-50 border border-slate-200/80 rounded-lg p-2.5">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold text-slate-800 tabular-nums">${ev.date}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-purple-100 text-purple-800">${ev.tag}</span>
+          </div>
+          <p class="text-xs text-slate-600 mt-1">${ev.text}</p>
+        </div>
+      `).join('');
+
+      // 观察事实与复盘记录
+      document.getElementById('factTextDisplay').textContent = prof.fact;
+      document.getElementById('reviewHistoryList').innerHTML = prof.reviews.map(r => `
+        <div class="border border-slate-200 rounded-lg p-2.5 bg-white text-xs space-y-1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold text-slate-800 tabular-nums">${r.date}</span>
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full text-[11px] ${r.rule ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                ${r.rule ? '按打法执行' : '存在偏差'}
+              </span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-700">${r.emotion}</span>
+            </div>
+          </div>
+          <p class="text-slate-600">${r.note}</p>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('detailSymbolSelect').addEventListener('change', e => {
+      state.detailSymbol = e.target.value;
+      renderDetailView();
+    });
+    document.getElementById('detailSnapshotSelect').addEventListener('change', e => {
+      state.detailSnapshot = e.target.value;
+      renderDetailView();
+      showToast(`已切换至 ${e.target.value} 历史快照（仅展示截至该日状态，不重算未来）`);
+    });
+    document.querySelectorAll('.tf-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const tf = chip.dataset.tf;
+        if (state.selectedTimeframes.includes(tf)) {
+          if (state.selectedTimeframes.length === 1) {
+            showToast('至少保留 1 个周期图表');
+            return;
+          }
+          state.selectedTimeframes = state.selectedTimeframes.filter(x => x !== tf);
+        } else {
+          state.selectedTimeframes = [...state.selectedTimeframes, tf];
+        }
+        renderDetailView();
+      });
+    });
+    document.getElementById('toggleCoverModeBtn').addEventListener('click', () => {
+      state.coverChartMode = !state.coverChartMode;
+      document.getElementById('toggleCoverModeBtn').textContent = state.coverChartMode
+        ? '取消走势遮罩（对照全局）'
+        : '遮盖右侧走势（盖图重走演练）';
+      renderDetailView();
+    });
+    document.getElementById('saveReviewBtn').addEventListener('click', () => {
+      const note = document.getElementById('revCoverNoteInput').value.trim();
+      if (!note) {
+        showToast('请先填写“盖图重走”或行为复盘笔记');
+        return;
+      }
+      const prof = state.detailProfiles[state.detailSymbol];
+      prof.reviews.unshift({
+        date: state.detailSnapshot,
+        rule: document.getElementById('revFollowedRule').checked,
+        emotion: document.getElementById('revEmotionSelect').value,
+        note
+      });
+      document.getElementById('revCoverNoteInput').value = '';
+      renderDetailView();
+      showToast('已追加保存行为复盘记录');
+    });
+
+    // -----------------------------------------------------------------------
+    // 视图三：模拟账本与纪律台渲染
+    // -----------------------------------------------------------------------
+    function renderLedgerView() {
+      const { openPositions, openCapital, cash } = getQuotaMetrics();
+      const closedList = state.ledger.filter(x => x.status === 'CLOSED');
+      const realizedPnl = closedList.reduce((acc, row) => acc + Math.round(POSITION_SIZE * (row.returnPct / 100)), 0);
+
+      document.getElementById('ledgerOpenCapital').textContent = `¥${openCapital.toLocaleString()}`;
+      document.getElementById('ledgerOpenCountHint').textContent = `当前持有 ${openPositions.length} 笔模拟仓位（单笔 ¥10,000）`;
+      document.getElementById('ledgerCash').textContent = `¥${cash.toLocaleString()}`;
+
+      const pnlEl = document.getElementById('ledgerRealizedPnl');
+      pnlEl.textContent = `${realizedPnl >= 0 ? '+' : ''}¥${realizedPnl.toLocaleString()}`;
+      pnlEl.className = `text-2xl font-bold mt-1 tabular-nums ${realizedPnl >= 0 ? 'text-emerald-700' : 'text-rose-700'}`;
+
+      document.getElementById('ledgerTableBody').innerHTML = state.ledger.map(row => {
+        const retClass = row.returnPct >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold';
+        return `
+          <tr class="hover:bg-slate-50/60">
+            <td class="py-2.5 px-2 font-bold text-slate-900">${row.symbol}</td>
+            <td class="py-2.5 px-2 text-slate-700">${row.level}</td>
+            <td class="py-2.5 px-2 text-right font-semibold text-purple-700">${row.resonance} 级</td>
+            <td class="py-2.5 px-2 text-right">${row.watchDays}</td>
+            <td class="py-2.5 px-2">${row.openDate}</td>
+            <td class="py-2.5 px-2 text-right">${row.entryPrice.toFixed(2)}</td>
+            <td class="py-2.5 px-2">${row.closeDate}</td>
+            <td class="py-2.5 px-2 text-right">${row.exitPrice.toFixed(2)}</td>
+            <td class="py-2.5 px-2 text-right">${row.holdDays}</td>
+            <td class="py-2.5 px-2 text-right ${retClass}">${row.returnPct >= 0 ? '+' : ''}${row.returnPct.toFixed(2)}%</td>
+            <td class="py-2.5 px-2 text-right text-emerald-700">+${row.maxGainPct.toFixed(1)}%</td>
+            <td class="py-2.5 px-2 text-right text-rose-700">${row.maxLossPct.toFixed(1)}%</td>
+            <td class="py-2.5 px-2 text-xs">
+              ${
+                row.status === 'OPEN'
+                  ? `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-medium">${row.reason}</span>`
+                  : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${row.reason}</span>`
+              }
+            </td>
+            <td class="py-2.5 px-2 text-right">
+              ${
+                row.status === 'OPEN'
+                  ? `<button data-close-id="${row.id}" class="close-sim-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer">
+                       模拟破下沿平仓
+                     </button>`
+                  : `<span class="text-xs text-slate-400">已闭环</span>`
+              }
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.close-sim-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.closeId;
+          const row = state.ledger.find(x => x.id === id);
+          if (!row || row.status !== 'OPEN') return;
+          row.status = 'CLOSED';
+          row.closeDate = '11-06';
+          // 模拟跌破蓝梯下沿出场（以入场价略微浮动或现价模拟）
+          const simulatedExit = Number((row.entryPrice * 1.035).toFixed(2));
+          row.exitPrice = simulatedExit;
+          row.returnPct = Number((((simulatedExit - row.entryPrice) / row.entryPrice) * 100).toFixed(2));
+          row.maxGainPct = Math.max(row.maxGainPct, Number((row.returnPct + 1.5).toFixed(1)));
+          row.reason = '破下沿（同级别闭环）';
+          showToast(`已模拟触发“破下沿”平仓 ${row.symbol}（${row.id}），释放 ¥10,000 现金`);
+          renderLedgerView();
+        });
+      });
+
+      // 纪律自查清单
+      const okCount = state.disciplineItems.filter(d => d.ok).length;
+      document.getElementById('disciplineScoreBadge').textContent = `已核对合规：${okCount} / ${state.disciplineItems.length} 项`;
+
+      document.getElementById('disciplineChecklist').innerHTML = state.disciplineItems.map(d => `
+        <div class="border ${d.ok ? 'border-slate-200 bg-white' : 'border-amber-300 bg-amber-50/40'} rounded-xl p-3.5 flex items-start justify-between gap-3">
+          <div>
+            <div class="text-xs sm:text-sm font-bold text-slate-900">${d.title}</div>
+            <p class="text-xs text-slate-600 mt-0.5">${d.desc}</p>
+          </div>
+          <button data-disc-id="${d.id}" class="disc-toggle-btn shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+            d.ok
+              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+              : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
+          }">
+            ${d.ok ? '合规 ✓' : '待复核 !'}
+          </button>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.disc-toggle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = state.disciplineItems.find(x => x.id === btn.dataset.discId);
+          if (!item) return;
+          item.ok = !item.ok;
+          renderLedgerView();
+        });
+      });
+    }
+
+    // 初始化渲染
+    renderDailyView();
+  </script>
+
+<script>
+// 读取 data.json → 填充 state → 渲染。页面本身不存数据。
+// 迷你梯子图：固定布局，只表达"现在在哪"，不追求精确数值。
+//   · 蓝梯画成一条固定高度的带子（上下两条实线 + 淡色填充）
+//   · 收盘位置按"相对蓝梯"放：上方 / 带内 / 下方
+//   · 黄梯中心画一条虚线，只表达"在蓝梯之上还是之下"
+function miniLadderSVG(m) {
+  const W = 160, H = 76;
+  const bandTop = 26, bandBot = 50;        // 蓝梯带固定高度
+  const xL = 34, xR = W - 8;
+
+  // 收盘 y 坐标：按位置分三档，带内按比例
+  let yClose;
+  if (m.position === 2) {
+    yClose = 14;                            // 站上蓝梯
+  } else if (m.position === 0) {
+    yClose = 64;                            // 跌破蓝梯
+  } else {
+    // 带内：按收盘在上下沿之间的比例，留 3px 边距
+    const span = (m.blueUp - m.blueDn) || 1;
+    const ratio = Math.min(1, Math.max(0, (m.blueUp - m.close) / span));
+    yClose = bandTop + 4 + ratio * (bandBot - bandTop - 8);
+  }
+
+  // 黄梯中心：只标"在蓝梯中心之上/之下"，不按真实距离
+  const blueMidY = (bandTop + bandBot) / 2;
+  const yellowY = m.blueOverYellow === 1 ? bandTop - 12 : bandBot + 12;
+
+  const posColor = m.position === 2 ? '#15803d' : (m.position === 0 ? '#b91c1c' : '#1d4ed8');
+
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <!-- 蓝梯带 -->
+    <rect x="${xL}" y="${bandTop}" width="${xR - xL}" height="${bandBot - bandTop}"
+          fill="#dbeafe" stroke="none"/>
+    <line x1="${xL}" y1="${bandTop}" x2="${xR}" y2="${bandTop}" stroke="#2563eb" stroke-width="1.6"/>
+    <line x1="${xL}" y1="${bandBot}" x2="${xR}" y2="${bandBot}" stroke="#2563eb" stroke-width="1.6"/>
+    <text x="${xL - 4}" y="${bandTop + 4}" text-anchor="end" font-size="8" fill="#2563eb">上沿</text>
+    <text x="${xL - 4}" y="${bandBot + 3}" text-anchor="end" font-size="8" fill="#2563eb">下沿</text>
+
+    <!-- 黄梯中心（虚线） -->
+    <line x1="${xL}" y1="${yellowY}" x2="${xR}" y2="${yellowY}" stroke="#d97706"
+          stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="${xR}" y="${yellowY - 3}" text-anchor="end" font-size="8" fill="#d97706">黄</text>
+
+    <!-- 收盘位置 -->
+    <circle cx="${xL - 14}" cy="${yClose}" r="4" fill="${posColor}"/>
+    <line x1="${xL - 10}" y1="${yClose}" x2="${xL}" y2="${yClose}" stroke="${posColor}" stroke-width="1.6"/>
+  </svg>`;
+}
+
+function applyData() {
+  const D = window.__DATA__;
+
+
+  // 大盘四指数
+  state.macroIndices = D.market.map(m => ({
+    symbol: m.symbol,
+    name: m.name,
+    zone: m.breached ? '破下沿' : (m.position === 2 ? '上方' : '带内'),
+    breached: m.breached,
+    note: `收 ${m.close} / 蓝下沿 ${m.blueDn}`
+  }));
+  state.breachCount = D.breachCount;
+
+  // 概念共振表
+  state.concepts = D.concepts.map(c => ({
+    concept: c.concept,
+    sub: c.sub || '—',
+    level: c.level,
+    members: c.members,
+    buyHits: c.buyHits,
+    sellHits: c.sellHits,
+    samples: c.haveData < c.members ? `有数据 ${c.haveData}/${c.members}` : '—'
+  }));
+
+  // 观察池 / 持仓 / 账本：data.json 里没有就先清空
+  state.watchlist = (D.watchlist || []).length ? D.watchlist : [];
+  if (!D.positions) state.positions = [];
+  if (!D.ledger) state.ledger = [];
+
+  renderDailyView();
+}
+
+document.addEventListener('DOMContentLoaded', () => { applyData(); renderDailyView(); });
+</script>
+</body>
+</html>

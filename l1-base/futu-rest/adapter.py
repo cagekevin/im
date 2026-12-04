@@ -4,7 +4,7 @@ REST 脚本(kline.mjs/fundamentals.mjs)先把富途数据落盘成富 JSON，
 本适配器读那些 JSON，转成我们的统一记录格式，供 L1 统一入口输出。
 
 用法：
-  python adapter.py kline   # 读 data/kline/<period>/*.json → close 记录
+  python adapter.py kline   # 读 data/kline/<period>/*.json → OHLC 记录
 
 职责：REST 通道只抓 K线；其他（实时/基本面/板块/自选股）归 OpenD 通道。
 
@@ -77,9 +77,12 @@ def kline():
         sym, name = obj.get("symbol", ""), obj.get("name", "")
         for bar in obj.get("bars", []):
             ts = bar.get("date") or bar.get("time_key") or ""
-            close = bar.get("close")
-            if close is not None:
-                emit(sym, name, close, "USD", ts, "futu_rest", "close", close)
+            # OHLC 各一条记录：梯子要用 high/low（EMA(High,24) / EMA(Low,23)），
+            # 只存 close 会让上下沿重合，算出来的梯子带宽为零。
+            for field in ("open", "high", "low", "close"):
+                v = bar.get(field)
+                if v is not None:
+                    emit(sym, name, v, "USD", ts, "futu_rest", field, v)
 
 
 if __name__ == "__main__":

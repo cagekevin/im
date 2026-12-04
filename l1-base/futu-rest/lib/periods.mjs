@@ -9,6 +9,9 @@ export const PERIODS = {
   daily: { ktype: 2, label: '日线', intraday: false, winArg: 'years', winDefault: 2 },
   '30m': { ktype: 8, label: '30分钟', intraday: true, winArg: 'months', winDefault: 3 },
   '60m': { ktype: 9, label: '60分钟', intraday: true, winArg: 'months', winDefault: 3 },
+  '2h': { ktype: 14, label: '2小时', intraday: true, winArg: 'months', winDefault: 3 },
+  '4h': { ktype: 15, label: '4小时', intraday: true, winArg: 'months', winDefault: 3 },
+  weekly: { ktype: 3, label: '周线', intraday: false, winArg: 'years', winDefault: 2 },
 };
 
 export const PERIOD_NAMES = Object.keys(PERIODS);

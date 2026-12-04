@@ -1,0 +1,1522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>蓝黄梯子观察与纪律辅助系统（v1.0）· 交互 Mockup</title>
+  <script src="vendor/tailwind.js"></script>
+  <style>
+    /* Inter 字体已移除外部依赖，回退到系统字体栈 */
+    :root {
+      --bg-canvas: #f5f6f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f8fafc;
+      --border-hairline: #e2e8f0;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* 自定义滚动条与轻量过渡 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    .nav-btn.active {
+      background-color: #0f172a;
+      color: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+    }
+    .tf-chip.active {
+      background-color: #1d4ed8;
+      color: #ffffff;
+      border-color: #1d4ed8;
+    }
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+  </style>
+<script>window.__DATA__ = null; /* 由 loadData() 异步填充 */</script>
+
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 全局顶部约束横幅 & 主导航 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <!-- 强约束声明条 -->
+    <div class="bg-amber-50/90 border-b border-amber-200/80 px-4 py-1.5 text-[11.5px] text-amber-950">
+      <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1 font-semibold bg-amber-200/80 text-amber-950 px-2 py-0.5 rounded-md">
+            MOCKUP v1.0 · 模拟演示
+          </span>
+          <span><b>梯子：</b>真实公式 蓝梯 EMA(High,24)/EMA(Low,23)、黄梯 EMA(High,89)/EMA(Low,90)；</span>
+          <span><b>CD 信号：</b>通达信原公式，已与 Futu 逐日核对一致；</span>
+          <span><b>仅记账不下真单：</b>10万模拟本金，单笔固定1万，不替代实盘执行。</span>
+        </div>
+        <span class="text-amber-800/90 tabular-nums">快照基准：2026-12-03（收盘）· 真实数据</span>
+      </div>
+    </div>
+
+    <!-- 主导航栏 -->
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-tight">
+          蓝黄
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-base tracking-tight text-slate-900">蓝黄梯子观察与纪律辅助系统</span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v1.0</span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">纪律优先于参数 · 先大盘后个股 · 新老仓分治 · 同级别闭环</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/80" role="tablist" aria-label="主视图切换">
+        <button data-view="daily" class="nav-btn active px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer">
+          ① 每日观察台
+        </button>
+        <button data-view="detail" class="nav-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer">
+          ② 标的详情与复盘
+        </button>
+        <button data-view="ledger" class="nav-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer">
+          ③ 模拟账本与纪律
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 轻量消息提示条（替代 alert） -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-900 text-white text-xs sm:text-sm px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center gap-2.5">
+    <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+    <span id="toastText"></span>
+  </div>
+
+  <!-- 主内容容器 -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- ===================================================================== -->
+    <!-- 视图一：每日观察台                                                      -->
+    <!-- ===================================================================== -->
+    <section id="view-daily" class="view-panel space-y-5">
+
+      <!-- 1. 大盘状态 → 新开仓额度条 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-2xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">大盘状态 → 新开仓资金额度</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium border border-blue-200/70">
+              新老仓分治：大盘只管新仓，老仓只看个股蓝梯下沿
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-slate-500">
+            <span>模拟切换破位指数数（演示联动）：</span>
+            <div id="macroBreachButtons" class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              <button data-breach="0" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">0/4</button>
+              <button data-breach="1" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">1/4</button>
+              <button data-breach="2" class="breach-opt active px-2 py-0.5 rounded-md font-medium tabular-nums bg-slate-900 text-white cursor-pointer">2/4</button>
+              <button data-breach="3" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">3/4</button>
+              <button data-breach="4" class="breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer">4/4</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+          <!-- 四个指数卡片 -->
+          <div id="macroIndexGrid" class="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+
+          <!-- 右侧新开仓额度计算卡 -->
+          <div class="lg:col-span-4 bg-slate-50 border border-slate-200/90 rounded-xl p-3.5 flex flex-col justify-between">
+            <div class="flex items-baseline justify-between">
+              <span class="text-xs font-medium text-slate-600">新开仓资金额度（上限）</span>
+              <span id="quotaRatioBadge" class="text-lg font-bold text-amber-700 tabular-nums">50% · ¥50,000</span>
+            </div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden my-2">
+              <div id="quotaBarFill" class="h-full bg-amber-500 transition-all duration-200" style="width: 50%;"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11.5px] text-slate-600 tabular-nums">
+              <span>已占新仓：<b id="usedNewQuotaText" class="text-slate-900">¥20,000</b>（2笔）</span>
+              <span>剩余可用：<b id="remNewQuotaText" class="text-emerald-700">¥30,000</b>（3笔）</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+          <p>
+            <b>规则说明：</b>额度是<b>资金上限</b>，不是必须打满；哪怕今日 0 信号不开仓也完全合规。<b>已有持仓（老仓）</b>不看大盘破位，只盯个股对应级别蓝梯下沿，破位就走、没破就拿。
+          </p>
+          <span class="text-[11px] text-slate-400">当前破位口径：收盘 &lt; 日线蓝梯下沿（近似）</span>
+        </div>
+      </div>
+
+      <!-- 2. 今日待执行动作摘要 -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">可开仓信号（穿出上沿）</div>
+          <div id="kpiReadyOpen" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">2 只</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">需同时满足：CD在池 + 穿出 + 额度余量 + 现金≥1万</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">持仓平仓预警（盯下沿）</div>
+          <div id="kpiHoldAlert" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">2 笔</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">1 笔接近蓝梯下沿，收盘破下沿即触发平仓</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">观察池待人工清理</div>
+          <div id="kpiPendingRemove" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">1 只</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">系统不自动移除，已破下沿/失效需人工确认移出</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">当前可用新开仓余量</div>
+          <div id="kpiRemQuotaCard" class="text-2xl font-bold text-blue-700 mt-1 tabular-nums">¥30,000</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">单笔固定 ¥10,000（本金 ¥100,000）</div>
+        </div>
+      </div>
+
+      <!-- 3. 观察池与信号列表 + 多级别连续共振说明 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              观察池与信号列表
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
+                CD 触发入池 · 仅人工移除 · 共振级按大级别向下连续计数
+              </span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              共振级规则：从大级别向下逐级检查是否命中 CD，<b>高一级未出则不向低一级延伸</b>（中间断掉即停止计数）。
+            </p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-500">排序：</span>
+            <select id="watchlistSort" class="border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 text-slate-700 font-medium cursor-pointer">
+              <option value="resonance_desc">共振级（高 → 低）</option>
+              <option value="dist_asc">距蓝梯上沿（近 → 远）</option>
+              <option value="days_desc">观察天数（长 → 短）</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 连续共振链示例条（SPY 3级） -->
+        <div class="bg-purple-50/60 border border-purple-200/70 rounded-xl p-3 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-purple-950">
+            <span class="font-semibold">连续共振示例 · SPY（3 级）：</span>
+            <span class="text-purple-800/90">周线 → 日线 → 4小时连续命中 CD，2小时断掉，30分钟不计入。</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium">
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">周线 ✓</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">日线 ✓</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">4h ✓</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-200">2h ✗(断)</span>
+            <span class="text-slate-400">→</span>
+            <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-400 line-through">30m</span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-[13px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 text-left">
+                <th class="py-2.5 px-1.5 w-6"></th>
+                <th class="py-2.5 px-2.5">标的</th>
+                <th class="py-2.5 px-2.5">共振级</th>
+                <th class="py-2.5 px-2.5">链路明细</th>
+                <th class="py-2.5 px-2.5">CD 触发日</th>
+                <th class="py-2.5 px-2.5 text-right">观察天数</th>
+                <th class="py-2.5 px-2.5 text-right">现价 / 上沿</th>
+                <th class="py-2.5 px-2.5 text-right">距上沿</th>
+                <th class="py-2.5 px-2.5">状态</th>
+                <th class="py-2.5 px-2.5 text-right">操作（模拟）</th>
+              </tr>
+            </thead>
+            <tbody id="watchlistTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 4. 概念共振表 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">概念共振表（滚动窗口）</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+              仅缩小观察范围 · 不放大仓位上限
+            </span>
+          </div>
+          <span class="text-xs text-slate-500">按“概念 → 子类 → 级别”分组统计窗口内出信号成员占比</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-[13px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 text-left">
+                <th class="py-2.5 px-2.5">概念</th>
+                <th class="py-2.5 px-2.5">子类</th>
+                <th class="py-2.5 px-2.5">级别</th>
+                <th class="py-2.5 px-2.5 text-right">成员数</th>
+                <th class="py-2.5 px-2.5 text-right">抄底CD</th>
+                <th class="py-2.5 px-2.5 text-right">卖出CD</th>
+                <th class="py-2.5 px-2.5 text-right">占比</th>
+                <th class="py-2.5 px-2.5">共振状态</th>
+                <th class="py-2.5 px-2.5">代表标的</th>
+              </tr>
+            </thead>
+            <tbody id="conceptTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 视图二：标的详情与复盘页                                                -->
+    <!-- ===================================================================== -->
+    <section id="view-detail" class="view-panel hidden space-y-5">
+
+      <!-- 标的与历史快照控制条 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="block text-[11px] text-slate-500 font-medium">选择标的</label>
+            <select id="detailSymbolSelect" class="mt-0.5 border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-900 bg-slate-50 cursor-pointer">
+              <option value="QQQ">QQQ · 纳指100ETF</option>
+              <option value="IONQ">IONQ · 量子计算</option>
+              <option value="XBI">XBI · 生物科技ETF</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] text-slate-500 font-medium">历史日期快照（只读，不重算未来）</label>
+            <select id="detailSnapshotSelect" class="mt-0.5 border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-800 bg-slate-50 cursor-pointer">
+              <option value="2026-11-06">2026-11-06（最新收盘快照）</option>
+              <option value="2026-11-04">2026-11-04（历史快照）</option>
+              <option value="2026-10-27">2026-10-27（CD 触发日快照）</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="detailHeroStats" class="flex flex-wrap items-center gap-4 text-xs sm:text-sm tabular-nums"></div>
+      </div>
+
+      <!-- 多周期梯子图（支持 1 / 2 / 4 周期并排切换） -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">多周期蓝黄梯子结构（可多选并排：1满屏 / 2上下 / 4四宫格）</h2>
+            <p class="text-xs text-slate-500">
+              明确标注数据可用性与缺口：<b>日线、周线</b>可用；<b>30分钟</b>样本受限（仅29日）；<b>4小时、2小时</b>当前为数据缺口占位，不作完整回测依据。
+            </p>
+          </div>
+          <div id="detailTfChips" class="flex flex-wrap items-center gap-1.5">
+            <button data-tf="daily" class="tf-chip active px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              日线 <span class="opacity-75">[可用]</span>
+            </button>
+            <button data-tf="weekly" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              周线 <span class="opacity-75">[可用]</span>
+            </button>
+            <button data-tf="30m" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              30分 <span class="opacity-75">[29日受限]</span>
+            </button>
+            <button data-tf="4h" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              4小时 <span class="opacity-75">[缺口占位]</span>
+            </button>
+            <button data-tf="2h" class="tf-chip px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              2小时 <span class="opacity-75">[缺口占位]</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="detailChartGrid" class="grid grid-cols-1 gap-4"></div>
+
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+          <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-blue-600 inline-block"></i>蓝梯上下沿 EMA(High,24)/EMA(Low,23)</span>
+          <span class="inline-flex items-center gap-1.5"><i class="w-4 border-t-2 border-dashed border-blue-800 inline-block"></i>蓝梯中心线</span>
+          <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-amber-600 inline-block"></i>黄梯中心线</span>
+          <span class="inline-flex items-center gap-1.5"><span class="text-amber-500 font-bold">▲</span>收盘穿出蓝梯上沿</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color:#39FF14;font-weight:700;text-shadow:0 0 1px #0f172a">▲</span>CD 抄底（模拟）</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color:#E879F9;font-weight:700;text-shadow:0 0 1px #0f172a">▼</span>CD 卖出（模拟）</span>
+        </div>
+      </div>
+
+      <!-- 下半部：左侧只追加事件时间线 + 右侧观察与复盘分离区 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- 事件时间线（只追加不删改） -->
+        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">历史事件时间线</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">只追加 · 不删改</span>
+          </div>
+          <div id="detailTimeline" class="space-y-3 border-l-2 border-slate-200 ml-2 pl-4"></div>
+        </div>
+
+        <!-- 观察与复盘分离区（盖图重走 + 行为复盘） -->
+        <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">观察事实与行为复盘（严格分栏，互不污染）</h2>
+              <p class="text-xs text-slate-500">左栏只写客观盘面事实；右栏只写个人执行行为、情绪与“盖图重走”结论。</p>
+            </div>
+            <button id="toggleCoverModeBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer">
+              遮盖右侧走势（盖图重走演练）
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- 左栏：观察事实 -->
+            <div class="bg-slate-50 border border-slate-200/90 rounded-xl p-3.5">
+              <div class="text-xs font-bold text-slate-800 mb-1.5 flex items-center justify-between">
+                <span>一、观察事实（客观）</span>
+                <span class="text-[11px] font-normal text-slate-500">不掺杂情绪与理由</span>
+              </div>
+              <p id="factTextDisplay" class="text-xs text-slate-700 leading-relaxed bg-white border border-slate-200/80 rounded-lg p-2.5"></p>
+            </div>
+
+            <!-- 右栏：行为复盘与盖图重走 -->
+            <div class="bg-slate-50 border border-slate-200/90 rounded-xl p-3.5 space-y-2.5">
+              <div class="text-xs font-bold text-slate-800 flex items-center justify-between">
+                <span>二、行为复盘 & 盖图重走</span>
+                <span class="text-[11px] font-normal text-slate-500">四问：按打法/瑕疵/纪律/情绪</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                  <input id="revFollowedRule" type="checkbox" checked class="rounded text-slate-900" />
+                  <span>按打法上下车</span>
+                </label>
+                <select id="revEmotionSelect" class="bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-700 cursor-pointer">
+                  <option value="平稳执行（无情绪干扰）">情绪：平稳执行</option>
+                  <option value="恐高/怕回吐（差点提前卖）">情绪：恐高/怕回吐</option>
+                  <option value="侥幸/扛单倾向">情绪：侥幸/扛单倾向</option>
+                </select>
+              </div>
+
+              <textarea id="revCoverNoteInput" rows="3" placeholder="记录盖图重走判断：遮住后续K线从上车/信号处重放，你会做同样决定吗？卖出参考是否同级别闭环？" class="w-full text-xs bg-white border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-slate-400"></textarea>
+
+              <div class="flex justify-end">
+                <button id="saveReviewBtn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition cursor-pointer">
+                  追加保存复盘记录
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 已保存的复盘历史 -->
+          <div>
+            <div class="text-xs font-semibold text-slate-600 mb-2">已归档行为复盘记录</div>
+            <div id="reviewHistoryList" class="space-y-2 max-h-44 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 视图三：模拟账本与纪律台                                                -->
+    <!-- ===================================================================== -->
+    <section id="view-ledger" class="view-panel hidden space-y-5">
+
+      <!-- 10万模拟账户资金概览 -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">模拟初始本金（固定单笔 ¥10,000）</div>
+          <div class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">¥100,000</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">仅模拟记账，不下真实订单</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">当前持仓占用本金</div>
+          <div id="ledgerOpenCapital" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">¥20,000</div>
+          <div id="ledgerOpenCountHint" class="text-[11.5px] text-slate-500 mt-1">当前持有 2 笔模拟仓位</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">可用现金</div>
+          <div id="ledgerCash" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">¥80,000</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">现金或大盘新开额度不足时不强开</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs font-medium text-slate-500">已实现模拟盈亏（闭环统计）</div>
+          <div id="ledgerRealizedPnl" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">+¥760</div>
+          <div class="text-[11.5px] text-slate-500 mt-1">按卖出参考点（蓝梯下沿）闭环</div>
+        </div>
+      </div>
+
+      <!-- 模拟交易账本 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">模拟交易账本（由事件推导 · 同级别闭环校验）</h2>
+            <p class="text-xs text-slate-500">
+              观察天数 = 穿出日 − CD日；持有天数 = 平仓日 − 开仓日。持仓中可点击“模拟破下沿平仓”检验同级别退出纪律。
+            </p>
+          </div>
+          <span class="text-[11px] px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium">
+            不卖弱换强 · 满仓/超额度顺延排队
+          </span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-[13px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 text-left">
+                <th class="py-2.5 px-2">标的</th>
+                <th class="py-2.5 px-2">级别</th>
+                <th class="py-2.5 px-2 text-right">共振级</th>
+                <th class="py-2.5 px-2 text-right">观察天数</th>
+                <th class="py-2.5 px-2">开仓日</th>
+                <th class="py-2.5 px-2 text-right">入场价</th>
+                <th class="py-2.5 px-2">平仓日</th>
+                <th class="py-2.5 px-2 text-right">出场价</th>
+                <th class="py-2.5 px-2 text-right">持有天</th>
+                <th class="py-2.5 px-2 text-right">收益率</th>
+                <th class="py-2.5 px-2 text-right">最大浮盈</th>
+                <th class="py-2.5 px-2 text-right">最大浮亏</th>
+                <th class="py-2.5 px-2">平仓原因 / 闭环</th>
+                <th class="py-2.5 px-2 text-right">模拟动作</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerTableBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 纪律自查清单 -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">核心纪律自查清单（“核心在纪律，不在参数”）</h2>
+            <p class="text-xs text-slate-500">盘后逐条核对执行情况；若出现偏差，如实勾选“存在偏差”并在复盘区留痕。</p>
+          </div>
+          <span id="disciplineScoreBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            已核对合规：5 / 6 项
+          </span>
+        </div>
+
+        <div id="disciplineChecklist" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white py-4 px-4 sm:px-6 text-xs text-slate-500">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <span>蓝黄梯子观察与纪律辅助系统（v1.0）交互 Mockup · 所有行情、CD 与盈亏均为模拟演示数据</span>
+      <span>原则：不预测点位 · 破位就走 · 新老仓分治 · 观察与复盘分离</span>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * 蓝黄梯子观察与纪律辅助系统（v1.0）可交互 Mockup 状态与渲染逻辑
+     * 说明：所有数据均为 Mockup 演示数据，用于验证业务闭环与交互流程。
+     * =========================================================================
+     */
+
+    const TOTAL_CAPITAL = 100000;
+    const POSITION_SIZE = 10000;
+    const QUOTA_MAP = {
+      0: { ratio: 1.0, label: '100% · ¥100,000', pct: 100 },
+      1: { ratio: 0.75, label: '75% · ¥75,000', pct: 75 },
+      2: { ratio: 0.50, label: '50% · ¥50,000', pct: 50 },
+      3: { ratio: 0.25, label: '25% · ¥25,000', pct: 25 },
+      4: { ratio: 0.0, label: '0% · ¥0', pct: 0 }
+    };
+
+    const state = {
+      activeView: 'daily',
+      breachCount: 0,  // 由 loadData() 填充
+      macroIndices: [],  // 由 loadData() 填充
+      watchlist: [
+        {
+          id: 'w-qqq',
+          symbol: 'QQQ',
+          name: '纳指100ETF',
+          resonance: 5,
+          chain: '周✓ → 日✓ → 4h✓ → 2h✓ → 30m✓',
+          cdDate: '10-27',
+          watchDays: 8,
+          price: 651.20,
+          upper: 649.80,
+          lower: 644.57,
+          status: '可开仓', // 可开仓 | 观察中 | 失效待移除
+          level: '日线'
+        },
+        {
+          id: 'w-spy',
+          symbol: 'SPY',
+          name: '标普500ETF',
+          resonance: 3,
+          chain: '周✓ → 日✓ → 4h✓ → 2h✗(停)',
+          cdDate: '10-28',
+          watchDays: 7,
+          price: 592.40,
+          upper: 590.55,
+          lower: 584.10,
+          status: '可开仓',
+          level: '日线'
+        },
+        {
+          id: 'w-ionq',
+          symbol: 'IONQ',
+          name: '量子计算',
+          resonance: 2,
+          chain: '周✓ → 日✓ → 4h✗(停)',
+          cdDate: '11-03',
+          watchDays: 3,
+          price: 18.45,
+          upper: 18.85,
+          lower: 16.90,
+          status: '观察中',
+          level: '日线'
+        },
+        {
+          id: 'w-gdx',
+          symbol: 'GDX',
+          name: '黄金矿业ETF',
+          resonance: 1,
+          chain: '周✓ → 日✗(停)',
+          cdDate: '10-21',
+          watchDays: 12,
+          price: 36.10,
+          upper: 38.40,
+          lower: 36.80,
+          status: '失效待移除',
+          level: '日线'
+        }
+      ],
+      concepts: [
+        { concept: '量子计算', sub: '—', level: '日线', members: 5, buyHits: 3, sellHits: 0, samples: 'IONQ, RGTI, QBTS' },
+        { concept: '量子计算', sub: '—', level: '30分钟', members: 5, buyHits: 1, sellHits: 0, samples: 'IONQ' },
+        { concept: '比特币', sub: '自挖矿', level: '日线', members: 13, buyHits: 4, sellHits: 0, samples: 'MARA, RIOT, IREN, HUT' },
+        { concept: '比特币', sub: '自挖矿', level: '4小时', members: 13, buyHits: 0, sellHits: 6, samples: 'MARA, CLSK, IREN...' },
+        { concept: '比特币', sub: '交易/持有', level: '日线', members: 3, buyHits: 1, sellHits: 0, samples: 'COIN' },
+        { concept: '比特币', sub: '交易/持有', level: '4小时', members: 3, buyHits: 0, sellHits: 2, samples: 'COIN, HOOD' },
+        { concept: '半导体', sub: '设备/代工', level: '日线', members: 8, buyHits: 0, sellHits: 0, samples: '—' }
+      ],
+      // 视图二状态
+      detailSymbol: 'QQQ',
+      detailSnapshot: '2026-11-06',
+      selectedTimeframes: ['daily'],
+      coverChartMode: false,
+      detailProfiles: {
+        QQQ: {
+          title: 'QQQ · 纳指100ETF',
+          price: 651.20,
+          chg: '+1.24%',
+          resonance: 5,
+          cdDate: '10-27',
+          watchDays: 8,
+          lower: 644.57,
+          readyState: '可开仓',
+          fact: '2026-11-06 收盘 651.20，日线收盘站上蓝梯上沿（649.80），处于观察池第 8 天；大盘当前 2/4 破位，对应新开仓额度上限 50%（¥50,000）。',
+          events: [
+            { date: '10-25', tag: 'CD', text: '周线出现 CD 提示（模拟），大级别开始回撤观察。' },
+            { date: '10-27', tag: '入池', text: '日线出现 CD 提示，标的进入观察池（仅人工移除）。' },
+            { date: '11-06', tag: '穿出', text: '日线收盘穿出蓝梯上沿（651.20 > 649.80），状态转为“可开仓”。' }
+          ],
+          reviews: [
+            { date: '2026-11-06', rule: true, emotion: '平稳执行（无情绪干扰）', note: '盖图重走至 11-06 收盘：穿出上沿确认后，严格按单笔 ¥10,000 模拟建仓，卖出参考锁定日线蓝梯下沿。' }
+          ]
+        },
+        IONQ: {
+          title: 'IONQ · 量子计算',
+          price: 18.45,
+          chg: '+2.10%',
+          resonance: 2,
+          cdDate: '11-03',
+          watchDays: 3,
+          lower: 16.90,
+          readyState: '观察中',
+          fact: '2026-11-06 收盘 18.45，仍在蓝梯带内，距上沿 18.85 约 -2.12%；所属“量子计算”概念日线窗口内 3/5 出信号（集体确认），但尚未穿出蓝梯上沿。',
+          events: [
+            { date: '10-20', tag: 'CD', text: '周线出现 CD 提示（模拟）。' },
+            { date: '11-03', tag: '入池', text: '日线出现 CD 提示，进入观察池，等待收盘穿出蓝梯上沿确认。' }
+          ],
+          reviews: [
+            { date: '2026-11-05', rule: true, emotion: '平稳执行（无情绪干扰）', note: '概念虽有共振但尚未穿出蓝梯上沿，不提前抢跑，继续观察。' }
+          ]
+        },
+        XBI: {
+          title: 'XBI · 生物科技ETF',
+          price: 118.90,
+          chg: '+0.85%',
+          resonance: 4,
+          cdDate: '10-03',
+          watchDays: 6,
+          lower: 114.20,
+          readyState: '持仓中',
+          fact: '2026-11-06 收盘 118.90，老仓持有中，日线蓝梯下沿位于 114.20，未跌破下沿；大盘破位不影响该老仓持有判断。',
+          events: [
+            { date: '10-03', tag: '入池', text: '日线出现 CD 提示，进入观察池。' },
+            { date: '10-09', tag: '穿出', text: '日线收盘穿出蓝梯上沿，触发模拟开仓 ¥10,000（入场 108.20）。' }
+          ],
+          reviews: [
+            { date: '2026-11-06', rule: true, emotion: '恐高/怕回吐（差点提前卖）', note: '浮盈已超 +9%，盖图重走提醒自己：未破日线蓝梯下沿不因涨多提前卖飞。' }
+          ]
+        }
+      },
+      // 视图三模拟账本
+      ledger: [
+        {
+          id: 'T-01',
+          symbol: 'XBI',
+          level: '日线',
+          resonance: 4,
+          watchDays: 6,
+          openDate: '10-09',
+          entryPrice: 108.20,
+          closeDate: '—',
+          exitPrice: 118.90,
+          holdDays: 20,
+          returnPct: 9.89,
+          maxGainPct: 12.40,
+          maxLossPct: -1.80,
+          reason: '持仓中（盯日线蓝梯下沿）',
+          status: 'OPEN',
+          isNewQuotaTrack: true
+        },
+        {
+          id: 'T-02',
+          symbol: 'XLK',
+          level: '日线',
+          resonance: 3,
+          watchDays: 4,
+          openDate: '09-28',
+          entryPrice: 265.40,
+          closeDate: '—',
+          exitPrice: 279.40,
+          holdDays: 27,
+          returnPct: 5.28,
+          maxGainPct: 8.10,
+          maxLossPct: -2.10,
+          reason: '持仓中（盯日线蓝梯下沿）',
+          status: 'OPEN',
+          isNewQuotaTrack: true
+        },
+        {
+          id: 'T-03',
+          symbol: 'SOXX',
+          level: '日线',
+          resonance: 2,
+          watchDays: 9,
+          openDate: '09-12',
+          entryPrice: 198.40,
+          closeDate: '09-26',
+          exitPrice: 191.20,
+          holdDays: 10,
+          returnPct: -3.63,
+          maxGainPct: 2.20,
+          maxLossPct: -5.40,
+          reason: '破下沿（同级别闭环）',
+          status: 'CLOSED',
+          isNewQuotaTrack: false
+        },
+        {
+          id: 'T-04',
+          symbol: 'GLD',
+          level: '日线',
+          resonance: 3,
+          watchDays: 3,
+          openDate: '08-28',
+          entryPrice: 318.60,
+          closeDate: '09-19',
+          exitPrice: 342.10,
+          holdDays: 16,
+          returnPct: 7.38,
+          maxGainPct: 9.80,
+          maxLossPct: -0.90,
+          reason: '破下沿（同级别闭环）',
+          status: 'CLOSED',
+          isNewQuotaTrack: false
+        }
+      ],
+      disciplineItems: [
+        { id: 'd1', title: '先大盘后个股 · 新老仓分治', desc: '仅按大盘破位控制新开仓资金上限；老仓不因大盘破位强行清仓。', ok: true },
+        { id: 'd2', title: '梯子为主 · CD 为副', desc: 'CD 仅作观察提示，必须等对应级别收盘穿出蓝梯上沿才视为确认。', ok: true },
+        { id: 'd3', title: '同级别闭环（卖出参考点）', desc: '买入/加仓依据哪个级别，卖出参考就看哪个级别的蓝梯下沿。', ok: true },
+        { id: 'd4', title: '破位就走 · 不扛单', desc: '收盘跌破对应级别蓝梯下沿即触发退出，不心存侥幸扛单。', ok: true },
+        { id: 'd5', title: '末日仓位 ≤ 1% · 不卖弱换强', desc: '严控极端波动品种仓位；现金或额度不足时不强开、不卖弱换强。', ok: true },
+        { id: 'd6', title: '观察与复盘分离 · 盖图重走', desc: '客观事实与个人行为分栏记录，盘后完成盖图重走校验。', ok: false }
+      ]
+    };
+
+    function showToast(msg) {
+      const banner = document.getElementById('toastBanner');
+      const text = document.getElementById('toastText');
+      text.textContent = msg;
+      banner.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 2800);
+    }
+
+    function getQuotaMetrics() {
+      const q = QUOTA_MAP[state.breachCount] || QUOTA_MAP[2];
+      const maxNewQuota = Math.round(TOTAL_CAPITAL * q.ratio);
+      const openPositions = state.ledger.filter(x => x.status === 'OPEN');
+      const openCapital = openPositions.length * POSITION_SIZE;
+      const cash = TOTAL_CAPITAL - openCapital;
+      // 演示口径：将当前活跃新仓跟踪笔数视作已占新仓额度
+      const usedNewQuota = Math.min(maxNewQuota, openPositions.length * POSITION_SIZE);
+      const remNewQuota = Math.max(0, maxNewQuota - usedNewQuota);
+      return { q, maxNewQuota, openPositions, openCapital, cash, usedNewQuota, remNewQuota };
+    }
+
+    // -----------------------------------------------------------------------
+    // 视图切换
+    // -----------------------------------------------------------------------
+    function switchView(viewName) {
+      state.activeView = viewName;
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
+      });
+      document.querySelectorAll('.view-panel').forEach(sec => {
+        sec.classList.toggle('hidden', sec.id !== `view-${viewName}`);
+      });
+      if (viewName === 'detail') renderDetailView();
+      if (viewName === 'ledger') renderLedgerView();
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    // -----------------------------------------------------------------------
+    // 视图一：每日观察台渲染
+    // -----------------------------------------------------------------------
+    // 用真实数据构建观察池：只有 CD 抄底信号的标的才进池
+    // 观察池：只有 CD 抄底信号的标的进池。数据来自 data.json 的 stocks。
+    function buildWatchlistFromReal() {
+      const R = (window.__DATA__ && window.__DATA__.stocks) || [];
+      const pool = R.filter(x => x.cdBuy === 1);
+      if (pool.length === 0) return [];
+      return pool.map(x => ({
+        id: 'real-' + x.symbol,
+        symbol: x.symbol,
+        name: x.name,
+        resonance: 1,                       // 多级别共振级待各周期数据接入后算
+        chain: '日线 ✓（其余级别待接入）',
+        cdDate: (window.__DATA__.date || '').slice(5),
+        watchDays: 0,
+        price: x.close,
+        upper: x.blueUp,
+        lower: x.blueDn,
+        status: x.close > x.blueUp ? '可开仓' : '观察中',
+        level: '日线',
+        distHigh: x.distHigh,
+        pct250: x.pct250
+      }));
+    }
+
+    function renderDailyView() {
+      // 观察池由 data.json 驱动
+      if (window.__DATA__) {
+        state.watchlist = buildWatchlistFromReal();
+      }
+      const { q, openPositions, remNewQuota, usedNewQuota } = getQuotaMetrics();
+
+      // macroIndices 已在 loadData() 里按真实数据填好，这里不再覆盖
+
+
+      document.querySelectorAll('.breach-opt').forEach(btn => {
+        const b = Number(btn.dataset.breach);
+        const isAct = b === state.breachCount;
+        btn.className = `breach-opt px-2 py-0.5 rounded-md font-medium tabular-nums cursor-pointer ${
+          isAct ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-200/70'
+        }`;
+      });
+
+      document.getElementById('macroIndexGrid').innerHTML = state.macroIndices.map(m => {
+        const raw = (window.__DATA__.market || []).find(x => x.symbol === m.symbol) || {};
+        const posText = raw.position === 2 ? '站上蓝梯' : (raw.position === 0 ? '跌破蓝梯' : '在蓝梯内');
+        const byText = raw.blueOverYellow === 1 ? '蓝在黄上' : (raw.blueOverYellow === 0 ? '蓝在黄下' : '');
+        return `
+        <div class="border ${m.breached ? 'border-rose-200 bg-rose-50/40' : 'border-emerald-200 bg-emerald-50/30'} rounded-xl p-3">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm text-slate-900">${m.symbol}</span>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              m.breached ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+            }">${posText}</span>
+          </div>
+          <div class="text-xs text-slate-600 mt-0.5">${m.name}</div>
+          <div class="my-1.5">${miniLadderSVG({...raw, ...m, close: raw.close, blueUp: raw.blueUp, blueDn: raw.blueDn, yellowMid: raw.yellowMid, position: raw.position})}</div>
+          <div class="text-[11px] text-slate-500 tabular-nums">收 ${raw.close} · 蓝 ${raw.blueDn}~${raw.blueUp}</div>
+          <div class="text-[11px] text-slate-400">${byText}</div>
+        </div>`;
+      }).join('');
+
+      document.getElementById('quotaRatioBadge').textContent = q.label;
+      const fillEl = document.getElementById('quotaBarFill');
+      fillEl.style.width = `${q.pct}%`;
+      fillEl.className = `h-full transition-all duration-200 ${
+        q.pct === 0 ? 'bg-rose-500' : q.pct >= 75 ? 'bg-emerald-500' : 'bg-amber-500'
+      }`;
+      document.getElementById('usedNewQuotaText').textContent = `¥${usedNewQuota.toLocaleString()}（${Math.floor(usedNewQuota / POSITION_SIZE)}笔）`;
+      document.getElementById('remNewQuotaText').textContent = `¥${remNewQuota.toLocaleString()}（${Math.floor(remNewQuota / POSITION_SIZE)}笔）`;
+
+      // 摘要卡片
+      const readyList = state.watchlist.filter(w => w.status === '可开仓');
+      const pendingRemoveList = state.watchlist.filter(w => w.status === '失效待移除');
+      document.getElementById('kpiReadyOpen').textContent = `${readyList.length} 只`;
+      document.getElementById('kpiHoldAlert').textContent = `${openPositions.length} 笔`;
+      document.getElementById('kpiPendingRemove').textContent = `${pendingRemoveList.length} 只`;
+      document.getElementById('kpiRemQuotaCard').textContent = `¥${remNewQuota.toLocaleString()}`;
+
+      // 观察池排序与渲染
+      const sortMode = document.getElementById('watchlistSort').value;
+      const list = [...state.watchlist].sort((a, b) => {
+        if (sortMode === 'resonance_desc') return b.resonance - a.resonance;
+        if (sortMode === 'days_desc') return b.watchDays - a.watchDays;
+        const distA = (a.upper - a.price) / a.upper;
+        const distB = (b.upper - b.price) / b.upper;
+        return distA - distB;
+      });
+
+      const tbody = document.getElementById('watchlistTableBody');
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-slate-400">观察池当前为空（仅 CD 触发自动入池，移出需人工操作）</td></tr>`;
+      } else {
+        tbody.innerHTML = list.map(item => {
+          const distPct = (((item.price - item.upper) / item.upper) * 100).toFixed(2);
+          const distClass = Number(distPct) >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-700';
+          const statusBadge =
+            item.status === '可开仓'
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">可开仓</span>`
+              : item.status === '观察中'
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">观察中</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-100 text-rose-800">失效待移除</span>`;
+
+          const canOpen = item.status === '可开仓' && remNewQuota >= POSITION_SIZE && (TOTAL_CAPITAL - openPositions.length * POSITION_SIZE) >= POSITION_SIZE;
+
+          return `
+            <tr class="${item.status === '失效待移除' ? 'bg-slate-50/70 text-slate-500' : 'hover:bg-slate-50/60'}">
+              <td class="py-2.5 px-1.5">
+                <button data-expand="${item.id}" class="expand-btn text-slate-400 hover:text-slate-900 cursor-pointer transition-transform duration-150" title="展开K线">▶</button>
+              </td>
+              <td class="py-2.5 px-2.5">
+                <button data-jump-symbol="${item.symbol}" class="jump-detail-btn font-bold text-slate-900 hover:text-blue-700 underline decoration-slate-300 cursor-pointer">${item.symbol}</button>
+                <span class="text-xs text-slate-400 ml-1">${item.name}</span>
+              </td>
+              <td class="py-2.5 px-2.5 tabular-nums font-bold text-purple-700">${item.resonance} 级</td>
+              <td class="py-2.5 px-2.5 text-xs text-slate-600">${item.chain}</td>
+              <td class="py-2.5 px-2.5 tabular-nums">${item.cdDate}</td>
+              <td class="py-2.5 px-2.5 text-right tabular-nums">${item.watchDays} 天</td>
+              <td class="py-2.5 px-2.5 text-right tabular-nums">${item.price.toFixed(2)} / ${item.upper.toFixed(2)}</td>
+              <td class="py-2.5 px-2.5 text-right tabular-nums ${distClass}">${Number(distPct) >= 0 ? '+' : ''}${distPct}%</td>
+              <td class="py-2.5 px-2.5">${statusBadge}</td>
+              <td class="py-2.5 px-2.5 text-right whitespace-nowrap space-x-1.5">
+                ${
+                  item.status === '可开仓'
+                    ? `<button data-sim-open="${item.id}" class="sim-open-btn px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                        canOpen
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
+                          : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      }" ${canOpen ? '' : 'disabled'}>模拟开仓 ¥1万</button>`
+                    : ''
+                }
+                <button data-manual-remove="${item.id}" class="manual-remove-btn px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition cursor-pointer">
+                  人工移出
+                </button>
+              </td>
+            </tr>
+            <tr id="expand-${item.id}" class="hidden">
+              <td colspan="10" class="p-0">
+                <div class="bg-slate-50/80 border-y border-slate-200 px-4 py-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 text-xs">
+                      <span class="font-bold text-slate-900">${item.symbol} · ${item.level}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">CD 触发 ${item.cdDate}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[11px] bg-purple-100 text-purple-800">共振 ${item.resonance} 级</span>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] text-slate-500">
+                      <span>CD 触发时距 250 日高点 <b class="text-rose-700">-${(18 + item.resonance * 2).toFixed(1)}%</b></span>
+                      <span>当时自身分位 <b class="text-slate-700">${Math.max(2, 30 - item.resonance * 5)}</b></span>
+                      <span>观察 <b class="text-slate-700">${item.watchDays} 天</b></span>
+                    </div>
+                  </div>
+                  <div class="bg-white border border-slate-200 rounded-lg p-1.5">
+                    ${buildMockLadderSvg('daily', item.price, item.resonance)}
+                  </div>
+                  <div class="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
+                    <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-blue-600 inline-block"></i>蓝梯上下沿</span>
+                    <span class="inline-flex items-center gap-1.5"><i class="w-4 border-t-2 border-dashed border-blue-800 inline-block"></i>蓝梯中心</span>
+                    <span class="inline-flex items-center gap-1.5"><i class="w-4 h-0.5 bg-amber-600 inline-block"></i>黄梯中心</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="text-amber-500 font-bold">▲</span>穿出上沿</span>
+                    <span class="inline-flex items-center gap-1.5"><span style="color:#39FF14;font-weight:700;text-shadow:0 0 1px #0f172a">▲</span>CD 抄底</span>
+                    <span class="inline-flex items-center gap-1.5"><span style="color:#E879F9;font-weight:700;text-shadow:0 0 1px #0f172a">▼</span>CD 卖出</span>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // 绑定行内动作
+      document.querySelectorAll('.jump-detail-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sym = btn.dataset.jumpSymbol;
+          if (state.detailProfiles[sym]) {
+            state.detailSymbol = sym;
+            switchView('detail');
+          } else {
+            showToast(`当前演示档位提供 QQQ / IONQ / XBI 详情快照`);
+          }
+        });
+      });
+
+      // 展开/收起 K 线
+      document.querySelectorAll('.expand-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.expand;
+          const row = document.getElementById(`expand-${id}`);
+          if (!row) return;
+          const isHidden = row.classList.contains('hidden');
+          row.classList.toggle('hidden', !isHidden);
+          btn.textContent = isHidden ? '▼' : '▶';
+          btn.classList.toggle('rotate-90', isHidden);
+        });
+      });
+
+      document.querySelectorAll('.manual-remove-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.manualRemove;
+          const target = state.watchlist.find(w => w.id === id);
+          state.watchlist = state.watchlist.filter(w => w.id !== id);
+          showToast(`已人工从观察池移出 ${target ? target.symbol : id}`);
+          renderDailyView();
+        });
+      });
+
+      document.querySelectorAll('.sim-open-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.simOpen;
+          const idx = state.watchlist.findIndex(w => w.id === id);
+          if (idx === -1) return;
+          const w = state.watchlist[idx];
+          state.ledger.unshift({
+            id: `T-0${state.ledger.length + 1}`,
+            symbol: w.symbol,
+            level: w.level,
+            resonance: w.resonance,
+            watchDays: w.watchDays,
+            openDate: '11-06',
+            entryPrice: w.price,
+            closeDate: '—',
+            exitPrice: w.price,
+            holdDays: 1,
+            returnPct: 0.0,
+            maxGainPct: 0.0,
+            maxLossPct: 0.0,
+            reason: `持仓中（盯${w.level}蓝梯下沿）`,
+            status: 'OPEN',
+            isNewQuotaTrack: true
+          });
+          if (state.detailProfiles[w.symbol]) {
+            state.detailProfiles[w.symbol].events.push({
+              date: '11-06',
+              tag: '开仓',
+              text: `满足四项条件（CD在池 + 穿出上沿 + 额度余量 + 现金≥1万），模拟开仓 ¥10,000 @ ${w.price.toFixed(2)}。`
+            });
+          }
+          state.watchlist.splice(idx, 1);
+          showToast(`已模拟开仓 ${w.symbol} ¥10,000（@ ${w.price.toFixed(2)}），并记入模拟账本`);
+          renderDailyView();
+        });
+      });
+
+      // 概念共振表
+      document.getElementById('conceptTableBody').innerHTML = state.concepts.map(c => {
+        const hits = c.buyHits + c.sellHits;
+        const pct = ((hits / c.members) * 100).toFixed(1);
+        // 共振状态按"占多数的那一侧"判定
+        const dominant = c.buyHits >= c.sellHits ? 'buy' : 'sell';
+        const dominantHits = Math.max(c.buyHits, c.sellHits);
+        const dominantPct = dominantHits / c.members;
+        let stBadge;
+        if (dominantHits === 0) {
+          stBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">无</span>`;
+        } else if (dominantPct >= 0.3) {
+          stBadge = dominant === 'buy'
+            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">集体抄底</span>`
+            : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-fuchsia-100 text-fuchsia-800">集体卖出</span>`;
+        } else {
+          stBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">观察</span>`;
+        }
+        const buyCell = c.buyHits > 0
+          ? `<span class="inline-flex items-center gap-1 font-semibold" style="color:#16a34a"><span style="color:#39FF14;text-shadow:0 0 1px #0f172a">▲</span>${c.buyHits}</span>`
+          : `<span class="text-slate-300">—</span>`;
+        const sellCell = c.sellHits > 0
+          ? `<span class="inline-flex items-center gap-1 font-semibold" style="color:#a21caf"><span style="color:#E879F9;text-shadow:0 0 1px #0f172a">▼</span>${c.sellHits}</span>`
+          : `<span class="text-slate-300">—</span>`;
+        return `
+          <tr class="hover:bg-slate-50/60">
+            <td class="py-2.5 px-2.5 font-semibold text-slate-900">${c.concept}</td>
+            <td class="py-2.5 px-2.5 text-slate-600">${c.sub}</td>
+            <td class="py-2.5 px-2.5 text-slate-700">${c.level}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${c.members}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${buyCell}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${sellCell}</td>
+            <td class="py-2.5 px-2.5 text-right tabular-nums">${pct}%</td>
+            <td class="py-2.5 px-2.5">${stBadge}</td>
+            <td class="py-2.5 px-2.5 text-xs text-slate-500">${c.samples}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    document.querySelectorAll('.breach-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.breachCount = Number(btn.dataset.breach);
+        renderDailyView();
+      });
+    });
+    document.getElementById('watchlistSort').addEventListener('change', renderDailyView);
+
+    // -----------------------------------------------------------------------
+    // 视图二：标的详情与复盘页渲染
+    // -----------------------------------------------------------------------
+    const TF_META = {
+      daily: { name: '日线', avail: '数据可用', badgeClass: 'bg-emerald-100 text-emerald-800', note: '完整日线样本（EMA23±1×ATR14 近似）' },
+      weekly: { name: '周线', avail: '数据可用', badgeClass: 'bg-emerald-100 text-emerald-800', note: '由日线聚合（大周期方向参考）' },
+      '30m': { name: '30 分钟', avail: '样本受限（29日）', badgeClass: 'bg-amber-100 text-amber-800', note: '本地分钟样本仅 29 个交易日，不作长期回测' },
+      '4h': { name: '4 小时', avail: '数据缺口占位', badgeClass: 'bg-rose-100 text-rose-800', note: '当前为数据缺口占位演示，非真实完整序列' },
+      '2h': { name: '2 小时', avail: '数据缺口占位', badgeClass: 'bg-rose-100 text-rose-800', note: '当前为数据缺口占位演示，非真实完整序列' }
+    };
+
+    function buildMockLadderSvg(tfKey, basePrice, seedShift) {
+      const w = 1100;
+      const h = state.selectedTimeframes.length === 1 ? 320 : 210;
+      const padL = 46, padR = 20, padT = 18, padB = 24;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const n = 48;
+
+      const closes = [];
+      const blueMid = [];
+      const blueUpper = [];
+      const blueLower = [];
+      const yellowMid = [];
+
+      let p = basePrice * (0.94 + seedShift * 0.01);
+      let emaB = p;
+      let emaY = p * 0.97;
+      const atr = basePrice * 0.014;
+
+      for (let i = 0; i < n; i++) {
+        const wave = Math.sin((i + seedShift * 5) * 0.24) * atr * 1.4 + Math.cos(i * 0.55) * atr * 0.5;
+        const drift = (i / n) * basePrice * 0.06;
+        p = Math.max(basePrice * 0.75, basePrice * 0.93 + drift + wave);
+        emaB = emaB * 0.88 + p * 0.12;
+        emaY = emaY * 0.95 + p * 0.05;
+        closes.push(p);
+        blueMid.push(emaB);
+        blueUpper.push(emaB + atr);
+        blueLower.push(emaB - atr);
+        yellowMid.push(emaY);
+      }
+
+      const allVals = [...closes, ...blueUpper, ...blueLower, ...yellowMid];
+      const minV = Math.min(...allVals) * 0.992;
+      const maxV = Math.max(...allVals) * 1.008;
+      const xAt = i => padL + (i / (n - 1)) * plotW;
+      const yAt = v => padT + (1 - (v - minV) / (maxV - minV || 1)) * plotH;
+
+      const pathFrom = arr => arr.map((v, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`).join(' ');
+
+      // 穿出标记（收盘 > 蓝上沿 且 前一根 <= 蓝上沿）
+      const breakouts = [];
+      for (let i = 1; i < n; i++) {
+        if (closes[i - 1] <= blueUpper[i - 1] && closes[i] > blueUpper[i]) {
+          breakouts.push(`<path d="M ${xAt(i).toFixed(1)} ${(yAt(closes[i]) - 7).toFixed(1)} l -4 -7 l 8 0 z" fill="#f59e0b" />`);
+        }
+      }
+
+      // CD 标记：抄底 = 荧光绿向上箭头；卖出 = 粉紫色向下箭头
+      const cdIdx1 = Math.min(n - 6, Math.max(4, 14 + seedShift * 3));
+      const cdIdx2 = Math.min(n - 3, Math.max(8, 36 + seedShift * 2));
+      const CD_BUY = '#39FF14';   // 荧光绿：抄底
+      const CD_SELL = '#E879F9';  // 粉紫：卖出
+      function cdArrow(idx, dir) {
+        const x = xAt(idx).toFixed(1);
+        const yBase = dir === 'up' ? yAt(closes[idx]) + 16 : yAt(closes[idx]) - 16;
+        const col = dir === 'up' ? CD_BUY : CD_SELL;
+        // 向上：箭头朝上，标在 K 线下方；向下：箭头朝下，标在 K 线上方
+        const tri = dir === 'up'
+          ? `<path d="M ${x} ${(yBase - 11).toFixed(1)} l -6 10 l 12 0 z" fill="${col}" stroke="#0f172a" stroke-width="0.6"/>`
+          : `<path d="M ${x} ${(yBase + 11).toFixed(1)} l -6 -10 l 12 0 z" fill="${col}" stroke="#0f172a" stroke-width="0.6"/>`;
+        const label = dir === 'up' ? '抄底' : '卖出';
+        const ly = dir === 'up' ? yBase + 12 : yBase - 12;
+        return tri + `<text x="${x}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${col}" stroke="#0f172a" stroke-width="0.3" paint-order="stroke">${label}</text>`;
+      }
+      const cdDots = cdArrow(cdIdx1, 'up') + cdArrow(cdIdx2, 'down');
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="chart-svg">
+          <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#f1f5f9" />
+          <line x1="${padL}" y1="${padT + plotH / 2}" x2="${w - padR}" y2="${padT + plotH / 2}" stroke="#f1f5f9" />
+          <line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="#cbd5e1" />
+          <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" font-size="10" fill="#94a3b8">${maxV.toFixed(1)}</text>
+          <text x="${padL - 6}" y="${h - padB}" text-anchor="end" font-size="10" fill="#94a3b8">${minV.toFixed(1)}</text>
+
+          <path d="${pathFrom(blueUpper)}" fill="none" stroke="#2563eb" stroke-width="1.4" />
+          <path d="${pathFrom(blueLower)}" fill="none" stroke="#2563eb" stroke-width="1.4" />
+          <path d="${pathFrom(blueMid)}" fill="none" stroke="#1d4ed8" stroke-width="1.1" stroke-dasharray="4 3" />
+          <path d="${pathFrom(yellowMid)}" fill="none" stroke="#d97706" stroke-width="1.6" />
+          <path d="${pathFrom(closes)}" fill="none" stroke="#0f172a" stroke-width="1.5" />
+
+          ${breakouts.join('')}
+          ${cdDots}
+        </svg>
+      `;
+    }
+
+    function renderDetailView() {
+      const sym = state.detailSymbol;
+      const snap = state.detailSnapshot;
+      const prof = state.detailProfiles[sym];
+
+      document.getElementById('detailSymbolSelect').value = sym;
+      document.getElementById('detailSnapshotSelect').value = snap;
+
+      const snapFactor = snap === '2026-11-06' ? 1 : snap === '2026-11-04' ? 0.985 : 0.92;
+      const dispPrice = (prof.price * snapFactor).toFixed(2);
+
+      document.getElementById('detailHeroStats').innerHTML = `
+        <div><span class="text-slate-500">快照收盘：</span><b class="text-slate-900">${dispPrice}</b></div>
+        <div><span class="text-slate-500">共振级：</span><b class="text-purple-700">${prof.resonance} 级</b></div>
+        <div><span class="text-slate-500">CD 触发：</span><b class="text-slate-900">${prof.cdDate}</b></div>
+        <div><span class="text-slate-500">蓝梯下沿：</span><b class="text-blue-700">${(prof.lower * snapFactor).toFixed(2)}</b></div>
+        <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-800">${prof.readyState}</span>
+      `;
+
+      // 多周期 chip 状态
+      document.querySelectorAll('.tf-chip').forEach(chip => {
+        chip.classList.toggle('active', state.selectedTimeframes.includes(chip.dataset.tf));
+      });
+
+      // 网格布局：1个满屏 / 2个上下 / 4个四宫格
+      const count = state.selectedTimeframes.length;
+      const gridEl = document.getElementById('detailChartGrid');
+      gridEl.className = `grid gap-4 ${count >= 4 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`;
+
+      const coverOverlay = state.coverChartMode
+        ? `<div class="absolute inset-0 bg-slate-900/95 text-white flex flex-col items-center justify-center p-4 text-center rounded-xl z-10">
+             <div class="text-sm font-bold text-amber-300">盖图重走遮罩已开启</div>
+             <p class="text-xs text-slate-300 mt-1 max-w-sm">遮挡右侧/后续走势，先依据买入/卖出纪律做独立判断，再取消遮罩对照。</p>
+           </div>`
+        : '';
+
+      gridEl.innerHTML = state.selectedTimeframes.map((tfKey, idx) => {
+        const meta = TF_META[tfKey];
+        const seedShift = (sym.charCodeAt(0) % 5) + idx * 2 + (snap === '2026-10-27' ? 1 : 0);
+        return `
+          <div class="relative border border-slate-200 rounded-xl p-3.5 bg-slate-50/40">
+            ${coverOverlay}
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-slate-900">${prof.title} · ${meta.name}</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.badgeClass}">${meta.avail}</span>
+              </div>
+              <span class="text-[11.5px] text-slate-500">${meta.note}</span>
+            </div>
+            <div class="bg-white border border-slate-200/80 rounded-lg p-2">
+              ${buildMockLadderSvg(tfKey, Number(dispPrice), seedShift)}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 事件时间线
+      document.getElementById('detailTimeline').innerHTML = prof.events.map(ev => `
+        <div class="relative bg-slate-50 border border-slate-200/80 rounded-lg p-2.5">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold text-slate-800 tabular-nums">${ev.date}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-purple-100 text-purple-800">${ev.tag}</span>
+          </div>
+          <p class="text-xs text-slate-600 mt-1">${ev.text}</p>
+        </div>
+      `).join('');
+
+      // 观察事实与复盘记录
+      document.getElementById('factTextDisplay').textContent = prof.fact;
+      document.getElementById('reviewHistoryList').innerHTML = prof.reviews.map(r => `
+        <div class="border border-slate-200 rounded-lg p-2.5 bg-white text-xs space-y-1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold text-slate-800 tabular-nums">${r.date}</span>
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full text-[11px] ${r.rule ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                ${r.rule ? '按打法执行' : '存在偏差'}
+              </span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-700">${r.emotion}</span>
+            </div>
+          </div>
+          <p class="text-slate-600">${r.note}</p>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('detailSymbolSelect').addEventListener('change', e => {
+      state.detailSymbol = e.target.value;
+      renderDetailView();
+    });
+    document.getElementById('detailSnapshotSelect').addEventListener('change', e => {
+      state.detailSnapshot = e.target.value;
+      renderDetailView();
+      showToast(`已切换至 ${e.target.value} 历史快照（仅展示截至该日状态，不重算未来）`);
+    });
+    document.querySelectorAll('.tf-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const tf = chip.dataset.tf;
+        if (state.selectedTimeframes.includes(tf)) {
+          if (state.selectedTimeframes.length === 1) {
+            showToast('至少保留 1 个周期图表');
+            return;
+          }
+          state.selectedTimeframes = state.selectedTimeframes.filter(x => x !== tf);
+        } else {
+          state.selectedTimeframes = [...state.selectedTimeframes, tf];
+        }
+        renderDetailView();
+      });
+    });
+    document.getElementById('toggleCoverModeBtn').addEventListener('click', () => {
+      state.coverChartMode = !state.coverChartMode;
+      document.getElementById('toggleCoverModeBtn').textContent = state.coverChartMode
+        ? '取消走势遮罩（对照全局）'
+        : '遮盖右侧走势（盖图重走演练）';
+      renderDetailView();
+    });
+    document.getElementById('saveReviewBtn').addEventListener('click', () => {
+      const note = document.getElementById('revCoverNoteInput').value.trim();
+      if (!note) {
+        showToast('请先填写“盖图重走”或行为复盘笔记');
+        return;
+      }
+      const prof = state.detailProfiles[state.detailSymbol];
+      prof.reviews.unshift({
+        date: state.detailSnapshot,
+        rule: document.getElementById('revFollowedRule').checked,
+        emotion: document.getElementById('revEmotionSelect').value,
+        note
+      });
+      document.getElementById('revCoverNoteInput').value = '';
+      renderDetailView();
+      showToast('已追加保存行为复盘记录');
+    });
+
+    // -----------------------------------------------------------------------
+    // 视图三：模拟账本与纪律台渲染
+    // -----------------------------------------------------------------------
+    function renderLedgerView() {
+      const { openPositions, openCapital, cash } = getQuotaMetrics();
+      const closedList = state.ledger.filter(x => x.status === 'CLOSED');
+      const realizedPnl = closedList.reduce((acc, row) => acc + Math.round(POSITION_SIZE * (row.returnPct / 100)), 0);
+
+      document.getElementById('ledgerOpenCapital').textContent = `¥${openCapital.toLocaleString()}`;
+      document.getElementById('ledgerOpenCountHint').textContent = `当前持有 ${openPositions.length} 笔模拟仓位（单笔 ¥10,000）`;
+      document.getElementById('ledgerCash').textContent = `¥${cash.toLocaleString()}`;
+
+      const pnlEl = document.getElementById('ledgerRealizedPnl');
+      pnlEl.textContent = `${realizedPnl >= 0 ? '+' : ''}¥${realizedPnl.toLocaleString()}`;
+      pnlEl.className = `text-2xl font-bold mt-1 tabular-nums ${realizedPnl >= 0 ? 'text-emerald-700' : 'text-rose-700'}`;
+
+      document.getElementById('ledgerTableBody').innerHTML = state.ledger.map(row => {
+        const retClass = row.returnPct >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold';
+        return `
+          <tr class="hover:bg-slate-50/60">
+            <td class="py-2.5 px-2 font-bold text-slate-900">${row.symbol}</td>
+            <td class="py-2.5 px-2 text-slate-700">${row.level}</td>
+            <td class="py-2.5 px-2 text-right font-semibold text-purple-700">${row.resonance} 级</td>
+            <td class="py-2.5 px-2 text-right">${row.watchDays}</td>
+            <td class="py-2.5 px-2">${row.openDate}</td>
+            <td class="py-2.5 px-2 text-right">${row.entryPrice.toFixed(2)}</td>
+            <td class="py-2.5 px-2">${row.closeDate}</td>
+            <td class="py-2.5 px-2 text-right">${row.exitPrice.toFixed(2)}</td>
+            <td class="py-2.5 px-2 text-right">${row.holdDays}</td>
+            <td class="py-2.5 px-2 text-right ${retClass}">${row.returnPct >= 0 ? '+' : ''}${row.returnPct.toFixed(2)}%</td>
+            <td class="py-2.5 px-2 text-right text-emerald-700">+${row.maxGainPct.toFixed(1)}%</td>
+            <td class="py-2.5 px-2 text-right text-rose-700">${row.maxLossPct.toFixed(1)}%</td>
+            <td class="py-2.5 px-2 text-xs">
+              ${
+                row.status === 'OPEN'
+                  ? `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-medium">${row.reason}</span>`
+                  : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${row.reason}</span>`
+              }
+            </td>
+            <td class="py-2.5 px-2 text-right">
+              ${
+                row.status === 'OPEN'
+                  ? `<button data-close-id="${row.id}" class="close-sim-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer">
+                       模拟破下沿平仓
+                     </button>`
+                  : `<span class="text-xs text-slate-400">已闭环</span>`
+              }
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.close-sim-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.closeId;
+          const row = state.ledger.find(x => x.id === id);
+          if (!row || row.status !== 'OPEN') return;
+          row.status = 'CLOSED';
+          row.closeDate = '11-06';
+          // 模拟跌破蓝梯下沿出场（以入场价略微浮动或现价模拟）
+          const simulatedExit = Number((row.entryPrice * 1.035).toFixed(2));
+          row.exitPrice = simulatedExit;
+          row.returnPct = Number((((simulatedExit - row.entryPrice) / row.entryPrice) * 100).toFixed(2));
+          row.maxGainPct = Math.max(row.maxGainPct, Number((row.returnPct + 1.5).toFixed(1)));
+          row.reason = '破下沿（同级别闭环）';
+          showToast(`已模拟触发“破下沿”平仓 ${row.symbol}（${row.id}），释放 ¥10,000 现金`);
+          renderLedgerView();
+        });
+      });
+
+      // 纪律自查清单
+      const okCount = state.disciplineItems.filter(d => d.ok).length;
+      document.getElementById('disciplineScoreBadge').textContent = `已核对合规：${okCount} / ${state.disciplineItems.length} 项`;
+
+      document.getElementById('disciplineChecklist').innerHTML = state.disciplineItems.map(d => `
+        <div class="border ${d.ok ? 'border-slate-200 bg-white' : 'border-amber-300 bg-amber-50/40'} rounded-xl p-3.5 flex items-start justify-between gap-3">
+          <div>
+            <div class="text-xs sm:text-sm font-bold text-slate-900">${d.title}</div>
+            <p class="text-xs text-slate-600 mt-0.5">${d.desc}</p>
+          </div>
+          <button data-disc-id="${d.id}" class="disc-toggle-btn shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+            d.ok
+              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+              : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
+          }">
+            ${d.ok ? '合规 ✓' : '待复核 !'}
+          </button>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.disc-toggle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = state.disciplineItems.find(x => x.id === btn.dataset.discId);
+          if (!item) return;
+          item.ok = !item.ok;
+          renderLedgerView();
+        });
+      });
+    }
+
+    // 初始化渲染
+    renderDailyView();
+  </script>
+
+<script>
+// 读取 data.json → 填充 state → 渲染。页面本身不存数据。
+// 迷你梯子图：固定布局，只表达"现在在哪"，不追求精确数值。
+//   · 蓝梯画成一条固定高度的带子（上下两条实线 + 淡色填充）
+//   · 收盘位置按"相对蓝梯"放：上方 / 带内 / 下方
+//   · 黄梯中心画一条虚线，只表达"在蓝梯之上还是之下"
+function miniLadderSVG(m) {
+  const W = 160, H = 76;
+  const bandTop = 26, bandBot = 50;        // 蓝梯带固定高度
+  const xL = 34, xR = W - 8;
+
+  // 收盘 y 坐标：按位置分三档，带内按比例
+  let yClose;
+  if (m.position === 2) {
+    yClose = 14;                            // 站上蓝梯
+  } else if (m.position === 0) {
+    yClose = 64;                            // 跌破蓝梯
+  } else {
+    // 带内：按收盘在上下沿之间的比例，留 3px 边距
+    const span = (m.blueUp - m.blueDn) || 1;
+    const ratio = Math.min(1, Math.max(0, (m.blueUp - m.close) / span));
+    yClose = bandTop + 4 + ratio * (bandBot - bandTop - 8);
+  }
+
+  // 黄梯中心：只标"在蓝梯中心之上/之下"，不按真实距离
+  const blueMidY = (bandTop + bandBot) / 2;
+  const yellowY = m.blueOverYellow === 1 ? bandTop - 12 : bandBot + 12;
+
+  const posColor = m.position === 2 ? '#15803d' : (m.position === 0 ? '#b91c1c' : '#1d4ed8');
+
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <!-- 蓝梯带 -->
+    <rect x="${xL}" y="${bandTop}" width="${xR - xL}" height="${bandBot - bandTop}"
+          fill="#dbeafe" stroke="none"/>
+    <line x1="${xL}" y1="${bandTop}" x2="${xR}" y2="${bandTop}" stroke="#2563eb" stroke-width="1.6"/>
+    <line x1="${xL}" y1="${bandBot}" x2="${xR}" y2="${bandBot}" stroke="#2563eb" stroke-width="1.6"/>
+    <text x="${xL - 4}" y="${bandTop + 4}" text-anchor="end" font-size="8" fill="#2563eb">上沿</text>
+    <text x="${xL - 4}" y="${bandBot + 3}" text-anchor="end" font-size="8" fill="#2563eb">下沿</text>
+
+    <!-- 黄梯中心（虚线） -->
+    <line x1="${xL}" y1="${yellowY}" x2="${xR}" y2="${yellowY}" stroke="#d97706"
+          stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="${xR}" y="${yellowY - 3}" text-anchor="end" font-size="8" fill="#d97706">黄</text>
+
+    <!-- 收盘位置 -->
+    <circle cx="${xL - 14}" cy="${yClose}" r="4" fill="${posColor}"/>
+    <line x1="${xL - 10}" y1="${yClose}" x2="${xL}" y2="${yClose}" stroke="${posColor}" stroke-width="1.6"/>
+  </svg>`;
+}
+
+async function loadData() {
+  try {
+    const res = await fetch('data.json?t=' + Date.now());
+    if (!res.ok) throw new Error('data.json 读取失败');
+    window.__DATA__ = await res.json();
+  } catch (e) {
+    document.body.insertAdjacentHTML('afterbegin',
+      `<div style="background:#fee2e2;color:#991b1b;padding:12px 16px;font-size:13px;font-weight:600">
+        数据加载失败：${e.message}<br>
+        <span style="font-weight:400">请先运行 python l2-processing/build_site_data.py 生成 data.json</span>
+      </div>`);
+    return;
+  }
+  const D = window.__DATA__;
+
+  // 大盘四指数
+  state.macroIndices = D.market.map(m => ({
+    symbol: m.symbol,
+    name: m.name,
+    zone: m.breached ? '破下沿' : (m.position === 2 ? '上方' : '带内'),
+    breached: m.breached,
+    note: `收 ${m.close} / 蓝下沿 ${m.blueDn}`
+  }));
+  state.breachCount = D.breachCount;
+
+  // 概念共振表
+  state.concepts = D.concepts.map(c => ({
+    concept: c.concept,
+    sub: c.sub || '—',
+    level: c.level,
+    members: c.members,
+    buyHits: c.buyHits,
+    sellHits: c.sellHits,
+    samples: c.haveData < c.members ? `有数据 ${c.haveData}/${c.members}` : '—'
+  }));
+
+  // 观察池 / 持仓 / 账本：data.json 里没有就先清空
+  state.watchlist = (D.watchlist || []).length ? D.watchlist : [];
+  if (!D.positions) state.positions = [];
+  if (!D.ledger) state.ledger = [];
+
+  renderDailyView();
+}
+
+document.addEventListener('DOMContentLoaded', loadData);
+</script>
+</body>
+</html>
