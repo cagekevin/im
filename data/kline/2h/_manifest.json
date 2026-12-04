@@ -1,0 +1,31 @@
+{
+  "fetched_at": "2026-12-04T03:44:46.351Z",
+  "period": "2h",
+  "ktype": 14,
+  "mode": "incr",
+  "window": 3,
+  "latest_trading_day": {
+    "US": "2026-12-04"
+  },
+  "stat": {
+    "new": 1,
+    "updated": 0,
+    "unchanged": 0,
+    "basis-refresh": 0,
+    "full-refresh": 0,
+    "failed": 0,
+    "addedBars": 370,
+    "revisedBars": 0
+  },
+  "items": [
+    {
+      "code": "US.SPY",
+      "name": "标普500ETF-SPDR",
+      "type": "ETF",
+      "action": "new",
+      "count": 370,
+      "last": 20261203,
+      "pages": 1
+    }
+  ]
+}
