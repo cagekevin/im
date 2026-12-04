@@ -21,7 +21,6 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 # 长期文档（不随日期增长）
 L3_DOCS = os.path.join(ROOT, "l3-analysis")
-L1_BASE_DATA = os.path.join(ROOT, "l1-base", "data", "基础数据")
 
 
 def month_of(date):
@@ -51,6 +50,16 @@ def l2_data(date, request_id):
 def l2_result(date, request_id):
     """L2 给 L3 的结果单（满足/部分满足/失败 + 缺口）。"""
     return os.path.join(l2_output_dir(date), request_id + "-结果.md")
+
+
+def l2_facts(date):
+    """某天跑出来的 Fact 快照（只追加，读时按主键取最后一份）。"""
+    return os.path.join(l2_output_dir(date), "facts-%s.jsonl" % date)
+
+
+def l2_signals(date):
+    """某天跑出来的 Signal，和 Fact 同一次运行（同一个 runId）。"""
+    return os.path.join(l2_output_dir(date), "signals-%s.jsonl" % date)
 
 
 # ---------- L3 产物（按天，因为 L3 是人看的） ----------
@@ -109,16 +118,79 @@ def all_l3_snapshots():
     return sorted(out)
 
 
-# ---------- L1 产出（滚动覆盖，不按月） ----------
+# ---------- L1 产出 ----------
+#
+# 唯一产物是 data/kline/{level}/US.XXX.json（REST 直接落盘）。
+# 旧的 8 字段 jsonl（futu_rest_kline.jsonl）已退役：只有 adapter.py 会写，
+# 没有任何读者——L2 现在统一走 scan.load_bars。留着一个没人读的路径函数，
+# 只会让下一个人以为还有第二条数据线。
 
-def l1_kline_jsonl():
-    """L1 唯一 K线产出。滚动覆盖同一个文件，不按日期增长。"""
-    return os.path.join(L1_BASE_DATA, "futu_rest_kline.jsonl")
+def l1_kline(symbol, level):
+    """单个标的、指定周期的原始 K 线富 JSON（REST 原始落盘）。
+
+    level: daily / 30m / 2h / 4h / weekly（目录不存在就返回路径，由调用方判断）
+    多周期只此一个入口，不许再有写死 daily 的变体。
+    """
+    return os.path.join(ROOT, "data", "kline", level, symbol + ".json")
 
 
-def l1_raw_kline(symbol):
-    """单个标的的富 JSON（REST 原始落盘）。"""
-    return os.path.join(ROOT, "data", "kline", "daily", symbol + ".json")
+def l1_kline_dir(level):
+    """某个周期的全部 K 线目录，供 scan 遍历。"""
+    return os.path.join(ROOT, "data", "kline", level)
+
+
+
+
+
+# ---------- 交易系统（蓝黄梯子） ----------
+
+def trading_dir():
+    """交易系统根目录。页面、状态、快照都在它下面。"""
+    return os.path.join(ROOT, "l3-analysis", "trading-system")
+
+
+def trading_mockup_data():
+    """页面数据（mockup 阶段的产物，Plan4 会由 server 的读模型取代）。"""
+    return os.path.join(trading_dir(), "mockup", "data.json")
+
+
+def snapshots_dir():
+    """每日快照页目录，一天一份，永不覆盖历史。"""
+    d = os.path.join(trading_dir(), "snapshots")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def snapshot_page(date):
+    """某天的快照页。"""
+    return os.path.join(snapshots_dir(), "%s.html" % date)
+
+
+def snapshot_index():
+    return os.path.join(snapshots_dir(), "index.html")
+
+
+def trading_state_dir():
+    """交易系统状态目录（events.jsonl + 锁文件）。
+
+    可用环境变量 TRADING_STATE_DIR 覆盖 —— 验收/测试写事件必须指向临时目录，
+    否则为验收造的假交易会留在真账本里（P4-d 验收 5/6 靠这个隔离）。
+    """
+    override = os.environ.get("TRADING_STATE_DIR")
+    d = override or os.path.join(trading_dir(), "state")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def events_path():
+    """事件流唯一路径。events.py 和 writer.py 都必须从这里取，不许自己拼。"""
+    return os.path.join(trading_state_dir(), "events.jsonl")
+
+
+def messages_path():
+    """通知消息表。和 events.jsonl 同一个状态目录，
+    这样 TRADING_STATE_DIR 一改，账本和消息一起隔离。"""
+    return os.path.join(trading_state_dir(), "messages.jsonl")
 
 
 def watchlist_snapshot():

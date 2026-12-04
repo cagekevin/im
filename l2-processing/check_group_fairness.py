@@ -22,14 +22,15 @@ import os
 import json
 import collections
 
+import constants
 import paths
+import scan
 
 ROOT = paths.ROOT
 sys.path.insert(0, os.path.join(ROOT, "l1-base", "futu-opend"))
 os.environ.setdefault("appdata", os.path.join(ROOT, "data", ".appdata"))
 
-BENCHMARKS = {"US.SPY", "US.QQQ", "US.DIA", "US.IWM"}
-KLINE = paths.l1_kline_jsonl()
+BENCHMARKS = set(constants.INDICES)
 TYPES = paths.symbol_types()
 
 
@@ -52,13 +53,12 @@ def load_types():
 
 
 def load_bar_counts():
+    """每只票的 K 线根数。K 线读取的 owner 是 scan，这里不再自己解析文件。"""
     cnt = collections.Counter()
-    if not os.path.exists(KLINE):
-        return cnt
-    for line in open(KLINE, encoding="utf-8"):
-        r = json.loads(line)
-        if r["field"] == "close":
-            cnt[r["symbol"]] += 1
+    for sym in scan.list_symbols("daily"):
+        bars, gap = scan.load_bars(sym, "daily")
+        if not gap:
+            cnt[sym] = len(bars)
     return cnt
 
 

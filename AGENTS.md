@@ -33,7 +33,8 @@ agents/        AI 角色定义（各治理/分析场景的行为准则）
 | SEC 一手披露 | `l1-base/sec-edgar/README.md` · 配置 `rules/config/SEC数据源配置.md` |
 | 怎么写代码（宪法） | `rules/编码准则.md` |
 | **东西该放哪** | `rules/目录约定.md` · 唯一代码入口 `l2-processing/paths.py` |
-| **我犯过什么错** | `rules/犯错清单.md`（38 条真实案例，每条有证据和代价） |
+| **一个数该归谁** | `rules/所有权.md`（每个概念的唯一 owner + 三条自查判据） |
+| **我犯过什么错** | `rules/犯错清单.md`（42 条真实案例，每条有证据和代价；第 39–42 条是"写完了不回读"） |
 | 全部规则索引 | `rules/规则总览.md` |
 | 治理（ADR/债务） | `governance/治理制度.md` |
 | AI 各角色行为准则 | `agents/` |
@@ -63,5 +64,8 @@ agents/        AI 角色定义（各治理/分析场景的行为准则）
 ## 5. 现状
 
 - L1：✅ 完成（kline: REST主源(已通,8ETF×740根)→Yahoo→腾讯；quote: Yahoo主源→OpenD→腾讯；OpenD待程序；私钥待轮换 TD-安全-1）
-- L2：待建（TD-02-1）
+- L2：**已有 2300+ 行**（indicators/events/paths/process/run_request/snapshot，不是"待建"）。
+  2026-12-04 新增 `scan.py`：Bar → Fact/Signal 日线扫描（只算数、不写盘）。
+  **待建**：`writer.py`（阶段2）、`decide.py`（阶段3）。
+  ⚠️ 旧链路 `process.py → futu_rest_kline.jsonl` 在本机找不到该文件，**可能只是数据放在另一台机器没同步**，不要据此判定它已废弃。
 - L3：规则齐（含 Shepherd skill 全套 23 文件，为方法论源头），待 L2 连通

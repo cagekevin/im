@@ -32,13 +32,21 @@ def ema(values, n):
 def ladder(highs, lows):
     """梯子：用最高价算上沿、最低价算下沿的通道。
 
-    返回 dict，四条序列与输入等长。
+    返回 dict，六条序列与输入等长。
+
+    `*_mid` 也在这里给出（上下沿中值 = 蜡烛与梯子 6 种排列的判定口径）。
+    以前 scan 和 process 各算一遍 `(上+下)/2`——同一个定义两处实现，
+    哪天判定口径改成加权中值就会只改一处。
     """
+    blue_up, blue_dn = ema(highs, 24), ema(lows, 23)
+    yellow_up, yellow_dn = ema(highs, 89), ema(lows, 90)
     return {
-        "blue_upper": ema(highs, 24),   # 蓝梯上沿
-        "blue_lower": ema(lows, 23),    # 蓝梯下沿
-        "yellow_upper": ema(highs, 89), # 黄梯上沿
-        "yellow_lower": ema(lows, 90),  # 黄梯下沿
+        "blue_upper": blue_up,     # 蓝梯上沿
+        "blue_lower": blue_dn,     # 蓝梯下沿
+        "blue_mid": [(a + b) / 2.0 for a, b in zip(blue_up, blue_dn)],
+        "yellow_upper": yellow_up, # 黄梯上沿
+        "yellow_lower": yellow_dn, # 黄梯下沿
+        "yellow_mid": [(a + b) / 2.0 for a, b in zip(yellow_up, yellow_dn)],
     }
 
 
@@ -153,3 +161,36 @@ def cd_signals(closes, highs, lows):
     sell = [(not DBJGprev[i]) and DBJG[i] for i in range(n)]
 
     return {"buy": buy, "sell": sell}
+
+
+# ---------------------------------------------------------------------------
+# 距离类指标：从 process.py 搬过来的，公式 owner 只留这里
+# process.py 里的同名函数已改为转发，避免两份定义
+# ---------------------------------------------------------------------------
+
+def return_over_n(closes, n):
+    """N 日涨跌(%) = (今收 / N 日前收 - 1) × 100。历史不够返回 None。"""
+    if len(closes) <= n:
+        return None
+    prev = closes[-n - 1]
+    return (closes[-1] / prev - 1) * 100 if prev else None
+
+
+def distance_from_high(closes, n=250):
+    """距 N 日高点(%) = (今收 / N 日最高 - 1) × 100（负数 = 低于高点）。"""
+    if len(closes) < 2:
+        return None
+    hi = max(closes[-n:])
+    return (closes[-1] / hi - 1) * 100 if hi else None
+
+
+def price_percentile(closes, n=250):
+    """自身 N 日价格分位(0-100) = N 天里低于今收的天数 / N × 100。
+
+    ⚠️ 这是「自己跟自己的过去比」，不是「跟别的标的比」。
+    低波动标的的自身分位天然偏低，不能跨标的比较。
+    """
+    if len(closes) < n:
+        return None
+    w = closes[-n:]
+    return sum(1 for x in w if x < w[-1]) / len(w) * 100

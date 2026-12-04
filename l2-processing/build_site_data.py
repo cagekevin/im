@@ -1,188 +1,195 @@
-"""从 L2 产出生成前端 data.json。只组装数据，不做判断。
+"""把 L2 的 Fact 组装成页面数据。**只搬运，不算任何数。**
 
-输入：
-  - L2 结果单（jsonl）：各标的的梯子、CD、涨跌等
-  - concepts.json：概念 → 子类 → 成员
-输出：
-  - data.json：页面渲染需要的全部数据
+⚠️ 这是**一次性视觉稿**的数据源。Plan4 的 server/web 上线后，
+`mockup/` 整个目录（含 data.json 和 index.html 的内联逻辑）会删除。
+所以：不要在这里加功能，它只需要保证"不显示旧数据、不自己算数"。
 
-为什么单独一个脚本（ADR-0004）：
-  页面不该有硬编码数据。数据由这里统一生成，页面只负责渲染。
-  以后加概念、改成员，只改 concepts.json，不改页面。
+为什么重写（2026-12-04 所有者收口）：
+原来这条链路是 `build_site_data → process.py 的 R-*.jsonl → data.json`，
+和机器人走的 `scan.py → Fact` 是两条路：各读一遍 K 线、各剔一遍未收盘 Bar、各算一遍梯子。
+公式虽然同一份，截断口径却可以不同——所谓"缓存和现算的差异只可能是数据截止不同"就不再成立。
+
+现在只剩一条：`scan` 算 Fact，这里只搬运。页面和机器人对同一根 K 线必然是同一个结论。
+
+**这里禁止出现 **：close 与上沿的比较、额度百分比、位置判定、中值计算。
+要什么就从 Fact / decide / executor 取。
 """
 import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import concepts
+import constants
+import decide
+import executor
 import paths
-
-ROOT = paths.ROOT
-
-
-def load_l2(path):
-    """读 L2 结果单，按标的聚合成 {symbol: {field: value}}"""
-    out = {}
-    names = {}
-    if not os.path.exists(path):
-        return out, names
-    for line in open(path, encoding="utf-8"):
-        line = line.strip()
-        if not line:
-            continue
-        r = json.loads(line)
-        out.setdefault(r["symbol"], {})[r["field"]] = r["value"]
-        names[r["symbol"]] = r["name"]
-    return out, names
+import scan
 
 
-def load_concepts():
-    p = os.path.join(ROOT, "l3-analysis", "concepts", "concepts.json")
-    if not os.path.exists(p):
-        return {}
-    d = json.load(open(p, encoding="utf-8"))
-    return {k: v for k, v in d.items() if not k.startswith("_")}
-
-
-def build_stock(symbol, fields, names):
-    """单只标的的页面数据"""
-    f = fields
-    close = f.get("close")
-    bu, bd = f.get("蓝梯上沿"), f.get("蓝梯下沿")
-    yu, yd = f.get("黄梯上沿"), f.get("黄梯下沿")
-    if close is None or bu is None:
-        return None
-    # 位置：2=蓝梯上方 1=带内 0=下方
-    pos = 2 if close > bu else (0 if close < bd else 1)
-    # 蓝黄关系
-    bm = (bu + bd) / 2
-    ym = (yu + yd) / 2 if yu is not None and yd is not None else None
-    by = None if ym is None else (1 if bm > ym else 0)
+def stock_row(fact, name):
+    """Fact → 页面一行。一个算术符号都不许有。"""
     return {
-        "symbol": symbol.replace("US.", ""),
-        "name": names.get(symbol, ""),
-        "close": round(close, 2),
-        "blueUp": round(bu, 2), "blueDn": round(bd, 2),
-        "yellowUp": round(yu, 2) if yu else None,
-        "yellowDn": round(yd, 2) if yd else None,
-        "blueMid": round(bm, 2),
-        "yellowMid": round(ym, 2) if ym else None,
-        "position": pos,          # 2 上 / 1 带内 / 0 下
-        "blueOverYellow": by,     # 1 蓝上 / 0 蓝下 / None 无黄梯
-        "chg20": round(f.get("20日涨跌百分比") or 0, 2),
-        "chg60": round(f.get("60日涨跌百分比") or 0, 2),
-        "distHigh": round(f.get("距250日高点百分比") or 0, 2),
-        "pct250": round(f.get("自身250日价格分位") or 0, 1),
-        "cdBuy": int(f.get("CD抄底信号") or 0),
-        "cdSell": int(f.get("CD卖出信号") or 0),
+        "symbol": fact.symbol.replace("US.", ""),
+        "name": name,
+        "close": fact.close,
+        "blueUp": fact.blueUpper, "blueDn": fact.blueLower,
+        "yellowUp": fact.yellowUpper, "yellowDn": fact.yellowLower,
+        "blueMid": fact.blueMid, "yellowMid": fact.yellowMid,
+        "position": fact.position,
+        "blueOverYellow": 1 if fact.blueOverYellow else 0,
+        "chg20": fact.chg20,
+        "chg60": fact.chg60,
+        "distHigh": fact.distHigh,
+        "pct250": fact.pct250,
+        "distBlueUpper": fact.distBlueUpper,
     }
 
 
-def build_concepts(stocks_by_sym, concepts):
-    """概念共振：概念 → 子类 → 级别 → 出信号成员数
+def watch_row(watch, fact, decision):
+    """观察池一行。状态来自 decide 的 action/reason，页面不许自己判。"""
+    return {
+        "symbol": watch["symbol"],
+        "level": watch["level"],
+        "cdDate": watch.get("cdDate"),
+        "days": watch.get("days"),
+        "lifecycleUsed": bool(watch.get("lifecycleUsed")),
+        "action": decision.action if decision else "none",
+        "reason": decision.reason if decision else None,
+        "reasonText": decide.REASONS.get(decision.reason, "") if decision else "仅观察",
+        "close": fact.close if fact else None,
+        "blueUpper": fact.blueUpper if fact else None,
+        "blueLower": fact.blueLower if fact else None,
+        "distBlueUpper": fact.distBlueUpper if fact else None,
+    }
 
-    ⚠️ 当前只有日线数据，所以只输出日线一档。
-    其他级别（30m/2h/4h/周）需要对应周期的 L2 产出，暂记缺口。
+
+def build_concepts(members, by_sym, cd_buy, cd_sell):
+    """概念共振：概念 → 成员数 / 有数据数 / 抄底 CD 数 / 卖出 CD 数。
+
+    只数，不判断"共振"。只有日线一档（其他周期数据没铺开）。
     """
     out = []
-    for cname, cdef in concepts.items():
-        for sub, members in cdef.get("subs", {}).items():
-            total = len(members)
-            buy = sum(1 for m in members if stocks_by_sym.get(m, {}).get("cdBuy") == 1)
-            sell = sum(1 for m in members if stocks_by_sym.get(m, {}).get("cdSell") == 1)
-            have = sum(1 for m in members if m in stocks_by_sym)
-            out.append({
-                "concept": cname,
-                "sub": sub or None,
-                "level": "日线",
-                "members": total,
-                "haveData": have,
-                "buyHits": buy,
-                "sellHits": sell,
-            })
+    for cname in sorted(members):
+        syms = members[cname]
+        out.append({
+            "concept": cname,
+            "sub": None,
+            "level": "日线",
+            "members": len(syms),
+            "haveData": sum(1 for s in syms if s in by_sym),
+            "buyHits": sum(1 for s in syms if s in cd_buy),
+            "sellHits": sum(1 for s in syms if s in cd_sell),
+        })
     return out
 
 
+PAGE = os.path.join(paths.trading_dir(), "mockup", "index.html")
+MARK = "window.__DATA__ = "
+TAIL = "; /* 由 loadData() 异步填充 */"
+
+
+def inline_into_page(data):
+    """把数据内联进 index.html：file:// 下 fetch 会被 CORS 拦，双击要能看。
+
+    定位用字符串查找，不用正则（编码准则第二条）。
+    找不到标记就明说，不静默跳过——否则页面会一直显示上一次的数据。
+    """
+    if not os.path.exists(PAGE):
+        print("[跳过] 页面不存在：%s" % PAGE)
+        return
+    with open(PAGE, encoding="utf-8") as f:
+        html = f.read()
+    i = html.find(MARK)
+    j = html.find(TAIL, i)
+    if i < 0 or j < 0:
+        print("[警告] 页面里找不到内联标记，未写入（页面仍显示旧数据）")
+        return
+    payload = json.dumps(data, ensure_ascii=False)
+    html = html[:i + len(MARK)] + payload + html[j:]
+    with open(PAGE, "w", encoding="utf-8") as f:
+        f.write(html)
+    print("[内联] %s（%.0f KB）" % (PAGE, len(html) / 1024))
+
+
 def main():
-    req_id = sys.argv[1] if len(sys.argv) > 1 else "R-20261204-001"
-    date = sys.argv[2] if len(sys.argv) > 2 else "2026-12-03"
-    l2_path = paths.l2_data(date, req_id)
-    fields_by_sym, names = load_l2(l2_path)
-    concepts = load_concepts()
+    # 判定也走同一条链路：页面上的"可开仓"来自 decide，不是前端自己比大小
+    b = executor.build("daily")
+    facts, signals, gaps = b["facts"], b["signals"], b["gaps"]
+    params, version = b["params"], b["version"]
 
-    # 补 close（L2 没输出 close 字段，从 L1 取）
-    closes = {}
-    for line in open(paths.l1_kline_jsonl(), encoding="utf-8"):
-        r = json.loads(line)
-        if r["field"] == "close":
-            closes.setdefault(r["symbol"], {})[r["ts"]] = r["value"]
-    for sym, f in fields_by_sym.items():
-        cs = sorted(closes.get(sym, {}).items())
-        if cs:
-            f["close"] = cs[-1][1]
+    if not facts:
+        print("没有可组装的标的。缺口：%s" % (gaps or "该周期目录为空"))
+        return 1
 
-    stocks = []
-    for sym, f in sorted(fields_by_sym.items()):
-        s = build_stock(sym, f, names)
-        if s:
-            stocks.append(s)
-    by_sym = {("US." + s["symbol"]): s for s in stocks}
+    as_of = b["as_of"]
+    by_sym = {f.symbol: f for f in facts}
+    dec_by_key = {(d.symbol, d.level): d for d in b["decisions"]}
 
+    cd_buy = {s.symbol for s in signals if s.kind == "cd_buy"}
+    cd_sell = {s.symbol for s in signals if s.kind == "cd_sell"}
+
+    stocks = [stock_row(f, scan.symbol_name(f.symbol, f.level))
+              for f in sorted(facts, key=lambda x: x.symbol)]
+
+    # 大盘与破位：口径只有 executor 一份，页面不许自己数
     market = []
-    for sym in ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]:
-        s = by_sym.get(sym)
-        if s:
-            market.append({
-                "symbol": s["symbol"], "name": s["name"],
-                "close": s["close"], "blueUp": s["blueUp"], "blueDn": s["blueDn"],
-                "breached": s["close"] < s["blueDn"],
-                "position": s["position"],
-                "blueOverYellow": s["blueOverYellow"],
-            })
+    for sym in constants.INDICES:
+        f = by_sym.get(sym)
+        if not f:
+            continue
+        market.append({
+            "symbol": f.symbol.replace("US.", ""),
+            "name": scan.symbol_name(sym, f.level),
+            "close": f.close,
+            "blueUp": f.blueUpper, "blueDn": f.blueLower,
+            "breached": f.position == 0,
+            "position": f.position,
+            "blueOverYellow": 1 if f.blueOverYellow else 0,
+        })
 
-    breach = sum(1 for m in market if m["breached"])
-    quota_pct = {0: 100, 1: 75, 2: 50, 3: 25, 4: 0}.get(breach, 0)
+    breach = executor.breach_state(facts)
+    quota_pct = round(decide.quota_ratio(breach["effective"], params) * 100, 4)
 
     data = {
-        "date": date,
-        "request": req_id,
+        "date": as_of[:10],
+        "asOf": as_of,
+        "paramsVersion": version,
         "market": market,
-        "breachCount": breach,
+        "breachCount": breach["actual"],
+        "breachEffective": breach["effective"],
+        "breachMissing": breach["missing"],
         "quotaPct": quota_pct,
-        "concepts": build_concepts(by_sym, concepts),
+        "concepts": build_concepts(concepts.members_by_concept(), by_sym,
+                                   cd_buy, cd_sell),
+        "watchlist": [
+            watch_row(w, b["fact_index"].get((w["symbol"], w["level"])),
+                      dec_by_key.get((w["symbol"], w["level"])))
+            for w in b["state"]["watchlist"]
+        ],
         "stocks": stocks,
         "gaps": [
             "只有日线；30分钟/2小时/4小时/周线的 CD 与梯子未接入",
-            "观察池、持仓、账本需多日累积，当前为空",
+            "观察池、持仓、账本来自事件流，本文件不含（事件仍是 0 条）",
             "概念共振只有日线一档",
         ],
     }
-    out_path = os.path.join(ROOT, "l3-analysis", "trading-system", "mockup", "data.json")
-    json.dump(data, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    if gaps:
+        data["gaps"].append("%d 只标的没算出（%s）" % (len(gaps),
+                                                    next(iter(gaps.values()))))
+
+    out_path = paths.trading_mockup_data()
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
     print("[生成] %s" % out_path)
-
-    # 同时把数据内联进 HTML —— file:// 下 fetch 会被 CORS 拦，双击打开必须靠内联
-    html_path = os.path.join(ROOT, "l3-analysis", "trading-system", "mockup", "index.html")
-    tpl_path = os.path.join(ROOT, "l3-analysis", "trading-system", "mockup", "gemini-v1.html")
-    if os.path.exists(tpl_path):
-        html = open(tpl_path, encoding="utf-8").read()
-        payload = json.dumps(data, ensure_ascii=False)
-        marker = "window.__DATA__ = null;"
-        if marker in html:
-            html = html.replace(marker, "window.__DATA__ = %s;" % payload, 1)
-            # 内联后不需要再 fetch
-            html = html.replace("document.addEventListener('DOMContentLoaded', loadData);",
-                                "document.addEventListener('DOMContentLoaded', () => { applyData(); renderDailyView(); });", 1)
-            html = html.replace("async function loadData() {", "function applyData() {", 1)
-            # 去掉 fetch 段，改为直接用 window.__DATA__
-            i = html.find("function applyData() {")
-            j = html.find("const D = window.__DATA__;", i)
-            html = html[:i] + "function applyData() {\n  const D = window.__DATA__;\n" + html[j + len("const D = window.__DATA__;"):]
-            open(html_path, "w", encoding="utf-8").write(html)
-            print("[生成] %s（数据已内联，可直接双击打开）" % html_path)
-
-    print("  标的 %d | 大盘破位 %d/4 | 额度 %d%% | 概念行 %d"
-          % (len(stocks), breach, quota_pct, len(data["concepts"])))
+    inline_into_page(data)
+    print("  数据截止 %s | 标的 %d | 破位 %d/4（有效 %d）| 额度 %.0f%% | 概念 %d"
+          % (as_of, len(stocks), breach["actual"], breach["effective"],
+             quota_pct, len(data["concepts"])))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

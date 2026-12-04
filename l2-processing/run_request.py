@@ -18,6 +18,7 @@ import json
 import subprocess
 import argparse
 
+import constants
 import paths
 
 ROOT = paths.ROOT
@@ -94,7 +95,7 @@ def resolve_symbol_set(name):
                 uniq.append(x)
         return uniq
     if name.startswith("大盘"):
-        return ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]
+        return list(constants.INDICES)
     if name.startswith("跨资产"):
         return ["US.GLD", "US.TLT", "US.HYG", "US.VXX"]
     """标的集 → 代码列表。"""
@@ -222,7 +223,7 @@ def ensure_kline(symbols, days):
     """确保 REST 有这些标的的 K线。缺的写进 symbols.json 重拉。"""
     have = set()
     for sym in symbols:
-        if os.path.exists(paths.l1_raw_kline(sym)):
+        if os.path.exists(paths.l1_kline(sym, "daily")):
             have.add(sym)
     missing = [s for s in symbols if s not in have]
     if not missing:
@@ -253,38 +254,17 @@ def ensure_kline(symbols, days):
         if backup and os.path.exists(backup):
             os.replace(backup, WATCHLIST)
     # 不靠 returncode 判断成功——验证文件是否真的落地了
-    still_missing = [s for s in missing if not os.path.exists(paths.l1_raw_kline(s))]
+    still_missing = [s for s in missing if not os.path.exists(paths.l1_kline(s, "daily"))]
     notes = []
     if r.returncode != 0:
         notes.append("REST进程失败:" + r.stderr[-150:])
     if still_missing:
         notes.append("补拉后仍缺:%d个(%s)" % (len(still_missing), ",".join(still_missing[:5])))
 
-    # ★ 拉完必须重建 L1 统一产出（8字段 jsonl），否则 L2 读不到新标的。
-    # 曾经漏了这步：K线文件已落地（740天、名字类型都对），但 L1 产出没更新，
-    # L2 静默跳过这些标的，只输出老标的的结果——不报错，看起来像"跑成功了"。
-    # 只要有新拉到的（missing 里有不在 still_missing 的），就重建；
-    # 不能要求"全部成功"才重建——部分成功时已拉到的不重建，L2 照样读不到。
-    newly_ok = [s for s in missing if s not in still_missing]
-    if newly_ok:
-        rebuild = subprocess.run(
-            [PY, os.path.join(ROOT, "l1-base", "futu-rest", "adapter.py"), "kline"],
-            capture_output=True, text=True, timeout=300)
-        if rebuild.returncode != 0:
-            notes.append("L1产出重建失败:" + (rebuild.stderr or "")[-150:])
-        else:
-            out_path = paths.l1_kline_jsonl()
-            with open(out_path, "w", encoding="utf-8") as f:
-                f.write(rebuild.stdout)
-            # 验证：新标的真的进产出文件了吗
-            present = set()
-            for line in open(out_path, encoding="utf-8"):
-                rr = json.loads(line)
-                if rr["field"] == "close":
-                    present.add(rr["symbol"])
-            absent = [s for s in symbols if s not in present]
-            if absent:
-                notes.append("L1产出重建后仍缺:%d个(%s)" % (len(absent), ",".join(absent[:5])))
+    # ⚠️ 2026-12-04 删除"重建 8 字段 jsonl"这一步。
+    # 那条产物线只有 adapter.py 会写，而 L2 已直接读 data/kline/{level}（scan.load_bars）。
+    # 源只有一个，就不要再生产第二份。原来的教训（漏了这步导致 L2 静默跳过）
+    # 由"scan.load_bars 读不到就返回 gap"接管，不会再静默。
     return still_missing, notes
 
 

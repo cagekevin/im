@@ -34,3 +34,6 @@ Thumbs.db
 # L1 统一产出：可由 data/kline/*.json 重建（adapter.py kline），不存仓库
 # 59MB，超 GitHub 50MB 建议上限；原始 K 线已在 data/kline/ 里
 l1-base/data/基础数据/futu_rest_kline.jsonl
+
+# 运行时锁文件（并发控制用，内容无意义）
+*.lock

@@ -1,0 +1,451 @@
+"""L2 扫描器：Bar → Fact + Signal。只算数，不下结论（ADR-0001）。
+
+职责边界（写死，别越界）：
+- 只读 L1 的 K 线，不改、不补、不修正
+- 只输出数值和布尔，不输出"该买/该卖"
+- 不读 events.jsonl（谁持仓是阶段 2/3 的事）
+- 不写任何文件（Fact/Signal 是派生数据，本阶段不落盘）
+
+真相归属：
+- 价格 → L1 data/kline/{level}/
+- 持仓/观察池 → events.jsonl（本模块无权推断）
+- 结论 → L3（本模块无权产生）
+
+用法：
+    python scan.py --level daily
+    python scan.py --level daily --symbols <代码1>,<代码2>
+    python scan.py --level daily --json
+"""
+import argparse
+import json
+import os
+import sys
+from dataclasses import dataclass, asdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import constants
+import indicators
+import paths
+import timeutil
+
+LEVELS = constants.LEVELS
+
+# 计算黄梯需要 89/90 根，少于这个数结果不可信
+MIN_BARS = 90
+
+
+@dataclass
+class Fact:
+    """某一根 Bar 上的客观计算结果。字段对齐架构 3.3。"""
+    symbol: str
+    level: str
+    asOf: str          # 该 Bar 的收盘时刻，ISO8601 带时区
+    close: float
+    open: float
+    high: float
+    low: float
+    blueUpper: float
+    blueLower: float
+    blueMid: float
+    yellowUpper: float
+    yellowLower: float
+    yellowMid: float
+    position: int      # 2 站上 / 1 带内 / 0 跌破
+    blueOverYellow: bool
+    bars: int          # 参与计算的根数
+    rev: int = 1
+    ageDays: int = None   # 该 Bar 距 observedAt 的自然日数（陈旧判定交给 L3，L2 只报数）
+    # 距离类（页面要的，公式 owner 在 indicators；以前由 process.py 另算一份）
+    chg20: float = None       # 20 日涨跌 %
+    chg60: float = None       # 60 日涨跌 %
+    distHigh: float = None    # 距 250 日高点 %
+    pct250: float = None      # 自身 250 日价格分位 0-100
+    distBlueUpper: float = None  # 收盘距蓝梯上沿 %（观察列表"距上沿"就是它）
+
+
+@dataclass
+class Signal:
+    """客观信号。字段对齐架构 3.4。
+
+    必须带 prevClose / prevLevelValue，否则事后无法复核"是不是真从下方穿上来"。
+    """
+    symbol: str
+    level: str
+    asOf: str
+    kind: str          # cd_buy | cd_sell | cross_up | break_down
+    prevClose: float
+    curClose: float
+    prevLevelValue: float
+    curLevelValue: float
+    observedAt: str
+    ageDays: int = None  # 信号 Bar 距 observedAt 的自然日数；过期与否由 L3 按参数判
+
+
+# ---------------------------------------------------------------------------
+# 时间
+# ---------------------------------------------------------------------------
+
+def bar_as_of(bar, level):
+    """把 Futu 的 time_key（UTC 毫秒）转成"美东 ISO8601 带偏移"。
+
+    ⚠️ 实测：日线的 time_key 是**当天 00:00 ET 的日期标记**，不是收盘时刻
+    （12-03 那根的 time_key 落在 2026-12-03T00:00-05:00，不是 12-04）。
+    所以日线要按收盘时刻修正为 16:00。
+    分钟级的 time_key 语义待阶段 6 验证，暂直接使用。
+    """
+    ms = bar.get("time_key")
+    if not ms:
+        return None
+    import datetime
+    utc = datetime.datetime.fromtimestamp(ms / 1000.0, datetime.timezone.utc)
+    offset = timeutil.et_offset_hours(utc.month)
+    et = utc.astimezone(datetime.timezone(datetime.timedelta(hours=offset)))
+
+    if level == "daily":
+        # 日线收盘 16:00 ET（半日市 13:00，由交易日历处理，本阶段先按 16:00）
+        et = et.replace(hour=16, minute=0, second=0, microsecond=0)
+    elif level == "weekly":
+        # 周线的时间标记是周内某天，收盘取该日 16:00
+        et = et.replace(hour=16, minute=0, second=0, microsecond=0)
+
+    return et.isoformat()
+
+
+
+
+
+# ---------------------------------------------------------------------------
+# 读取
+# ---------------------------------------------------------------------------
+
+def _disk_symbols(level):
+    """磁盘上有 K 线文件的标的（跳过 _manifest.json 之类的辅助文件）。"""
+    d = paths.l1_kline_dir(level)
+    if not os.path.isdir(d):
+        return []
+    return [name[:-5] for name in sorted(os.listdir(d))
+            if name.endswith(".json") and not name.startswith("_")]
+
+
+def _scope_codes():
+    """L1 的标的清单（data/watchlist/symbols.json）。读不到返回 None，不猜。"""
+    path = paths.watchlist_snapshot()
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+    codes = [s.get("code") for s in (doc.get("symbols") or []) if s.get("code")]
+    return codes or None
+
+
+def scope_info(level):
+    """扫描范围从哪来：清单，不是目录。
+
+    为什么要这一步（2026-12-04）：清单裁到 81 只，磁盘还留着 122 个旧文件。
+    L1 按清单抓数（不在清单的永远不更新），L2 却按目录扫 →
+    每天固定十几条"落后"异常，而那些票根本不该被扫。数据范围归清单，不归文件系统。
+
+    返回 (在范围内的标的, 来源, 清单外文件, 清单内缺文件)。
+    """
+    disk = _disk_symbols(level)
+    codes = _scope_codes()
+    if codes is None:
+        return disk, "disk_fallback", [], []
+
+    disk_set = set(disk)
+    in_scope = [c for c in codes if c in disk_set]
+    missing_file = [c for c in codes if c not in disk_set]
+    code_set = set(codes)
+    out_of_scope = [s for s in disk if s not in code_set]
+    return in_scope, "watchlist", out_of_scope, missing_file
+
+
+def list_symbols(level):
+    """该周期要扫的标的。范围由 L1 清单决定（见 scope_info）。"""
+    return scope_info(level)[0]
+
+
+def load_bars(symbol, level, drop_unclosed=True):
+    """读该标的该周期的 bars。
+
+    drop_unclosed: 丢掉最后一根未收盘的（PRD 6.3.1 盘中插针不算）。
+    返回 (bars, gap_reason)：bars 为空时 gap_reason 说明原因，不许静默返回空。
+    """
+    path = paths.l1_kline(symbol, level)
+    if level == "weekly" and not os.path.exists(path):
+        # 周线本应由日线聚合，本阶段未实现。这是"没做"，不是"没数据"，要说清楚
+        return [], "weekly_not_aggregated"
+    if not os.path.exists(path):
+        return [], "no_file"
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return [], "unreadable"
+
+    bars = raw.get("bars") or []
+    if not bars:
+        return [], "empty"
+
+    # 统一成只有我们需要的小字段，避免把 pe_ratio 之类的噪音带进 L2
+    now = timeutil.now_iso()
+    out = []
+    for b in bars:
+        ts = bar_as_of(b, level)
+        if ts is None:
+            continue
+        # 丢掉未收盘的最后一根（PRD 6.3.1）。ISO8601 同偏移下字符串序=时间序
+        if drop_unclosed and ts > now:
+            continue
+        out.append({
+            "ts": ts,
+            "open": b.get("open"),
+            "high": b.get("high"),
+            "low": b.get("low"),
+            "close": b.get("close"),
+        })
+
+    if not out:
+        return [], "no_closed_bar"
+
+    return out, None
+
+
+# ---------------------------------------------------------------------------
+# 计算（纯函数）
+# ---------------------------------------------------------------------------
+
+def symbol_name(symbol, level):
+    """标的名称（K 线文件里的元数据）。读不到返回空串——页面显示空白，不编。"""
+    path = paths.l1_kline(symbol, level)
+    if not os.path.exists(path):
+        return ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("name") or ""
+    except (json.JSONDecodeError, OSError):
+        return ""
+
+
+def compute_fact(symbol, level, bars, observed_at=None, lad=None):
+    """Bar 序列 → Fact。只算数。
+
+    lad: 已经算好的梯子。scan_one 会传进来，避免同一只票的 746 根被算两遍。
+         传 None 时自己算。
+    """
+    if observed_at is None:
+        observed_at = timeutil.now_iso()
+    closes = [b["close"] for b in bars]
+    last = bars[-1]
+
+    if lad is None:
+        lad = indicators.ladder([b["high"] for b in bars],
+                                [b["low"] for b in bars])
+    blue_upper = lad["blue_upper"][-1]
+    blue_lower = lad["blue_lower"][-1]
+    yellow_upper = lad["yellow_upper"][-1]
+    yellow_lower = lad["yellow_lower"][-1]
+    # 中心线：上下沿的中值（与"蜡烛和两梯 6 种排列"的判定口径一致）
+    # 中值由 indicators.ladder 一并给出，这里不再自己算（唯一 owner）
+    blue_mid = lad["blue_mid"][-1]
+    yellow_mid = lad["yellow_mid"][-1]
+
+    close = last["close"]
+    if close > blue_upper:
+        position = 2
+    elif close < blue_lower:
+        position = 0
+    else:
+        position = 1
+
+    return Fact(
+        symbol=symbol,
+        level=level,
+        asOf=last["ts"],
+        close=close,
+        open=last["open"],
+        high=last["high"],
+        low=last["low"],
+        blueUpper=round(blue_upper, 4),
+        blueLower=round(blue_lower, 4),
+        blueMid=round(blue_mid, 4),
+        yellowUpper=round(yellow_upper, 4),
+        yellowLower=round(yellow_lower, 4),
+        yellowMid=round(yellow_mid, 4),
+        position=position,
+        blueOverYellow=blue_mid > yellow_mid,
+        bars=len(bars),
+        rev=1,
+        ageDays=timeutil.age_days(last["ts"], observed_at),
+        chg20=_round(indicators.return_over_n(closes, 20)),
+        chg60=_round(indicators.return_over_n(closes, 60)),
+        distHigh=_round(indicators.distance_from_high(closes, 250)),
+        pct250=_round(indicators.price_percentile(closes, 250), 1),
+        distBlueUpper=_round((close - blue_upper) / blue_upper * 100) if blue_upper else None,
+    )
+
+
+def _round(v, n=2):
+    """None 原样返回，不把"算不出来"变成 0。"""
+    return None if v is None else round(v, n)
+
+
+def detect_signals(symbol, level, bars, observed_at=None, lad=None):
+    """只看最后一根 Bar 上发生了什么。历史信号不在这里补。
+
+    穿出：昨收 <= 昨上沿 且 今收 > 今上沿（必须"从下方来"）
+    跌破：昨收 >= 昨下沿 且 今收 < 今下沿
+
+    lad: 同 compute_fact，由 scan_one 算一次传进来，不重复算。
+    """
+    if len(bars) < 2:
+        return []
+
+    closes = [b["close"] for b in bars]
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    last = bars[-1]
+    prev = bars[-2]
+
+    if lad is None:
+        lad = indicators.ladder(highs, lows)
+    bu, bu_prev = lad["blue_upper"][-1], lad["blue_upper"][-2]
+    bl, bl_prev = lad["blue_lower"][-1], lad["blue_lower"][-2]
+
+    if observed_at is None:
+        observed_at = timeutil.now_iso()
+
+    age = timeutil.age_days(last["ts"], observed_at)
+    out = []
+    cur_close, prev_close = last["close"], prev["close"]
+
+    if prev_close <= bu_prev and cur_close > bu:
+        out.append(Signal(symbol, level, last["ts"], "cross_up",
+                          round(prev_close, 4), round(cur_close, 4),
+                          round(bu_prev, 4), round(bu, 4), observed_at, age))
+    if prev_close >= bl_prev and cur_close < bl:
+        out.append(Signal(symbol, level, last["ts"], "break_down",
+                          round(prev_close, 4), round(cur_close, 4),
+                          round(bl_prev, 4), round(bl, 4), observed_at, age))
+
+    cd = indicators.cd_signals(closes, highs, lows)
+    if cd["buy"][-1]:
+        out.append(Signal(symbol, level, last["ts"], "cd_buy",
+                          round(prev_close, 4), round(cur_close, 4),
+                          round(bu_prev, 4), round(bu, 4), observed_at, age))
+    if cd["sell"][-1]:
+        out.append(Signal(symbol, level, last["ts"], "cd_sell",
+                          round(prev_close, 4), round(cur_close, 4),
+                          round(bl_prev, 4), round(bl, 4), observed_at, age))
+
+    return out
+
+
+def scan_one(symbol, level, observed_at=None):
+    """单标的扫描。返回 (fact, signals, gap)。
+
+    gap 不为空表示这只票没算出来，必须如实上报，不许静默跳过。
+    """
+    bars, gap = load_bars(symbol, level)
+    if gap:
+        return None, [], gap
+    if len(bars) < MIN_BARS:
+        return None, [], "low_bars:%d" % len(bars)
+
+    # 梯子只算一次，Fact 和 Signal 共用（原来各算一遍，等于给"只改一处"留了口子）
+    lad = indicators.ladder([b["high"] for b in bars], [b["low"] for b in bars])
+    fact = compute_fact(symbol, level, bars, observed_at, lad=lad)
+    signals = detect_signals(symbol, level, bars, observed_at, lad=lad)
+    return fact, signals, None
+
+
+def scan_all(level, symbols=None, observed_at=None):
+    """全量扫描。返回 (facts, signals, gaps)。"""
+    if symbols is None:
+        symbols = list_symbols(level)
+    facts, signals, gaps = [], [], {}
+    for sym in symbols:
+        fact, sigs, gap = scan_one(sym, level, observed_at)
+        if gap:
+            gaps[sym] = gap
+            continue
+        facts.append(fact)
+        signals.extend(sigs)
+    return facts, signals, gaps
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+KIND_LABEL = {
+    "cross_up": "穿出上沿",
+    "break_down": "跌破下沿",
+    "cd_buy": "CD 抄底",
+    "cd_sell": "CD 卖出",
+}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="L2 扫描：Bar → Fact/Signal（只算数，不写盘）")
+    ap.add_argument("--level", default="daily", choices=LEVELS)
+    ap.add_argument("--symbols", default=None, help="逗号分隔；不给则扫该周期全部")
+    ap.add_argument("--json", action="store_true", help="输出 JSON 而不是统计")
+    ap.add_argument("--limit", type=int, default=5, help="每个信号最多列几个例子")
+    args = ap.parse_args()
+
+    symbols = None
+    if args.symbols:
+        symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
+
+    facts, signals, gaps = scan_all(args.level, symbols)
+
+    if args.json:
+        print(json.dumps({
+            "level": args.level,
+            "facts": [asdict(f) for f in facts],
+            "signals": [asdict(s) for s in signals],
+            "gaps": gaps,
+        }, ensure_ascii=False, indent=2))
+        return
+
+    if not facts:
+        if args.level == "weekly":
+            print("周线未实现：PRD 要求由日线聚合，本阶段只跑日线。")
+            print("这不是数据缺口，是功能还没做。")
+        else:
+            print("没有算出任何标的。缺口：%s" % (gaps or "该周期目录为空"))
+        return
+
+    as_of = max(f.asOf for f in facts)
+    print("级别 %s · 数据截止 %s" % (args.level, as_of))
+    print("扫描 %d 只（有数据 %d，缺口 %d）" % (len(facts) + len(gaps), len(facts), len(gaps)))
+    print()
+
+    for kind in ("cross_up", "break_down", "cd_buy", "cd_sell"):
+        hit = [s for s in signals if s.kind == kind]
+        head = "%-10s: %d 只" % (KIND_LABEL[kind], len(hit))
+        if hit:
+            sample = "  ".join("%s(%s)" % (s.symbol, s.asOf[:10]) for s in hit[:args.limit])
+            head += "   " + sample
+        print(head)
+
+    print()
+    if gaps:
+        print("缺口（如实上报，未参与统计）：")
+        buckets = {}
+        for sym, why in gaps.items():
+            buckets.setdefault(why, []).append(sym)
+        for why, syms in sorted(buckets.items()):
+            show = "、".join(syms[:5]) + (" 等" if len(syms) > 5 else "")
+            print("  %-16s %d 只  %s" % (why, len(syms), show))
+    else:
+        print("缺口：无")
+
+
+if __name__ == "__main__":
+    main()

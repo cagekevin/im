@@ -19,12 +19,13 @@ import json
 import argparse
 import subprocess
 
+import constants
 import paths
 
 ROOT = paths.ROOT
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 
-MARKET = ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]
+MARKET = list(constants.INDICES)
 ASSETS = ["US.GLD", "US.TLT", "US.HYG", "US.VXX", "US.SLV", "US.USO"]
 
 

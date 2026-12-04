@@ -1,0 +1,857 @@
+/* 蓝黄梯子 · 前端。
+ *
+ * 五条红线（Plan4 §七）：
+ *   1 不直连行情源   2 不算 EMA/CD/额度   3 不判断"能不能开"
+ *   4 不直接写文件   5 不用示例数据兜底
+ *
+ * 所以这里只有：fetch、拼 DOM、点链接。任何数字都来自 API 原样。
+ */
+(function () {
+  "use strict";
+
+  var view = document.getElementById("view");
+  var meta = document.getElementById("meta");
+  var banner = document.getElementById("banner");
+
+  var LEVELS = [["daily", "日线"], ["4h", "4小时"], ["2h", "2小时"], ["30m", "30分钟"], ["weekly", "周线"]];
+  var STATUS = { open: "可开仓", close: "应平仓", skip: "已跳过", none: "观察中" };
+
+  // ---------- 小工具 ----------
+  function h(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  // 手机上表格翻成卡片时，data-th 就是卡片里的字段名
+  function cellOf(label, cls, text) {
+    var c = h("td", cls, text);
+    c.setAttribute("data-th", label);
+    return c;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function num(v, digits) {
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    return Number(v).toFixed(digits === undefined ? 2 : digits);
+  }
+  function pct(v) {
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    return (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+  }
+  function cls4(v) { return v > 0 ? "up" : (v < 0 ? "down" : "muted"); }
+  function fmtTs(ts) {
+    if (!ts) return "—";
+    return ts.slice(5, 10) + " " + ts.slice(11, 16) + " ET";
+  }
+  function shortSym(s) { return String(s || "").replace(/^US\./, ""); }
+
+  async function api(path) {
+    var r = await fetch(path);
+    var d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) {
+      var err = new Error((d && d.error && d.error.message) || ("HTTP " + r.status));
+      err.payload = d;
+      err.status = r.status;
+      throw err;
+    }
+    return d;
+  }
+
+  // 写事件：只发命令，价与判定全由后端给。
+  // 请求体只带 type/symbol/level（移出另带 reason）——带 price 会被 422。
+  async function postEvent(body) {
+    var r = await fetch("/api/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    var d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) {
+      var err = new Error((d && d.error && d.error.message) || ("HTTP " + r.status));
+      err.payload = d;
+      err.status = r.status;
+      throw err;
+    }
+    return d;
+  }
+
+  // 一次性的结果提示。不弹 alert：alert 会打断、还不能复制。
+  function flash(text, ok) {
+    var old = document.getElementById("flash");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var n = h("div", "flash " + (ok ? "ok" : "bad"), text);
+    n.id = "flash";
+    var main = document.getElementById("view");
+    main.parentNode.insertBefore(n, main);
+    setTimeout(function () {
+      if (n.parentNode) n.parentNode.removeChild(n);
+    }, ok ? 8000 : 12000);
+  }
+
+  // 分钟 → 人话。账本上"滞后 1020"没人有感觉，"滞后 17 小时"才有。
+  function lagText(min) {
+    if (min === null || min === undefined || isNaN(min)) return "滞后未知";
+    if (min < 60) return "滞后 " + Math.round(min) + " 分钟";
+    if (min < 60 * 48) return "滞后 " + Math.round(min / 60) + " 小时";
+    return "滞后 " + Math.round(min / 1440) + " 天";
+  }
+
+  // ---------- 账本行的三句人话（都只搬后端给的字段，不重算） ----------
+  // 「为什么买」：原因 + CD 日（等了几天）+ 共振 + 概念
+  function buyText(x) {
+    var parts = [];
+    if (x.buyReasonText) parts.push(String(x.buyReasonText).replace(/^开仓[:：]/, ""));
+    if (x.cdDate) {
+      var waited = (x.watchDays === null || x.watchDays === undefined)
+        ? "" : "（CD 后第 " + x.watchDays + " 天）";
+      parts.push("CD " + String(x.cdDate).slice(5) + waited);
+    }
+    if (x.resonance) parts.push("共振 " + x.resonance + " 级");
+    if (x.concept) parts.push(x.concept);
+    return parts.join(" · ") || "—";
+  }
+
+  // 「信号 → 成交」：三个时间缺一不可（PRD 4.4），否则分不清策略差还是数据慢
+  function flowText(x) {
+    var a = x.signalAt ? fmtTs(x.signalAt) : "—";
+    var b = x.filledAt ? fmtTs(x.filledAt) : "—";
+    return a + " → " + b + " · " + lagText(x.lagMin);
+  }
+
+  // 「谁写的」：机器人的哪一轮 tick，还是人在页面上点的
+  function srcText(x) {
+    var who = x.source === "user" ? "手点"
+      : (x.source === "auto" ? "机器人" : (x.source || "—"));
+    var run = String(x.runId || "");
+    var p = run.split("-");            // run-20261204-160500
+    if (p.length >= 3 && p[2].length >= 4) {
+      return who + " · " + p[2].slice(0, 2) + ":" + p[2].slice(2, 4);
+    }
+    return who;
+  }
+
+  // 买入成本：金额 + 佣金分开写，别让人以为 10000 是全部花掉的
+  function costText(x) {
+    var amt = (x.amount === null || x.amount === undefined) ? null : money(x.amount);
+    var fee = x.buyFee;
+    if (amt === null && !fee) return "—";
+    if (!fee) return amt;
+    return (amt || "—") + " + 费 " + money(fee);
+  }
+
+  // ---------- 横幅（G-3 闸门） ----------
+  function setBanner(g3Passed, d) {
+    clear(banner);
+    banner.hidden = false;
+    banner.className = g3Passed ? "banner ok" : "banner";
+
+    var parts = [];
+    if (!g3Passed) parts.push("影子运行中");
+    if (d.paramsVersion) parts.push("参数 " + d.paramsVersion);
+    if (d.asOf) parts.push("数据截止 " + fmtTs(d.asOf));
+    if (!g3Passed) parts.push("不作为交易依据");
+    banner.textContent = parts.join(" · ");
+  }
+
+  // ---------- 每日观察台 ----------
+  async function renderDaily() {
+    var d = await api("/api/daily");
+    setBanner(d.g3Passed, d);
+    meta.textContent = "破位 " + d.breachCount + "/4 · 额度 " + num(d.quotaPct, 0) + "%";
+
+    clear(view);
+
+    // 摘要
+    var opens = d.watchlist.filter(function (w) { return w.action === "open"; }).length;
+    var closes = d.positions.length;
+    var cards = h("div", "grid cards");
+    cards.appendChild(card("可开仓", opens, opens ? "按额度与概念排序后" : "没有满足五步条件的标的"));
+    cards.appendChild(card("持仓", closes, closes ? "逐笔盯下沿" : "无持仓"));
+    cards.appendChild(card("异常", d.anomalies.length, d.anomalies.length ? "只显示，不处理" : "无"));
+    cards.appendChild(card("大盘额度", num(d.quotaPct, 0) + "%", "破位 " + d.breachCount + "/4（有效 " + d.breachEffective + "）"));
+    var s1 = h("section");
+    s1.appendChild(cards);
+    view.appendChild(s1);
+
+    // 大盘
+    view.appendChild(marketSection(d));
+
+    // 观察池
+    var ws = watchSection(d);
+    view.appendChild(ws);
+    bindWatchActions(ws);
+
+    // 概念（今日 CD，不是共振）
+    if (d.concepts.length) view.appendChild(conceptSection(d));
+
+    // 全部标的（brief 一次用上，每只都能点）
+    if (d.brief.length) view.appendChild(allStockSection(d));
+
+    // 异常
+    view.appendChild(anomalySection(d));
+
+    document.getElementById("foot-src").textContent =
+      "数据来源 " + (d.market[0] ? d.market[0].source : "—") + " · " + (d.scope || "");
+  }
+
+  function card(label, value, hint, cls) {
+    var c = h("div", "card");
+    c.appendChild(h("div", "label", label));
+    c.appendChild(h("div", "num" + (cls ? " " + cls : ""), value));
+    if (hint) c.appendChild(h("div", "hint", hint));
+    return c;
+  }
+
+  function money(v) {
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    var n = Number(v);
+    var s = "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
+    if (n < 0) return "−" + s;
+    return s;
+  }
+
+  function marketSection(d) {
+    var sec = h("section");
+    var t = h("h2", null, "大盘");
+    sec.appendChild(t);
+    var g = h("div", "grid market");
+    d.market.forEach(function (m) {
+      var c = h("div", "card");
+      var head = h("div", "mk-head");
+      var a = h("a", "mk-sym sym", shortSym(m.symbol));
+      a.href = "/?symbol=" + encodeURIComponent(m.symbol);
+      head.appendChild(a);
+      var pos = m.position === 2 ? "站上蓝梯" : (m.position === 0 ? "跌破下沿" : "蓝梯带内");
+      head.appendChild(h("span", "mk-pos pos-" + m.position, pos));
+      c.appendChild(head);
+
+      var p = h("div", "mk-prices");
+      p.appendChild(spanB("收 ", num(m.close)));
+      p.appendChild(spanB("上 ", num(m.blueUp)));
+      p.appendChild(spanB("下 ", num(m.blueDn)));
+      c.appendChild(p);
+
+      var f = h("div", "hint", "黄梯 " + num(m.yellowLower) + " ~ " + num(m.yellowUp) +
+        " · 截止 " + fmtTs(m.asOf));
+      c.appendChild(f);
+      g.appendChild(c);
+    });
+    sec.appendChild(g);
+    return sec;
+  }
+
+  function spanB(label, val) {
+    var s = document.createElement("span");
+    s.appendChild(document.createTextNode(label));
+    var b = h("b", null, val);
+    s.appendChild(b);
+    return s;
+  }
+
+  function watchSection(d) {
+    var sec = h("section");
+    var t = h("h2", null, "观察池 ");
+    t.appendChild(h("span", "count", d.watchlist.length + " 只"));
+    sec.appendChild(t);
+
+    if (!d.watchlist.length) {
+      var e = h("div", "empty");
+      e.appendChild(h("b", null, "观察池为空"));
+      e.appendChild(document.createTextNode("CD 触发才会入池，现在一条记录都没有。"));
+      e.appendChild(h("div", "why", "事件流 " + (d.eventsCount || 0) + " 条 —— 这不是故障，是还没有信号。"));
+      sec.appendChild(e);
+      return sec;
+    }
+
+    var wrap = h("div", "tbl-wrap cards-wrap");
+    var tbl = h("table", "cards");
+    var thead = h("thead");
+    var tr = h("tr");
+    [["标的", ""], ["级别", ""], ["CD 日", ""], ["入池", "num"], ["现价", "num"],
+     ["上沿", "num"], ["距上沿", "num"], ["状态", ""], ["操作", "act"]].forEach(function (c) {
+      if (c[0] === "入池" || c[0] === "距上沿") tr.appendChild(h("th", c[1] + " hide-sm", c[0]));
+      else tr.appendChild(h("th", c[1], c[0]));
+    });
+    thead.appendChild(tr);
+    tbl.appendChild(thead);
+
+    var cell = cellOf;
+
+    var tb = h("tbody");
+    d.watchlist.forEach(function (w) {
+      var r = h("tr");
+      var c0 = h("td");
+      c0.setAttribute("data-th", "标的");
+      var a = h("a", "sym", shortSym(w.symbol));
+      a.href = "/?symbol=" + encodeURIComponent(w.symbol);
+      c0.appendChild(a);
+      r.appendChild(c0);
+      r.appendChild(cell("级别", null, w.level));
+      r.appendChild(cell("CD 日", null, (w.cdDate || "").slice(5) || "—"));
+      r.appendChild(cell("入池", "num hide-sm",
+        (w.days === null || w.days === undefined) ? "—" : w.days + " 天"));
+      r.appendChild(cell("现价", "num", num(w.close)));
+      r.appendChild(cell("上沿", "num", num(w.blueUpper)));
+      r.appendChild(cell("距上沿", "num hide-sm " + cls4(w.distBlueUpper),
+        pct(w.distBlueUpper)));
+      // skip 直接显示人话（"额度不够 1 笔"），原始原因码放 title —— 两个都留着，但主显示不能是码
+      var label = (w.action === "skip" && w.reasonText)
+        ? w.reasonText : (STATUS[w.action] || w.action);
+      var st = cell("状态", null, "");
+      var tag = h("span", "tag " + w.action, label);
+      tag.title = w.reason || "";
+      st.appendChild(tag);
+      r.appendChild(st);
+
+      // 操作列。这里**不判断能不能开**：只看后端给的 canOpen 布尔值。
+      // 额度够不够、同概念满不满、是不是已持仓，一律等后端 422 回人话——
+      // 前端多认一个原因码，就是两套真相。
+      var act = cell("操作", "act", "");
+      if (w.canOpen) {
+        var bOpen = h("button", "btn btn-open", "模拟开仓");
+        bOpen.type = "button";
+        bOpen.setAttribute("data-open-sym", w.symbol);
+        bOpen.setAttribute("data-open-level", w.level);
+        act.appendChild(bOpen);
+      }
+      var bRm = h("button", "btn btn-remove", "人工移出");
+      bRm.type = "button";
+      bRm.setAttribute("data-remove-sym", w.symbol);
+      bRm.setAttribute("data-remove-level", w.level);
+      act.appendChild(bRm);
+      r.appendChild(act);
+      tb.appendChild(r);
+    });
+    tbl.appendChild(tb);
+    wrap.appendChild(tbl);
+    sec.appendChild(wrap);
+    return sec;
+  }
+
+  // 写入口的两颗按钮。都在这里绑，因为只有这里拿到的是"当前这一份 d"。
+  function bindWatchActions(sec) {
+    function lock(btn) { btn.disabled = true; btn.classList.add("busy"); }
+
+    sec.querySelectorAll("button[data-open-sym]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var sym = btn.getAttribute("data-open-sym");
+        var level = btn.getAttribute("data-open-level");
+        lock(btn);
+        postEvent({ type: "open", symbol: sym, level: level }).then(function (r) {
+          if (r.deduped) {
+            flash("已经记过了：" + r.tradeId + "（没有重复记账）", true);
+          } else {
+            flash("已记 1 笔 · " + shortSym(sym) + " " + level +
+              " 按 " + fmtTs(r.signalAt) + " 收盘价 " + num(r.price) +
+              " 成交，" + lagText(r.lagMin) +
+              " · 佣金 " + num(r.fee) + " 元", true);
+          }
+          return renderDaily();
+        }).catch(function (e) {
+          btn.disabled = false;
+          btn.classList.remove("busy");
+          flash("没写成：" + e.message + "（账本一个字节都没变）", false);
+        });
+      });
+    });
+
+    sec.querySelectorAll("button[data-remove-sym]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var sym = btn.getAttribute("data-remove-sym");
+        var level = btn.getAttribute("data-remove-level");
+        var reason = window.prompt(
+          "移出 " + shortSym(sym) + "（" + level + "）的原因？\n" +
+          "· 移出只影响「能不能开新仓」，不动已有持仓（仍按该级别蓝梯下沿平仓）\n" +
+          "· 这句话是唯一的证据，三个月后只能靠它回忆为什么放弃", "");
+        if (reason === null) return;   // 取消 = 不写
+        if (!reason.trim()) {
+          flash("原因不能为空：写了才知道当时为什么放弃", false);
+          return;
+        }
+        lock(btn);
+        postEvent({ type: "watch_remove", symbol: sym, level: level,
+                    reason: reason.trim() }).then(function (r) {
+          flash(r.deduped ? "它早就不在池里了（没有重复记录）"
+                          : "已移出 " + shortSym(sym) + "：" + r.reason, true);
+          return renderDaily();
+        }).catch(function (e) {
+          btn.disabled = false;
+          btn.classList.remove("busy");
+          flash("没移出：" + e.message, false);
+        });
+      });
+    });
+  }
+
+  // 叫"今日 CD"不叫"共振"：这里数的是**今天这一根**的命中，
+  // PRD 5.6 的共振是 5 个交易日窗口且不跨子类。名字叫错比不显示更糟。
+  function conceptSection(d) {
+    var sec = h("section");
+    var total = 0, have = 0;
+    d.concepts.forEach(function (c) { total += c.members; have += c.haveData; });
+
+    var t = h("h2", null, "今日 CD ");
+    t.appendChild(h("span", "count", "按子类 · 共 " + total + " 个成员"));
+    sec.appendChild(t);
+
+    if (have === 0) {
+      var note = h("div", "empty");
+      note.appendChild(h("b", null, "这些成员都不在行情范围内"));
+      note.appendChild(document.createTextNode(
+        total + " 个概念成员，没有一个在本次扫描的 " + d.brief.length +
+        " 只里，所以命中数必然是 0。"));
+      note.appendChild(h("div", "why",
+        "不是“今天没共振”，是“没数据”。要真统计，得先把成员加进 data/watchlist/symbols.json。"));
+      sec.appendChild(note);
+      return sec;
+    }
+
+    var wrap = h("div", "tbl-wrap cards-wrap");
+    var tbl = h("table", "cards");
+    var thead = h("thead");
+    var tr = h("tr");
+    ["概念", "子类", "成员", "有数据", "抄底", "卖出"].forEach(function (x, i) {
+      var cls = i > 1 ? "num" : "";
+      if (i === 2 || i === 3) cls += " hide-sm";
+      tr.appendChild(h("th", cls, x));
+    });
+    thead.appendChild(tr);
+    tbl.appendChild(thead);
+    var tb = h("tbody");
+    d.concepts.forEach(function (c) {
+      var r = h("tr");
+      r.appendChild(cellOf("概念", null, c.concept));
+      r.appendChild(cellOf("子类", "muted", c.sub || "—"));
+      r.appendChild(cellOf("成员", "num hide-sm", c.members));
+      r.appendChild(cellOf("有数据", "num hide-sm", c.haveData));
+      r.appendChild(cellOf("抄底", "num", c.buyHits));
+      r.appendChild(cellOf("卖出", "num", c.sellHits));
+      tb.appendChild(r);
+    });
+    tbl.appendChild(tb);
+    wrap.appendChild(tbl);
+    sec.appendChild(wrap);
+    return sec;
+  }
+
+  // 全量列表：brief 是 API 给的全部标的，之前前端一次都没用，只能靠输入框跳。
+  function allStockSection(d) {
+    var sec = h("section");
+    var t = h("h2", null, "全部标的 ");
+    t.appendChild(h("span", "count", d.brief.length + " 只"));
+    sec.appendChild(t);
+
+    var wrap = h("div", "tbl-wrap");
+    var scroll = h("div", "tbl-scroll");
+    var tbl = h("table");
+    var thead = h("thead");
+    var tr = h("tr");
+    [["标的", ""], ["名称", "hide-sm"], ["收盘", "num"], ["位置", ""],
+     ["距上沿", "num"], ["20 日", "num hide-sm"], ["250 分位", "num hide-sm"], ["CD", ""]]
+      .forEach(function (c) { tr.appendChild(h("th", c[1], c[0])); });
+    thead.appendChild(tr);
+    tbl.appendChild(thead);
+
+    var tb = h("tbody");
+    d.brief.forEach(function (x) {
+      var r = h("tr");
+      var td = h("td");
+      var a = h("a", "sym", shortSym(x.symbol));
+      a.href = "/?symbol=" + encodeURIComponent(x.symbol);
+      td.appendChild(a);
+      r.appendChild(td);
+      r.appendChild(h("td", "muted hide-sm", x.name || "—"));
+      r.appendChild(h("td", "num", num(x.close)));
+      var p = h("td");
+      p.appendChild(h("span", "mk-pos pos-" + x.position,
+        x.position === 2 ? "上" : (x.position === 0 ? "下" : "带内")));
+      r.appendChild(p);
+      r.appendChild(h("td", "num " + cls4(x.distBlueUpper), pct(x.distBlueUpper)));
+      r.appendChild(h("td", "num hide-sm " + cls4(x.chg20), pct(x.chg20)));
+      r.appendChild(h("td", "num hide-sm", num(x.pct250, 1)));
+      var cd = h("td");
+      if (x.cdBuy) cd.appendChild(h("span", "tag open", "抄底"));
+      else if (x.cdSell) cd.appendChild(h("span", "tag expired", "卖出"));
+      else cd.appendChild(h("span", "faint", "—"));
+      r.appendChild(cd);
+      tb.appendChild(r);
+    });
+    tbl.appendChild(tb);
+    scroll.appendChild(tbl);
+    wrap.appendChild(scroll);
+    sec.appendChild(wrap);
+    return sec;
+  }
+
+  function anomalySection(d) {
+    var sec = h("section");
+    var t = h("h2", null, "异常 ");
+    t.appendChild(h("span", "count", d.anomalies.length + " 项"));
+    sec.appendChild(t);
+
+    if (!d.anomalies.length) {
+      sec.appendChild(h("div", "empty", "无异常"));
+      return sec;
+    }
+    var wrap = h("div", "tbl-wrap");
+    d.anomalies.forEach(function (a) {
+      var row = h("div", "anomaly");
+      row.appendChild(h("span", "kind", a.kind));
+      row.appendChild(h("span", "detail", (a.symbol ? shortSym(a.symbol) + " · " : "") + (a.detail || "")));
+      wrap.appendChild(row);
+    });
+    sec.appendChild(wrap);
+    return sec;
+  }
+
+  // ---------- 账本 ----------
+  // 所有字段都由 /api/daily 的 positions / ledger / account 原样给出，
+  // 前端不重算收益率、不重算浮盈浮亏（口径在 events._pair，只有那一份）。
+  var RULES = [
+    ["破位就走", "平仓日 = 跌破日（当天执行）"],
+    ["不扛单", "跌破日 → 平仓日 的天数应为 0"],
+    ["不超额度开仓", "开仓时未平仓市值 ≤ 额度上限"],
+    ["4/4 破位不开新仓", "四指数全跌破当天没有 open 事件"],
+    ["同级别闭环", "开仓级别 = 平仓时参考的级别"],
+    ["不卖弱换强", "需人工判断（机器只看数字，看不到上下文）"]
+  ];
+
+  async function renderLedger() {
+    var d = await api("/api/daily");
+    setBanner(d.g3Passed, d);
+    var a = d.account;
+    meta.textContent = "持仓 " + a.openCount + " 笔 · 已平 " + a.closedCount + " 笔";
+    clear(view);
+
+    var cards = h("div", "grid cards");
+    cards.appendChild(card("本金", money(a.capital), "参数 " + (d.paramsVersion || "—")));
+    cards.appendChild(card("持仓占用", money(a.openCost), a.openCount + " 笔未平（按成本）"));
+    cards.appendChild(card("可用现金", money(a.cash), "本金 − 成本 + 已实现"));
+    cards.appendChild(card("已实现盈亏", money(a.realized),
+      a.closedCount + " 笔已平（已扣佣金）", a.realized > 0 ? "up" : (a.realized < 0 ? "down" : "")));
+    cards.appendChild(card("累计佣金", money(a.fees),
+      "买入 " + money(a.openFee) + " 在持仓 · 单边 $1/笔"));
+    var s1 = h("section");
+    s1.appendChild(cards);
+    view.appendChild(s1);
+
+    // 持仓
+    var s2 = h("section");
+    var t2 = h("h2", null, "持仓 ");
+    t2.appendChild(h("span", "count", d.positions.length + " 笔"));
+    s2.appendChild(t2);
+    if (!d.positions.length) {
+      s2.appendChild(h("div", "empty", "无持仓"));
+    } else {
+      var wrap2 = h("div", "tbl-wrap cards-wrap");
+      var tbl2 = h("table", "cards");
+      var th2 = h("thead");
+      var tr2 = h("tr");
+      [["标的", ""], ["级别", ""], ["开仓日", ""], ["成本价", "num"], ["数量", "num"],
+       ["共振", "num"], ["买入理由", ""], ["信号 → 成交", ""], ["买入成本", "num"],
+       ["谁写的", ""]].forEach(function (c) {
+        tr2.appendChild(h("th", c[1], c[0]));
+      });
+      th2.appendChild(tr2);
+      tbl2.appendChild(th2);
+      var tb2 = h("tbody");
+      d.positions.forEach(function (p) {
+        var r = h("tr");
+        var td = h("td");
+        td.setAttribute("data-th", "标的");
+        var link = h("a", "sym", shortSym(p.symbol));
+        link.href = "/?symbol=" + encodeURIComponent(p.symbol);
+        td.appendChild(link);
+        r.appendChild(td);
+        r.appendChild(cellOf("级别", null, p.level));
+        r.appendChild(cellOf("开仓日", null, p.openDate || "—"));
+        r.appendChild(cellOf("成本价", "num", num(p.entry)));
+        r.appendChild(cellOf("数量", "num",
+          p.qty === null || p.qty === undefined ? "—" : Number(p.qty).toFixed(2)));
+        r.appendChild(cellOf("共振", "num", p.resonance || 1));
+        r.appendChild(cellOf("买入理由", "why-cell", buyText(p)));
+        r.appendChild(cellOf("信号 → 成交", "why-cell", flowText(p)));
+        r.appendChild(cellOf("买入成本", "num", costText(p)));
+        r.appendChild(cellOf("谁写的", "why-cell", srcText(p)));
+        tb2.appendChild(r);
+      });
+      tbl2.appendChild(tb2);
+      wrap2.appendChild(tbl2);
+      s2.appendChild(wrap2);
+    }
+    view.appendChild(s2);
+
+    // 账本
+    var s3 = h("section");
+    var t3 = h("h2", null, "已平仓 ");
+    t3.appendChild(h("span", "count", d.ledger.length + " 笔"));
+    s3.appendChild(t3);
+
+    if (!d.ledger.length) {
+      var e = h("div", "empty");
+      e.appendChild(h("b", null, "还没有平仓记录"));
+      e.appendChild(document.createTextNode(
+        "账本由事件流推导，events.jsonl 现在 " + d.eventsCount + " 条。"));
+      e.appendChild(h("div", "why",
+        "等影子运行真的开出一笔、按纪律平掉，这里才有东西。空着不是故障。"));
+      s3.appendChild(e);
+    } else {
+      var wrap3 = h("div", "tbl-wrap cards-wrap");
+      var tbl3 = h("table", "cards");
+      var th3 = h("thead");
+      var tr3 = h("tr");
+      [["标的", ""], ["级别", ""], ["共振", "num"], ["观察天", "num"],
+       ["开仓", "num"], ["平仓", "num"], ["持有天", "num"],
+       ["佣金", "num"], ["净收益率", "num"],
+       ["毛收益", "num hide-sm"], ["最大浮盈", "num hide-sm"], ["最大浮亏", "num hide-sm"],
+       ["买入理由", ""], ["信号 → 成交", ""], ["谁写的", ""], ["平仓原因", ""]]
+        .forEach(function (c) { tr3.appendChild(h("th", c[1], c[0])); });
+      th3.appendChild(tr3);
+      tbl3.appendChild(th3);
+
+      var tb3 = h("tbody");
+      d.ledger.forEach(function (x) {
+        var r = h("tr");
+        var td = h("td");
+        td.setAttribute("data-th", "标的");
+        var link = h("a", "sym", shortSym(x.symbol));
+        link.href = "/?symbol=" + encodeURIComponent(x.symbol);
+        td.appendChild(link);
+        r.appendChild(td);
+        r.appendChild(cellOf("级别", null, x.level));
+        r.appendChild(cellOf("共振", "num", x.resonance || 1));
+        r.appendChild(cellOf("观察天", "num", x.watchDays === null || x.watchDays === undefined ? "—" : x.watchDays));
+        r.appendChild(cellOf("开仓", "num", (x.openDate || "—") + " @ " + num(x.entry)));
+        r.appendChild(cellOf("平仓", "num", (x.closeDate || "—") + " @ " + num(x.exit)));
+        r.appendChild(cellOf("持有天", "num", x.days === null || x.days === undefined ? "—" : x.days));
+        r.appendChild(cellOf("佣金", "num faint", x.fee ? money(x.fee) : "—"));
+        r.appendChild(cellOf("净收益率", "num " + cls4(x.ret), pct(x.ret)));
+        r.appendChild(cellOf("毛收益", "num hide-sm faint", pct(x.grossRet)));
+        r.appendChild(cellOf("最大浮盈", "num hide-sm " + cls4(x.maxGain), pct(x.maxGain)));
+        r.appendChild(cellOf("最大浮亏", "num hide-sm " + cls4(x.maxLoss), pct(x.maxLoss)));
+        r.appendChild(cellOf("买入理由", "why-cell", buyText(x)));
+        r.appendChild(cellOf("信号 → 成交", "why-cell", flowText(x)));
+        r.appendChild(cellOf("谁写的", "why-cell", srcText(x)));
+        r.appendChild(cellOf("平仓原因", "muted",
+          x.closeReasonText || x.closeDetail || "—"));
+        tb3.appendChild(r);
+      });
+      tbl3.appendChild(tb3);
+      wrap3.appendChild(tbl3);
+      s3.appendChild(wrap3);
+    }
+    view.appendChild(s3);
+
+    // 纪律自查
+    var s4 = h("section");
+    s4.appendChild(h("h2", null, "纪律自查"));
+    var wrap4 = h("div", "tbl-wrap");
+    var tbl4 = h("table");
+    var th4 = h("thead");
+    var tr4 = h("tr");
+    ["#", "纪律", "怎么判定", "状态"].forEach(function (x, i) {
+      tr4.appendChild(h("th", i === 0 ? "num" : "", x));
+    });
+    th4.appendChild(tr4);
+    tbl4.appendChild(th4);
+    var tb4 = h("tbody");
+    RULES.forEach(function (row, i) {
+      var r = h("tr");
+      r.appendChild(h("td", "num faint", i + 1));
+      r.appendChild(h("td", null, row[0]));
+      r.appendChild(h("td", "muted", row[1]));
+      r.appendChild(h("td", "faint", d.ledger.length ? "待逐笔判定" : "还没有平仓记录"));
+      tb4.appendChild(r);
+    });
+    tbl4.appendChild(tb4);
+    wrap4.appendChild(tbl4);
+    s4.appendChild(wrap4);
+    view.appendChild(s4);
+
+    // 复盘入口
+    var s5 = h("section");
+    s5.appendChild(h("h2", null, "复盘"));
+    var box = h("div", "empty");
+    box.appendChild(h("b", null, "复盘要写事件，现在还不能点"));
+    box.appendChild(document.createTextNode(
+      "写入口（模拟开仓 / 人工移出 / 复盘）属于 P4-d，必须等影子运行满 5 个交易日。"));
+    var btn = h("button", "tab", "保存复盘（未开放）");
+    btn.disabled = true;
+    btn.style.marginTop = "10px";
+    box.appendChild(btn);
+    s5.appendChild(box);
+    view.appendChild(s5);
+  }
+
+  // ---------- 详情页 ----------
+  async function renderStock(symbol, level) {
+    var d;
+    try {
+      d = await api("/api/stock/" + encodeURIComponent(symbol) + "?levels=" + encodeURIComponent(level));
+    } catch (e) {
+      clear(view);
+      var box = h("div", "empty");
+      box.appendChild(h("b", null, e.status === 404 ? "不在标的池" : "打不开这张图"));
+      box.appendChild(document.createTextNode(e.message));
+      box.appendChild(h("div", "why", "代码：" + symbol));
+      view.appendChild(box);
+      return;
+    }
+
+    var health = await api("/api/health");
+    // 横幅报的是**市场日线**的截止，不是当前周期的。
+    // 30m 停在 12-02 时，如果横幅写 12-02，读起来像"全市场停在 12-02"。
+    // 周期自己的落后由下面那行 lag-note 说。
+    setBanner(health.g3Passed, { asOf: d.dailyAsOf || d.asOf });
+    meta.textContent = "详情 · " + shortSym(symbol);
+    clear(view);
+
+    var back = h("a", "back", "← 返回观察台");
+    back.href = "/";
+    view.appendChild(back);
+
+    var head = h("div", "stock-head");
+    head.appendChild(h("span", "stock-name", shortSym(symbol)));
+    head.appendChild(h("span", "stock-code", symbol));
+    if (d.asOf) head.appendChild(h("span", "muted", "数据截止 " + fmtTs(d.asOf)));
+    view.appendChild(head);
+
+    if (d.lagging && d.dailyAsOf) {
+      view.appendChild(h("p", "lag-note",
+        "该周期落后：最后一根 " + fmtTs(d.asOf) + "，日线已到 " + fmtTs(d.dailyAsOf)));
+    }
+
+    // 周期切换
+    var tabs = h("div", "tabs");
+    LEVELS.forEach(function (lv) {
+      var b = h("button", "tab" + (lv[0] === level ? " on" : ""), lv[1]);
+      b.addEventListener("click", function () {
+        location.href = "/?symbol=" + encodeURIComponent(symbol) + "&level=" + lv[0];
+      });
+      tabs.appendChild(b);
+    });
+    view.appendChild(tabs);
+
+    if (!d.bars.length) {
+      var e2 = h("div", "empty");
+      e2.appendChild(h("b", null, "未接入"));
+      e2.appendChild(document.createTextNode(
+        d.reason === "weekly_not_aggregated" ? "周线应由日线聚合，本阶段未实现。" : "该周期没有数据。"));
+      e2.appendChild(h("div", "why", "不画空坐标系——那会被读成“没有信号”。"));
+      view.appendChild(e2);
+      return;
+    }
+
+    var box = h("div", "chart-box");
+    var legend = h("div", "chart-legend");
+    legend.appendChild(legendItem("#2563eb", "蓝梯"));
+    legend.appendChild(legendItem("#ca8a04", "黄梯"));
+    legend.appendChild(legendItem("#16a34a", "涨"));
+    legend.appendChild(legendItem("#dc2626", "跌"));
+    box.appendChild(legend);
+
+    var chartEl = h("div");
+    box.appendChild(chartEl);
+    view.appendChild(box);
+
+    window.LadderChart.render(chartEl, {
+      bars: d.bars, level: level,
+      blueUpper: d.blueUpper, blueLower: d.blueLower,
+      yellowUpper: d.yellowUpper, yellowLower: d.yellowLower,
+      cdBuy: d.cdBuy, cdSell: d.cdSell
+    });
+
+    // 观察事实
+    var last = d.bars[d.bars.length - 1];
+    var facts = h("div", "facts");
+    facts.appendChild(fact("收盘", num(last.c)));
+    facts.appendChild(fact("最高 / 最低", num(last.h) + " / " + num(last.l)));
+    facts.appendChild(fact("CD 抄底", d.cdBuy.length + " 次"));
+    facts.appendChild(fact("CD 卖出", d.cdSell.length + " 次"));
+    facts.appendChild(fact("K 线根数", d.bars.length));
+    var sec = h("section");
+    sec.appendChild(h("h2", null, "观察事实"));
+    sec.appendChild(facts);
+    view.appendChild(sec);
+
+    if (d.cdBuy.length || d.cdSell.length) {
+      var s3 = h("section");
+      s3.appendChild(h("h2", null, "CD 标记"));
+      var wrap = h("div", "tbl-wrap");
+      var tbl = h("table");
+      var tb = h("tbody");
+      d.cdBuy.slice(-10).reverse().forEach(function (ts) {
+        var r = h("tr");
+        r.appendChild(h("td", "muted", "抄底"));
+        r.appendChild(h("td", null, fmtTs(ts)));
+        tb.appendChild(r);
+      });
+      d.cdSell.slice(-10).reverse().forEach(function (ts) {
+        var r = h("tr");
+        r.appendChild(h("td", "muted", "卖出"));
+        r.appendChild(h("td", null, fmtTs(ts)));
+        tb.appendChild(r);
+      });
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      s3.appendChild(wrap);
+      view.appendChild(s3);
+    }
+  }
+
+  function legendItem(color, label) {
+    var s = document.createElement("span");
+    var i = document.createElement("i");
+    i.style.background = color;
+    s.appendChild(i);
+    s.appendChild(document.createTextNode(label));
+    return s;
+  }
+
+  function fact(k, v) {
+    var c = h("div", "fact");
+    c.appendChild(h("div", "k", k));
+    c.appendChild(h("div", "v", v));
+    return c;
+  }
+
+  // ---------- 跳转 ----------
+  document.getElementById("jump-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var v = document.getElementById("jump-input").value.trim().toUpperCase();
+    if (!v) return;
+    if (v.indexOf(".") < 0) v = "US." + v;
+    location.href = "/?symbol=" + encodeURIComponent(v);
+  });
+
+  // ---------- boot ----------
+  async function boot() {
+    var qs = new URLSearchParams(location.search);
+    var symbol = qs.get("symbol");
+    var level = qs.get("level") || "daily";
+    var viewName = qs.get("view") || "daily";
+
+    // 导航高亮：详情页两边都不亮
+    var active = symbol ? "" : viewName;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-nav]"), function (a) {
+      if (a.getAttribute("data-nav") === active) a.classList.add("on");
+    });
+
+    try {
+      if (symbol) await renderStock(symbol, level);
+      else if (viewName === "ledger") await renderLedger();
+      else await renderDaily();
+    } catch (e) {
+      clear(view);
+      var box = h("div", "empty");
+      box.appendChild(h("b", null, "加载失败"));
+      box.appendChild(document.createTextNode(e.message || String(e)));
+      view.appendChild(box);
+      banner.hidden = true;
+    }
+  }
+
+  boot();
+})();

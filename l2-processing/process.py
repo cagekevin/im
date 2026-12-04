@@ -21,48 +21,35 @@ import os
 import json
 import argparse
 
-import paths
 import indicators
+import paths
+import scan
 
 ROOT = paths.ROOT
-# L2 读 L1 的产出（8字段 jsonl），不直接读数据源原始产物（ADR-0001 分层）
-L1_OUTPUT = paths.L1_BASE_DATA
 # 标的类型来自 L1 查回的注册表（不硬编码、不靠代码前缀猜）
 SYMBOL_TYPES = paths.symbol_types()
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
 
+# beta 的基准标的。这不是"大盘四指数"，是另一个概念，所以不引用 constants.INDICES
+BENCHMARK = "US.SPY"
 
-def load_bars(symbol, days):
-    """从 L1 的 8 字段产出读 OHLC 序列。这是唯一入口。
+
+def load_ohlc_rows(symbol, days):
+    """读 OHLC 序列。**K 线读取的 owner 是 scan.load_bars**，这里只做形状转换。
+
+    曾经这里自己读 `paths.l1_kline_jsonl()`（一个本机不存在的文件），
+    于是 L3 需求单链路悄悄返回空，而机器人走的是 data/kline/*.json。
+    两个读法 = 两套输入。现在统一到 scan，谁读都一样。
 
     返回 (name, [(ts, open, high, low, close), ...])，按日期排序。
-    只保留四字段齐全的 bar——梯子要 high/low，缺一个就算不出。
-
-    days=None 表示取全部历史。需要"历史分位"这类指标的标的必须用全部历史，
-    截断会把分位压缩到截断窗口内，不同标的会算出相同值（真实 bug，2026-11-25 出现过）。
-
-    ⚠️ 2026-12-04 改：原来只读 close，梯子上下沿会重合、带宽为零。"""
-    path = paths.l1_kline_jsonl()
-    if not os.path.exists(path):
+    days=None 表示取全部历史（分位类指标必须用全部历史，截断会压缩分位）。
+    """
+    scan_bars, gap = scan.load_bars(symbol, "daily")
+    if gap:
         return "", []
-    name = symbol
-    by_ts = {}
-    for line in open(path, encoding="utf-8"):
-        line = line.strip()
-        if not line:
-            continue
-        r = json.loads(line)
-        if r["symbol"] != symbol:
-            continue
-        if r["field"] in ("open", "high", "low", "close"):
-            by_ts.setdefault(r["ts"], {})[r["field"]] = r["value"]
-            name = r["name"]
-    rows = []
-    for ts in sorted(by_ts):
-        d = by_ts[ts]
-        if all(k in d for k in ("open", "high", "low", "close")):
-            rows.append((ts, d["open"], d["high"], d["low"], d["close"]))
-    return name, (rows if days is None else rows[-days:])
+    rows = [(b["ts"], b["open"], b["high"], b["low"], b["close"])
+            for b in scan_bars]
+    return scan.symbol_name(symbol, "daily"), (rows if days is None else rows[-days:])
 
 
 # ---------- 梯子与 CD：通达信公式（实现唯一来源 indicators.py） ----------
@@ -81,8 +68,9 @@ def ladder_values(bars):
         "blue_lower": L["blue_lower"][-1],
         "yellow_upper": L["yellow_upper"][-1],
         "yellow_lower": L["yellow_lower"][-1],
-        "blue_center": (L["blue_upper"][-1] + L["blue_lower"][-1]) / 2,
-        "yellow_center": (L["yellow_upper"][-1] + L["yellow_lower"][-1]) / 2,
+        # 中值由 indicators.ladder 给出，和 scan.Fact.blueMid 同一个来源
+        "blue_center": L["blue_mid"][-1],
+        "yellow_center": L["yellow_mid"][-1],
         "close": bars[-1][4],
     }
 
@@ -128,36 +116,23 @@ def price_zscore_against_200day_average(bars):
 
 
 def return_over_n_days(bars, n):
-    """N日涨跌(%) = (今收 / N日前收 - 1) × 100"""
-    closes = [r[4] for r in bars]
-    if len(closes) <= n:
-        return None
-    return (closes[-1] / closes[-n - 1] - 1) * 100
+    """N日涨跌(%)。公式 owner 在 indicators.return_over_n。"""
+    return indicators.return_over_n([r[4] for r in bars], n)
 
 
 def distance_from_250day_high(bars):
-    """距250日高点(%) = (今收 / 250日最高 - 1) × 100（负数=低于高点）"""
-    closes = [r[4] for r in bars]
-    if len(closes) < 2:
-        return None
-    hi = max(closes[-250:])
-    return (closes[-1] / hi - 1) * 100 if hi else None
+    """距250日高点(%)。公式 owner 在 indicators.distance_from_high。"""
+    return indicators.distance_from_high([r[4] for r in bars], 250)
 
 
 def own_250day_price_percentile(bars):
-    """自身250日价格分位(0-100) = 250天内低于今收的天数 / 250 × 100
+    """自身250日价格分位(0-100)。公式 owner 在 indicators.price_percentile。
 
     ⚠️ 这是「自己跟自己的过去比」，不是「跟别的标的比」。
-    和「池内250日涨幅排名」完全是两个东西，别混：
-      - 自身250日价格分位：HYG 区间只宽 4.1%，跌 2.91% 就是 9.6 分位
-      - 池内250日涨幅排名：HYG 在池里排第几
     低波动标的的「自身分位」天然偏低，不能跨标的比。
-    只输出数字，不做"是否有效"的判断（判断归 L3）。"""
-    closes = [r[4] for r in bars]
-    if len(closes) < 250:
-        return None
-    w = closes[-250:]
-    return sum(1 for x in w if x < w[-1]) / len(w) * 100
+    只输出数字，不做"是否有效"的判断（判断归 L3）。
+    """
+    return indicators.price_percentile([r[4] for r in bars], 250)
 
 
 def daily_return_over_20day_std(bars):
@@ -462,7 +437,7 @@ def _daily_returns(values, n):
     return [(values[i] / values[i - 1] - 1) for i in range(len(values) - n, len(values))]
 
 
-def symbol_beta_vs_benchmark(bars_by_symbol, symbol, benchmark="US.SPY", n=250):
+def symbol_beta_vs_benchmark(bars_by_symbol, symbol, benchmark=BENCHMARK, n=250):
     """标的相对基准的 beta = cov(标的日收益, 基准日收益) / var(基准日收益)
 
     用最近 n 个交易日。两个序列必须等长且日期对齐，这里按尾部对齐（同一天数）。"""
@@ -485,7 +460,7 @@ def pool_beta_median(bars_by_symbol, as_of):
     """池内 beta 中位数（相对 SPY，近250日）。返回 (中位数, 参与数)"""
     vals = []
     for s in bars_by_symbol:
-        if s == "US.SPY":
+        if s == BENCHMARK:
             continue
         b = symbol_beta_vs_benchmark(bars_by_symbol, s)
         if b is not None:
@@ -499,7 +474,7 @@ def pool_beta_above_1_2_ratio(bars_by_symbol, as_of):
     """池内 beta > 1.2 的标的占比(%)。返回 (占比, 个数, 参与数)"""
     vals = []
     for s in bars_by_symbol:
-        if s == "US.SPY":
+        if s == BENCHMARK:
             continue
         b = symbol_beta_vs_benchmark(bars_by_symbol, s)
         if b is not None:
@@ -550,7 +525,7 @@ def main():
     bars_by_symbol = {}
     names = {}
     for sym in syms:
-        name, bars = load_bars(sym, None if use_full else need_days)
+        name, bars = load_ohlc_rows(sym, None if use_full else need_days)
         names[sym] = name
         if not bars:
             print("[L2缺口] %s 无K线数据" % sym, file=sys.stderr)
@@ -641,7 +616,7 @@ def main():
                     if val is None:
                         print("[L2缺口] %s 算不出：没有可用标的" % field, file=sys.stderr)
                         continue
-                    meta = "计算值;基准=US.SPY;近250日;参与=%d;基准日=%s" % (total, as_of_b)
+                    meta = "计算值;基准=%s;近250日;参与=%d;基准日=%s" % (BENCHMARK, total, as_of_b)
                     unit = "倍数"
                 elif item == "池内beta大于1.2标的占比":
                     val, hi, total = pool_beta_above_1_2_ratio(bars_by_symbol, as_of_b)
@@ -649,7 +624,7 @@ def main():
                     if val is None:
                         print("[L2缺口] %s 算不出：没有可用标的" % field, file=sys.stderr)
                         continue
-                    meta = "计算值;%d/%d;基准=US.SPY;基准日=%s" % (hi, total, as_of_b)
+                    meta = "计算值;%d/%d;基准=%s;基准日=%s" % (hi, total, BENCHMARK, as_of_b)
                     unit = "百分比(0-100)"
                 else:
                     val, above, total = breadth_above_ma200_ratio(bars_by_symbol, as_of_b)
