@@ -35,7 +35,7 @@ node lib/futu-client.mjs selftest
 4. 之后按需跑 `kline.mjs` / `fundamentals.mjs` / `watchlist.mjs`
 
 ## 角色（遵守编码准则）
-这些脚本**只负责抓数据**，不做任何"是不是信号"的判断。判断由大模型按 `l3-analysis/review-system/分析框架.md` 执行。抓回来的数据按 `rules/数据规范.md` 校验 5 字段契约。
+这些脚本**只负责抓数据**，不做任何"是不是信号"的判断。判断由大模型按 `l3-analysis/review-system/docs/分析框架.md` 执行。抓回来的数据按 `rules/数据规范.md` 校验 5 字段契约。
 
 ## 已知硬规则（来自富途文档）
 - `-12006` = 鉴权失败 → 停，去核对 AppKey/公钥，重试无用
@@ -56,7 +56,7 @@ node lib/futu-client.mjs selftest
 
 ## L1 适配层（adapter.py）
 
-REST 脚本产物是富途自己的富 JSON（`data/kline/<period>/*.json`、`data/fundamentals/*.json`），
+REST 脚本产物是富途自己的富 JSON（`l1-base/data/kline/<period>/*.json`、`data/fundamentals/*.json`），
 `adapter.py` 只把 K线富 JSON 转成 L1 统一的 8 字段 JSON Lines，已注册进 `datasources/fetch.py`（仅 kline 模式）：
 - 凭据到位后：先跑 `node kline.mjs` 落盘 → L1 自动能读到（`fetch.py --source futu_rest`）
 - 凭据没配：无产物，适配器如实报缺口，降级链自动跳过（不造假）

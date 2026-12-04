@@ -2,7 +2,7 @@
 
 ## 角色
 SEC EDGAR 官方 API——数据规范里**"一手·官方"最高档**，公司向监管交的原文，不是新闻转述。
-代码只抓数，判断由大模型按 `l3-analysis/review-system/分析框架.md` 做。
+代码只抓数，判断由大模型按 `l3-analysis/review-system/docs/分析框架.md` 做。
 
 ## 已验证（2026-11-25）
 - submissions API：HTTP 200，Alphabet(tickers GOOGL/GOOG)

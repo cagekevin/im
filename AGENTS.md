@@ -11,12 +11,15 @@
 三层架构：
 
 ```
-l1-base/       基础数据层：只搬数据（raw 原样），产出 8 字段统一记录
+l1-base/       基础数据层：只搬数据（raw 原样）
                  数据源：datasources/(腾讯/Yahoo) · futu-rest(K线) · futu-opend(实时) · sec-edgar(SEC一手披露)
-l2-processing/ 数据加工层：只算数不判断（均线变化率/Z分数/涨跌/回撤/百分位）
-                 层内分线：trading/(交易线 events/writer/money/concepts/reset) · review/(复盘线 process)
-l3-analysis/   大模型分析层：唯一判断权 + 触发 + 呈现（Big News/剧本/路况灯/页面/通知）
-                 层内分线：trading-system/(蓝黄梯子) · review-system/(复盘 Shepherd 视角)
+                 data/kline/{level}/ ← L1 唯一原始数据（134 文件，2026-12-05 从仓库根归位）
+l2-processing/ 数据加工层：只算数不判断（Fact/Signal/指标）
+                 层内分线：trading/(events/writer/money/concepts/reset) · review/(process)
+                 output/trading/YYYY-MM（facts/signals）· output/review/YYYY-MM（R-*）
+l3-analysis/   分析层：唯一判断权 + 触发 + 呈现
+                 层内分线：trading-system/(蓝黄梯子：判定/页面/state/snapshots)
+                           review-system/(复盘：code 在根，config/docs/output 分目录)
 rules/         跨层规则 + config/ 配置
 governance/    治理（ADR 记方向、债务账本、脚本唯一入口）
 agents/        AI 角色定义（各治理/分析场景的行为准则）
@@ -27,14 +30,14 @@ agents/        AI 角色定义（各治理/分析场景的行为准则）
 | 想知道 | 去哪 |
 |---|---|
 | 三层怎么分、判断权在哪 | `rules/三层架构.md` |
-| 核心判断规则（Big News） | `l3-analysis/review-system/分析框架.md` |
-| 判断方法论源头（Shepherd skill） | `l3-analysis/review-system/skill/shepherd-perspective/SKILL.md`（案例/原话在 `references/`） |
-| 剧本本身（牛市引擎换代） | `l3-analysis/review-system/watchlist-美股牛市引擎与AI应用层.md` |
-| 三层怎么沟通（需求单/结果单） | `rules/层间协议.md` · 范本在 `l3-analysis/review-system/` 各日期目录 |
+| 核心判断规则（Big News） | `l3-analysis/review-system/docs/分析框架.md` |
+| 判断方法论源头（Shepherd skill） | `l3-analysis/review-system/docs/skill/shepherd-perspective/SKILL.md`（案例/原话在 `references/`） |
+| 剧本本身（牛市引擎换代） | `l3-analysis/review-system/docs/watchlist-美股牛市引擎与AI应用层.md` |
+| 三层怎么沟通（需求单/结果单） | `rules/层间协议.md` · 范本在 `l3-analysis/review-system/output/` 各日期目录 |
 | 数据长什么样、怎么统一 | `rules/数据规范.md` · `rules/统一数据格式.md` |
 | SEC 一手披露 | `l1-base/sec-edgar/README.md` · 配置 `rules/config/SEC数据源配置.md` |
 | 怎么写代码（宪法） | `rules/编码准则.md` |
-| **东西该放哪** | `rules/目录约定.md` · 唯一代码入口 `l2-processing/paths.py` |
+| **东西该放哪** | `rules/目录约定.md` · 唯一代码入口 `l2-processing/paths.py`（JS 用 `l1-base/paths.mjs`）<br>**新增产物只能进 `output/` / `state/` / `snapshots/`，不得写进代码目录** |
 | **一个数该归谁** | `rules/所有权.md`（每个概念的唯一 owner + 三条自查判据） |
 | **我犯过什么错** | `rules/犯错清单.md`（42 条真实案例，每条有证据和代价；第 39–42 条是"写完了不回读"） |
 | 全部规则索引 | `rules/规则总览.md` |

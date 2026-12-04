@@ -41,7 +41,7 @@ def load_ohlc_rows(symbol, days):
     """读 OHLC 序列。**K 线读取的 owner 是 scan.load_bars**，这里只做形状转换。
 
     曾经这里自己读 `paths.l1_kline_jsonl()`（一个本机不存在的文件），
-    于是 L3 需求单链路悄悄返回空，而机器人走的是 data/kline/*.json。
+    于是 L3 需求单链路悄悄返回空，而机器人走的是 l1-base/data/kline/*.json。
     两个读法 = 两套输入。现在统一到 scan，谁读都一样。
 
     返回 (name, [(ts, open, high, low, close), ...])，按日期排序。

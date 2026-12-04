@@ -7,7 +7,7 @@
 - 不写任何文件（Fact/Signal 是派生数据，本阶段不落盘）
 
 真相归属：
-- 价格 → L1 data/kline/{level}/
+- 价格 → L1 l1-base/data/kline/{level}/
 - 持仓/观察池 → events.jsonl（本模块无权推断）
 - 结论 → L3（本模块无权产生）
 

@@ -4,7 +4,7 @@ REST 脚本(kline.mjs/fundamentals.mjs)先把富途数据落盘成富 JSON，
 本适配器读那些 JSON，转成我们的统一记录格式，供 L1 统一入口输出。
 
 用法：
-  python adapter.py kline   # 读 data/kline/<period>/*.json → OHLC 记录
+  python adapter.py kline   # 读 l1-base/data/kline/<period>/*.json → OHLC 记录
 
 职责：REST 通道只抓 K线；其他（实时/基本面/板块/自选股）归 OpenD 通道。
 
@@ -51,7 +51,7 @@ def gap(symbol, name, source, field, reason):
 
 
 def find_json_files(subdir):
-    """找产物 json。kline 在 data/kline/<period>/ 子目录下，fundamentals 直接在 data/fundamentals/。"""
+    """找产物 json。kline 在 l1-base/data/kline/<period>/ 子目录下，fundamentals 直接在 data/fundamentals/。"""
     base = os.path.join(DATA, subdir)
     if not os.path.isdir(base):
         return []

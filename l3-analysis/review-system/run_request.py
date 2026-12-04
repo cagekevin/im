@@ -270,7 +270,7 @@ def ensure_kline(symbols, days):
         notes.append("补拉后仍缺:%d个(%s)" % (len(still_missing), ",".join(still_missing[:5])))
 
     # ⚠️ 2026-12-04 删除"重建 8 字段 jsonl"这一步。
-    # 那条产物线只有 adapter.py 会写，而 L2 已直接读 data/kline/{level}（scan.load_bars）。
+    # 那条产物线只有 adapter.py 会写，而 L2 已直接读 l1-base/data/kline/{level}（scan.load_bars）。
     # 源只有一个，就不要再生产第二份。原来的教训（漏了这步导致 L2 静默跳过）
     # 由"scan.load_bars 读不到就返回 gap"接管，不会再静默。
     return still_missing, notes

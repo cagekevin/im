@@ -57,7 +57,7 @@ node lib/futu-client.mjs selftest
 ## 五、配好之后的数据流
 
 ```
-你放凭据 → 我跑 kline.mjs 拉历史K线 → 落盘 data/kline/
+你放凭据 → 我跑 kline.mjs 拉历史K线 → 落盘 l1-base/data/kline/
          → adapter.py 转 8 字段 → fetch.py --source futu_rest 输出
 ```
 

@@ -36,7 +36,7 @@
 
 | 层 | 内容 | 存哪 |
 |---|---|---|
-| **L1 原始** | K 线 OHLC（**不复权**）+ 复权因子 | `data/kline/{level}/US.XXX.json` + `data/kline/adjFactor/`（分开存，见 `蓝黄梯子-架构设计.md` 3.11） |
+| **L1 原始** | K 线 OHLC（**不复权**）+ 复权因子 | `l1-base/data/kline/{level}/US.XXX.json` + `l1-base/data/kline/adjFactor/`（分开存，见 `蓝黄梯子-架构设计.md` 3.11） |
 | **L2 加工** | 梯子、CD、涨跌、分位 | `l2-processing/output/YYYY-MM/R-xxx.jsonl` |
 | **L3 判断** | 观察列表、持仓、账本、复盘 | `l3-analysis/trading-system/state/events.jsonl` |
 
@@ -842,7 +842,7 @@ CD 出现 → watch_add
                 ↓
 ③ 业务层    L2 的 indicators.py（唯一公式来源）+ events.py（事件推导）
                 ↓
-④ 存储层    · K线：data/kline/{level}/US.XXX.json（不复权）+ 复权因子
+④ 存储层    · K线：l1-base/data/kline/{level}/US.XXX.json（不复权）+ 复权因子
               · 事件：state/events.jsonl
               · 概念：concepts/concepts.json
 ```

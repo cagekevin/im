@@ -79,5 +79,5 @@ l3-analysis/trading-system/
 2. **`events.jsonl` 是唯一真相**，任何写都必须走 `writer.append()`，不许 `open(..., "a")`。
 3. **不确定的时候就显示异常，不要用代码猜**——猜错一次账本就脏了，洗不回来。
 4. **文档里的数字（123 只、746 根、5 只 30m）是 2026-12-04 的实测值**，用之前重新数一遍。
-   ⚠️ 精确口径：`data/kline/daily` 有 **123 个 .json 文件 = 122 只标的 + 1 个 `_manifest.json`**。
+   ⚠️ 精确口径：`l1-base/data/kline/daily` 有 **123 个 .json 文件 = 122 只标的 + 1 个 `_manifest.json`**。
    早期文档写"123 只"是把 manifest 算进去了，以 122 为准。

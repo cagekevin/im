@@ -12,7 +12,7 @@
 
 | 能力 | 证据 |
 |---|---|
-| 日线全量 123 只 → Fact | `scan.py`，产出 `output/2026-12/facts-*.jsonl` |
+| 日线全量 123 只 → Fact | `scan.py`，产出 `output/trading/2026-12/facts-*.jsonl` |
 | 梯子（蓝 EMA24/23 · 黄 EMA89/90）+ CD | `indicators.py`，唯一公式来源 |
 | 判定五步（先平后开、额度、概念上限、生命周期） | `decide.py` |
 | 事件流 + 幂等 + 锁 | `writer.py` → `state/events.jsonl` |
@@ -38,7 +38,7 @@
 
 | 层 | 它只回答 | 它凭什么回答 | 它**不能**做什么 |
 |---|---|---|---|
-| **L1** | **我有什么？** | 外部数据源 + `data/kline/{level}/*.json` 目录事实 | 不知道"你要什么"，不加工 |
+| **L1** | **我有什么？** | 外部数据源 + `l1-base/data/kline/{level}/*.json` 目录事实 | 不知道"你要什么"，不加工 |
 | **L2** | **按公式算出来是多少？** | L1 的元数据 + 调用方传进来的参数 | **不读配置、不下判断、不决定要哪些周期** |
 | **L3** | **我要什么？该不该？** | L2 的 Fact/Signal + L1 的能力事实 + 自己的配置 | 不猜"有没有"——那是 L1 回答的 |
 
@@ -58,7 +58,7 @@ l3-analysis/trading-system/
 
 l2-processing/       ← L2 + 执行层 + 呈现层
 l1-base/             ← L1：只拉数据
-data/kline/          ← L1 的元数据
+l1-base/data/kline/          ← L1 的元数据
 ```
 
 **L3 的代码就一个文件 `decide.py`，26 KB。** 它不在 `l2-processing/` 里了（Plan7 P7-d 搬的）。
@@ -67,7 +67,7 @@ data/kline/          ← L1 的元数据
 ### 2.3 数据流（一条链）
 
 ```
-外部源 → l1-base/ → data/kline/{level}/US.XXX.json     【L1：原样元数据】
+外部源 → l1-base/ → l1-base/data/kline/{level}/US.XXX.json     【L1：原样元数据】
                             │
                             ▼
                   scan.py + indicators.py               【L2：只算数】
@@ -133,7 +133,7 @@ data/kline/          ← L1 的元数据
 
 | # | 规则 | 验证命令 |
 |---|---|---|
-| 1 | **能力靠探测，不写在代码或配置里** | `python3 -c "import paths; print(paths.l1_levels())"` —— 加一个 `data/kline/60m/` 目录，不改代码就出现 |
+| 1 | **能力靠探测，不写在代码或配置里** | `python3 -c "import paths; print(paths.l1_levels())"` —— 加一个 `l1-base/data/kline/60m/` 目录，不改代码就出现 |
 | 2 | **意图只在 L3 的 config/，只有 `decide.py` 读** | `grep -rn "l3_config_dir\|intent_path\|watchlist_snapshot" l2-processing/` —— 除 `paths.py` 提供函数外无命中 |
 | 3 | **判断只有一个出口，L2 不依赖 L3** | `grep -rn "import decide\|import executor\|import notify\|import read_model" l2-processing/ --include=*.py \| grep -v /tests/` 为空；`grep -nE "action ==\|in_pool" l3-analysis/trading-system/server/app.py` 为空 |
 | 4 | **写只有一个入口** | `grep -rn "open(.*[\"']a" l3-analysis/trading-system/server server/web` —— 只允许命中 `writer.py`（在 L2） |
@@ -301,7 +301,7 @@ data/kline/          ← L1 的元数据
 
 #### D-1 周线聚合 —— 已修（Plan7 P7-g）
 
-`data/kline/weekly/` 仍是空目录，但**这不再是"没有"**：
+`l1-base/data/kline/weekly/` 仍是空目录，但**这不再是"没有"**：
 `scan._aggregate_weekly()` 会从日线按自然周聚合出 OHLC（156 根），
 `/api/stock/{sym}?levels=weekly` 能出图，`source` 标 `derived:weekly<-daily`。
 
