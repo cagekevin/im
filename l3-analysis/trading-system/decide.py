@@ -1,10 +1,15 @@
-"""L3 规则判定：把 Fact/Signal/状态 变成 Decision。
+"""L3 · 意图层：把 Fact/Signal/状态 变成 Decision（开 / 平 / 跳过）。
+
+**它住在 `l3-analysis/trading-system/`，这就是分层的物理证据。**
+2026-12-05 之前它躺在 `l2-processing/`（名字叫"加工层"）——
+文档写一万遍"L3 发意图"，目录上看不见，等于没有。
 
 职责边界：
-- 这是 L3 的"规则判断"，**不含任何模型**。模型不许进自动决策链。
-- 纯函数：给同样的输入必得同样的输出。不读文件、不取当前时间。
-- 只输出 Decision，不写事件（写是 executor 的事）。
-- 原因码只许用 REASONS 里的七个，不许写句子。
+- 唯一的判断出口。L1 只说"有什么"，L2 只说"算出来多少"，L3 说"我要干什么"。
+- 判断者是**确定性规则**，不是模型。模型不许进自动决策链。
+- 输入：Fact/Signal（L2 给的）+ L1 的能力事实 + 自己的意图配置。
+- 输出：Decision。不写事件（写是执行层的事）。
+- 原因码只许用 REASONS 里的那些，不许写句子。
 
 五步（顺序不可换）：
   ① 先平仓 → ② 算额度（用平仓后的状态）→ ③ 列候选 → ④ 排序 → ⑤ 取仓
@@ -14,7 +19,13 @@ import os
 import sys
 from dataclasses import dataclass, asdict
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# L3 住在 l3-analysis/trading-system/，要能 import L2 的叶子工具（money/paths/periods）。
+# 方向只有一个：L3 → L2。L2 永远不 import 本模块。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
+for _p in (_L2, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import money
 import paths
@@ -43,7 +54,9 @@ class Decision:
     reason: str
     rank: int = 0
     quotaRemain: float = 0.0
-    resonance: int = 1
+    # None = 算不出来（比如周线 L1 没提供，共振级第一层就断了）。
+    # 不许用 1 兜底——那等于"假装算过，结果是 1 级"。
+    resonance: int = None
     price: float = None
     tradeId: str = None
     concept: str = None
@@ -61,6 +74,207 @@ def load_params(path=None):
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     return doc["params"], doc.get("version", "unknown")
+
+
+_INTENT_CACHE = {}
+
+
+def intent():
+    """L3 的意图：这一轮要哪些周期、默认展示哪个。
+
+    **只有 L3 能读这个。** L1/L2 不许 import 本函数——
+    "我要什么"是判断，不是事实；下面两层只接收它转成的参数。
+    """
+    path = paths.intent_path()
+    mtime = os.path.getmtime(path)
+    hit = _INTENT_CACHE.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+
+    want = doc.get("wantLevels") or []
+    if not want:
+        # 空 = "什么都不算"，等于系统什么都不做。宁可炸，不许静默空转。
+        raise ValueError("%s 的 wantLevels 是空的" % path)
+
+    default = doc.get("defaultLevel") or want[0]
+    if default not in want:
+        raise ValueError("%s 的 defaultLevel=%r 不在 wantLevels 里" % (path, default))
+
+    out = {"wantLevels": list(want), "defaultLevel": default,
+           "version": doc.get("version")}
+    _INTENT_CACHE[path] = (mtime, out)
+    return out
+
+
+def want_levels():
+    """这一轮要算的周期（意图）。"""
+    return intent()["wantLevels"]
+
+
+def default_level():
+    """页面没指定周期时用哪个（意图）。"""
+    return intent()["defaultLevel"]
+
+
+def _config_json(name, what):
+    """读 L3 自己的配置。只有 L3 能调——下面两层不许碰。"""
+    path = os.path.join(paths.l3_config_dir(), name)
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    if not doc:
+        raise RuntimeError("%s（%s）是空的 —— 拒绝启动" % (path, what))
+    return doc
+
+
+def discipline_items():
+    """六条纪律的文案。规则本身在执行手册里，这里只提供"给页面显示的那一份"。"""
+    return _config_json("discipline.json", "纪律总表").get("items") or []
+
+
+def ui_text():
+    """展示词：action / position 的中文名。只翻字，不做判断。"""
+    doc = _config_json("ui.json", "展示词")
+    return {"decisionAction": doc.get("decisionAction") or {},
+            "position": doc.get("position") or {}}
+
+
+def _watch_symbols():
+    """L3 要看的标的（意图）。读不到就空列表，由调用方决定怎么报。"""
+    path = paths.watchlist_snapshot()
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    return [s["code"] for s in (doc.get("symbols") or []) if s.get("code")]
+
+
+def check_coverage(want=None, capable=None, symbols=None):
+    """**L3 的对账**：我要的周期 vs L1 实际有什么。
+
+    为什么放在 L3： "够不够"是判断，不是事实。
+    L1 只负责说"我有 4 只"，L3 负责说"我要 81 只，差 77 只"。
+
+    缺的必须留痕。不留痕的话，页面只会显示"今天没信号"，
+    而真相是"这个周期根本没扫"——那是最难查的一类谎。
+    """
+    import periods
+
+    want = want or want_levels()
+    capable = capable if capable is not None else paths.l1_levels()
+    syms = symbols if symbols is not None else _watch_symbols()
+
+    out = []
+    for lv in want:
+        if not isinstance(lv, str):
+            out.append({"kind": "level_invalid", "level": str(lv),
+                        "detail": "意图里的周期名不是字符串：%r" % (lv,)})
+            continue
+        try:
+            periods.minutes(lv)
+        except ValueError as exc:
+            out.append({"kind": "level_invalid", "level": lv,
+                        "detail": str(exc)})
+            continue
+
+        if (capable.get(lv) or {}).get("symbols", 0) == 0:
+            out.append({
+                "kind": "level_missing", "level": lv,
+                "detail": "L3 要 %s，但 L1 没有任何 %s 数据" % (lv, lv)})
+            continue
+
+        if syms:
+            missing = [s for s in syms if not os.path.exists(paths.l1_kline(s, lv))]
+            if missing:
+                out.append({
+                    "kind": "level_partial", "level": lv,
+                    "detail": "%s 覆盖 %d/%d（缺 %s 等 %d 只）"
+                              % (lv, len(syms) - len(missing), len(syms),
+                                 "、".join(missing[:3]), len(missing))})
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 意图的查询口（P7-e）
+#
+# 呈现层（server/app.py）不许自己找 Decision、自己查池、自己决定"能不能开"。
+# 它只能问这两个函数，然后按结果写事件或回 422。
+# 这样 L3 才是唯一的判断出口，"判断权只在 L3"在代码里看得见。
+# ---------------------------------------------------------------------------
+
+def _events_in_key(symbol, level):
+    """该 (symbol, level) 的全部事件，按写入顺序。这是查事实，不是判断。"""
+    import events
+    return [e for e in events.load_events()
+            if e.get("symbol") == symbol and e.get("level") == level]
+
+
+def _open_by_signal(symbol, level, signal_at):
+    """同一信号是否已经写过 open。命中 = 重复提交，不是新决策。"""
+    for e in _events_in_key(symbol, level):
+        if e.get("type") != "open":
+            continue
+        if (e.get("signalAt") or e.get("date")) == signal_at:
+            return e
+    return None
+
+
+def open_verdict(b, symbol, level):
+    """页面点"模拟开仓"时，**由 L3 回答**这笔能不能开。
+
+    返回：
+      {"ok": True,  "decision": d}                  → 可以开，交给执行层写事件
+      {"ok": True,  "deduped": True, "event": old}  → 同 Bar 重复提交，不是错误
+      {"ok": False, "code": ..., "message": ..., "detail": {...}} → 422 的原因
+    """
+    d = next((x for x in b["decisions"]
+              if x.symbol == symbol and x.level == level), None)
+
+    if d is None:
+        in_pool = any(w["symbol"] == symbol and w["level"] == level
+                      for w in b["state"]["watchlist"])
+        if not in_pool:
+            return {"ok": False, "code": "not_in_pool",
+                    "message": "该标的不在观察池：没有 CD 就没有资格"}
+        return {"ok": False, "code": "no_signal",
+                "message": "该标的在池，但本轮没有收盘穿出上沿"}
+
+    if d.action == "open":
+        return {"ok": True, "decision": d}
+
+    if d.reason == "already_open":
+        dup = _open_by_signal(symbol, level, d.signalAt or d.date)
+        if dup:
+            return {"ok": True, "deduped": True, "event": dup}
+        return {"ok": False, "code": "already_open",
+                "message": "该级别已有持仓：不许叠仓",
+                "detail": {"tradeId": next(
+                    (p["tradeId"] for p in b["state"]["positions"]
+                     if p["symbol"] == symbol and p["level"] == level), None)}}
+
+    return {"ok": False, "code": d.reason,
+            "message": REASONS.get(d.reason, d.reason),
+            "detail": {"quotaRemain": d.quotaRemain, "rank": d.rank}}
+
+
+def remove_verdict(b, symbol, level):
+    """页面点"人工移出"时，**由 L3 回答**这笔能不能移。
+
+    原来 app.py 自己查 in_pool，于是"移出不在池的票"会写一条
+    状态根本不变的事件，页面却说"已移出"。判断收回来之后，这事不会再发生。
+    """
+    in_pool = any(w["symbol"] == symbol and w["level"] == level
+                  for w in b["state"]["watchlist"])
+    if in_pool:
+        return {"ok": True}
+
+    hist = _events_in_key(symbol, level)
+    if hist and hist[-1].get("type") == "watch_remove":
+        return {"ok": True, "deduped": True, "event": hist[-1]}
+    return {"ok": False, "code": "not_in_pool",
+            "message": "该标的不在观察池，没有可移出的对象"}
 
 
 def concepts_of(symbol, index, pos=None):
@@ -126,6 +340,25 @@ def _value_of(p, fact):
     qty = p.get("qty") or 0
     px = fact.close if fact else (p.get("entry") or 0)
     return qty * px
+
+
+def _resonance_of(w):
+    """共振级。**取不到就是 None**，不填 1。"""
+    v = (w or {}).get("resonance")
+    if v is None or v == "":
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resonance_text(w):
+    """给人看的共振级。算不出就说算不出，不写"1 级"。"""
+    r = _resonance_of(w)
+    if r is None:
+        return "共振级算不出（周线等周期 L1 未提供，见异常清单）"
+    return "共振 %d 级" % r
 
 
 def decide(date, facts, signals, state, params, breach_count,
@@ -244,7 +477,10 @@ def decide(date, facts, signals, state, params, breach_count,
     # ---------- ④ 排序（不看概念）----------
     def sort_key(s):
         w = in_pool.get((s.symbol, s.level), {})
-        return (-int(w.get("resonance") or 1), w.get("cdDate") or "", s.symbol)
+        r = _resonance_of(w)
+        # 共振级高的排前面；**算不出的排最后**，不许伪装成 1 级混在中间
+        return (0 if r is None else 1, -(r or 0),
+                w.get("cdDate") or "", s.symbol)
 
     candidates.sort(key=sort_key)
 
@@ -267,7 +503,7 @@ def decide(date, facts, signals, state, params, breach_count,
             decisions.append(Decision(
                 date=date, symbol=s.symbol, level=s.level, action="skip",
                 reason="quota_insufficient", rank=i + 1, quotaRemain=round(remaining, 2),
-                resonance=int(w.get("resonance") or 1), price=s.curClose,
+                resonance=_resonance_of(w), price=s.curClose,
                 signalAt=s.asOf, concept=concept))
             continue
 
@@ -276,7 +512,7 @@ def decide(date, facts, signals, state, params, breach_count,
             decisions.append(Decision(
                 date=date, symbol=s.symbol, level=s.level, action="skip",
                 reason="concept_limit", rank=i + 1, quotaRemain=round(remaining, 2),
-                resonance=int(w.get("resonance") or 1), price=s.curClose,
+                resonance=_resonance_of(w), price=s.curClose,
                 signalAt=s.asOf, concept=blocked,
                 detail="概念 %s 已占 %d 笔" % (blocked, per_concept.get(blocked, 0))))
             continue
@@ -285,9 +521,9 @@ def decide(date, facts, signals, state, params, breach_count,
             date=date, symbol=s.symbol, level=s.level, action="open",
             reason="cross_up",
             rank=i + 1, quotaRemain=round(remaining, 2),
-            resonance=int(w.get("resonance") or 1), price=s.curClose,
+            resonance=_resonance_of(w), price=s.curClose,
             signalAt=s.asOf, concept=concept,
-            detail="CD %s · 共振 %s 级" % (w.get("cdDate"), w.get("resonance") or 1)))
+            detail="CD %s · %s" % (w.get("cdDate"), _resonance_text(w))))
         remaining -= size
         slots -= 1
         for c in cs:

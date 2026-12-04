@@ -19,6 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))   # l2-processing
 sys.path.insert(0, HERE)                    # server
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "l3-analysis", "trading-system")))  # L3
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
@@ -30,6 +31,7 @@ import events      # noqa: E402
 import executor    # noqa: E402
 import paths       # noqa: E402
 import read_model  # noqa: E402
+import scan        # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
 
@@ -76,6 +78,16 @@ def health():
         "eventsBytes": size,
         "stateIsolated": bool(os.environ.get("TRADING_STATE_DIR")),
         "g3Passed": read_model.g3_passed(),
+        # 下面三样都由后端下发，前端不再自己写一份。
+        # 前端硬编码 = 改配置要改 .js 并重启，那就不叫"配置"了。
+        # 周期表：名字 + **实际覆盖数**（L1 探测）。前端据此把没数据的档置灰，
+        # 而不是渲染一个点进去空的按钮。
+        "levels": read_model.levels_view(),
+        "defaultLevel": decide.default_level(),
+        # 六条纪律的文案（判定逻辑还没实现，见 HANDOFF A-3）
+        "discipline": decide.discipline_items(),
+        # 展示词：action / position 的中文名
+        "ui": decide.ui_text(),
     }
 
 
@@ -99,7 +111,7 @@ def api_stock(symbol: str, levels: str = "daily"):
                     {"symbol": symbol, "level": level})
     except ValueError as exc:
         return _err(422, "schema_invalid", str(exc),
-                    {"levels": list(read_model.constants.LEVELS)})
+                    {"levels": list(read_model.scan.LEVELS)})
 
 
 @app.get("/api/anomalies")
@@ -118,22 +130,6 @@ def api_anomalies():
 
 # 本阶段只收这两个动作。review 不做（只写不读，写进黑洞）。
 WRITE_TYPES = ("open", "watch_remove")
-
-
-def _events_in_key(symbol, level):
-    """该 (symbol, level) 的全部事件，按写入顺序。只用于回答"它曾经在池里吗"。"""
-    return [e for e in events.load_events()
-            if e.get("symbol") == symbol and e.get("level") == level]
-
-
-def _open_by_signal(symbol, level, signal_at):
-    """同一信号是否已经写过 open。命中 = 重复提交，不是新决策（Plan6 §1.3）。"""
-    for e in _events_in_key(symbol, level):
-        if e.get("type") != "open":
-            continue
-        if (e.get("signalAt") or e.get("date")) == signal_at:
-            return e
-    return None
 
 
 @app.post("/api/events")
@@ -171,47 +167,41 @@ async def api_events(request: Request):
                     "本阶段只收 %s" % " / ".join(WRITE_TYPES), {"got": t})
     if not symbol or not level:
         return _err(422, "schema_invalid", "symbol 和 level 必填")
-    if level not in constants.LEVELS:
+    if level not in scan.LEVELS:
         return _err(422, "schema_invalid", "未知级别 %r" % level,
-                    {"levels": list(constants.LEVELS)})
+                    {"levels": list(scan.LEVELS)})
 
     # ---- 一次 build：Decision 和观察池都从这里拿 ----
     b = executor.build(level)
     today = b["today"]
 
+    # ---- 判断一律问 L3（Plan7 P7-e）----
+    # app.py 不许自己找 Decision、自己查池、自己决定"能不能开"。
+    # 它只做：校验请求字段 → 调 verdict → 按结果写事件或回 422。
+    b = executor.build(level)
+    today = b["today"]
+
+    verdict = (decide.open_verdict(b, symbol, level) if t == "open"
+               else decide.remove_verdict(b, symbol, level))
+
+    if not verdict["ok"]:
+        return _err(422, verdict["code"], verdict["message"],
+                    verdict.get("detail") or {})
+
+    if verdict.get("deduped"):
+        old = verdict["event"]
+        out = {"ok": True, "appended": 0, "deduped": True,
+               "eventId": old.get("eventId", "")}
+        if t == "open":
+            out.update({"tradeId": old.get("tradeId"), "price": old.get("price"),
+                        "signalAt": old.get("signalAt"), "lagMin": old.get("lagMin")})
+        else:
+            out["reason"] = old.get("reason", "")
+        return out
+
+    # 写事件只有 executor.open_event 一个组装点；人机逐字段相同
     if t == "open":
-        # 先看 Decision。找不到这条票的任何判定 = 没穿出 / 不在池，分开说清
-        d = next((x for x in b["decisions"]
-                  if x.symbol == symbol and x.level == level), None)
-        if d is None:
-            in_pool = any(w["symbol"] == symbol and w["level"] == level
-                          for w in b["state"]["watchlist"])
-            if not in_pool:
-                return _err(422, "not_in_pool", "该标的不在观察池：没有 CD 就没有资格")
-            return _err(422, "no_signal",
-                        "该标的在池，但本轮没有收盘穿出上沿（机器人也没给这条 open）")
-
-        if d.action != "open":
-            # 同一根 Bar 的重复提交 → 200 deduped；推进 Bar 后想叠仓 → 422 already_open
-            if d.reason == "already_open":
-                dup = _open_by_signal(symbol, level, d.signalAt or d.date)
-                if dup:
-                    return {"ok": True, "appended": 0, "deduped": True,
-                            "eventId": dup.get("eventId", ""),
-                            "tradeId": dup.get("tradeId"),
-                            "price": dup.get("price"),
-                            "signalAt": dup.get("signalAt"),
-                            "lagMin": dup.get("lagMin")}
-                return _err(422, "already_open",
-                            "该级别已有持仓：不许叠仓（不同 Bar 的新信号也要等平仓）",
-                            {"tradeId": next(
-                                (p["tradeId"] for p in b["state"]["positions"]
-                                 if p["symbol"] == symbol and p["level"] == level), None)})
-            # 其余原因码原样回，中文用 decide 的那一份，不在这里另写一套
-            return _err(422, d.reason, decide.REASONS.get(d.reason, d.reason),
-                        {"quotaRemain": d.quotaRemain, "rank": d.rank})
-
-        # 组装只有 executor.open_event 一个地方，人机逐字段相同
+        d = verdict["decision"]
         ev = executor.open_event(b, d, source="user")
         r = writer.append(ev)
         return {
@@ -222,23 +212,11 @@ async def api_events(request: Request):
             "asOf": ev["asOf"],
         }
 
-    # ---- watch_remove ----
+    # watch_remove
     reason = (body.get("reason") or "").strip()
     if not reason:
         return _err(422, "schema_invalid",
                     "人工移出必须填原因：三个月后只能靠这句话回忆为什么放弃")
-
-    in_pool = any(w["symbol"] == symbol and w["level"] == level
-                  for w in b["state"]["watchlist"])
-    if not in_pool:
-        # 不在池，但历史上移出过 → 说明"早就不在了"，不是错误
-        hist = _events_in_key(symbol, level)
-        if hist and hist[-1].get("type") == "watch_remove":
-            return {"ok": True, "appended": 0, "deduped": True,
-                    "eventId": hist[-1].get("eventId", ""),
-                    "reason": hist[-1].get("reason", "")}
-        return _err(422, "not_in_pool", "该标的不在观察池，没有可移出的对象")
-
     r = writer.append({
         "date": today, "type": "watch_remove",
         "symbol": symbol, "level": level,

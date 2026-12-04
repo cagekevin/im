@@ -19,6 +19,7 @@ from unittest import mock
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, L2)
 sys.path.insert(0, os.path.join(L2, "server"))
+sys.path.insert(0, os.path.join(L2, "..", "l3-analysis", "trading-system"))  # L3 decide
 
 import decide       # noqa: E402
 import events       # noqa: E402

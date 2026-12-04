@@ -22,15 +22,19 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import constants
 import paths
+import periods
 import timeutil
 
-# 路径 owner 是 paths.py，级别 owner 是 constants.py（2026-12-04 所有者收口）
+# 路径 owner 是 paths.py，级别名字的 owner 是 periods.py（Plan7 收口）
 EVENTS_PATH = paths.events_path()
 
 VALID_TYPES = ("watch_add", "watch_remove", "open", "close", "review", "skipped")
-VALID_LEVELS = constants.LEVELS
+
+# 合法的事件级别 = **名字认得出**的周期，不是"磁盘上有数据的周期"。
+# 两者分开：weekly 名字合法（可以写事件、可以请求），但现在没有数据——
+# 那是 L1 的能力问题，不该让事件校验失败。
+VALID_LEVELS = periods.order(periods.KNOWN)
 
 # 每种类型的必填字段（除通用四件套外）
 REQUIRED_EXTRA = {

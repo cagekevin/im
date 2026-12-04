@@ -27,10 +27,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import constants
 import events
 import executor
 import paths
+import periods
 import timeutil
 
 # 异常分等级。**未知 kind 默认 warn**——新加的异常类型不报，等于白加。
@@ -57,7 +57,7 @@ def _short(symbol):
 
 def _decision_msg(d, b):
     """开仓 / 平仓 → 一条消息。标题给人看，用中文级别名。"""
-    level_cn = constants.LEVEL_CN.get(d.level, d.level)
+    level_cn = periods.cn(d.level)
     if d.action == "open":
         title = "%s %s 开仓" % (_short(d.symbol), level_cn)
         body = "收盘 %.2f · %s" % (d.price, d.detail or "穿出上沿")

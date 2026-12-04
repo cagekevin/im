@@ -139,6 +139,32 @@ def l1_kline_dir(level):
     return os.path.join(ROOT, "data", "kline", level)
 
 
+def l1_levels():
+    """**L1 实际提供了哪些周期。** 扫目录，不读配置、不看代码常量。
+
+    这是"L1 回答我有什么"的唯一出口。任何地方想知道"有哪些周期"，
+    都调这个，不许再写 `LEVELS = (...)`——那是替 L1 撒谎。
+
+    返回 {level: {"symbols": n}}，按周期从长到短排序。
+    空目录不计入（0 只等于没有）。
+    """
+    import periods  # 延迟导入：periods 是叶子，不会反向依赖这里
+
+    base = os.path.join(ROOT, "data", "kline")
+    out = {}
+    if not os.path.isdir(base):
+        return out
+    for name in os.listdir(base):
+        d = os.path.join(base, name)
+        if not os.path.isdir(d):
+            continue
+        n = sum(1 for f in os.listdir(d)
+                if f.endswith(".json") and not f.startswith("_"))
+        if n:
+            out[name] = {"symbols": n}
+    return {k: out[k] for k in periods.order(out)}
+
+
 
 
 
@@ -193,9 +219,29 @@ def messages_path():
     return os.path.join(trading_state_dir(), "messages.jsonl")
 
 
+# ---------- L3 的意图（配置） ----------
+#
+# **只有 L3（decide.py）能读这里的文件。**
+# "我要看哪些票""我要哪些周期"都是意图，不是数据。
+# 原来 symbols.json 放在 data/watchlist/ —— 那是 L1 的地盘，
+# 等于把"我要什么"混进了"我有什么"。
+
+def l3_config_dir():
+    d = os.path.join(trading_dir(), "config")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def intent_path():
+    """L3 的意图：要哪些周期、默认展示哪个。"""
+    return os.path.join(l3_config_dir(), "intent.json")
+
+
 def watchlist_snapshot():
-    return os.path.join(ROOT, "data", "watchlist", "symbols.json")
+    """标的清单（L3 的意图：我要看这些）。已从 data/watchlist/ 移到这里。"""
+    return os.path.join(l3_config_dir(), "symbols.json")
 
 
 def symbol_types():
-    return os.path.join(ROOT, "data", "watchlist", "symbol_types.json")
+    """标的类型注册表。是元数据（ETF / 股票 / 期货），跟着清单一起留在 L3 侧。"""
+    return os.path.join(l3_config_dir(), "symbol_types.json")

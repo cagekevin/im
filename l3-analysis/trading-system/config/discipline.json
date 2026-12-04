@@ -1,0 +1,57 @@
+{
+  "_说明": "六条核心纪律的唯一 owner。文案在这里，判定逻辑在 decide/账本（HANDOFF A-3，尚未实现）。前端不许自己写一份。",
+  "_来源": "蓝黄梯子-执行手册.md · 纪律总表 / PRD 3.3",
+  "version": "2026-12-05.1",
+  "items": [
+    {
+      "id": "break_and_go",
+      "no": 1,
+      "title": "破位就走",
+      "rule": "平仓日 = 跌破日（当天执行）",
+      "auto": true
+    },
+    {
+      "id": "no_hold",
+      "no": 2,
+      "title": "不扛单",
+      "rule": "跌破日 → 平仓日 的天数应为 0",
+      "auto": true
+    },
+    {
+      "id": "quota_cap",
+      "no": 3,
+      "title": "不超额度开仓",
+      "rule": "开仓时未平仓市值 ≤ 额度上限",
+      "auto": true
+    },
+    {
+      "id": "no_open_at_full_breach",
+      "no": 4,
+      "title": "4/4 破位不开新仓",
+      "rule": "四指数全跌破当天没有 open 事件",
+      "auto": true
+    },
+    {
+      "id": "same_level_close",
+      "no": 5,
+      "title": "同级别闭环",
+      "rule": "开仓级别 = 平仓时参考的级别",
+      "auto": true
+    },
+    {
+      "id": "no_rotate",
+      "no": 6,
+      "title": "不卖弱换强",
+      "rule": "需人工判断（机器只看数字，看不到上下文）",
+      "auto": false
+    }
+  ],
+  "changelog": [
+    {
+      "version": "2026-12-05.1",
+      "date": "2026-12-05",
+      "change": "从 server/web/app.js 的 RULES 数组搬出来。原来规则文案写在 JS 里，等于同一套规则在文档、代码、前端各一份",
+      "by": "用户要求：不可以用编码"
+    }
+  ]
+}

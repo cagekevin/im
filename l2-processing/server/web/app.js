@@ -13,8 +13,14 @@
   var meta = document.getElementById("meta");
   var banner = document.getElementById("banner");
 
-  var LEVELS = [["daily", "日线"], ["4h", "4小时"], ["2h", "2小时"], ["30m", "30分钟"], ["weekly", "周线"]];
-  var STATUS = { open: "可开仓", close: "应平仓", skip: "已跳过", none: "观察中" };
+  // 周期表**不写在这里**：由 /api/health 的 levels 下发（owner 是 rules/config/levels.json）。
+  // 原来这里硬编码一份，加一个周期要改 constants.py + app.js 两处并重启——
+  // 架构 2.6 说"周期是数据频道，不是算法变体"，那就不能写进代码。
+  var LEVELS = [];
+  // 状态文案、六条纪律、周期表**全部来自后端**（owner：rules/config/*.json）。
+  // 前端硬编码一份 = 同一套规则在文档、后端、前端各一份，改一处漏两处。
+  var UI = { decisionAction: {}, position: {} };
+  var DISCIPLINE = [];
 
   // ---------- 小工具 ----------
   function h(tag, cls, text) {
@@ -39,6 +45,10 @@
     return (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
   }
   function cls4(v) { return v > 0 ? "up" : (v < 0 ? "down" : "muted"); }
+  // 位置文案来自 rules/config/ui.json（后端下发），不在这里写死"站上蓝梯"
+  function posText(p) {
+    return (UI.position || {})[String(p)] || "—";
+  }
   function fmtTs(ts) {
     if (!ts) return "—";
     return ts.slice(5, 10) + " " + ts.slice(11, 16) + " ET";
@@ -167,7 +177,8 @@
     var opens = d.watchlist.filter(function (w) { return w.action === "open"; }).length;
     var closes = d.positions.length;
     var cards = h("div", "grid cards");
-    cards.appendChild(card("可开仓", opens, opens ? "按额度与概念排序后" : "没有满足五步条件的标的"));
+    cards.appendChild(card(UI.decisionAction.open || "可开仓", opens,
+      opens ? "按额度与概念排序后" : "没有满足五步条件的标的"));
     cards.appendChild(card("持仓", closes, closes ? "逐笔盯下沿" : "无持仓"));
     cards.appendChild(card("异常", d.anomalies.length, d.anomalies.length ? "只显示，不处理" : "无"));
     cards.appendChild(card("大盘额度", num(d.quotaPct, 0) + "%", "破位 " + d.breachCount + "/4（有效 " + d.breachEffective + "）"));
@@ -223,7 +234,7 @@
       var a = h("a", "mk-sym sym", shortSym(m.symbol));
       a.href = "/?symbol=" + encodeURIComponent(m.symbol);
       head.appendChild(a);
-      var pos = m.position === 2 ? "站上蓝梯" : (m.position === 0 ? "跌破下沿" : "蓝梯带内");
+      var pos = posText(m.position);
       head.appendChild(h("span", "mk-pos pos-" + m.position, pos));
       c.appendChild(head);
 
@@ -298,7 +309,7 @@
         pct(w.distBlueUpper)));
       // skip 直接显示人话（"额度不够 1 笔"），原始原因码放 title —— 两个都留着，但主显示不能是码
       var label = (w.action === "skip" && w.reasonText)
-        ? w.reasonText : (STATUS[w.action] || w.action);
+        ? w.reasonText : (UI.decisionAction[w.action] || w.action);
       var st = cell("状态", null, "");
       var tag = h("span", "tag " + w.action, label);
       tag.title = w.reason || "";
@@ -509,14 +520,8 @@
   // ---------- 账本 ----------
   // 所有字段都由 /api/daily 的 positions / ledger / account 原样给出，
   // 前端不重算收益率、不重算浮盈浮亏（口径在 events._pair，只有那一份）。
-  var RULES = [
-    ["破位就走", "平仓日 = 跌破日（当天执行）"],
-    ["不扛单", "跌破日 → 平仓日 的天数应为 0"],
-    ["不超额度开仓", "开仓时未平仓市值 ≤ 额度上限"],
-    ["4/4 破位不开新仓", "四指数全跌破当天没有 open 事件"],
-    ["同级别闭环", "开仓级别 = 平仓时参考的级别"],
-    ["不卖弱换强", "需人工判断（机器只看数字，看不到上下文）"]
-  ];
+  // 六条纪律**不写在这里**：由 /api/health 的 discipline 下发，
+  // owner 是 rules/config/discipline.json（来源：执行手册·纪律总表）。
 
   async function renderLedger() {
     var d = await api("/api/daily");
@@ -657,12 +662,21 @@
     th4.appendChild(tr4);
     tbl4.appendChild(th4);
     var tb4 = h("tbody");
-    RULES.forEach(function (row, i) {
+    if (!DISCIPLINE.length) {
+      tb4.appendChild(h("tr", null, "")).appendChild(
+        h("td", "faint", "后端没有下发纪律清单（discipline 为空）"));
+    }
+    DISCIPLINE.forEach(function (item) {
       var r = h("tr");
-      r.appendChild(h("td", "num faint", i + 1));
-      r.appendChild(h("td", null, row[0]));
-      r.appendChild(h("td", "muted", row[1]));
-      r.appendChild(h("td", "faint", d.ledger.length ? "待逐笔判定" : "还没有平仓记录"));
+      r.appendChild(h("td", "num faint", item.no));
+      r.appendChild(h("td", null, item.title));
+      r.appendChild(h("td", "muted", item.rule));
+      // 判定逻辑还没实现（HANDOFF A-3），所以这里只能说"待判定"，
+      // 不许假装已经查过。auto=false 的那条永远要人勾。
+      r.appendChild(h("td", "faint",
+        item.auto
+          ? (d.ledger.length ? "待逐笔判定" : "还没有平仓记录")
+          : "需人工勾选"));
       tb4.appendChild(r);
     });
     tbl4.appendChild(tb4);
@@ -738,7 +752,7 @@
       var e2 = h("div", "empty");
       e2.appendChild(h("b", null, "未接入"));
       e2.appendChild(document.createTextNode(
-        d.reason === "weekly_not_aggregated" ? "周线应由日线聚合，本阶段未实现。" : "该周期没有数据。"));
+        (d.source && d.source.indexOf("derived") >= 0) ? "该周期由 L2 从日线聚合，L1 未提供原始周线。" : "该周期没有数据。"));
       e2.appendChild(h("div", "why", "不画空坐标系——那会被读成“没有信号”。"));
       view.appendChild(e2);
       return;
@@ -830,7 +844,7 @@
   async function boot() {
     var qs = new URLSearchParams(location.search);
     var symbol = qs.get("symbol");
-    var level = qs.get("level") || "daily";
+    var level = qs.get("level");
     var viewName = qs.get("view") || "daily";
 
     // 导航高亮：详情页两边都不亮
@@ -840,6 +854,15 @@
     });
 
     try {
+      // 周期表从后端拿。拿不到就明确报错，不退回写死的五个——
+      // 那会让人以为"配置改了没生效"，其实是被前端兜底盖住了。
+      var health = await api("/api/health");
+      LEVELS = (health.levels || []).map(function (x) { return [x.key, x.cn]; });
+      if (!LEVELS.length) throw new Error("后端没有下发周期表（levels 为空）");
+      if (!level) level = health.defaultLevel || LEVELS[0][0];
+      UI = health.ui || UI;
+      DISCIPLINE = health.discipline || [];
+
       if (symbol) await renderStock(symbol, level);
       else if (viewName === "ledger") await renderLedger();
       else await renderDaily();

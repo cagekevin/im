@@ -20,7 +20,9 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_MODULE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _MODULE_DIR)
+sys.path.insert(0, os.path.join(_MODULE_DIR, "..", "l3-analysis", "trading-system"))  # L3 decide
 
 import decide
 import events

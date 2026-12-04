@@ -13,7 +13,10 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+# decide 是 L3，住在 l3-analysis/trading-system/（Plan7 P7-d）
+sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "l3-analysis", "trading-system")))
 
 import concepts
 import constants
@@ -276,8 +279,11 @@ def build(level="daily", date=None):
         "fact_index": {(f.symbol, f.level): f for f in facts},
         "as_of": latest, "latest": latest, "marketStale": mstale,
         "runId": run_id, "scope": scope_source,
+        # L3 的对账结果也要进异常清单：L1 没有这个周期 / 只覆盖了一部分。
+        # 不合并的话，"30m 只有 4 只"这件事在系统里没有任何一个地方知道。
         "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
-                                       out_of_scope, missing_files),
+                                       out_of_scope, missing_files)
+                     + decide_mod.check_coverage(),
     }
 
 
@@ -353,7 +359,7 @@ def run(level="daily", write=False, date=None, limit=40):
     # 缺口如实说
     print()
     print("缺口：")
-    print("  · 共振级未实现（多周期数据未铺开），全部按 1 级排序")
+    print("  · 共振级算不出：周线等周期 L1 未提供，L2 尚无跨周期联算；账本显示「算不出」而非 1 级")
     if gaps:
         print("  · %d 只标的本轮没算出（%s）" % (len(gaps), next(iter(gaps.values()))))
 

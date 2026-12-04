@@ -24,12 +24,13 @@ from dataclasses import dataclass, asdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import constants
 import indicators
 import paths
+import periods
 import timeutil
 
-LEVELS = constants.LEVELS
+# 合法周期名（名字层，不等于"有数据"）。有数据用 paths.l1_levels() 探测。
+LEVELS = periods.order(periods.KNOWN)
 
 # 计算黄梯需要 89/90 根，少于这个数结果不可信
 MIN_BARS = 90
@@ -86,6 +87,25 @@ class Signal:
 # 时间
 # ---------------------------------------------------------------------------
 
+def level_coverage():
+    """每个周期**实际**有多少只标的有 K 线。
+
+    配置（levels.json）只回答"允许哪些周期"，**不回答"有没有数据"**。
+    这两件事混在一起，前端就会渲染五个按钮、点进去四个是空的——
+    等于向 L1 要一个它没给的东西。有就是有，没有就是 0，别拿配置当成事实。
+    """
+    out = {}
+    for level in LEVELS:
+        d = paths.l1_kline_dir(level)
+        if not os.path.isdir(d):
+            out[level] = 0
+            continue
+        # _manifest.json 不是标的
+        out[level] = sum(1 for f in os.listdir(d)
+                         if f.endswith(".json") and not f.startswith("_"))
+    return out
+
+
 def bar_as_of(bar, level):
     """把 Futu 的 time_key（UTC 毫秒）转成"美东 ISO8601 带偏移"。
 
@@ -102,11 +122,10 @@ def bar_as_of(bar, level):
     offset = timeutil.et_offset_hours(utc.month)
     et = utc.astimezone(datetime.timezone(datetime.timedelta(hours=offset)))
 
-    if level == "daily":
-        # 日线收盘 16:00 ET（半日市 13:00，由交易日历处理，本阶段先按 16:00）
-        et = et.replace(hour=16, minute=0, second=0, microsecond=0)
-    elif level == "weekly":
-        # 周线的时间标记是周内某天，收盘取该日 16:00
+    # 收盘时刻的规整：日线/周线的 time_key 是"日期标记"，不是收盘时刻。
+    # 这是**抓数时的元数据口径**（L1 的事），不是可配置的策略，
+    # 所以按周期名的语义判断，不读配置文件、也不做成可选项。
+    if level in ("daily", "weekly"):
         et = et.replace(hour=16, minute=0, second=0, microsecond=0)
 
     return et.isoformat()
@@ -169,6 +188,49 @@ def list_symbols(level):
     return scope_info(level)[0]
 
 
+def _aggregate_weekly(symbol, drop_unclosed=True):
+    """从日线聚合周线（L2 的加工，不是 L1 的元数据）。
+
+    按自然周（ISO week）分组：O=周一那根的开，H/L=周内极值，C=周五那根的收。
+    `asOf` 取该周最后一根日线的收盘时刻——**不是日历周末**，
+    否则周五收盘会被标成周日的时刻，那是在编时间。
+
+    两条都断（日线也没有）→ 返回 ( [], "aggregate_failed" )，
+    异常清单里能看见，共振级显示"算不出"，不许假装 1 级。
+    """
+    import datetime
+
+    daily, gap = load_bars(symbol, "daily", drop_unclosed)
+    if gap or not daily:
+        return [], "aggregate_failed"
+
+    groups = {}
+    for b in daily:
+        ts = b.get("ts") or ""
+        try:
+            d = datetime.date.fromisoformat(ts[:10])
+            iso = d.isocalendar()
+            key = "%04d-W%02d" % (iso[0], iso[1])
+        except (ValueError, TypeError):
+            # 时间戳坏了就如实报，不把坏行悄悄丢掉
+            return [], "aggregate_failed"
+        groups.setdefault(key, []).append(b)
+
+    out = []
+    for key in sorted(groups):
+        rows = groups[key]
+        out.append({
+            "ts": rows[-1]["ts"],          # 该周最后一根日线的收盘时刻
+            "open": rows[0]["open"],
+            "high": max(x["high"] for x in rows if x.get("high") is not None),
+            "low": min(x["low"] for x in rows if x.get("low") is not None),
+            "close": rows[-1]["close"],
+        })
+    if not out:
+        return [], "aggregate_failed"
+    return out, None
+
+
 def load_bars(symbol, level, drop_unclosed=True):
     """读该标的该周期的 bars。
 
@@ -176,9 +238,14 @@ def load_bars(symbol, level, drop_unclosed=True):
     返回 (bars, gap_reason)：bars 为空时 gap_reason 说明原因，不许静默返回空。
     """
     path = paths.l1_kline(symbol, level)
+
+    # 周线：L1 没给时的兜底——**L2 从日线聚合**（Plan7 E6）。
+    # "L1 没有"不是终点，L1 只有元数据；元数据不够时 L2 要用它算出来。
+    # 只有日线也没有时才报 aggregate_failed，不许用 weekly_not_aggregated
+    # 那种"没实现"的说法糊弄过去。
     if level == "weekly" and not os.path.exists(path):
-        # 周线本应由日线聚合，本阶段未实现。这是"没做"，不是"没数据"，要说清楚
-        return [], "weekly_not_aggregated"
+        return _aggregate_weekly(symbol, drop_unclosed)
+
     if not os.path.exists(path):
         return [], "no_file"
     try:

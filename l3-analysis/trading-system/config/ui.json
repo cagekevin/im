@@ -1,0 +1,24 @@
+{
+  "_说明": "给人看的枚举文案。**只有文案，不含任何判定**。前端不许再写一份。",
+  "_为什么单独一份": "levels.json 管周期，params.json 管数值，这份管展示名。三份各有 owner，不互相抄。",
+  "version": "2026-12-05.1",
+  "decisionAction": {
+    "open": "可开仓",
+    "close": "应平仓",
+    "skip": "已跳过",
+    "none": "观察中"
+  },
+  "position": {
+    "2": "站上蓝梯",
+    "1": "蓝梯带内",
+    "0": "跌破下沿"
+  },
+  "changelog": [
+    {
+      "version": "2026-12-05.1",
+      "date": "2026-12-05",
+      "change": "从 server/web/app.js 的 STATUS / posText 搬出来",
+      "by": "用户要求：不可以用编码"
+    }
+  ]
+}

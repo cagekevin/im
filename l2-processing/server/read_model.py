@@ -16,6 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))   # l2-processing
 sys.path.insert(0, HERE)                    # server
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "l3-analysis", "trading-system")))  # L3
 
 import store  # noqa: E402
 import concepts
@@ -25,6 +26,7 @@ import events
 import executor
 import indicators
 import paths
+import periods
 import scan
 import timeutil
 
@@ -65,7 +67,26 @@ def g3_passed():
 
 
 def _main_level(level):
-    return level or "daily"
+    """默认周期是 **L3 的意图**（intent.json 的 defaultLevel），不写死 "daily"。"""
+    return level or decide.default_level()
+
+
+def levels_view():
+    """给页面看的周期表：**名字合法 + 实际有多少只**。
+
+    两个来源分开，不许混：
+      · 名字（weekly/daily/4h…）来自 `periods.KNOWN` —— 语法层
+      · 有没有数据来自 `paths.l1_levels()` —— L1 的探测事实
+
+    合并成一张表，前端才知道"这档存在但现在没有数据"，
+    而不是渲染一个点进去空的按钮。
+    """
+    capable = paths.l1_levels()
+    out = []
+    for key in periods.order(periods.KNOWN):
+        n = (capable.get(key) or {}).get("symbols", 0)
+        out.append({"key": key, "cn": periods.cn(key), "symbols": n})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -289,7 +310,7 @@ def _with_text(row):
 
 
 def _gaps(b):
-    out = ["共振级未实现（多周期数据未铺开），全部按 1 级排序"]
+    out = ["共振级算不出：周线等周期 L1 未提供，L2 尚无跨周期联算；账本显示「算不出」而非 1 级"]
     if b["gaps"]:
         out.append("%d 只标的没算出（%s）"
                    % (len(b["gaps"]), next(iter(b["gaps"].values()))))
@@ -438,8 +459,8 @@ def stock(symbol, level="daily"):
     某周期没接 → bars 为空 + reason=not_ingested，**不画假图**。
     """
     level = _main_level(level)
-    if level not in constants.LEVELS:
-        raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(constants.LEVELS)))
+    if level not in scan.LEVELS:
+        raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(scan.LEVELS)))
 
     bars, gap = scan.load_bars(symbol, level)
     if gap == "no_file":
@@ -479,7 +500,12 @@ def stock(symbol, level="daily"):
         "lastBarAt": bars[-1]["ts"],
         "lagging": lag["lagging"],
         "dailyAsOf": lag["dailyAsOf"],
-        "source": _source(symbol, level),
+        # 周线若 L1 没给，就是 L2 从日线聚合出来的——来源必须说清，
+        # 否则三个月后没人知道这张图是哪来的。
+        "source": ("derived:weekly<-daily（L2 从日线聚合）"
+                   if level == "weekly"
+                   and not os.path.exists(paths.l1_kline(symbol, level))
+                   else _source(symbol, level)),
     }
 
 

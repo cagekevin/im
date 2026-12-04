@@ -220,11 +220,20 @@ class TestReadModelShape(unittest.TestCase):
         with self.assertRaises(KeyError):
             read_model.stock("US.NOT_A_SYMBOL")
 
-    def test_missing_level_is_not_ingested(self):
-        """标的在、周期没接 → 200 + not_ingested，不是 404。"""
+    def test_weekly_is_derived_from_daily_when_l1_has_none(self):
+        """L1 没给周线时，L2 从日线聚合——不是空图，也不是"没实现"。
+        来源必须标 derived，否则三个月后没人知道这张周线图是哪来的。
+        """
         s = read_model.stock("US.SPY", "weekly")
+        self.assertGreater(len(s["bars"]), 0, "日线有数据就该能聚合出周线")
+        self.assertIn("derived:weekly<-daily", s["source"])
+
+    def test_missing_level_is_not_ingested(self):
+        """标的在、周期没接且 L2 也无从算起 → 200 + not_ingested，不是 404。"""
+        # 用一只**有日线但没有 30m 文件**的标的：200 + not_ingested
+        s = read_model.stock("US.BOTZ", "30m")
         self.assertEqual(s["bars"], [])
-        self.assertEqual(s["reason"], "weekly_not_aggregated")
+        self.assertEqual(s["reason"], "not_ingested")
 
     def test_concepts_split_by_sub(self):
         """"比特币"三个子类必须分行，合成一行会得出一个不存在的"共振"。"""
