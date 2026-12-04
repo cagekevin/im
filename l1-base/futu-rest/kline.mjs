@@ -27,16 +27,13 @@
 //   3. 时间窗口用 `--months`，不用 `--years`
 //
 // 产物：
-//   data/kline/<period>/<SYMBOL>.json   每只一个文件（内容变化才重写）
-//   data/kline/<period>/_manifest.json  汇总索引
+//   l1-base/data/kline/<period>/<SYMBOL>.json   每只一个文件（内容变化才重写）
+//   l1-base/data/kline/<period>/_manifest.json  汇总索引
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { apiGet, historyKline, syncTime } from './lib/futu-client.mjs';
 import { PERIODS, barKeyFn } from './lib/periods.mjs';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, '..', '..');
+import { ROOT, KLINE_ROOT, klineDir } from '../paths.mjs';
 
 // ---------------------------------------------------------------- 参数
 const argv = process.argv.slice(2);
@@ -50,7 +47,7 @@ const PERIOD = arg('period', 'daily');
 const CFG = PERIODS[PERIOD];
 if (!CFG) throw new Error(`未知周期 ${PERIOD}，可选: ${Object.keys(PERIODS).join(' / ')}`);
 
-const OUT_DIR = join(ROOT, 'data', 'kline', PERIOD);
+const OUT_DIR = klineDir(PERIOD);
 mkdirSync(OUT_DIR, { recursive: true });
 
 const FORCE = flag('force');
@@ -178,8 +175,9 @@ function refreshSince(existing) {
 }
 
 // ---------------------------------------------------------------- 标的清单
-const symbolsFile = join(ROOT, 'data', 'watchlist', 'symbols.json');
-if (!existsSync(symbolsFile)) throw new Error(`缺少 ${symbolsFile}，先跑 node fetch/rest/watchlist.mjs`);
+// 标的清单是 L3 的意图（我要抓这些票），L1 脚本读它来决定抓哪些——L3 告诉 L1 抓什么。
+const symbolsFile = join(ROOT, 'l3-analysis', 'trading-system', 'config', 'symbols.json');
+if (!existsSync(symbolsFile)) throw new Error(`缺少 ${symbolsFile}（L3 标的清单）`);
 let symbols = JSON.parse(readFileSync(symbolsFile, 'utf8')).symbols;
 if (ONLY) symbols = symbols.filter((s) => ONLY.includes(s.code));
 if (TYPES) symbols = symbols.filter((s) => TYPES.includes(s.type));
@@ -211,7 +209,7 @@ if (flag('check')) {
   console.log('周期   市场   实有/应有    最新               完整   落后   缺失');
 
   for (const [name, cfg] of Object.entries(PERIODS)) {
-    const dir = join(ROOT, 'data', 'kline', name);
+    const dir = klineDir(name);
     for (const mkt of markets) {
       const rows = byMarket.get(mkt).map((s) => {
         const f = join(dir, `${s.code}.json`);

@@ -128,10 +128,16 @@ def all_l3_snapshots():
 
 # ---------- L1 产出 ----------
 #
-# 唯一产物是 data/kline/{level}/US.XXX.json（REST 直接落盘）。
+# 唯一产物是 l1-base/data/kline/{level}/US.XXX.json（REST 直接落盘）。
+# 2026-12-05 归位：数据原在仓库根 data/kline，看不出归属、还把清单外旧文件
+# 混进 L2 扫描范围（4 条测试从仓库根跑会红）。现在数据在 L1 目录下。
 # 旧的 8 字段 jsonl（futu_rest_kline.jsonl）已退役：只有 adapter.py 会写，
-# 没有任何读者——L2 现在统一走 scan.load_bars。留着一个没人读的路径函数，
-# 只会让下一个人以为还有第二条数据线。
+# 没有任何读者——L2 现在统一走 scan.load_bars。
+
+def l1_data_root():
+    """L1 原始数据根目录。唯一入口，禁止别处手写。"""
+    return os.path.join(ROOT, "l1-base", "data")
+
 
 def l1_kline(symbol, level):
     """单个标的、指定周期的原始 K 线富 JSON（REST 原始落盘）。
@@ -139,12 +145,12 @@ def l1_kline(symbol, level):
     level: daily / 30m / 2h / 4h / weekly（目录不存在就返回路径，由调用方判断）
     多周期只此一个入口，不许再有写死 daily 的变体。
     """
-    return os.path.join(ROOT, "data", "kline", level, symbol + ".json")
+    return os.path.join(l1_data_root(), "kline", level, symbol + ".json")
 
 
 def l1_kline_dir(level):
     """某个周期的全部 K 线目录，供 scan 遍历。"""
-    return os.path.join(ROOT, "data", "kline", level)
+    return os.path.join(l1_data_root(), "kline", level)
 
 
 def l1_levels():
@@ -158,7 +164,7 @@ def l1_levels():
     """
     import periods  # 延迟导入：periods 是叶子，不会反向依赖这里
 
-    base = os.path.join(ROOT, "data", "kline")
+    base = os.path.join(l1_data_root(), "kline")
     out = {}
     if not os.path.isdir(base):
         return out

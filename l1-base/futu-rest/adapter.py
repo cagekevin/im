@@ -15,7 +15,7 @@ import os
 import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "..", "..", "data")  # futu-rest/../.. = 工作区根 im/data，与 REST 脚本 ROOT(HERE/../..) 一致
+DATA = os.path.join(HERE, "..", "data")  # futu-rest/.. = l1-base/；K线归位到 l1-base/data/（2026-12-05）
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
 
 

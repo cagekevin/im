@@ -11,7 +11,7 @@
 
 **不删什么（数据产物，规则错了它们也不错）**
 - `output/YYYY-MM/facts-*.jsonl`  Fact 是纯算术，不含判断
-- `data/kline/**`                 L1 原始 K 线
+- `l1-base/data/kline/**`         L1 原始 K 线
 - `state/shadow.json`             影子进度，要不要重置由人定
 
 删完 events.jsonl 会重建为空文件——很多地方靠"文件存在"判断，
@@ -57,7 +57,7 @@ def main():
 
     print("\n保留（数据产物）：")
     print("  output/*/facts-*.jsonl    Fact 是算术，不含判断")
-    print("  data/kline/**             L1 原始 K 线")
+    print("  l1-base/data/kline/**     L1 原始 K 线")
 
     if not force:
         print("\n这是破坏性操作。确认要删就加 --yes：")

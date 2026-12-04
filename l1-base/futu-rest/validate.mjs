@@ -1,4 +1,4 @@
-// 数据自检：校验 data/kline/<period>/ 下所有文件的完整性
+// 数据自检：校验 l1-base/data/kline/<period>/ 下所有文件的完整性
 //
 // 周期来自 `lib/periods.mjs`（**唯一出处**）—— 遍历它列出的**全部**周期，
 // 所以以后加周期不用改这里。（以前只查 daily，30m/60m 的坏数据只能等下游炸。）
@@ -19,13 +19,10 @@
 //
 // 退出码：有问题 = 1（方便挂到定时任务上）
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { PERIODS, barKeyFn } from './lib/periods.mjs';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, '..', '..');
+import { klineDir } from '../paths.mjs';
 
 const argv = process.argv.slice(2);
 const i = argv.indexOf('--period');
@@ -39,7 +36,7 @@ let grandProblems = 0;
 
 for (const period of periods) {
   const cfg = PERIODS[period];
-  const dir = join(ROOT, 'data', 'kline', period);
+  const dir = klineDir(period);
 
   console.log(`\n=== ${cfg.label}(${period}) ===`);
   if (!existsSync(dir)) {

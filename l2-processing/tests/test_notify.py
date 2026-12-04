@@ -13,12 +13,14 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 _L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _L2)
 sys.path.insert(0, os.path.join(_L2, "trading"))
 sys.path.insert(0, os.path.abspath(os.path.join(_L2, "..", "l3-analysis", "trading-system")))
 
+import decide
 import events
 import notify
 import paths
@@ -83,6 +85,24 @@ class TestNoiseFiltering(MsgCase):
 
 
 class TestDecisionMessages(MsgCase):
+    """测消息生成与去重，不测行情——build 用固定判定，避免依赖本机 K 线的当下状态。"""
+
+    def setUp(self):
+        super().setUp()
+        self._botz_open = decide.Decision(
+            date="2026-11-27", symbol="US.BOTZ", level="daily",
+            action="open", reason="cross_up", price=31.44,
+            signalAt="2026-11-27T16:00:00-05:00", detail="穿出上沿",
+        )
+        fixed_b = {
+            "today": timeutil.today(), "runId": "test-fixed",
+            "as_of": "2026-11-27T16:00:00-05:00",
+            "decisions": [self._botz_open],
+            "anomalies": [],
+        }
+        self._build_patch = mock.patch.object(notify.executor, "build", return_value=fixed_b)
+        self._build_patch.start()
+        self.addCleanup(self._build_patch.stop)
 
     def test_watch_add_then_open_generates_one(self):
         """造样本：BOTZ 今天真穿出，入池后应开 1 笔 → 1 条消息。"""
@@ -191,22 +211,43 @@ class TestOrderAfterExecutor(MsgCase):
     """notify 必须吃 executor 的同一份 build。
 
     这条测试就是在证明：executor 写完再 run()，一定是 0 条。
+    同样 mock 掉 build，避免依赖本机 K 线的当下状态。
     """
+
+    def setUp(self):
+        super().setUp()
+        today = timeutil.today()
+        self._d = decide.Decision(
+            date="2026-11-27", symbol="US.BOTZ", level="daily",
+            action="open", reason="cross_up", price=31.44,
+            signalAt="2026-11-27T16:00:00-05:00", detail="穿出上沿",
+        )
+        self._before = {"today": today, "runId": "test-before",
+                        "as_of": "2026-11-27T16:00:00-05:00",
+                        "decisions": [self._d], "anomalies": []}
+        self._after = {"today": today, "runId": "test-after",
+                       "as_of": "2026-11-27T16:00:00-05:00",
+                       "decisions": [], "anomalies": []}  # 写完 open 后再 build = already_open
+        self._build_patch = mock.patch.object(notify.executor, "build")
+        self._mock_build = self._build_patch.start()
+        self.addCleanup(self._build_patch.stop)
 
     def test_run_after_executor_sees_nothing(self):
         writer.append({"date": "2026-11-27", "type": "watch_add",
                        "symbol": "US.BOTZ", "level": "daily",
                        "cdDate": "2026-11-27", "source": "cd"})
 
-        import executor
-        b = executor.build("daily")
+        # 第一次 build：executor 写事件前，有 1 条开仓
+        self._mock_build.return_value = self._before
+        b = notify.executor.build("daily")
         self.assertEqual(len(notify.from_build(b)), 1,
                          "同一份 build 里确实有 1 条开仓")
 
-        # 模拟 executor 已经把 open 写进事件流（日期用今天，才和 run() 同日）
+        # executor 把 open 写进事件流；再 build 会看到 already_open → 无 open 判定
         writer.append({"date": timeutil.today(), "type": "open", "symbol": "US.BOTZ",
                        "level": "daily", "price": 31.44, "qty": 318.0,
                        "signalAt": "2026-12-03T16:00:00-05:00"})
+        self._mock_build.return_value = self._after
 
         info = notify.run()
         self.assertEqual(info["total"], 0,

@@ -209,7 +209,7 @@ class TestReadModelShape(unittest.TestCase):
             self.assertIn(k, d)
         self.assertEqual(len(d["market"]), 4)
         for m in d["market"]:
-            self.assertTrue(m["source"].startswith("data/kline/"))
+            self.assertTrue(m["source"].startswith("l1-base/data/kline/"))
 
     def test_series_arrays_are_aligned(self):
         """四条梯子必须与 bars 等长（架构 4.3 硬约束 1）。"""
@@ -295,8 +295,11 @@ class TestReadModelShape(unittest.TestCase):
     def test_scope_is_watchlist(self):
         d = read_model.daily()
         self.assertEqual(d["scope"], "watchlist")
-        text = " ".join(a["detail"] or "" for a in d["anomalies"])
-        self.assertNotIn("落后全市场", text,
+        # 只看 out_of_scope 这一条的 detail：清单外旧文件汇总成一条，不该逐只刷 stale。
+        # 清单内真正落后的票产生 stale_data 是正常的，不在这条断言范围内。
+        scope_text = " ".join((a["detail"] or "") for a in d["anomalies"]
+                              if a["kind"] == "out_of_scope")
+        self.assertNotIn("落后全市场", scope_text,
                          "清单外的旧文件不该刷成逐只 stale 异常")
 
 

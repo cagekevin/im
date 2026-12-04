@@ -48,8 +48,8 @@ def _name(symbol, level):
 
 
 def _source(symbol, level):
-    """这个数字从哪个文件来。验收 8 要的就是这一列。"""
-    return "data/kline/%s/%s.json" % (level, symbol)
+    """这个数字从哪个文件来。验收 8 要的就是这一列。路径从 owner 取，不硬编码。"""
+    return os.path.relpath(paths.l1_kline(symbol, level), paths.ROOT)
 
 
 def g3_passed():

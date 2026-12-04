@@ -93,7 +93,7 @@ class TestSingleFile(SnapCase):
         snapshot_page.generate()
         html = open(self.page(self.today), encoding="utf-8").read()
         self.assertIn("数据截止", html)
-        self.assertIn("data/kline/daily", html, "页脚要能追溯数据来源")
+        self.assertIn("l1-base/data/kline/daily", html, "页脚要能追溯数据来源")
 
 
 class TestIndex(SnapCase):
