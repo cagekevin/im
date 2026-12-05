@@ -46,6 +46,51 @@ class TestWindowSizes(unittest.TestCase):
             "2h 窗口又变回按分钟推了（实测每天 4 根，5 天 20 根）")
 
 
+class TestCDFeedSize(unittest.TestCase):
+    """CD 计算要喂多少根：预热 + 窗口，再乘预留。
+
+    为什么这不是"优化"而是正确性（2026-12-05）：
+      · 只喂窗口根数 → 算出来的信号和全历史完全不同
+        （实测 PLmain 全历史 19 次 CD，只喂最后 5 根算出 0 次）
+      · 喂全历史 → 对，但浪费（日线 747 根，其中 500+ 根对结果没影响）
+
+    实测依据（123 只日线标的）：
+      喂 100 根 → 1 只不一致（US.MSTR）
+      喂 150 根 → 0 只不一致   ← 预热取这个
+      喂 232 根（150+5，×1.5）→ 0 只不一致，且只读 747 根的 31%
+    """
+
+    def test_warmup_is_measured_not_guessed(self):
+        """预热根数必须够大：实测 100 根不够（MSTR 会错），150 根才够。"""
+        self.assertGreaterEqual(
+            periods.CD_WARMUP_BARS, 150,
+            "预热 < 150 根时 US.MSTR 的 CD 结果与全历史不一致")
+
+    def test_feed_covers_window_plus_warmup(self):
+        """喂的根数必须 ≥ 预热 + 窗口。"""
+        for lv in ("weekly", "daily", "4h", "2h", "30m"):
+            win = periods.bars_per_5_days(lv)
+            need = periods.cd_bars_needed(lv)
+            self.assertGreaterEqual(
+                need, periods.CD_WARMUP_BARS + win,
+                "%s 喂 %d 根，不够 预热%d+窗口%d" % (lv, need, periods.CD_WARMUP_BARS, win))
+
+    def test_never_feeds_only_window(self):
+        """**不许退回"只喂窗口"**——那是错的，不是省内存。"""
+        for lv in ("daily", "30m"):
+            win = periods.bars_per_5_days(lv)
+            need = periods.cd_bars_needed(lv)
+            self.assertGreater(
+                need, win * 2,
+                "%s 只喂了 %d 根（窗口 %d）——CD 是 MACD 类公式，必须带预热"
+                % (lv, need, win))
+
+    def test_reserve_is_applied(self):
+        """预留系数必须 > 1（给极端行情和数据缺口留余量）。"""
+        self.assertGreater(periods.CD_RESERVE, 1.0,
+                           "预留系数必须大于 1，否则「实测刚够」没有余量")
+
+
 class TestCounting(unittest.TestCase):
     """并列计数：有几个周期命中就是几级。"""
 

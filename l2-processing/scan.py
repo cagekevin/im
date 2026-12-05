@@ -450,25 +450,32 @@ def cd_in_window(symbol, level, direction="buy", bars=None):
     if len(bars) < 2:
         return False, {"window": 0, "hits": 0, "lastAt": None, "gap": "low_bars"}
 
-    # ⚠️ **必须用全历史算 CD，然后取最后 N 根的结果**（2026-12-05 修）。
-    # CD 是 MACD 背离类公式，依赖长历史（EMA 需要上百根才稳定）。
-    # 只喂最后 5 根给它，算出来的信号和全历史完全不同——
-    # 实测 PLmain 全历史有 19 次 CD，只喂最后 5 根算出来是 0 次。
-    # 窗口是"从结果里取最近 N 根"，不是"只把 N 根喂给公式"。
-    closes = [b["close"] for b in bars]
-    highs = [b["high"] for b in bars]
-    lows = [b["low"] for b in bars]
+    # CD 是 MACD 背离类公式，**必须带预热**（2026-12-05 定）：
+    #   只喂窗口 N 根 → 算出来的信号和全历史完全不同
+    #     （实测 PLmain 全历史 19 次 CD，只喂最后 5 根算出 0 次）
+    #   喂全历史 → 对，但浪费（日线 747 根，其中 500+ 根对结果没影响）
+    #
+    # 所以喂 `periods.cd_bars_needed(level)` 根 = 预热 150 + 窗口，再乘 1.5 预留。
+    # 实测 123 只日线标的：喂 150 根与全历史完全一致。
+    need = periods.cd_bars_needed(level)
+    feed = bars[-need:] if len(bars) > need else bars
+
+    closes = [b["close"] for b in feed]
+    highs = [b["high"] for b in feed]
+    lows = [b["low"] for b in feed]
     r = indicators.cd_signals(closes, highs, lows)
     flags = r["buy"] if direction == "buy" else r["sell"]
 
-    # 取最近 n 根
+    # 从结果里取最近 n 根（窗口）
     take = max(1, n)
     recent = flags[-take:]
-    idx = [len(flags) - take + i for i, v in enumerate(recent) if v]
+    base = len(flags) - take
+    idx = [base + i for i, v in enumerate(recent) if v]
     return bool(idx), {
-        "window": min(take, len(bars)),
+        "window": min(take, len(feed)),
+        "fed": len(feed),          # 实际喂了多少根（调试用）
         "hits": len(idx),
-        "lastAt": bars[idx[-1]]["ts"] if idx else None,
+        "lastAt": feed[idx[-1]]["ts"] if idx else None,
     }
 
 
