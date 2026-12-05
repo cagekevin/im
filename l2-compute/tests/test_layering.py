@@ -406,6 +406,132 @@ class TestEachLayerHasOneGate(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+class TestDataComesFromOnePlace(unittest.TestCase):
+    """**一次请求的外部数据只从一处读。**
+
+    为什么有这条（2026-12-05）：
+    重复计算不是"某处多读了一次"，而是"任何地方都允许自己去读"。
+    谁要用数据谁就读，于是同一份文件一轮里被读 3 次、5 次；
+    每次有人问"为什么慢"，答案都只是"再加个 memo"——然后长回来。
+
+    可执行的红线：**只有数据的 owner 能读盘**，其余一律经 `RoundContext`。
+    PENDING 是迁移清单：现状里还在自己读的地方逐条列着。
+
+    这张表**只许删，不许加**。加一项 = 又多了一个"自己决定读几次"的地方，
+    加的那一刻不会有任何报错，要到某天变慢才发现——所以必须在这里卡住。
+    """
+
+    # 数据的 owner：各自那份文件的唯一出口。它们读盘是对的。
+    OWNERS = {
+        "server/store.py",        # 事实表
+        "ledger/events.py",       # 事件流
+        "ledger/concepts.py",     # 概念清单
+        "ledger/writer.py",       # 事件流（写）
+        "ledger/reset.py",        # 账本重置（管理员操作）
+        "notify.py",              # 通知文件
+        "paths_l3.py",            # 路径
+        "_boot_trading.py",       # 依赖路径
+    }
+
+    # 模块 → 方法。出现了就是"一次读盘"。
+    READERS = {
+        "store": ("read_facts", "facts_in_window", "has_facts"),
+        "l2_in": ("kline_doc", "kline_levels", "kline_symbols", "kline_exists"),
+        "concepts": ("load_raw", "members", "members_by_concept",
+                     "by_subconcept", "symbol_index"),
+        "events": ("load_events", "derive"),
+        "l2_out": ("fact_levels", "last_fact", "last_asof"),
+        "bar_io": ("load_bars",),
+    }
+
+    # 迁移清单：现状还在自己读盘的地方。**只许删**。
+    PENDING = {
+        "decide.py:_events_in_key: events.load_events",
+        "decide.py:check_coverage: l2_in.kline_exists",
+        "decide.py:check_coverage: l2_in.kline_levels",
+        "decide.py:watch_symbols: concepts.members_by_concept",
+        "executor.py:_fill_facts: concepts.members_by_concept",
+        "executor.py:_fill_facts: l2_in.kline_levels",
+        "executor.py:build: concepts.symbol_index",
+        "executor.py:build: events.derive",
+        "executor.py:build_levels: concepts.symbol_index",
+        "executor.py:build_levels: events.derive",
+        "executor.py:build_levels: l2_out.fact_levels",
+        "executor.py:build_levels: store.read_facts",
+        "executor.py:closed_range: bar_io.load_bars",
+        "executor.py:indices: concepts.members",
+        "executor.py:new_cd_signals: store.read_facts",
+        "server/app.py:_watchlist_symbols: concepts.members_by_concept",
+        "server/app.py:api_watchlist: l2_in.kline_exists",
+        "server/read_model.py:_brief_impl: concepts.members_by_concept",
+        "server/read_model.py:_brief_impl: l2_out.fact_levels",
+        "server/read_model.py:_concept_of: concepts.members_by_concept",
+        "server/read_model.py:_concepts: concepts.by_subconcept",
+        "server/read_model.py:_events_until: events.load_events",
+        "server/read_model.py:_fact_at: store.read_facts",
+        "server/read_model.py:_facts: store.read_facts",
+        "server/read_model.py:_lag_vs_daily: bar_io.load_bars",
+        "server/read_model.py:_payload: events.load_events",
+        "server/read_model.py:_payload_from_archive: events.derive",
+        "server/read_model.py:_payload_from_archive: store.read_facts",
+        "server/read_model.py:_series_source: l2_in.kline_exists",
+        "server/read_model.py:concept_detail: concepts.load_raw",
+        "server/read_model.py:concept_detail: concepts.members",
+        "server/read_model.py:levels_view: l2_in.kline_levels",
+        "server/read_model.py:levels_view: l2_out.fact_levels",
+        "server/read_model.py:recent_dates: store.read_facts",
+        "server/read_model.py:stock: l2_in.kline_exists",
+        "server/read_model.py:stock: store.read_facts",
+        "server/read_model.py:stock_facts: store.read_facts",
+    }
+
+    def scan(self):
+        """现状：[(相对路径, 函数名, `模块.方法`)] —— 每个直接读盘点。"""
+        base = os.path.join(L3, "trading_system")
+        out = set()
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for name in filenames:
+                if not name.endswith(".py") or name.startswith("test_"):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, base).replace(os.sep, "/")
+                if rel in self.OWNERS:
+                    continue
+                with open(full, encoding="utf-8") as f:
+                    tree = ast.parse(f.read(), filename=full)
+                for node in ast.walk(tree):
+                    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    for sub in ast.walk(node):
+                        if not isinstance(sub, ast.Call):
+                            continue
+                        fn = sub.func
+                        if not (isinstance(fn, ast.Attribute)
+                                and isinstance(fn.value, ast.Name)):
+                            continue
+                        mod, attr = fn.value.id, fn.attr
+                        if attr in self.READERS.get(mod, ()):
+                            out.add("%s:%s: %s.%s" % (rel, node.name, mod, attr))
+        return out
+
+    def test_no_new_read_points(self):
+        """新增一个读盘点必须失败——否则"自己读一次"会一直长回来。"""
+        bad = sorted(self.scan() - self.PENDING)
+        self.assertEqual(
+            bad, [],
+            "这些地方又开始自己读盘了。数据要从 RoundContext 取：\n  "
+            + "\n  ".join(bad))
+
+    def test_pending_is_not_stale(self):
+        """清单里的每一项都必须真的还在。删代码不删清单，清单就成了假账。"""
+        stale = sorted(self.PENDING - self.scan())
+        self.assertEqual(
+            stale, [],
+            "迁移清单过时了，这些读盘点已经不存在，删掉对应行：\n  "
+            + "\n  ".join(stale))
+
+
 class TestNoMarkdownAsData(unittest.TestCase):
     """**代码不许把 Markdown 当数据库读。**
 
