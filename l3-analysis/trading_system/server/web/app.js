@@ -278,6 +278,7 @@
 
   function resonanceCell(levelsList) {
     var c = h("td", "resonance-cell");
+    c.setAttribute("data-th", "共振");
     var list = Array.isArray(levelsList) ? levelsList : [];
     if (!list.length) {
       c.appendChild(h("span", "faint", "—"));
@@ -718,10 +719,11 @@
     var cols = [
       ["标的", ""],
       ["概念", "hide-sm"],
-      // CD 日 + 共振周期挨着：一个说"什么时候出现的"，一个说"同时有几个周期命中"。
-      ["CD 日", ""],
-      ["共振周期", ""],
-      ["入池天数", "num hide-sm"],
+      // 周期标签在「标的」旁边（整行的数都属于它）。
+      // 这三列连读：哪天入池 → 进来几天 → 还有几个周期同时确认
+      ["入池日", ""],
+      ["天数", "num hide-sm"],
+      ["共振", ""],
       ["现价", "num"],
       ["今日涨跌", "num"],
       ["蓝上沿", "num"],
@@ -741,20 +743,37 @@
       symLink.href = symHref;
       if (w.name) symLink.title = w.name;
       tdSym.appendChild(symLink);
+      // 周期标签跟着标的走：整行的价格/上沿/位置/距离都属于这个周期。
+      if (w.level) tdSym.appendChild(h("span", "lvl-tag", levelName(w.level)));
       tr.appendChild(tdSym);
 
       var tdConcept = cellOf("概念", "hide-sm");
       tdConcept.appendChild(renderConcepts(w.concepts));
       tr.appendChild(tdConcept);
 
-      tr.appendChild(cellOf("CD 日", null, w.cdDate ? String(w.cdDate).slice(5) : "—"));
-      tr.appendChild(resonanceCell(w.resonanceLevels));
-      tr.appendChild(cellOf("入池天数", "num hide-sm",
+      // 周期已经挪到标的旁边，这里只留入池日期。
+      var tdIn = cellOf("入池日", null, w.cdDate ? String(w.cdDate).slice(5) : "—");
+      tdIn.title = (w.level ? levelName(w.level) + " " : "")
+        + "收盘出 CD" + (w.cdDate ? "（" + w.cdDate + "）" : "") + " → 入池";
+      tr.appendChild(tdIn);
+
+      tr.appendChild(cellOf("天数", "num hide-sm",
         (w.days === null || w.days === undefined) ? "—" : w.days + " 天"));
+      tr.appendChild(resonanceCell(w.resonanceLevels));
+      // 下面这几个数**都是这一行的周期**算出来的，不是默认周期：
+      // 同一只票在 30m 和日线各占一行，上沿/距上沿本来就不同。
+      var lvText = w.level ? levelName(w.level) : "?";
       tr.appendChild(cellOf("现价", "num", num(w.close)));
       tr.appendChild(cellOf("今日涨跌", "num " + cls4(w.chg), pct(w.chg)));
-      tr.appendChild(cellOf("蓝上沿", "num", num(w.blueUpper)));
-      tr.appendChild(cellOf("距上沿", "num hide-sm " + cls4(w.distBlueUpper), pct(w.distBlueUpper)));
+
+      var upCell = cellOf("蓝上沿", "num", num(w.blueUpper));
+      upCell.title = lvText + " 蓝梯上沿";
+      tr.appendChild(upCell);
+
+      var distCell = cellOf("距上沿", "num hide-sm " + cls4(w.distBlueUpper),
+                            pct(w.distBlueUpper));
+      distCell.title = "收盘距 " + lvText + " 蓝梯上沿";
+      tr.appendChild(distCell);
 
       var tdPos = cellOf("位置", null, "");
       tdPos.appendChild(posBadge(w.position));

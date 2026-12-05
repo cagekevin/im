@@ -26,6 +26,7 @@ import data_ctx     # noqa: E402
 import executor     # noqa: E402
 import filelock     # noqa: E402
 import notify       # noqa: E402
+import notify_telegram  # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import scheduler    # noqa: E402
 import snapshot_page  # noqa: E402
@@ -175,17 +176,23 @@ def _round(trigger, now_et, slot):
     events = executor.commit(b, ctx)
     messages = notify.generate(b)
 
+    # 快照要先于推送生成：收盘档那条消息的附件就是它。
     snap = None
     if slot == CLOSE_SLOT:
         snap = snapshot_page.generate()
+    doc = None if (snap or {}).get("skipped") else (snap or {}).get("path")
+
+    # 只跟定时档位走：手动点按钮不该往频道里发。
+    telegram = (notify_telegram.push(b, slot, document=doc)
+                if slot else {"skipped": "manual"})
 
     result = {
         "trigger": trigger, "slot": slot, "now": now_et,
         "symbols": len(symbols), "levels": list(levels),
         "fetch": fetched, "factsWritten": facts_written,
         "asOf": b.get("as_of"), "decisions": len(b.get("decisions") or []),
-        "events": events, "messages": messages, "snapshot": snap,
-        "skipped": None,
+        "events": events, "messages": messages, "telegram": telegram,
+        "snapshot": snap, "skipped": None,
     }
     return result
 
@@ -230,6 +237,11 @@ def _one_line(r):
         "入池%d 开%d 平%d 跳%d" % (ev.get("watch_add", 0), ev.get("open", 0),
                                    ev.get("close", 0), ev.get("skip", 0)),
     ]
+    tg = r.get("telegram") or {}
+    if tg.get("ok"):
+        parts.append("TG ok")
+    elif tg.get("ok") is False:
+        parts.append("!! TG 失败")
     if r.get("snapshot"):
         parts.append("快照 ok" if r["snapshot"].get("path") else "快照跳过")
     if failed:

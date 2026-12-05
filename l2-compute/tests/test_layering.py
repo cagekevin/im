@@ -271,7 +271,7 @@ class TestIntentMatchesExecution(unittest.TestCase):
                 sys.path.insert(0, p)
 
     def test_every_want_level_gets_scanned(self):
-        """intent.wantLevels 里的每个周期，build_levels 都必须真的扫。"""
+        """`want_levels()`（= 全部周期）里的每个周期，build_levels 都必须真的扫。"""
         import executor
         b = executor.build_levels()
         self.assertIn("levels", b, "build_levels 必须回报扫了哪些周期")

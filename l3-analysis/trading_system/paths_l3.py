@@ -122,6 +122,11 @@ def intent_path():
     return os.path.join(config_dir(), "intent.json")
 
 
+def telegram_config_path():
+    """Telegram 机器人凭据（token + chatId）。**含 token，不进 git。**"""
+    return os.path.join(config_dir(), "telegram.json")
+
+
 def watchlist_path():
     """交易清单：**我要交易哪些票，以及它们属于什么概念。**
 

@@ -25,6 +25,7 @@ import _boot_trading  # noqa: E402,F401
 
 import money
 import paths_l3 as paths
+import periods
 
 # 七种原因码，只有这些
 REASONS = {
@@ -76,7 +77,11 @@ _INTENT_CACHE = {}
 
 
 def intent():
-    """L3 的意图：这一轮要哪些周期、默认展示哪个。
+    """L3 的意图：默认展示哪个周期。
+
+    **周期集合不在这里。** 六个周期一视同仁，全都要算（2026-12-06 用户定）。
+    留一个 `wantLevels` 白名单，等于允许"某些周期的信号天生不存在"——
+    而它们的数据一直都在（L2 补表扫的是全部有 K 线的周期），只是没人判。
 
     **只有 L3 能读这个。** L1/L2 不许 import 本函数——
     "我要什么"是判断，不是事实；下面两层只接收它转成的参数。
@@ -90,24 +95,25 @@ def intent():
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
 
-    want = doc.get("wantLevels") or []
-    if not want:
-        # 空 = "什么都不算"，等于系统什么都不做。宁可炸，不许静默空转。
-        raise ValueError("%s 的 wantLevels 是空的" % path)
+    default = doc.get("defaultLevel")
+    if default is None:
+        raise ValueError("%s 缺 defaultLevel" % path)
+    if default not in periods.KNOWN:
+        raise ValueError("%s 的 defaultLevel=%r 不是合法周期（可选 %s）"
+                         % (path, default, " / ".join(periods.KNOWN)))
 
-    default = doc.get("defaultLevel") or want[0]
-    if default not in want:
-        raise ValueError("%s 的 defaultLevel=%r 不在 wantLevels 里" % (path, default))
-
-    out = {"wantLevels": list(want), "defaultLevel": default,
-           "version": doc.get("version")}
+    out = {"defaultLevel": default, "version": doc.get("version")}
     _INTENT_CACHE[path] = (mtime, out)
     return out
 
 
 def want_levels():
-    """这一轮要算的周期（意图）。"""
-    return intent()["wantLevels"]
+    """这一轮要算的周期：**全部，从长到短。**
+
+    不读配置。周期是数据的属性，不是意图：
+    L1 有什么 → L2 算什么 → L3 就都判。
+    """
+    return list(periods.order(periods.KNOWN))
 
 
 def default_level():

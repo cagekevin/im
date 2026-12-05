@@ -1053,6 +1053,22 @@ td.why-cell {
   font-variant-numeric: tabular-nums;
 }
 
+/* 信号池标的代码旁的周期标签：这一行的价格/上沿/位置/距离都属于它 */
+.lvl-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  vertical-align: middle;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--tag-radius);
+  background: var(--subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* 卡片里的「+ 成员」不是重点：去掉边框和底色，只在悬停时露出来 */
 .cc-add {
   border-color: transparent;

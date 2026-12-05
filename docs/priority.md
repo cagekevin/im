@@ -76,7 +76,7 @@ executor.py --level daily  →  开 0 / 平 0 / 跳过 9
 **效果**：weekly 从 0 条 Fact → **78 条 Fact / 5 个信号**；异常从 11 条 → 5 条无重复。
 
 守它的是 `test_layering.TestIntentMatchesExecution`（3 条）：
-  1. `intent.wantLevels` 每个周期都必须出现在 `perLevel` 里
+  1. `want_levels()` 的每个周期（= 全部周期）都必须出现在 `perLevel` 里
   2. 可派生周期不能因为磁盘没文件就判"范围为空"
   3. 同一只票同一类异常只能出现一次
 

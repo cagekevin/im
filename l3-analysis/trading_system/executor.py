@@ -402,16 +402,15 @@ def build(level="daily", date=None, ctx=None, coverage=True):
 
 
 def build_levels(levels=None, date=None, ctx=None):
-    """按**意图里的全部周期**跑一轮，返回合并结果。
+    """按**全部周期**跑一轮，返回合并结果。
 
     为什么需要它（2026-12-05）：
-    `config/intent.json` 说 `wantLevels = ["daily","30m","weekly"]`，
-    但 `build()` 只接受一个 level。结果是**对账和执行脱节**：
-    `check_coverage()` 能报"30m 覆盖 4/81"，但执行层从不真的去扫那 4 只。
-    意图说了要做，动作没做，而系统里只有一条"覆盖率不足"的异常——
-    没人知道是"L1 没数据"还是"我们压根没扫"。
+    `build()` 只接受一个 level，而系统要同时判多个周期。分开跑就等于
+    "对账说 30m 覆盖 4/81，执行层却从不真的扫那 4 只"——
+    意图说了要做，动作没做，只有一条"覆盖率不足"的异常，没人知道是哪边。
 
-    现在把两者接上：`build_levels()` 读意图 → 逐周期 `build()` → 合并。
+    周期集合 = `decide.want_levels()` = **全部**（2026-12-06 用户定）：
+    周期是数据的属性，不是意图。L1 有什么，L2 就算什么，L3 就都判。
 
     **不改 `build(level)` 的签名**：页面按 level 查询要用单周期版本，
     而且 `build()` 是"跑一个周期"的原语，遍历是编排层的事。
@@ -425,7 +424,7 @@ def build_levels(levels=None, date=None, ctx=None):
     """
     levels = list(levels or decide_mod.want_levels())
     if not levels:
-        raise ValueError("意图里没有任何周期，拒绝空跑")
+        raise ValueError("没有任何周期可判，拒绝空跑")
 
     # 整轮共用一份数据上下文：配置读一次、事件流解析并推导一次、时钟取一次。
     # 每个周期各读一遍不会得到不同答案，只会得到 3 个不同的 runId。
@@ -596,11 +595,12 @@ def fill_facts(ctx):
     有没有缺 core 字段（schema 升级），所以每天点都不会重复烧 CPU，
     而加了新字段的老表也能自动补齐，不用写专属补丁。
 
-    **扫哪些周期 = L1 实际有数据的全部周期，不是 intent 的 wantLevels。**
-    2026-12-05 教训：wantLevels(daily/30m/weekly) 是"判定要用的"，
-    L1 却抓了 daily/4h/2h/60m/30m 五个周期。用 want 当回填范围，
+    **扫哪些周期 = L1 实际有数据的全部周期。**
+    2026-12-05 教训：用一份"要判定的周期"当回填范围，
     结果 4h/2h/60m 有 K 线却永远不进事实表，详情页切过去是空的。
-    加工是事实层的活——L1 有什么就加工什么；判定才是意图层的活。
+    加工是事实层的活——L1 有什么就加工什么。
+
+    2026-12-06 起两侧对齐了：判定也是全部周期，不再有白名单。
     """
     # L1 实际有 K 线的周期（事实），不是意图。weekly 是 L2 从日线聚合的，
     # kline_levels() 里没有它——判定要它，所以并进来。
@@ -627,7 +627,7 @@ def fill_facts(ctx):
 def run(level="daily", write=False, date=None, limit=40):
     """跑一轮判定。
 
-    level="all" → 按 `intent.json` 的 wantLevels 逐周期跑（build_levels）。
+    level="all" → 全部周期（build_levels）。
     默认 "daily" 是为了保持"只跑一个周期"的快速验证能力。
     """
     # 先补齐事实表，再判定——build() 读的就是事实表。
@@ -831,7 +831,7 @@ def main():
     ap = argparse.ArgumentParser(description="执行一轮判定（默认 dry-run）")
     ap.add_argument("--level", default="daily",
                     choices=list(scan.LEVELS) + ["all"],
-                    help='周期；all = 按 intent.json 的 wantLevels 全跑')
+                    help='周期；all = 全部周期')
     ap.add_argument("--write", action="store_true", help="真的写事件（默认只打印）")
     ap.add_argument("--date", default=None, help="指定交易日，默认今天（美东）")
     ap.add_argument("--limit", type=int, default=40)

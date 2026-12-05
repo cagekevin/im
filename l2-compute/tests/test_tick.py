@@ -13,7 +13,31 @@ _L3 = os.path.abspath(os.path.join(_L2, "..", "l3-analysis", "trading_system"))
 sys.path.insert(0, _L2)
 sys.path.insert(0, _L3)
 
+import notify_telegram  # noqa: E402
 import tick  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+
+def _sample_b():
+    """一轮判定的最小形状。字段名和 executor.build 的返回保持一致。"""
+    return {
+        "today": "2026-12-04",
+        "as_of": "2026-12-04T16:00:00-05:00",
+        "params": {"quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0]},
+        "breach": {"effective": 2, "total": 4},
+        "state": {
+            "watchlist": [{"symbol": "US.QQQ", "level": "daily",
+                           "cdDate": "2026-12-02", "resonanceLevels": ["daily"]}],
+            "positions": [],
+            "ledger": [], "anomalies": [],
+        },
+        "fact_index": {
+            ("US.QQQ", "daily"): SimpleNamespace(
+                close=512.3, chg=1.24, distBlueUpper=-0.67),
+        },
+        "decisions": [SimpleNamespace(action="open")],
+        "anomalies": [],
+    }
 
 
 class TestWindow(unittest.TestCase):
@@ -65,6 +89,62 @@ class TestSkipped(unittest.TestCase):
         self.assertEqual(r["skipped"], "no_slot")
         run.assert_not_called()
         lock.assert_not_called()
+
+
+class TestTelegram(unittest.TestCase):
+    """发到 Telegram 的消息：数字要对、HTML 要转义、失败不许炸掉这一轮。"""
+
+    def test_message_carries_the_numbers(self):
+        text = notify_telegram.compose(_sample_b(), "16:03")
+        self.assertIn("破位 2/4", text)
+        self.assertIn("额度 50%", text)
+        self.assertIn("开仓 1", text)
+        self.assertIn("QQQ", text)
+        self.assertIn("+1.24%", text)
+        self.assertIn("16:03", text)
+
+    def test_escapes_html(self):
+        b = _sample_b()
+        b["state"]["watchlist"][0]["symbol"] = "US.A&B"
+        self.assertIn("A&amp;B", notify_telegram.compose(b))
+
+    def test_no_config_is_a_skip_not_a_crash(self):
+        with mock.patch.object(notify_telegram, "_read_config", return_value=None):
+            r = notify_telegram.push(_sample_b())
+        self.assertEqual(r["skipped"], "no_config")
+
+    def test_send_failure_returns_result(self):
+        cfg = {"token": "t", "chatId": "c"}
+        with mock.patch.object(notify_telegram, "_read_config", return_value=cfg), \
+                mock.patch.object(notify_telegram, "send", return_value=(False, "HTTP 400")):
+            r = notify_telegram.push(_sample_b(), "16:03")
+        self.assertFalse(r["ok"])
+
+    def test_caption_is_capped(self):
+        """Telegram 附件说明上限 1024，超了整条被拒收。"""
+        long = "\n".join("第 %d 行" % i for i in range(400))
+        cut = notify_telegram._caption(long)
+        self.assertLessEqual(len(cut), 1024)
+        self.assertTrue(cut.endswith("（截断）"))
+
+    def test_document_used_when_given(self):
+        """有当天快照就发附件，没有就发纯文本。"""
+        import tempfile
+        cfg = {"token": "t", "chatId": "c"}
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+            f.write("<html></html>")
+            path = f.name
+        self.addCleanup(os.unlink, path)
+
+        with mock.patch.object(notify_telegram, "_read_config", return_value=cfg), \
+                mock.patch.object(notify_telegram, "send_document",
+                                  return_value=(True, "HTTP 200")) as doc, \
+                mock.patch.object(notify_telegram, "send") as text:
+            r = notify_telegram.push(_sample_b(), "16:03", document=path)
+
+        self.assertEqual(r["sent"], "document")
+        doc.assert_called_once()
+        text.assert_not_called()
 
 
 class TestLogWhitelist(unittest.TestCase):
