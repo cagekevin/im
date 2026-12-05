@@ -3,15 +3,15 @@
   "name": "标普生物科技ETF-SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:36.116Z",
+  "fetched_at": "2026-12-05T06:11:47.388Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 4.832667332930805,
@@ -15678,6 +15678,27 @@
       "turnover": 751280268,
       "turnover_rate": 0.06749,
       "volume": 4573816
+    },
+    {
+      "change_rate": -0.07896974851172398,
+      "close": 164.49,
+      "date": 20261204,
+      "high": 166.62,
+      "implied_volatility": 0,
+      "last_close": 164.62,
+      "low": 164.01,
+      "name": "SPDR S&P Biotech ETF",
+      "open": 164.85,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "标普生物科技ETF-SPDR",
+      "settle_price": 164.49,
+      "tc_name": "標普生物科技ETF-SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 1299246425,
+      "turnover_rate": 0.11459,
+      "volume": 7875053
     }
   ]
 }

@@ -3,15 +3,15 @@
   "name": "债券指数ETF-iShares iBoxx高收益公司债",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:17.822Z",
+  "fetched_at": "2026-12-05T06:11:18.000Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 1110,
+  "count": 1111,
   "first_date": 20220705,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1656993600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": -0.09524519633806393,
@@ -22956,6 +22956,27 @@
       "turnover": 2030843372,
       "turnover_rate": 0.11708,
       "volume": 26611228
+    },
+    {
+      "change_rate": 0.026202017555351766,
+      "close": 76.35,
+      "date": 20261204,
+      "high": 76.46,
+      "implied_volatility": 0,
+      "last_close": 76.33,
+      "low": 76.3,
+      "name": "Ishares Iboxx $ High Yield Corporate Bond Etf",
+      "open": 76.3,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "债券指数ETF-iShares iBoxx高收益公司债",
+      "settle_price": 76.35,
+      "tc_name": "債券指數ETF-iShares iBoxx高收益公司債",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 2137438498,
+      "turnover_rate": 0.1264,
+      "volume": 27983962
     }
   ]
 }

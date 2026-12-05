@@ -3,15 +3,15 @@
   "name": "网络安全ETF-Global X",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:55:51.428Z",
+  "fetched_at": "2026-12-05T06:12:04.048Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.5503875940791605,
@@ -15676,6 +15676,27 @@
       "turnover": 616814627,
       "turnover_rate": 0.19926,
       "volume": 10969327
+    },
+    {
+      "change_rate": 2.1152829190904283,
+      "close": 57.93,
+      "date": 20261204,
+      "high": 58.19,
+      "implied_volatility": 0,
+      "last_close": 56.73,
+      "low": 56.745,
+      "name": "Global X Cybersecurity ETF",
+      "open": 56.99,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "网络安全ETF-Global X",
+      "settle_price": 57.93,
+      "tc_name": "網絡安全ETF-Global X",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 366018161,
+      "turnover_rate": 0.11128,
+      "volume": 6376542
     }
   ]
 }

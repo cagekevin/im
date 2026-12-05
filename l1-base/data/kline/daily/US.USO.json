@@ -3,15 +3,15 @@
   "name": "美国原油ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:50.772Z",
+  "fetched_at": "2026-12-05T06:11:53.306Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.6809338521400776,
@@ -15676,6 +15676,27 @@
       "turnover": 381028388,
       "turnover_rate": 0.19624,
       "volume": 2693145
+    },
+    {
+      "change_rate": -1.141389641889,
+      "close": 138.58,
+      "date": 20261204,
+      "high": 138.77,
+      "implied_volatility": 0,
+      "last_close": 140.18,
+      "low": 136,
+      "name": "United States Oil Fund LP",
+      "open": 137.58,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "美国原油ETF",
+      "settle_price": 138.58,
+      "tc_name": "美國原油ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 455190895,
+      "turnover_rate": 0.26849,
+      "volume": 3308820
     }
   ]
 }

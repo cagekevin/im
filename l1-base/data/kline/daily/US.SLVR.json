@@ -3,15 +3,15 @@
   "name": "Sprott Silver Miners & Physical Silver ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:56:01.466Z",
+  "fetched_at": "2026-12-05T06:12:07.836Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 474,
+  "count": 475,
   "first_date": 20250115,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1736917200000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 0.4045944660180949,
@@ -9966,6 +9966,27 @@
       "turnover": 18010692,
       "turnover_rate": 0.03384,
       "volume": 419936
+    },
+    {
+      "change_rate": 0.11731581417175035,
+      "close": 42.67,
+      "date": 20261204,
+      "high": 43.365,
+      "implied_volatility": 0,
+      "last_close": 42.62,
+      "low": 41.94,
+      "name": "Sprott Silver Miners & Physical Silver ETF",
+      "open": 42.44,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Sprott Silver Miners & Physical Silver ETF",
+      "settle_price": 42.67,
+      "tc_name": "Sprott Silver Miners & Physical Silver ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 5520110,
+      "turnover_rate": 0.0104,
+      "volume": 129099
     }
   ]
 }

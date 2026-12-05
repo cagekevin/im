@@ -3,15 +3,15 @@
   "name": "Global X FinTech Thematic ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:12.813Z",
+  "fetched_at": "2026-12-05T06:11:38.436Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 3.3050847463933755,
@@ -15676,6 +15676,27 @@
       "turnover": 778998,
       "turnover_rate": 0.00581,
       "volume": 34698
+    },
+    {
+      "change_rate": -1.7855717642885647,
+      "close": 22.1503,
+      "date": 20261204,
+      "high": 22.6,
+      "implied_volatility": 0,
+      "last_close": 22.553,
+      "low": 22.03,
+      "name": "Global X FinTech Thematic ETF",
+      "open": 22.46,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Global X FinTech Thematic ETF",
+      "settle_price": 22.1503,
+      "tc_name": "Global X FinTech Thematic ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 1589993,
+      "turnover_rate": 0.01203,
+      "volume": 71316
     }
   ]
 }

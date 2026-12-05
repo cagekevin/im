@@ -3,15 +3,15 @@
   "name": "SPDR标普软件与服务ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:32.632Z",
+  "fetched_at": "2026-12-05T06:11:22.942Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.649146230596629,
@@ -15676,6 +15676,27 @@
       "turnover": 17251420,
       "turnover_rate": 0.02967,
       "volume": 82473
+    },
+    {
+      "change_rate": -0.02866424613032677,
+      "close": 209.26,
+      "date": 20261204,
+      "high": 212.53,
+      "implied_volatility": 0,
+      "last_close": 209.32,
+      "low": 208.38,
+      "name": "Spdr Series Trust S&P Computer Software Etf",
+      "open": 208.38,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "SPDR标普软件与服务ETF",
+      "settle_price": 209.26,
+      "tc_name": "SPDR標普軟件與服務ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 15803121,
+      "turnover_rate": 0.02732,
+      "volume": 74869
     }
   ]
 }

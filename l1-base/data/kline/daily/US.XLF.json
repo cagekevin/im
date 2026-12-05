@@ -3,15 +3,15 @@
   "name": "金融行业ETF-SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:47.241Z",
+  "fetched_at": "2026-12-05T06:11:13.202Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.6115815337608104,
@@ -15676,6 +15676,27 @@
       "turnover": 2183914659,
       "turnover_rate": 0.04119,
       "volume": 38702746
+    },
+    {
+      "change_rate": -0.26501766784452296,
+      "close": 56.45,
+      "date": 20261204,
+      "high": 57.12,
+      "implied_volatility": 0,
+      "last_close": 56.6,
+      "low": 56.26,
+      "name": "Financial Select Sector SPDR Fund",
+      "open": 57.12,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "金融行业ETF-SPDR",
+      "settle_price": 56.45,
+      "tc_name": "金融行業ETF-SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 2002311220,
+      "turnover_rate": 0.03786,
+      "volume": 35367932
     }
   ]
 }

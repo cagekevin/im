@@ -3,15 +3,15 @@
   "name": "白银ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:41.452Z",
+  "fetched_at": "2026-12-05T06:11:49.371Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 4.46257197696737,
@@ -15676,6 +15676,27 @@
       "turnover": 1053665707,
       "turnover_rate": 0.04513,
       "volume": 25242101
+    },
+    {
+      "change_rate": 0.4575006019744763,
+      "close": 41.72,
+      "date": 20261204,
+      "high": 41.93,
+      "implied_volatility": 0,
+      "last_close": 41.53,
+      "low": 40.66,
+      "name": "iShares Silver Trust",
+      "open": 40.82,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "白银ETF-iShares",
+      "settle_price": 41.72,
+      "tc_name": "白銀ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 967124276.631,
+      "turnover_rate": 0.04198,
+      "volume": 23334971
     }
   ]
 }

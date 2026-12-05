@@ -3,15 +3,15 @@
   "name": "Defiance Drone and Modern Warfare ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:55:59.149Z",
+  "fetched_at": "2026-12-05T06:12:06.886Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 299,
+  "count": 300,
   "first_date": 20250926,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1758859200000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 0.3215280541185834,
@@ -6291,6 +6291,27 @@
       "turnover": 1300000,
       "turnover_rate": 0.01131,
       "volume": 67607
+    },
+    {
+      "change_rate": -4.607329842931937,
+      "close": 18.22,
+      "date": 20261204,
+      "high": 18.89,
+      "implied_volatility": 0,
+      "last_close": 19.1,
+      "low": 18.18,
+      "name": "Defiance Drone and Modern Warfare ETF",
+      "open": 18.78,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Defiance Drone and Modern Warfare ETF",
+      "settle_price": 18.22,
+      "tc_name": "Defiance Drone and Modern Warfare ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 2899869,
+      "turnover_rate": 0.02773,
+      "volume": 156655
     }
   ]
 }

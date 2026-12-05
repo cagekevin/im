@@ -3,15 +3,15 @@
   "name": "VanEck Vectors Video Gaming & eSports ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:08.219Z",
+  "fetched_at": "2026-12-05T06:11:36.571Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.2746858165038955,
@@ -15676,6 +15676,27 @@
       "turnover": 3561502,
       "turnover_rate": 0.01406,
       "volume": 35145
+    },
+    {
+      "change_rate": 0.6319739310753432,
+      "close": 101.91,
+      "date": 20261204,
+      "high": 102.258,
+      "implied_volatility": 0,
+      "last_close": 101.27,
+      "low": 101.22,
+      "name": "Vaneck Vectors Video Gaming And Esports Etf",
+      "open": 101.37,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "VanEck Vectors Video Gaming & eSports ETF",
+      "settle_price": 101.91,
+      "tc_name": "VanEck Vectors Video Gaming & eSports ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 1451853,
+      "turnover_rate": 0.00572,
+      "volume": 14289
     }
   ]
 }

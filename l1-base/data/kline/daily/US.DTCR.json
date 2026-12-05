@@ -3,15 +3,15 @@
   "name": "Global X Data Center & Digital Infrastructure ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:05.387Z",
+  "fetched_at": "2026-12-05T06:11:35.612Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.127659576038253,
@@ -15676,6 +15676,27 @@
       "turnover": 21739442,
       "turnover_rate": 0.01353,
       "volume": 903242
+    },
+    {
+      "change_rate": -1.123128119800333,
+      "close": 23.77,
+      "date": 20261204,
+      "high": 23.8199,
+      "implied_volatility": 0,
+      "last_close": 24.04,
+      "low": 23.55,
+      "name": "Global X Data Center & Digital Infrastructure ETF",
+      "open": 23.73,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Global X Data Center & Digital Infrastructure ETF",
+      "settle_price": 23.77,
+      "tc_name": "Global X Data Center & Digital Infrastructure ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 17338067,
+      "turnover_rate": 0.01107,
+      "volume": 732391
     }
   ]
 }

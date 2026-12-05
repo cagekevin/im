@@ -3,15 +3,15 @@
   "name": "罗素2000ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:58.139Z",
+  "fetched_at": "2026-12-05T06:11:16.115Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 3.3850267378518124,
@@ -15676,6 +15676,27 @@
       "turnover": 5119576619,
       "turnover_rate": 0.06766,
       "volume": 18553555
+    },
+    {
+      "change_rate": -0.32886415380723505,
+      "close": 275.8,
+      "date": 20261204,
+      "high": 278.25,
+      "implied_volatility": 0,
+      "last_close": 276.71,
+      "low": 275.2486,
+      "name": "iShares Russell 2000 ETF",
+      "open": 277.01,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "罗素2000ETF-iShares",
+      "settle_price": 275.8,
+      "tc_name": "羅素2000ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 5930757483,
+      "turnover_rate": 0.07893,
+      "volume": 21442002
     }
   ]
 }

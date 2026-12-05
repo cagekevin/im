@@ -3,15 +3,15 @@
   "name": "黄金ETF-SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:39.110Z",
+  "fetched_at": "2026-12-05T06:11:48.402Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.256253746798191,
@@ -15676,6 +15676,27 @@
       "turnover": 4930515460,
       "turnover_rate": 0.03964,
       "volume": 14344675
+    },
+    {
+      "change_rate": 1.193045913307275,
+      "close": 346.91,
+      "date": 20261204,
+      "high": 347.2,
+      "implied_volatility": 0,
+      "last_close": 342.82,
+      "low": 340.01,
+      "name": "SPDR Gold ETF",
+      "open": 340.45,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "黄金ETF-SPDR",
+      "settle_price": 346.91,
+      "tc_name": "黃金ETF-SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 4593545000,
+      "turnover_rate": 0.03682,
+      "volume": 13340670
     }
   ]
 }

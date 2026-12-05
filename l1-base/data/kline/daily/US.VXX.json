@@ -3,15 +3,15 @@
   "name": "标普500短期期货恐慌指数ETN-iPath",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:20.611Z",
+  "fetched_at": "2026-12-05T06:11:18.971Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": -1.1949685534591197,
@@ -15676,6 +15676,27 @@
       "turnover": 170776217,
       "turnover_rate": 0.51236,
       "volume": 8775832
+    },
+    {
+      "change_rate": 7.370622059592264,
+      "close": 20.54,
+      "date": 20261204,
+      "high": 20.62,
+      "implied_volatility": 0,
+      "last_close": 19.13,
+      "low": 19.29,
+      "name": "iPath Series B S&P 500 VIX Short-Term Futures ETN",
+      "open": 19.605,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "标普500短期期货恐慌指数ETN-iPath",
+      "settle_price": 20.54,
+      "tc_name": "標普500短期期貨恐慌指數ETN-iPath",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 347467439,
+      "turnover_rate": 1.05078,
+      "volume": 17268635
     }
   ]
 }

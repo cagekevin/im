@@ -3,15 +3,15 @@
   "name": "GLOBAL X HYDROGEN ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:52.840Z",
+  "fetched_at": "2026-12-05T06:11:30.757Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 3.312302840002689,
@@ -15676,6 +15676,27 @@
       "turnover": 1107098,
       "turnover_rate": 0.01482,
       "volume": 30387
+    },
+    {
+      "change_rate": -4.935245612065212,
+      "close": 34.7128,
+      "date": 20261204,
+      "high": 35.3562,
+      "implied_volatility": 0,
+      "last_close": 36.5149,
+      "low": 34.515,
+      "name": "GLOBAL X HYDROGEN ETF",
+      "open": 34.73,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "GLOBAL X HYDROGEN ETF",
+      "settle_price": 34.7128,
+      "tc_name": "GLOBAL X HYDROGEN ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 670388,
+      "turnover_rate": 0.00941,
+      "volume": 19297
     }
   ]
 }

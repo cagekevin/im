@@ -3,15 +3,15 @@
   "name": "半导体指数ETF-VanEck",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:27.164Z",
+  "fetched_at": "2026-12-05T06:11:20.903Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.1775901034531375,
@@ -15677,6 +15677,27 @@
       "turnover": 3892700449,
       "turnover_rate": 0.0626,
       "volume": 8347802
+    },
+    {
+      "change_rate": -6.048980113818019,
+      "close": 440.79,
+      "date": 20261204,
+      "high": 448,
+      "implied_volatility": 0,
+      "last_close": 469.17,
+      "low": 437.0675,
+      "name": "VanEck Semiconductor ETF",
+      "open": 447.09,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "半导体指数ETF-VanEck",
+      "settle_price": 440.79,
+      "tc_name": "半導體指數ETF-VanEck",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 4829239133,
+      "turnover_rate": 0.08603,
+      "volume": 10907962
     }
   ]
 }

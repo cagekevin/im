@@ -3,15 +3,15 @@
   "name": "日常消费品精选行业指数ETF-SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:13.638Z",
+  "fetched_at": "2026-12-05T06:10:59.316Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.816645541752559,
@@ -15676,6 +15676,27 @@
       "turnover": 1496624075,
       "turnover_rate": 0.09023,
       "volume": 16378313
+    },
+    {
+      "change_rate": 1.0032715376226826,
+      "close": 92.62,
+      "date": 20261204,
+      "high": 93.75,
+      "implied_volatility": 0,
+      "last_close": 91.7,
+      "low": 92.31,
+      "name": "Consumer Staples Select Sector SPDR Fund",
+      "open": 92.65,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "日常消费品精选行业指数ETF-SPDR",
+      "settle_price": 92.62,
+      "tc_name": "日常消費品精選行業指數ETF-SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 1400790894,
+      "turnover_rate": 0.08613,
+      "volume": 15074806
     }
   ]
 }

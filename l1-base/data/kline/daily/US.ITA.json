@@ -3,15 +3,15 @@
   "name": "iShares安硕美国航空航天与国防ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:55:29.808Z",
+  "fetched_at": "2026-12-05T06:11:55.269Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.4622717731364423,
@@ -15676,6 +15676,27 @@
       "turnover": 91529546,
       "turnover_rate": 0.0076,
       "volume": 1244366
+    },
+    {
+      "change_rate": -0.772986167615948,
+      "close": 73.17,
+      "date": 20261204,
+      "high": 74.26,
+      "implied_volatility": 0,
+      "last_close": 73.74,
+      "low": 73.015,
+      "name": "Ishares Trust U.S. Aerospace & Defense Etf",
+      "open": 73.84,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "iShares安硕美国航空航天与国防ETF",
+      "settle_price": 73.17,
+      "tc_name": "iShares安碩美國航空航天與國防ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 160377117,
+      "turnover_rate": 0.01336,
+      "volume": 2183080
     }
   ]
 }

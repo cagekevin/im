@@ -3,15 +3,15 @@
   "name": "美国电信ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:42.058Z",
+  "fetched_at": "2026-12-05T06:11:11.219Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.369237790521953,
@@ -15676,6 +15676,27 @@
       "turnover": 25286285,
       "turnover_rate": 0.04968,
       "volume": 618498
+    },
+    {
+      "change_rate": -0.9070850698700662,
+      "close": 40.42,
+      "date": 20261204,
+      "high": 40.625,
+      "implied_volatility": 0,
+      "last_close": 40.79,
+      "low": 40.145,
+      "name": "iShares US Telecommunications ETF",
+      "open": 40.32,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "美国电信ETF-iShares",
+      "settle_price": 40.42,
+      "tc_name": "美國電信ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 16510509,
+      "turnover_rate": 0.03391,
+      "volume": 408617
     }
   ]
 }

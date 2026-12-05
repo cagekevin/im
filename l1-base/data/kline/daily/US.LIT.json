@@ -3,15 +3,15 @@
   "name": "锂电池技术ETF-Global X",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:45.617Z",
+  "fetched_at": "2026-12-05T06:11:27.756Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.5918844269495493,
@@ -15676,6 +15676,27 @@
       "turnover": 6324224,
       "turnover_rate": 0.00626,
       "volume": 110439
+    },
+    {
+      "change_rate": -2.9258098223615465,
+      "close": 55.74,
+      "date": 20261204,
+      "high": 56.18,
+      "implied_volatility": 0,
+      "last_close": 57.42,
+      "low": 55.48,
+      "name": "Global X Lithium & Battery Tech ETF",
+      "open": 55.77,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "锂电池技术ETF-Global X",
+      "settle_price": 55.74,
+      "tc_name": "鋰電池技術ETF-Global X",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 10981723,
+      "turnover_rate": 0.01111,
+      "volume": 196871
     }
   ]
 }

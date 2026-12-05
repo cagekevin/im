@@ -3,7 +3,7 @@
   "name": "铂金期货主连 (2701)",
   "stock_type": "FUTURE",
   "period": "daily",
-  "fetched_at": "2026-12-04T06:41:15.041Z",
+  "fetched_at": "2026-12-05T06:14:38.601Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
@@ -30339,10 +30339,10 @@
       "volume": 25970
     },
     {
-      "change_rate": -4.006529158628877,
-      "close": 1293.8,
+      "change_rate": 1.090666270960083,
+      "close": 1362.5,
       "date": 20261204,
-      "high": 1352.3,
+      "high": 1363.9,
       "implied_volatility": 0,
       "last_close": 1347.8,
       "low": 1289.7,
@@ -30351,12 +30351,13 @@
       "open_interest": 66235,
       "pe_ratio": 0,
       "sc_name": "铂金期货主连 (2701)",
+      "settle_price": 1349.6,
       "tc_name": "鉑金期貨主連 (2701)",
       "time_key": 1796360400000,
       "time_zone": -5,
       "turnover": 0,
       "turnover_rate": 0,
-      "volume": 5659
+      "volume": 27509
     }
   ]
 }

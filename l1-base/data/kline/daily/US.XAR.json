@@ -3,15 +3,15 @@
   "name": "SPDR标普航天与国防ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:55:56.855Z",
+  "fetched_at": "2026-12-05T06:12:05.971Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.7994858615950706,
@@ -15676,6 +15676,27 @@
       "turnover": 48338737,
       "turnover_rate": 0.00937,
       "volume": 206225
+    },
+    {
+      "change_rate": -1.6532789323813166,
+      "close": 231.4,
+      "date": 20261204,
+      "high": 235.69,
+      "implied_volatility": 0,
+      "last_close": 235.29,
+      "low": 230.8,
+      "name": "Spdr Series Trust S&P Aerospace & Defense Etf",
+      "open": 235.11,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "SPDR标普航天与国防ETF",
+      "settle_price": 231.4,
+      "tc_name": "SPDR標普航天與國防ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 64822877,
+      "turnover_rate": 0.01278,
+      "volume": 278331
     }
   ]
 }

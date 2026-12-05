@@ -171,11 +171,28 @@ def scope_info(level, codes):
     然后报差异。要扫谁由 L3 决定，L2 只负责"你点的这些，我这边有没有"。
 
     返回 (在范围内的标的, 清单外文件, 清单内缺文件)。
+
+    **可派生周期不算缺文件**（2026-12-05 修）：
+    `weekly/` 目录是空的，但 `_aggregate_weekly()` 能从日线算出来。
+    只看磁盘会报"weekly 缺 81 只"，而真相是"weekly 能算，只是不在磁盘上"。
+    这两件事混为一谈，`build_levels()` 就会把 weekly 的扫描范围算成 0 只——
+    对账说"可用"，执行却扫 0 只，自相矛盾。
+
+    判据：这个周期的 Bar 能不能从**日线**推出来。目前只有 weekly 是这种。
     """
     disk = _disk_symbols(level)
     disk_set = set(disk)
-    in_scope = [c for c in codes if c in disk_set]
-    missing_file = [c for c in codes if c not in disk_set]
+
+    # 可派生：磁盘没有，但 L2 能从日线算出来
+    if level == "weekly":
+        daily_set = set(_disk_symbols("daily"))
+        derivable = [c for c in codes if c in daily_set]
+        in_scope = derivable
+        missing_file = [c for c in codes if c not in daily_set]
+    else:
+        in_scope = [c for c in codes if c in disk_set]
+        missing_file = [c for c in codes if c not in disk_set]
+
     code_set = set(codes)
     out_of_scope = [s for s in disk if s not in code_set]
     return in_scope, out_of_scope, missing_file

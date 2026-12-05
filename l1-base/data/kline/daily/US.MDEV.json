@@ -3,15 +3,15 @@
   "name": "FIRST TRUST INDXX MEDICAL DEVICES ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:20.541Z",
+  "fetched_at": "2026-12-05T06:11:41.522Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.8845289614059153,
@@ -15676,6 +15676,27 @@
       "turnover": 438917,
       "turnover_rate": 0.13163,
       "volume": 19745
+    },
+    {
+      "change_rate": 1.3882805166942296,
+      "close": 22.6836,
+      "date": 20261204,
+      "high": 22.77,
+      "implied_volatility": 0,
+      "last_close": 22.373,
+      "low": 22.6836,
+      "name": "FIRST TRUST INDXX MEDICAL DEVICES ETF",
+      "open": 22.77,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "FIRST TRUST INDXX MEDICAL DEVICES ETF",
+      "settle_price": 22.6836,
+      "tc_name": "FIRST TRUST INDXX MEDICAL DEVICES ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 27494,
+      "turnover_rate": 0.00806,
+      "volume": 1209
     }
   ]
 }

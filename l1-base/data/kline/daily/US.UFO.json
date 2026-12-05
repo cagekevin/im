@@ -3,15 +3,15 @@
   "name": "PROCURE ETF TRUST II SPACE ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:57.419Z",
+  "fetched_at": "2026-12-05T06:11:32.629Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.332535885174846,
@@ -15676,6 +15676,27 @@
       "turnover": 2938885,
       "turnover_rate": 0.00688,
       "volume": 72056
+    },
+    {
+      "change_rate": -2.7471179789060582,
+      "close": 39.65,
+      "date": 20261204,
+      "high": 40.71,
+      "implied_volatility": 0,
+      "last_close": 40.77,
+      "low": 39.49,
+      "name": "Procure Space Etf",
+      "open": 40.26,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "PROCURE ETF TRUST II SPACE ETF",
+      "settle_price": 39.65,
+      "tc_name": "PROCURE ETF TRUST II SPACE ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 10265220,
+      "turnover_rate": 0.0257,
+      "volume": 258316
     }
   ]
 }

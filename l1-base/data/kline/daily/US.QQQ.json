@@ -3,15 +3,15 @@
   "name": "纳指100ETF-Invesco QQQ Trust",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:52.827Z",
+  "fetched_at": "2026-12-05T06:11:14.178Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.2717284970956912,
@@ -15676,6 +15676,27 @@
       "turnover": 26570510162,
       "turnover_rate": 0.05697,
       "volume": 39673338
+    },
+    {
+      "change_rate": -2.6407402999285883,
+      "close": 654.41,
+      "date": 20261204,
+      "high": 663.93,
+      "implied_volatility": 0,
+      "last_close": 672.16,
+      "low": 652.0605,
+      "name": "Invesco QQQ Trust",
+      "open": 660.76,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "纳指100ETF-Invesco QQQ Trust",
+      "settle_price": 654.41,
+      "tc_name": "納指100ETF-Invesco QQQ Trust",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 35074447565,
+      "turnover_rate": 0.07668,
+      "volume": 53360591
     }
   ]
 }

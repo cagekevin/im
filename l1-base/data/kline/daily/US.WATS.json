@@ -3,15 +3,15 @@
   "name": "Corgi Battery Energy Storage Systems ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:54.748Z",
+  "fetched_at": "2026-12-05T06:11:31.668Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 147,
+  "count": 148,
   "first_date": 20260506,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1778040000000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 0.5563567362428843,
@@ -3099,6 +3099,27 @@
       "turnover": 15087,
       "turnover_rate": 0.02957,
       "volume": 887
+    },
+    {
+      "change_rate": -3.364380969277625,
+      "close": 16.3406,
+      "date": 20261204,
+      "high": 16.62,
+      "implied_volatility": 0,
+      "last_close": 16.9095,
+      "low": 16.3406,
+      "name": "Corgi Battery Energy Storage Systems ETF",
+      "open": 16.565,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Corgi Battery Energy Storage Systems ETF",
+      "settle_price": 16.3406,
+      "tc_name": "Corgi Battery Energy Storage Systems ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 10934,
+      "turnover_rate": 0.02203,
+      "volume": 661
     }
   ]
 }

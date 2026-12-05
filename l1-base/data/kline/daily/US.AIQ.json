@@ -3,15 +3,15 @@
   "name": "人工智能与科技ETF-Global X",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:29.519Z",
+  "fetched_at": "2026-12-05T06:11:21.856Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 0.9612197544937834,
@@ -15676,6 +15676,27 @@
       "turnover": 53353434,
       "turnover_rate": 0.0057,
       "volume": 925255
+    },
+    {
+      "change_rate": -2.7461139896373057,
+      "close": 56.31,
+      "date": 20261204,
+      "high": 57.2586,
+      "implied_volatility": 0,
+      "last_close": 57.9,
+      "low": 56,
+      "name": "Global X Artificial Intelligence & Technology ETF",
+      "open": 56.76,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "人工智能与科技ETF-Global X",
+      "settle_price": 56.31,
+      "tc_name": "人工智能與科技ETF-Global X",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 70821331,
+      "turnover_rate": 0.00772,
+      "volume": 1253651
     }
   ]
 }

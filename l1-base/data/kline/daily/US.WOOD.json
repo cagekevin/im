@@ -3,15 +3,15 @@
   "name": "全球木材与林业ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:28.076Z",
+  "fetched_at": "2026-12-05T06:11:44.425Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.3684210515202286,
@@ -15676,6 +15676,27 @@
       "turnover": 494425,
       "turnover_rate": 0.00212,
       "volume": 7901
+    },
+    {
+      "change_rate": 0.105500216267463,
+      "close": 62.72,
+      "date": 20261204,
+      "high": 63.02,
+      "implied_volatility": 0,
+      "last_close": 62.6539,
+      "low": 62.4,
+      "name": "iShares Global Timber & Forestry ETF",
+      "open": 62.85,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "全球木材与林业ETF-iShares",
+      "settle_price": 62.72,
+      "tc_name": "全球木材與林業ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 784837,
+      "turnover_rate": 0.00336,
+      "volume": 12486
     }
   ]
 }

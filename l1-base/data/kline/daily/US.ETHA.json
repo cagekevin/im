@@ -3,15 +3,15 @@
   "name": "以太坊ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:48.455Z",
+  "fetched_at": "2026-12-05T06:11:52.331Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 595,
+  "count": 596,
   "first_date": 20240723,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1721707200000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": -1.3162843174125611,
@@ -12507,6 +12507,27 @@
       "turnover": 793651121,
       "turnover_rate": 0.20529,
       "volume": 22190909
+    },
+    {
+      "change_rate": -4.77366255144033,
+      "close": 34.71,
+      "date": 20261204,
+      "high": 36.04,
+      "implied_volatility": 0,
+      "last_close": 36.45,
+      "low": 34.11,
+      "name": "iShares Ethereum Trust ETF",
+      "open": 35.83,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "以太坊ETF-iShares",
+      "settle_price": 34.71,
+      "tc_name": "以太坊ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 601269619,
+      "turnover_rate": 0.1622,
+      "volume": 17506755
     }
   ]
 }

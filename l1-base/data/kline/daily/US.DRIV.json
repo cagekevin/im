@@ -3,15 +3,15 @@
   "name": "自动驾驶及电动车ETF-Global X",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:59.812Z",
+  "fetched_at": "2026-12-05T06:11:33.627Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.7543859653825766,
@@ -15676,6 +15676,27 @@
       "turnover": 940135,
       "turnover_rate": 0.00331,
       "volume": 33856
+    },
+    {
+      "change_rate": -3.0819554277498202,
+      "close": 26.9626,
+      "date": 20261204,
+      "high": 27.32,
+      "implied_volatility": 0,
+      "last_close": 27.82,
+      "low": 26.89,
+      "name": "Global X Autonomous & Electric Vehicles ETF",
+      "open": 27.18,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "自动驾驶及电动车ETF-Global X",
+      "settle_price": 26.9626,
+      "tc_name": "自動駕駛及電動車ETF-Global X",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 725859,
+      "turnover_rate": 0.00264,
+      "volume": 26830
     }
   ]
 }

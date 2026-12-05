@@ -3,15 +3,15 @@
   "name": "能源指数ETF-SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:44.954Z",
+  "fetched_at": "2026-12-05T06:11:12.227Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.3916256150866335,
@@ -15676,6 +15676,27 @@
       "turnover": 1419744442,
       "turnover_rate": 0.03579,
       "volume": 22510989
+    },
+    {
+      "change_rate": 0.12732770969282192,
+      "close": 62.91,
+      "date": 20261204,
+      "high": 63.005,
+      "implied_volatility": 0,
+      "last_close": 62.83,
+      "low": 62.29,
+      "name": "Energy Select Sector SPDR Fund",
+      "open": 62.92,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "能源指数ETF-SPDR",
+      "settle_price": 62.91,
+      "tc_name": "能源指數ETF-SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 1428858139,
+      "turnover_rate": 0.03611,
+      "volume": 22792822
     }
   ]
 }

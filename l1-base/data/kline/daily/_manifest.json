@@ -1,5 +1,5 @@
 {
-  "fetched_at": "2026-12-04T06:42:50.125Z",
+  "fetched_at": "2026-12-05T06:13:58.911Z",
   "period": "daily",
   "ktype": 2,
   "mode": "incr",
@@ -10,7 +10,7 @@
   "stat": {
     "new": 0,
     "updated": 0,
-    "unchanged": 10,
+    "unchanged": 3,
     "basis-refresh": 0,
     "full-refresh": 0,
     "failed": 0,
@@ -19,84 +19,28 @@
   },
   "items": [
     {
-      "code": "US.XLE",
-      "name": "能源指数ETF-SPDR",
-      "type": "ETF",
+      "code": "US.SImain",
+      "name": "白银期货主连 (2703)",
+      "type": "FUTURE",
       "action": "unchanged",
-      "count": 746,
-      "last": 20261203
+      "count": 1480,
+      "last": 20261204
     },
     {
-      "code": "US.XLF",
-      "name": "金融行业ETF-SPDR",
-      "type": "ETF",
+      "code": "US.PLmain",
+      "name": "铂金期货主连 (2701)",
+      "type": "FUTURE",
       "action": "unchanged",
-      "count": 746,
-      "last": 20261203
+      "count": 1480,
+      "last": 20261204
     },
     {
-      "code": "US.SPY",
-      "name": "标普500ETF-SPDR",
-      "type": "ETF",
+      "code": "US.HGmain",
+      "name": "铜期货主连 (2703)",
+      "type": "FUTURE",
       "action": "unchanged",
-      "count": 746,
-      "last": 20261203
-    },
-    {
-      "code": "US.QQQ",
-      "name": "纳指100ETF-Invesco QQQ Trust",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 746,
-      "last": 20261203
-    },
-    {
-      "code": "US.DIA",
-      "name": "道琼斯工业平均指数ETF-State Street SPDR",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 746,
-      "last": 20261203
-    },
-    {
-      "code": "US.IWM",
-      "name": "罗素2000ETF-iShares",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 746,
-      "last": 20261203
-    },
-    {
-      "code": "US.TLT",
-      "name": "20+年以上美国国债ETF-iShares",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 1110,
-      "last": 20261203
-    },
-    {
-      "code": "US.SMH",
-      "name": "半导体指数ETF-VanEck",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 746,
-      "last": 20261203
-    },
-    {
-      "code": "US.GLD",
-      "name": "黄金ETF-SPDR",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 746,
-      "last": 20261203
-    },
-    {
-      "code": "US.SOXX",
-      "name": "半导体ETF-iShares",
-      "type": "ETF",
-      "action": "unchanged",
-      "count": 746,
-      "last": 20261203
+      "count": 1480,
+      "last": 20261204
     }
   ]
 }

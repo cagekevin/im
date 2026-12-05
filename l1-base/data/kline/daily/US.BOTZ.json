@@ -3,15 +3,15 @@
   "name": "Global X Robotics & Artificial Intelligence Thematic ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:55:54.503Z",
+  "fetched_at": "2026-12-05T06:12:05.008Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.7049666426139385,
@@ -15676,6 +15676,27 @@
       "turnover": 66004919,
       "turnover_rate": 0.02333,
       "volume": 2109954
+    },
+    {
+      "change_rate": -3.3396946564885495,
+      "close": 30.39,
+      "date": 20261204,
+      "high": 30.8662,
+      "implied_volatility": 0,
+      "last_close": 31.44,
+      "low": 30.34,
+      "name": "Global X Robotics & Artificial Intelligence Thematic ETF",
+      "open": 30.69,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Global X Robotics & Artificial Intelligence Thematic ETF",
+      "settle_price": 30.39,
+      "tc_name": "Global X Robotics & Artificial Intelligence Thematic ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 23540076,
+      "turnover_rate": 0.0085,
+      "volume": 771199
     }
   ]
 }

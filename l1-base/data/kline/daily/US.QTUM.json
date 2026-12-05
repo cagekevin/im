@@ -3,15 +3,15 @@
   "name": "Defiance Quantum ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:40.856Z",
+  "fetched_at": "2026-12-05T06:11:25.823Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.2390804597504306,
@@ -15676,6 +15676,27 @@
       "turnover": 92828142,
       "turnover_rate": 0.01927,
       "volume": 699607
+    },
+    {
+      "change_rate": -3.7024532973216298,
+      "close": 128.355,
+      "date": 20261204,
+      "high": 131.6951,
+      "implied_volatility": 0,
+      "last_close": 133.29,
+      "low": 128.085,
+      "name": "Defiance Quantum Etf",
+      "open": 130.14,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Defiance Quantum ETF",
+      "settle_price": 128.355,
+      "tc_name": "Defiance Quantum ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 68480238,
+      "turnover_rate": 0.01453,
+      "volume": 527342
     }
   ]
 }

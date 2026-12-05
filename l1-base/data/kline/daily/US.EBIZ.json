@@ -3,15 +3,15 @@
   "name": "Global X E-Commerce ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:10.530Z",
+  "fetched_at": "2026-12-05T06:11:37.495Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.4947683139915502,
@@ -15676,6 +15676,27 @@
       "turnover": 11064,
       "turnover_rate": 0.00053,
       "volume": 401
+    },
+    {
+      "change_rate": 0.26355858468677495,
+      "close": 27.6567,
+      "date": 20261204,
+      "high": 27.76,
+      "implied_volatility": 0,
+      "last_close": 27.584,
+      "low": 27.59,
+      "name": "Global X E-Commerce Etf",
+      "open": 27.59,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Global X E-Commerce ETF",
+      "settle_price": 27.6567,
+      "tc_name": "Global X E-Commerce ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 57613,
+      "turnover_rate": 0.00273,
+      "volume": 2077
     }
   ]
 }

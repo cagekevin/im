@@ -3,15 +3,15 @@
   "name": "WISDOMTREE TRUST CLOUD COMPUTING FD",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:34.998Z",
+  "fetched_at": "2026-12-05T06:11:23.914Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.650015229972586,
@@ -15676,6 +15676,27 @@
       "turnover": 19893720,
       "turnover_rate": 0.06605,
       "volume": 462321
+    },
+    {
+      "change_rate": 1.0433572919081846,
+      "close": 43.58,
+      "date": 20261204,
+      "high": 44.36,
+      "implied_volatility": 0,
+      "last_close": 43.13,
+      "low": 43.11,
+      "name": "Wisdomtree Cloud Computing Fund",
+      "open": 43.22,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "WISDOMTREE TRUST CLOUD COMPUTING FD",
+      "settle_price": 43.58,
+      "tc_name": "WISDOMTREE TRUST CLOUD COMPUTING FD",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 10547468,
+      "turnover_rate": 0.03476,
+      "volume": 241595
     }
   ]
 }

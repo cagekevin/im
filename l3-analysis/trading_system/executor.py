@@ -287,8 +287,111 @@ def build(level="daily", date=None):
     }
 
 
+def build_levels(levels=None, date=None):
+    """按**意图里的全部周期**跑一轮，返回合并结果。
+
+    为什么需要它（2026-12-05）：
+    `config/intent.json` 说 `wantLevels = ["daily","30m","weekly"]`，
+    但 `build()` 只接受一个 level。结果是**对账和执行脱节**：
+    `check_coverage()` 能报"30m 覆盖 4/81"，但执行层从不真的去扫那 4 只。
+    意图说了要做，动作没做，而系统里只有一条"覆盖率不足"的异常——
+    没人知道是"L1 没数据"还是"我们压根没扫"。
+
+    现在把两者接上：`build_levels()` 读意图 → 逐周期 `build()` → 合并。
+
+    **不改 `build(level)` 的签名**：页面按 level 查询要用单周期版本，
+    而且 `build()` 是"跑一个周期"的原语，遍历是编排层的事。
+
+    合并规则：
+      facts / signals  直接拼起来（带 level 字段，天然不冲突）
+      decisions        按周期分别判定后拼起来
+      anomalies        合并 + 跨周期对账（check_coverage 只在合并时跑一次）
+      breach           只用 defaultLevel 的破位（额度是全局的，不能按周期各算一份）
+      as_of            取所有周期里最新的那个（页面显示"数据截止"）
+    """
+    levels = list(levels or decide_mod.want_levels())
+    if not levels:
+        raise ValueError("意图里没有任何周期，拒绝空跑")
+
+    per_level = {}
+    for lv in levels:
+        per_level[lv] = build(lv, date)
+
+    # ---- 合并 ----
+    facts, signals, decisions, anomalies = [], [], [], []
+    seen_anomaly = set()
+    for lv in levels:
+        b = per_level[lv]
+        facts.extend(b["facts"])
+        signals.extend(b["signals"])
+        decisions.extend(b["decisions"])
+        # 逐周期的异常保留，但 level_* 类由 check_coverage 统一报，避免重复
+        # 逐周期异常保留，但 level_* 类由 check_coverage 统一报（避免每周期重复一遍）。
+        # 其余按 (kind, symbol, level) 去重——同一个事实不该在清单里出现两次。
+        for a in b["anomalies"]:
+            if a.get("kind") in ("level_partial", "level_derived", "level_missing"):
+                continue
+            # 按 (kind, symbol) 去重，**不带 level**：
+            # weekly 是从 daily 派生的，daily 落后时 weekly 必然也落后，
+            # 同一只票同一件事报两次只是噪音。周期信息在 detail 里能看出来。
+            key = (a.get("kind"), a.get("symbol"))
+            if key not in seen_anomaly:
+                seen_anomaly.add(key)
+                anomalies.append(a)
+
+    # 破位与额度是**全局**的：用 defaultLevel 算一次，不能让每个周期各报一个
+    main = per_level.get(decide_mod.default_level()) or per_level[levels[0]]
+    latest_all = max((b["as_of"] for b in per_level.values() if b["as_of"]),
+                     default=None)
+
+    # 跨周期对账：这是 build_levels 独有的（单周期 build 也会跑，
+    # 但只有合并时"我要的周期 vs 我扫的周期"才有意义）
+    scanned = {lv: len(per_level[lv]["facts"]) for lv in levels}
+    for lv, n in scanned.items():
+        if n == 0:
+            anomalies.append({
+                "kind": "level_not_scanned", "level": lv,
+                "detail": "意图要求 %s，本轮扫出 0 条 Fact" % lv})
+    anomalies.extend(decide_mod.check_coverage(want=levels))
+
+    return {
+        "params": main["params"], "version": main["version"],
+        "concepts": main["concepts"],
+        "facts": facts, "signals": signals, "decisions": decisions,
+        "state": main["state"],
+        "breach": main["breach"],
+        "observed_at": main["observed_at"], "today": main["today"],
+        "fresh_cd": [s for b in per_level.values() for s in b["fresh_cd"]],
+        "fact_index": {(f.symbol, f.level): f for f in facts},
+        "as_of": latest_all, "latest": latest_all,
+        "marketStale": any(b["marketStale"] for b in per_level.values()),
+        "runId": main["runId"],
+        "scope": "+".join(sorted({b["scope"] for b in per_level.values()})),
+        "levels": levels,
+        # gaps 按周期合并：{symbol: reason}，跨周期同名会覆盖，
+        # 所以键里带 level 前缀，避免 daily 的缺口把 weekly 的盖掉。
+        "gaps": {"%s:%s" % (lv, sym): why
+                 for lv, b in per_level.items()
+                 for sym, why in (b["gaps"] or {}).items()},
+        "perLevel": {lv: {"facts": len(b["facts"]),
+                          "signals": len(b["signals"]),
+                          "asOf": b["as_of"],
+                          "gaps": b["gaps"]}
+                     for lv, b in per_level.items()},
+        "anomalies": anomalies,
+    }
+
+
 def run(level="daily", write=False, date=None, limit=40):
-    b = build(level, date)
+    """跑一轮判定。
+
+    level="all" → 按 `intent.json` 的 wantLevels 逐周期跑（build_levels）。
+    默认 "daily" 是为了保持"只跑一个周期"的快速验证能力。
+    """
+    if level == "all":
+        b = build_levels(None, date)
+    else:
+        b = build(level, date)
     params, state, decisions = b["params"], b["state"], b["decisions"]
     today, observed_at, as_of = b["today"], b["observed_at"], b["as_of"]
     breach, gaps, facts = b["breach"], b["gaps"], b["facts"]
@@ -359,7 +462,13 @@ def run(level="daily", write=False, date=None, limit=40):
     # 缺口如实说
     print()
     print("缺口：")
-    print("  · 共振级算不出：周线等周期 L1 未提供，L2 尚无跨周期联算；账本显示「算不出」而非 1 级")
+    # 共振级：多周期数据已经有了（--level all 会扫），缺的是**算法**。
+    # 文案要如实说"算法没写"，不能说"数据没有"——那是两回事。
+    if b.get("levels") and len(b["levels"]) > 1:
+        print("  · 共振级算法未实现：已扫 %d 个周期（%s），但跨周期联算函数不存在；"
+              "账本显示「算不出」而非 1 级" % (len(b["levels"]), "/".join(b["levels"])))
+    else:
+        print("  · 共振级算不出：本轮只扫了单周期，跨周期联算函数也不存在")
     if gaps:
         print("  · %d 只标的本轮没算出（%s）" % (len(gaps), next(iter(gaps.values()))))
 
@@ -432,7 +541,9 @@ def run(level="daily", write=False, date=None, limit=40):
 
 def main():
     ap = argparse.ArgumentParser(description="执行一轮判定（默认 dry-run）")
-    ap.add_argument("--level", default="daily", choices=scan.LEVELS)
+    ap.add_argument("--level", default="daily",
+                    choices=list(scan.LEVELS) + ["all"],
+                    help='周期；all = 按 intent.json 的 wantLevels 全跑')
     ap.add_argument("--write", action="store_true", help="真的写事件（默认只打印）")
     ap.add_argument("--date", default=None, help="指定交易日，默认今天（美东）")
     ap.add_argument("--limit", type=int, default=40)
@@ -440,7 +551,7 @@ def main():
     args = ap.parse_args()
 
     if args.json:
-        b = build(args.level, args.date)
+        b = build_levels(None, args.date) if args.level == "all" else build(args.level, args.date)
         print(json.dumps({
             "date": b["today"],
             "paramsVersion": b["version"],

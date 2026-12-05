@@ -3,15 +3,15 @@
   "name": "第一信托纳斯达克网络安全ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:37.802Z",
+  "fetched_at": "2026-12-05T06:11:24.866Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.0697230191645763,
@@ -15676,6 +15676,27 @@
       "turnover": 748864494,
       "turnover_rate": 0.0371,
       "volume": 6771417
+    },
+    {
+      "change_rate": 0.6592017337908614,
+      "close": 111.47,
+      "date": 20261204,
+      "high": 112.47,
+      "implied_volatility": 0,
+      "last_close": 110.74,
+      "low": 109.59,
+      "name": "First Trust Exch Traded Fund 2 Nasdaq Cybersecurity Etf",
+      "open": 110.72,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "第一信托纳斯达克网络安全ETF",
+      "settle_price": 111.47,
+      "tc_name": "第一信托納斯達克網絡安全ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 445286268,
+      "turnover_rate": 0.02192,
+      "volume": 4018700
     }
   ]
 }

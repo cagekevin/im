@@ -3,15 +3,15 @@
   "name": "比特币ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:46.139Z",
+  "fetched_at": "2026-12-05T06:11:51.315Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 727,
+  "count": 728,
   "first_date": 20240111,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1704949200000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": -4.688618468146028,
@@ -15279,6 +15279,27 @@
       "turnover": 8564306415,
       "turnover_rate": 0.22091,
       "volume": 285568433
+    },
+    {
+      "change_rate": -7.145264577013818,
+      "close": 27.55,
+      "date": 20261204,
+      "high": 29.4597,
+      "implied_volatility": 0,
+      "last_close": 29.67,
+      "low": 26.825,
+      "name": "iShares Bitcoin Trust",
+      "open": 29.265,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "比特币ETF-iShares",
+      "settle_price": 27.55,
+      "tc_name": "比特幣ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 4823174705.452,
+      "turnover_rate": 0.13348,
+      "volume": 171874565
     }
   ]
 }

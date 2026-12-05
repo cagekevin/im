@@ -3,15 +3,15 @@
   "name": "太阳能ETF-Invesco",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:56:15.646Z",
+  "fetched_at": "2026-12-05T06:12:12.678Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 5.578047683373941,
@@ -15676,6 +15676,27 @@
       "turnover": 15915724,
       "turnover_rate": 0.01592,
       "volume": 403771
+    },
+    {
+      "change_rate": -2.6175349428208388,
+      "close": 38.32,
+      "date": 20261204,
+      "high": 39.12,
+      "implied_volatility": 0,
+      "last_close": 39.35,
+      "low": 38.06,
+      "name": "Invesco Solar ETF",
+      "open": 38.865,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "太阳能ETF-Invesco",
+      "settle_price": 38.32,
+      "tc_name": "太陽能ETF-Invesco",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 28378215,
+      "turnover_rate": 0.02906,
+      "volume": 737084
     }
   ]
 }

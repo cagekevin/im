@@ -3,7 +3,7 @@
   "name": "白银期货主连 (2703)",
   "stock_type": "FUTURE",
   "period": "daily",
-  "fetched_at": "2026-12-04T06:41:12.691Z",
+  "fetched_at": "2026-12-05T06:14:34.493Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
@@ -30339,24 +30339,25 @@
       "volume": 73418
     },
     {
-      "change_rate": -5.583866420904261,
-      "close": 43.54,
+      "change_rate": 0.8348693483682099,
+      "close": 46.5,
       "date": 20261204,
-      "high": 46.285,
+      "high": 46.605,
       "implied_volatility": 0,
       "last_close": 46.115,
-      "low": 43.365,
+      "low": 43.2,
       "name": "Silver Futures (MAR7)",
       "open": 46.165,
       "open_interest": 86165,
       "pe_ratio": 0,
       "sc_name": "白银期货主连 (2703)",
+      "settle_price": 46.123,
       "tc_name": "白銀期貨主連 (2703)",
       "time_key": 1796360400000,
       "time_zone": -5,
       "turnover": 0,
       "turnover_rate": 0,
-      "volume": 24268
+      "volume": 82889
     }
   ]
 }

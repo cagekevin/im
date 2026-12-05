@@ -3,15 +3,15 @@
   "name": "道琼斯工业平均指数ETF-State Street SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:55.827Z",
+  "fetched_at": "2026-12-05T06:11:15.133Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.4546546219386598,
@@ -15676,6 +15676,27 @@
       "turnover": 1174858171,
       "turnover_rate": 0.02601,
       "volume": 2300279
+    },
+    {
+      "change_rate": -0.8148828483770739,
+      "close": 507.56,
+      "date": 20261204,
+      "high": 513.65,
+      "implied_volatility": 0,
+      "last_close": 511.73,
+      "low": 506.52,
+      "name": "State Street® SPDR® Dow Jones Industrial Average® ETF Trust",
+      "open": 512.955,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "道琼斯工业平均指数ETF-State Street SPDR",
+      "settle_price": 507.56,
+      "tc_name": "道瓊斯工業平均指數ETF-State Street SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 935822572,
+      "turnover_rate": 0.02058,
+      "volume": 1833661
     }
   ]
 }

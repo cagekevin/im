@@ -3,15 +3,15 @@
   "name": "First Trust环球风能ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:50.431Z",
+  "fetched_at": "2026-12-05T06:11:29.798Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 3.3311125882102663,
@@ -15676,6 +15676,27 @@
       "turnover": 257916,
       "turnover_rate": 0.00139,
       "volume": 11662
+    },
+    {
+      "change_rate": -1.084010840108401,
+      "close": 21.9,
+      "date": 20261204,
+      "high": 22.04,
+      "implied_volatility": 0,
+      "last_close": 22.14,
+      "low": 21.82,
+      "name": "First Trust Global Wind Energy ETF",
+      "open": 22.04,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "First Trust环球风能ETF",
+      "settle_price": 21.9,
+      "tc_name": "First Trust環球風能ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 221496,
+      "turnover_rate": 0.0012,
+      "volume": 10114
     }
   ]
 }

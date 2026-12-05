@@ -310,6 +310,65 @@ class TestOneOwnerPerFile(unittest.TestCase):
         self.assertEqual(bad, [], "账本只能由 writer 写：\n  " + "\n  ".join(bad))
 
 
+class TestIntentMatchesExecution(unittest.TestCase):
+    """**意图说要做的，执行必须真的做。**
+
+    用户原话："做好你的架构系统，有没信号不关你的事。"
+    这里守的就是"架构自洽"——不看信号有没有，只看
+    "配置里说要扫 3 个周期，执行层是不是真的扫了 3 个"。
+
+    2026-12-05 修的两处结构缺陷：
+      1. `intent.json` 要 daily/30m/weekly，但 `build()` 只接受一个 level
+         → 对账能报"30m 覆盖 4/81"，执行层却从不扫那 4 只
+      2. `scope_info("weekly")` 只看磁盘，而 weekly 目录是空的
+         → 扫描范围 0 只，但 `_aggregate_weekly()` 明明能从日线算
+         → 对账说"可用"，执行扫 0 只，自相矛盾
+    """
+
+    def setUp(self):
+        import sys
+        HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for p in (os.path.join(HERE, "..", "l3-analysis", "trading_system"),
+                  os.path.join(HERE, "..", "l3-analysis", "trading_system", "ledger"),
+                  HERE, os.path.join(HERE, "..", "l1-base")):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+
+    def test_every_want_level_gets_scanned(self):
+        """intent.wantLevels 里的每个周期，build_levels 都必须真的扫。"""
+        import executor
+        b = executor.build_levels()
+        self.assertIn("levels", b, "build_levels 必须回报扫了哪些周期")
+        self.assertIn("perLevel", b, "build_levels 必须回报逐周期结果")
+        missing = [lv for lv in b["levels"] if lv not in b["perLevel"]]
+        self.assertEqual(missing, [], "意图要的周期没出现在 perLevel 里：%s" % missing)
+
+    def test_derivable_level_is_in_scope(self):
+        """能从日线派生的周期（weekly），不能因为磁盘没文件就判"范围为空"。"""
+        import scan
+        codes = ["US.SPY", "US.QQQ"]
+        daily_in, _, _ = scan.scope_info("daily", codes)
+        weekly_in, _, _ = scan.scope_info("weekly", codes)
+        if daily_in:          # 本机有日线数据时才验
+            self.assertTrue(
+                weekly_in,
+                "日线有 %d 只但 weekly 范围是 0——weekly 能从日线聚合，不该算缺文件"
+                % len(daily_in))
+
+    def test_no_duplicate_anomalies(self):
+        """同一只票同一类异常只能出现一次（不按 level 重复报）。"""
+        import executor
+        b = executor.build_levels()
+        seen = {}
+        dup = []
+        for a in b["anomalies"]:
+            key = (a.get("kind"), a.get("symbol"))
+            if key in seen:
+                dup.append(key)
+            seen[key] = True
+        self.assertEqual(dup, [], "异常重复：%s" % dup)
+
+
 class TestNoDuplicatedUtilities(unittest.TestCase):
     """同一个工具不许抄几份。抄了就会有一天只改一处。"""
 

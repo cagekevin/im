@@ -3,15 +3,15 @@
   "name": "标普500ETF-SPDR",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:49.584Z",
+  "fetched_at": "2026-12-05T06:10:51.363Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.3790131437658675,
@@ -15677,6 +15677,27 @@
       "turnover": 27127059617,
       "turnover_rate": 0.03465,
       "volume": 36769547
+    },
+    {
+      "change_rate": -1.50166400606077,
+      "close": 728.08,
+      "date": 20261204,
+      "high": 736.2,
+      "implied_volatility": 0,
+      "last_close": 739.18,
+      "low": 725.665,
+      "name": "SPDR S&P 500 ETF",
+      "open": 734.11,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "标普500ETF-SPDR",
+      "settle_price": 728.08,
+      "tc_name": "標普500指數ETF-SPDR",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 39505615697,
+      "turnover_rate": 0.05057,
+      "volume": 54081271
     }
   ]
 }

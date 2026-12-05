@@ -3,15 +3,15 @@
   "name": "KraneShares Electric Vehicles & Future Mobility Index ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:02.656Z",
+  "fetched_at": "2026-12-05T06:11:34.641Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.3670256812534385,
@@ -15676,6 +15676,27 @@
       "turnover": 176354,
       "turnover_rate": 0.003,
       "volume": 7363
+    },
+    {
+      "change_rate": -2.714035380507343,
+      "close": 23.3175,
+      "date": 20261204,
+      "high": 23.54,
+      "implied_volatility": 0,
+      "last_close": 23.968,
+      "low": 23.3175,
+      "name": "Kraneshares Tr Electric Vehicles And Futr Mblty Idx Etf",
+      "open": 23.54,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "KraneShares Electric Vehicles & Future Mobility Index ETF",
+      "settle_price": 23.3175,
+      "tc_name": "KraneShares Electric Vehicles & Future Mobility Index ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 44886,
+      "turnover_rate": 0.00078,
+      "volume": 1915
     }
   ]
 }

@@ -3,15 +3,15 @@
   "name": "First Trust Water ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:25.771Z",
+  "fetched_at": "2026-12-05T06:11:43.480Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 2.2897402024856133,
@@ -15676,6 +15676,27 @@
       "turnover": 3111831,
       "turnover_rate": 0.00161,
       "volume": 26032
+    },
+    {
+      "change_rate": 0.4672527256408996,
+      "close": 120.56,
+      "date": 20261204,
+      "high": 121.59,
+      "implied_volatility": 0,
+      "last_close": 119.9993,
+      "low": 120.33,
+      "name": "First Trust Water ETF",
+      "open": 120.67,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "First Trust Water ETF",
+      "settle_price": 120.56,
+      "tc_name": "First Trust Water ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 7181287,
+      "turnover_rate": 0.00367,
+      "volume": 59455
     }
   ]
 }

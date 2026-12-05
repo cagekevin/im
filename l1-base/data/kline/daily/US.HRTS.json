@@ -3,15 +3,15 @@
   "name": "Tema GLP-1, Obesity & Cardiometabolic ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:54:15.328Z",
+  "fetched_at": "2026-12-05T06:11:39.522Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 3.8834951471035115,
@@ -15676,6 +15676,27 @@
       "turnover": 64018,
       "turnover_rate": 0.0011,
       "volume": 1632
+    },
+    {
+      "change_rate": 1.1599870659914504,
+      "close": 39.7319,
+      "date": 20261204,
+      "high": 39.87,
+      "implied_volatility": 0,
+      "last_close": 39.2763,
+      "low": 39.631,
+      "name": "Tema GLP-1, Obesity & Cardiometabolic ETF",
+      "open": 39.87,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "Tema GLP-1, Obesity & Cardiometabolic ETF",
+      "settle_price": 39.7319,
+      "tc_name": "Tema GLP-1, Obesity & Cardiometabolic ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 116792,
+      "turnover_rate": 0.00199,
+      "volume": 2941
     }
   ]
 }

@@ -3,15 +3,15 @@
   "name": "20+年以上美国国债ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:07.338Z",
+  "fetched_at": "2026-12-05T06:11:17.039Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 1110,
+  "count": 1111,
   "first_date": 20220705,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1656993600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 0.7880438828379842,
@@ -22956,6 +22956,27 @@
       "turnover": 1934010520,
       "turnover_rate": 0.04075,
       "volume": 24206816
+    },
+    {
+      "change_rate": 0.8013021159384,
+      "close": 80.51,
+      "date": 20261204,
+      "high": 80.77,
+      "implied_volatility": 0,
+      "last_close": 79.87,
+      "low": 80.24,
+      "name": "iShares 20+ Year Treasury Bond ETF",
+      "open": 80.285,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "20+年以上美国国债ETF-iShares",
+      "settle_price": 80.51,
+      "tc_name": "20+年以上美國國債ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 2886791246,
+      "turnover_rate": 0.05798,
+      "volume": 35841679
     }
   ]
 }

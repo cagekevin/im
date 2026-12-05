@@ -3,15 +3,15 @@
   "name": "REX Drone ETF",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:53:43.193Z",
+  "fetched_at": "2026-12-05T06:11:26.794Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 276,
+  "count": 277,
   "first_date": 20251029,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1761710400000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": -2.2664,
@@ -5808,6 +5808,27 @@
       "turnover": 1331753,
       "turnover_rate": 0.01568,
       "volume": 89527
+    },
+    {
+      "change_rate": -3.413654618473896,
+      "close": 14.43,
+      "date": 20261204,
+      "high": 14.805,
+      "implied_volatility": 0,
+      "last_close": 14.94,
+      "low": 14.34,
+      "name": "REX Drone ETF",
+      "open": 14.74,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "REX Drone ETF",
+      "settle_price": 14.43,
+      "tc_name": "REX Drone ETF",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 2728809,
+      "turnover_rate": 0.03293,
+      "volume": 188056
     }
   ]
 }

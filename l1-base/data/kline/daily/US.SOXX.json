@@ -3,15 +3,15 @@
   "name": "半导体ETF-iShares",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:55:46.445Z",
+  "fetched_at": "2026-12-05T06:12:02.032Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 1.5398767367761093,
@@ -15676,6 +15676,27 @@
       "turnover": 5192033271,
       "turnover_rate": 0.13168,
       "volume": 35732163
+    },
+    {
+      "change_rate": -6.58520027155465,
+      "close": 137.6,
+      "date": 20261204,
+      "high": 140.28,
+      "implied_volatility": 0,
+      "last_close": 147.3,
+      "low": 136.39,
+      "name": "iShares Semiconductor ETF",
+      "open": 139.99,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "半导体ETF-iShares",
+      "settle_price": 137.6,
+      "tc_name": "半導體ETF-iShares",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 6407370416,
+      "turnover_rate": 0.17148,
+      "volume": 46282970
     }
   ]
 }

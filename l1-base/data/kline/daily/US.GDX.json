@@ -3,15 +3,15 @@
   "name": "黄金矿业ETF-VanEck",
   "stock_type": "ETF",
   "period": "daily",
-  "fetched_at": "2026-12-04T03:52:35.156Z",
+  "fetched_at": "2026-12-05T06:11:08.308Z",
   "ktype": 2,
   "autype": 1,
   "volume_precision": 0,
-  "count": 746,
+  "count": 747,
   "first_date": 20231213,
-  "last_date": 20261203,
+  "last_date": 20261204,
   "first_time": 1702443600000,
-  "last_time": 1796274000000,
+  "last_time": 1796360400000,
   "bars": [
     {
       "change_rate": 6.375606377790175,
@@ -15676,6 +15676,27 @@
       "turnover": 2282263896,
       "turnover_rate": 0.08872,
       "volume": 27913000
+    },
+    {
+      "change_rate": 2.2079684223510547,
+      "close": 82.86,
+      "date": 20261204,
+      "high": 83.75,
+      "implied_volatility": 0,
+      "last_close": 81.07,
+      "low": 81.25,
+      "name": "VanEck Gold Miners Equity ETF",
+      "open": 81.545,
+      "open_interest": 0,
+      "pe_ratio": 0,
+      "sc_name": "黄金矿业ETF-VanEck",
+      "settle_price": 82.86,
+      "tc_name": "黃金礦業ETF-VanEck",
+      "time_key": 1796360400000,
+      "time_zone": -5,
+      "turnover": 2281292318,
+      "turnover_rate": 0.08805,
+      "volume": 27655587
     }
   ]
 }
