@@ -28,11 +28,22 @@ cd l2-processing && python -m unittest discover -s tests
    已占额度的标的可随便查；K 线优先走 REST（不占额度）。
 4. **L1 按需查，不自动灌。** 数据源备好 ≠ 自动跑。L3 需要什么才去查什么。
 
-## 文档（按需查，不要预先读）
+## 文档：按任务查，不要通读
 
-- `rules/三层架构.md` — 分层理由
-- `l3-analysis/review_system/docs/分析框架.md` — 判断口径
-- `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` — 交易规则
-- `l3-analysis/trading_system/docs/蓝黄梯子-思想体系.md` — 为什么这么做
+**先看 `docs/README.md`**——那里有一张"什么任务读什么"的表。
 
-其余 `rules/`、`governance/`、`docs/skill/` 是**档案**，需要时再查。
+只有四份是"常用"的：
+
+| 任务 | 读 |
+|---|---|
+| 改代码 | `rules/三层架构.md` |
+| 改交易规则 | `蓝黄梯子-PRD.md` |
+| 做复盘分析 | `分析框架.md` |
+| 查某个数归谁 | `rules/所有权.md` |
+
+其余全是**档案**（`docs/skill/.../research/` 约 460KB 原始语料、
+`governance/adr/`、`docs/archive/`），只在需要时按关键词查。
+
+**消融实验结论**（`docs/instruction-audit.md`）：
+112 份文档（1,423 KB）和 1 份（532 B）在任务完成度上得分相同（20/20）。
+所以读得多不等于做对——**跑测试比读文档有用**。

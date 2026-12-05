@@ -44,3 +44,7 @@ jobs:
       - name: 变异检查
         working-directory: l2-processing
         run: python tests/mutation_check.py
+
+      # 文档路由自洽：路由表指向的文件必须存在（防止让智能体去找已删文件）
+      - name: 文档路由
+        run: python docs/probe4.py
