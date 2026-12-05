@@ -20,6 +20,7 @@ _ROOT = os.path.abspath(os.path.join(_HERE, ".."))
 def setup():
     dirs = [
         _HERE,                              # L2 自己
+        os.path.join(_ROOT, "common"),      # 与层无关的工具（filelock / appendlog）
         os.path.join(_ROOT, "l1-base"),     # L1 总输出口
     ]
     for d in dirs:

@@ -30,6 +30,7 @@ def setup():
         _HERE,                                   # trading_system：decide / executor / paths_l3
         os.path.join(_HERE, "ledger"),           # 账本：events / writer / money / concepts
         os.path.join(_HERE, "server"),           # 呈现：app / read_model / snapshot_page
+        os.path.join(_ROOT, "common"),        # 与层无关的工具（filelock / appendlog）
         os.path.join(_ROOT, "l2-compute"),    # L2：l1_out / l2_in / l2_out / scan / indicators
     ]
     for d in dirs:

@@ -48,10 +48,10 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 | `paths.py` | 项目根 + 路径显示口径 | 44 |
 | `l2_in.py` | **总输入口**：读 L1 | 56 |
 | `l2_out.py` | **总输出口**：写事实（只写不读） | 137 |
-| `appendlog.py` | 追加日志原语（锁 + fsync） | 67 |
-| `filelock.py` | 跨平台文件锁 | 112 |
 | `constants.py` | 跨模块常量（只剩四指数） | 22 |
-| `_boot_l2.py` | sys.path 唯一设置点 | 31 |
+| `_boot_l2.py` | sys.path 唯一设置点 | 32 |
+
+**不在本层的**：`filelock` / `appendlog` 在 `common/`——它们与业务无关，L2 和 L3 都用，不属于"计算"。
 
 ---
 

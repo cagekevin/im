@@ -369,6 +369,45 @@ class TestIntentMatchesExecution(unittest.TestCase):
         self.assertEqual(dup, [], "异常重复：%s" % dup)
 
 
+class TestCommonIsLeaf(unittest.TestCase):
+    """`common/` 是与层无关的工具，**不许 import 任何层**。
+
+    为什么需要这条（2026-12-05）：
+    `filelock` 和 `appendlog` 被 L2 和 L3 都用。放在 L2 里时，
+    L3 借的不是"计算能力"而是"写文件能力"——方向没错但语义错了。
+
+    单独一层之后必须守住：它是叶子。一旦 common 能 import scan，
+    工具就有了业务含义，那它就不再是"通用工具"。
+    """
+
+    COMMON = os.path.join(ROOT, "common")
+
+    def test_common_exists(self):
+        self.assertTrue(os.path.isdir(self.COMMON), "缺 common/ 目录")
+
+    def test_no_layer_imports(self):
+        """common 里不许出现 import 任何层的模块。"""
+        bad = []
+        for rel, full in py_files(self.COMMON):
+            for mod in imported_modules(full):
+                root = mod.split(".")[0]
+                if root in ("scan", "bars", "indicators", "decide", "executor",
+                            "events", "writer", "l2_out", "l2_in", "l1_out",
+                            "paths_l3", "paths_review", "concepts", "notify"):
+                    bad.append("%s: import %s" % (rel, mod))
+        self.assertEqual(bad, [], "common 是叶子，不许 import 层：\n  " + "\n  ".join(bad))
+
+    def test_boot_only_adds_self(self):
+        """common 的 bootstrap 只加自己。"""
+        path = os.path.join(self.COMMON, "_boot_common.py")
+        self.assertTrue(os.path.exists(path), "缺 _boot_common.py")
+        for lit in string_literals(path):
+            for layer in ("l1-base", "l2-compute", "l3-analysis"):
+                self.assertNotIn(
+                    layer, lit,
+                    "common 的 bootstrap 提到了 %r —— 它不该认识任何层" % lit)
+
+
 class TestNoDuplicatedUtilities(unittest.TestCase):
     """同一个工具不许抄几份。抄了就会有一天只改一处。"""
 
