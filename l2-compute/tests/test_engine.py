@@ -676,5 +676,27 @@ class TestSignalValidity(unittest.TestCase):
         self.assertFalse(decide.signal_expired(s, None))
 
 
+class TestFactKeepsOptionalMetrics(unittest.TestCase):
+    """事实表一行 → Fact 必须**无损**。
+
+    `CORE_FIELDS` 的意思是"每一行都必须有这些键"，不是"只允许这些键"。
+    按它过滤会让 distBlueUpper / chg20 / chg60 / distHigh / pct250 从 Fact 上消失，
+    而信号池的"距上沿"正是读 Fact 的这一个字段——数据没坏，是转换时缩水了。
+    """
+
+    def test_optional_metrics_survive(self):
+        import data_ctx
+        import l2_out
+
+        row = {k: None for k in l2_out.CORE_FIELDS}
+        row.update(asOf="2026-12-04T16:00:00-05:00", close=100.0,
+                   distBlueUpper=-1.5, pct250=88.5)
+        f = data_ctx.RoundContext()._as_fact("daily", "US.X", row)
+
+        self.assertEqual(f.close, 100.0)
+        self.assertEqual(f.distBlueUpper, -1.5)
+        self.assertEqual(f.pct250, 88.5)
+
+
 if __name__ == "__main__":
     unittest.main()

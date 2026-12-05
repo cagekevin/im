@@ -249,7 +249,16 @@ class RoundContext(object):
         让它在内存里再扫一遍 K 线，同一根 Bar 就有两个来源，
         页面列表和详情页会对不上（2026-12-05 修）。
         """
-        kwargs = {k: v for k, v in row.items() if k in l2_out.CORE_FIELDS}
+        # **无损转换**：事实表的一行就是一根 Fact，字段原样搬过去。
+        # 不能用 CORE_FIELDS 过滤——那是"每行必须有这些键"（判断老 schema 用），
+        # 不是"只允许这些键"。拿它当白名单会把可选指标（distBlueUpper / chg20 /
+        # chg60 / distHigh / pct250）静默丢掉，页面上的"距上沿"就成了横线。
+        #
+        # 用 `dict(row)` 整体拷贝而不是逐键 `in` 判断：前者在 C 层一次完成，
+        # 后者是 Python 层每个键一次哈希查找。这里会被调 ~1000 次/轮。
+        kwargs = dict(row)
+        kwargs.pop("symbol", None)     # 文件名里有，行里本来没有；防御老数据
+        kwargs.pop("level", None)
         return l2_out.Fact(symbol=symbol, level=level, **kwargs)
 
     def latest_facts(self, level, symbols):

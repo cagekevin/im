@@ -1965,9 +1965,9 @@
 
     var link = window.LadderChart.createLink();
     var multiChart = levels.length > 1;
-    var chartMin = multiChart ? 220 : 320;
-    var chartMax = multiChart ? 360 : 560;
-    var chartRatio = multiChart ? 0.42 : 0.62;
+    var chartMin = multiChart ? 180 : 260;
+    var chartMax = multiChart ? 300 : 440;
+    var chartRatio = multiChart ? 0.35 : 0.50;
     var grid = h("div", "chart-grid" + (multiChart ? " multi" : ""));
     var results = await Promise.all(levels.map(function (lv) {
       return api("/api/stock/" + encodeURIComponent(symbol) + "?levels=" + encodeURIComponent(lv))
