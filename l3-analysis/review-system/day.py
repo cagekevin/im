@@ -20,8 +20,9 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import paths
+import paths_review
 
-L3 = paths.L3_REVIEW_OUTPUT
+L3 = paths_review.output_dir()
 
 
 def is_date(name):

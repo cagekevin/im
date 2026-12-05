@@ -20,11 +20,12 @@ sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import paths
+import paths_review
 
 
 def all_snapshot_paths():
     """快照按天存在各自的日期目录里，遍历所有日期目录。按路径排序（= 按日期排序）。"""
-    return paths.all_l3_snapshots()
+    return paths_review.all_snapshots()
 
 
 def latest_snapshots(n=2):
@@ -39,7 +40,7 @@ def save_snapshot(data):
     """按天存：快照_YYYY-MM-DD.json。同一天重跑覆盖（当日以最后一次为准）。
     历史日期不覆盖——那会改历史（ADR-0000 诚实）。"""
     date = data.get("日期") or datetime.date.today().isoformat()
-    path = paths.l3_snapshot(date)
+    path = paths_review.snapshot_path(date)
     json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     return path
 

@@ -42,10 +42,11 @@ sys.path.insert(0, _L2)
 
 import indicators
 import paths
+import paths_review
 import scan
 
 # 标的类型来自 L1 查回的注册表（不硬编码、不靠代码前缀猜）
-SYMBOL_TYPES = paths.symbol_types()
+SYMBOL_TYPES = paths_review.trading_symbol_types()
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
 
 # beta 的基准标的。这不是"大盘四指数"，是另一个概念，所以不引用 constants.INDICES
@@ -514,7 +515,7 @@ def main():
     if args.symbols:
         syms = [x.strip() for x in args.symbols.split(",") if x.strip()]
     else:
-        wl = paths.watchlist_snapshot()   # 路径 owner 在 paths.py；清单已迁到 L3 config/
+        wl = paths_review.trading_watchlist()   # 清单是交易线的意图，经它的总口取
         syms = [s["code"] for s in json.load(open(wl, encoding="utf-8"))["symbols"]]
 
     wanted = [x.strip() for x in args.items.split(",") if x.strip()] if args.items else (

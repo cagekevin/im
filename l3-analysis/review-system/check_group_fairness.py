@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processin
 
 import constants
 import paths
+import paths_review
 import scan
 
 ROOT = paths.ROOT
@@ -38,7 +39,7 @@ sys.path.insert(0, os.path.join(ROOT, "l1-base", "futu-opend"))
 os.environ.setdefault("appdata", os.path.join(ROOT, "data", ".appdata"))
 
 BENCHMARKS = set(constants.INDICES)
-TYPES = paths.symbol_types()
+TYPES = paths_review.trading_symbol_types()
 
 
 def pull_group(name="ETF"):
@@ -129,7 +130,7 @@ def main():
         issues.append("ETF 只有 %d 个，池子太窄，百分位区分度不足" % len(etfs))
 
     # 6. 与本地快照一致性
-    snap_path = paths.watchlist_snapshot()
+    snap_path = paths_review.trading_watchlist()
     if os.path.exists(snap_path):
         snap = {s["code"] for s in json.load(open(snap_path, encoding="utf-8"))["symbols"]}
         only_live = sorted(set(codes) - snap)

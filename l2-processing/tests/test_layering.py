@@ -137,6 +137,30 @@ class TestL3DoesNotWriteL2Products(unittest.TestCase):
         self.assertEqual(bad, [], "L3 写 L2 产物必须经 l2_out：\n  " + "\n  ".join(bad))
 
 
+class TestNoDuplicatedUtilities(unittest.TestCase):
+    """同一个工具不许抄几份。抄了就会有一天只改一处。"""
+
+    def test_only_one_rel(self):
+        """`rel()` 只能有一份定义（在 l2-processing/paths.py）。"""
+        bad = []
+        for base in (L2, L3):
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+                for name in filenames:
+                    if not name.endswith(".py") or name.startswith("test_"):
+                        continue
+                    full = os.path.join(dirpath, name)
+                    rel_path = os.path.relpath(full, ROOT).replace(os.sep, "/")
+                    if rel_path == "l2-processing/paths.py":
+                        continue
+                    with open(full, encoding="utf-8") as f:
+                        tree = ast.parse(f.read(), filename=full)
+                    for node in ast.walk(tree):
+                        if isinstance(node, ast.FunctionDef) and node.name == "rel":
+                            bad.append(rel_path)
+        self.assertEqual(bad, [], "rel() 被复制了，改用 paths.rel：\n  " + "\n  ".join(bad))
+
+
 class TestEachLayerHasOneGate(unittest.TestCase):
     """每层的总输入/总输出口必须存在。"""
 
@@ -146,6 +170,7 @@ class TestEachLayerHasOneGate(unittest.TestCase):
             "L2 总输入": os.path.join(L2, "l2_in.py"),
             "L2 总输出": os.path.join(L2, "l2_out.py"),
             "L3 交易线路径": os.path.join(L3, "trading-system", "paths_l3.py"),
+            "L3 复盘线路径": os.path.join(L3, "review-system", "paths_review.py"),
         }
         missing = [k for k, v in gates.items() if not os.path.exists(v)]
         self.assertEqual(missing, [], "缺总口：%s" % "、".join(missing))

@@ -29,6 +29,7 @@ import constants
 import l2_in
 import l2_out
 import paths
+import paths_review
 
 ROOT = paths.ROOT
 PY = sys.executable   # 用当前解释器，不用写死的 .venv/Scripts/python.exe（Windows 路径，macOS 上不存在）
@@ -36,7 +37,7 @@ PY = sys.executable   # 用当前解释器，不用写死的 .venv/Scripts/pytho
 # 它们要读意图（symbols / symbol_types / 加工项），而意图归 L3。
 PROCESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "process.py")
 L3_FAIRNESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_group_fairness.py")
-WATCHLIST = paths.watchlist_snapshot()
+WATCHLIST = paths_review.trading_watchlist()
 
 
 def request_date(req_id):
@@ -77,7 +78,7 @@ def parse_list(val):
 
 def load_group_map():
     """从 watchlists 注册表读 futu:xxx → OpenD 组名。不靠字符串裁剪（那是硬编码）。"""
-    path = paths.l3_watchlists_readme()
+    path = paths_review.watchlists_readme()
     out = {}
     if not os.path.exists(path):
         return out
@@ -191,7 +192,7 @@ def refresh_derived_watchlist(syms, group_name):
     truth = lookup_symbol_identity(syms)
 
     # ---- 1) symbols.json：REST 抓 K线用的清单，必须等于当前分组 ----
-    path = paths.watchlist_snapshot()
+    path = paths_review.trading_watchlist()
     old_codes = []
     if os.path.exists(path):
         try:
@@ -207,7 +208,7 @@ def refresh_derived_watchlist(syms, group_name):
 
     # ---- 2) symbol_types.json：类型注册表。合并，不删旧的 ----
     # 不删是因为别的池（如 通信服务）可能还在用不在本分组里的标的
-    tpath = paths.symbol_types()
+    tpath = paths_review.trading_symbol_types()
     reg = {"source": "futu_opend get_stock_basicinfo", "fetched_at": "", "types": {}}
     if os.path.exists(tpath):
         try:

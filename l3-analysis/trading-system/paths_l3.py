@@ -23,18 +23,8 @@ ROOT = paths.ROOT
 L3_TRADING = os.path.join(ROOT, "l3-analysis", "trading-system")
 
 
-def rel(path):
-    """项目内相对路径，统一正斜杠；跨盘（隔离目录）时返回绝对路径。
-
-    和 L2 的 `l2_out.rel` 是同一个口径：路径是给人看/给前端用的标识，
-    不是文件句柄。所以跨盘退回绝对路径、分隔符统一 "/"，
-    否则同一份代码在 Windows / macOS 上产出不同的 JSON。
-    """
-    try:
-        out = os.path.relpath(path, ROOT)
-    except ValueError:
-        out = os.path.abspath(path)
-    return out.replace(os.sep, "/")
+# 路径显示口径的唯一实现是 paths.rel。这里转出，不复制实现。
+from paths import rel  # noqa: E402,F401
 
 
 # ---------- 交易系统（蓝黄梯子） ----------

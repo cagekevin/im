@@ -34,13 +34,9 @@ WRITE_KEY = ("symbol", "level", "asOf", "calcRev")
 READ_KEY = ("symbol", "level", "asOf")
 
 
-def rel(path):
-    """项目内相对路径，统一正斜杠；跨盘（隔离目录）时返回绝对路径。"""
-    try:
-        out = os.path.relpath(path, ROOT)
-    except ValueError:
-        out = os.path.abspath(path)
-    return out.replace(os.sep, "/")
+# 路径显示口径的唯一实现是 paths.rel（跨盘退回绝对路径 + 分隔符统一 "/"）。
+# 这里只做转出，不复制实现——复制就会有一天两边不一致。
+from paths import rel  # noqa: E402,F401
 
 
 def month_of(date):
