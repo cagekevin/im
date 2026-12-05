@@ -129,7 +129,7 @@ governance/    ADR + 债务账本
 | 任务 | 读 |
 |---|---|
 | 改代码 | 本文（规则）+ 跑测试 |
-| 改交易规则 | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` |
+| 改交易规则 | `l3-analysis/docs/蓝黄梯子-PRD.md` |
 | 查某个数归谁 | 本文「所有权」 |
 | 数据格式 / 数据源怎么接 / 踩过什么坑 | `rules/数据与教训.md`（855 行，按关键词查） |
 

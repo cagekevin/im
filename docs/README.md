@@ -17,15 +17,15 @@ cd l2-compute && python -m unittest discover -s tests
 |---|---|
 | **改代码**（加功能、修 bug） | `AGENTS.md`（规则全在里面）→ 跑测试 |
 | **加一个指标/加工项** | `l2-compute/indicators.py`（公式唯一 owner）→ `l2-compute/metrics.py`（开关，未实现的会抛 ValueError）→ 跑测试 |
-| **改交易规则**（开仓/平仓/额度） | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` → `l3-analysis/trading_system/decide.py` |
-| **改前端** | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` 第三章（页面结构）→ `server/web/app.js` |
+| **改交易规则**（开仓/平仓/额度） | `l3-analysis/docs/蓝黄梯子-PRD.md` → `l3-analysis/trading_system/decide.py` |
+| **改前端** | `l3-analysis/docs/蓝黄梯子-PRD.md` 第三章（页面结构）→ `server/web/app.js` |
 | **改定时 / 补数据** | `docs/PLAN-定时与补齐.md`（tick 的判据、时刻表从哪来、断了怎么补） |
 | **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `config/watchlist.json` |
 | **查某个数归谁** | `AGENTS.md` 的「所有权」表 |
 | **查路径该放哪** | `AGENTS.md` 的「目录约定」 |
 | **加数据源** | `l1-base/datasources/sources.json`（数据）+ 同目录 `.md`（为什么）→ `l1-base/l1_out.py` |
 | **接富途** | `rules/数据与教训.md` 第三节 → `l1-base/futu-rest/README.md` |
-| **理解为什么这么设计** | `l3-analysis/trading_system/docs/蓝黄梯子-思想体系.md` → `governance/adr/` |
+| **理解为什么这么设计** | `l3-analysis/docs/蓝黄梯子-思想体系.md` → `governance/adr/` |
 | **查历史错误** | `rules/数据与教训.md` 第五节**开头那张表**（已被测试守着的不用读） |
 
 ## 两条硬规矩（改代码前必须知道）
@@ -39,11 +39,11 @@ cd l2-compute && python -m unittest discover -s tests
 
 | 文档 | 大小 | 性质 |
 |---|---|---|
-| `l3-analysis/trading_system/docs/蓝黄梯子-架构设计.md` | 52 KB | 一半已被代码表达。**改代码时不需要读** |
-| `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` | 49 KB | 交易口径。**只在改交易规则/前端时读** |
-| `l3-analysis/trading_system/docs/蓝黄梯子-执行手册.md` | 29 KB | 操作口径。**只在手工操作时读** |
+| `l3-analysis/docs/蓝黄梯子-架构设计.md` | 52 KB | 一半已被代码表达。**改代码时不需要读** |
+| `l3-analysis/docs/蓝黄梯子-PRD.md` | 49 KB | 交易口径。**只在改交易规则/前端时读** |
+| `l3-analysis/docs/蓝黄梯子-执行手册.md` | 29 KB | 操作口径。**只在手工操作时读** |
 | `rules/数据与教训.md` | 47 KB | 数据格式 + 数据源 + 历史教训。**按关键词查，不通读** |
-| `l3-analysis/trading_system/docs/蓝黄梯子-思想体系.md` | 16 KB | 为什么。**只在质疑设计时读** |
+| `l3-analysis/docs/蓝黄梯子-思想体系.md` | 16 KB | 为什么。**只在质疑设计时读** |
 | `docs/archive/复盘线公式存档.md` | 17 KB | 复盘线已删，公式留档。**只在查历史公式时读** |
 
 ## 已归档（`docs/archive/`，不要读）
