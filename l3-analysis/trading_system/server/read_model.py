@@ -163,11 +163,36 @@ def resonance_desc(b, symbol, n=None):
     return " + ".join(periods.cn(x) for x in hit) if hit else "—"
 
 
+def _spark(ctx, level, symbol, since, upto=None):
+    """从 CD 那天到现在的收盘价序列，用于信号池的迷你折线图。
+
+    周期由调用方给（= 这一行的入池周期），不在这里挑：
+    同一只票的 30m 和日线走势本来就是两条线。
+    最多 80 点，均匀抽稀——一只票 30m 有上千根，全塞进页面没意义。
+    """
+    if not since:
+        return []
+    rows = ctx.facts(level, symbol)
+    picks = [r for r in rows
+             if r.get("asOf") and r["asOf"][:10] >= since
+             and (upto is None or r["asOf"][:10] <= upto)
+             and r.get("close") is not None]
+    if not picks:
+        return []
+    if len(picks) > 80:
+        step = (len(picks) - 1) / 79.0
+        picks = [picks[int(i * step)] for i in range(80)]
+    return [round(float(r["close"]), 4) for r in picks]
+
+
 def _watchlist(ctx, b):
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
     out = []
     for w in b["state"]["watchlist"]:
         f = b["fact_index"].get((w["symbol"], w["level"]))
+        # "今日涨跌"只认日线口径：Fact.chg 是"本根相对前一根"，
+        # 30m 行的 chg 只是最后 30 分钟的变化，不是今天（2026-12-06 修）。
+        day_f = b["fact_index"].get((w["symbol"], "daily"))
         d = dec.get((w["symbol"], w["level"]))
         out.append({
             "symbol": w["symbol"], "level": w["level"],
@@ -179,8 +204,10 @@ def _watchlist(ctx, b):
             # None = 算不出（不许填 1）。前端显示"算不出"，不显示"1 级"。
             "resonanceLevels": resonance_levels(b, w["symbol"]),
             "resonanceText": resonance_desc(b, w["symbol"]),
+            # 走势从 CD 那天起，周期 = 这一行的入池周期
+            "spark": _spark(ctx, w["level"], w["symbol"], w.get("cdDate")),
             "close": f.close if f else None,
-            "chg": f.chg if f else None,
+            "chg": day_f.chg if day_f else None,
             "blueUpper": f.blueUpper if f else None,
             "blueLower": f.blueLower if f else None,
             "distBlueUpper": f.distBlueUpper if f else None,
@@ -557,6 +584,8 @@ def _payload_from_archive(ctx, date):
     watchlist = []
     for w in st["watchlist"]:
         f = _fact_at(w["symbol"], w["level"])
+        # 今日涨跌取日线，和观察台当天口径一致（历史页取该日的日线）。
+        day_f = _fact_at(w["symbol"], "daily")
         watchlist.append({
             "symbol": w["symbol"], "level": w["level"],
             "concepts": _concept_of(ctx, w["symbol"]),
@@ -564,8 +593,9 @@ def _payload_from_archive(ctx, date):
             "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
             "resonance": w.get("resonance"),
+            "spark": _spark(ctx, w["level"], w["symbol"], w.get("cdDate"), upto=date),
             "close": f["close"] if f else None,
-            "chg": f.get("chg") if f else None,
+            "chg": day_f.get("chg") if day_f else None,
             "blueUpper": f["blueUpper"] if f else None,
             "blueLower": f["blueLower"] if f else None,
             "distBlueUpper": f.get("distBlueUpper") if f else None,

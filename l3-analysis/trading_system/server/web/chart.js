@@ -214,6 +214,9 @@
     function visibleSlots() {
       return Math.max(1, Math.floor(plotW() * (1 - RIGHT_GAP_RATIO) / barW));
     }
+    function firstIndex() {
+      return Math.max(0, Math.floor(start));
+    }
     function clampStart(s) {
       return Math.max(0, Math.min(Math.max(0, len - visibleSlots()), s));
     }
@@ -221,7 +224,8 @@
       return PAD.l + (i - start) * barW + barW * 0.5;
     }
     function idxAt(px) {
-      return start + Math.floor((px - PAD.l) / barW);
+      // start 现在可能是浮点（亚像素平移），但十字光标必须落在整数 bar 上。
+      return Math.floor(start + (px - PAD.l) / barW);
     }
 
     function lowerBound(t) {
@@ -252,7 +256,7 @@
 
     // ---- 时间窗口 ⇄ 本地视图 ----
     function pushToLink() {
-      var i0 = clampStart(start);
+      var i0 = Math.floor(clampStart(start));
       var i1 = Math.min(len - 1, i0 + Math.max(1, visibleSlots()) - 1);
       var t0 = times[i0];
       var t1 = times[i1];
@@ -286,15 +290,13 @@
     }
     link.onUpdate(redrawFromLink);
 
-    // ---- Y 轴：可见区域 + nice + 缓存 ----
-    var rangeCache = null;
-    var rangeStart = -1;
-    var rangeEnd = -1;
+    // ---- Y 轴：只按当前可见窗口算，跟着视图走 ----
     var ladderArrs = [opts.blueUpper, opts.blueLower, opts.yellowUpper, opts.yellowLower];
 
     function visibleLoHi(end) {
       var lo = Infinity, hi = -Infinity;
-      for (var i = start; i < end; i++) {
+      var first = firstIndex();
+      for (var i = first; i < end; i++) {
         var b = bars[i];
         if (b.l < lo) lo = b.l;
         if (b.h > hi) hi = b.h;
@@ -302,7 +304,7 @@
       for (var aIdx = 0; aIdx < 4; aIdx++) {
         var a = ladderArrs[aIdx];
         if (!a) continue;
-        for (var j = start; j < end; j++) {
+        for (var j = first; j < end; j++) {
           var v = a[j];
           if (v === null || v === undefined) continue;
           if (v < lo) lo = v;
@@ -314,18 +316,9 @@
     }
 
     function yRange(end) {
-      if (rangeCache && rangeStart === start && rangeEnd === end) {
-        return rangeCache;
-      }
       var vis = visibleLoHi(end);
-      rangeStart = start;
-      rangeEnd = end;
-      if (rangeCache && vis.lo >= rangeCache.lo && vis.hi <= rangeCache.hi) {
-        return rangeCache;
-      }
       var pad = (vis.hi - vis.lo) * 0.12 || 1;
-      rangeCache = niceRange(vis.lo - pad, vis.hi + pad, 5);
-      return rangeCache;
+      return niceRange(vis.lo - pad, vis.hi + pad, 5);
     }
 
     function paint() {
@@ -335,7 +328,8 @@
       ctx.clearRect(0, 0, W, HEIGHT);
 
       var slots = visibleSlots();
-      var end = Math.min(len, start + slots + 1);
+      var first = firstIndex();
+      var end = Math.min(len, Math.ceil(start + slots + 1));
       var r = yRange(end);
       var plotH = HEIGHT - PAD.t - PAD.b;
       var spanY = r.hi - r.lo;
@@ -362,8 +356,8 @@
 
       ctx.strokeStyle = "#f5f6f8";
       ctx.beginPath();
-      for (var gi = start; gi < end; gi += step) {
-        var tx = PAD.l + (gi - start) * barW + barW * 0.5;
+      for (var gi = first; gi < end; gi += step) {
+        var tx = xOf(gi);
         ctx.moveTo(tx, PAD.t);
         ctx.lineTo(tx, HEIGHT - PAD.b);
       }
@@ -377,13 +371,15 @@
         ctx.lineWidth = width;
         ctx.beginPath();
         var began = false;
-        for (var i = start; i < end; i++) {
+        // 用整数 first 做下标：start 是亚像素平移后的浮点，arr[浮点数] 恒为 undefined，
+        // 会让黄蓝线整条消失。xOf(i) 仍用浮点 start 定位，位置和蜡烛保持一致。
+        for (var i = first; i < end; i++) {
           var val = arr[i];
           if (val === null || val === undefined) {
             began = false;
             continue;
           }
-          var px = PAD.l + (i - start) * barW + barW * 0.5;
+          var px = xOf(i);
           var py = PAD.t + (r.hi - val) * scaleY;
           if (!began) {
             ctx.moveTo(px, py);
@@ -411,10 +407,10 @@
         ctx.fillStyle = candleColor;
         ctx.beginPath();
 
-        for (var ci = start; ci < end; ci++) {
+        for (var ci = first; ci < end; ci++) {
           var b = bars[ci];
           if ((b.c >= b.o) !== isUpPass) continue;
-          var cx = PAD.l + (ci - start) * barW + barW * 0.5;
+          var cx = xOf(ci);
           var yh = PAD.t + (r.hi - b.h) * scaleY;
           var yl = PAD.t + (r.hi - b.l) * scaleY;
           ctx.moveTo(cx, yh);
@@ -437,8 +433,8 @@
       ctx.font = FONT;
       ctx.fillStyle = "#9ca3af";
       ctx.textAlign = "center";
-      for (var xi = start; xi < end; xi += step) {
-        var lblX = PAD.l + (xi - start) * barW + barW * 0.5;
+      for (var xi = first; xi < end; xi += step) {
+        var lblX = xOf(xi);
         if (Math.abs(lblX - lastX) < 64) continue;
         ctx.fillText(labelOf(bars[xi].ts, level, false), lblX, HEIGHT - 8);
       }
@@ -477,7 +473,7 @@
 
       // 6. 十字线 + 联动轴标签
       if (crossIdx !== null && crossIdx >= start && crossIdx < end) {
-        var cx2 = PAD.l + (crossIdx - start) * barW + barW * 0.5;
+        var cx2 = xOf(crossIdx);
         var cb = bars[crossIdx];
         var cy = PAD.t + (r.hi - cb.c) * scaleY;
 
@@ -518,9 +514,9 @@
         ctx.textAlign = "center";
 
         if (hasBuyMarks) {
-          for (var mi = start; mi < end; mi++) {
+          for (var mi = first; mi < end; mi++) {
             if (!buySet[bars[mi].ts]) continue;
-            var mcx = PAD.l + (mi - start) * barW + barW * 0.5;
+            var mcx = xOf(mi);
             var yLow = PAD.t + (r.hi - bars[mi].l) * scaleY;
             var yy = Math.min(yLow + 5, HEIGHT - PAD.b - bh - 2);
             ctx.fillStyle = "#15803d";
@@ -532,9 +528,9 @@
         }
 
         if (hasSellMarks) {
-          for (var mj = start; mj < end; mj++) {
+          for (var mj = first; mj < end; mj++) {
             if (!sellSet[bars[mj].ts]) continue;
-            var scx = PAD.l + (mj - start) * barW + barW * 0.5;
+            var scx = xOf(mj);
             var yHigh = PAD.t + (r.hi - bars[mj].h) * scaleY;
             var yt = Math.max(yHigh - bh - 5, PAD.t + 2);
             ctx.fillStyle = "#b91c1c";
@@ -575,6 +571,38 @@
     }
 
     // ---- 交互 ----
+    // 平移按像素连续（不再量化到整根），缩放保持锚点下那根 bar 不动。
+    function panByPx(dx) {
+      var next = clampStart(start + dx / barW);
+      if (Math.abs(next - start) < 1e-6) return;
+      start = next;
+      schedulePaint();
+      pushToLink();
+    }
+
+    function zoomAt(px, factor) {
+      var next = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, barW * factor));
+      if (Math.abs(next - barW) < 1e-6) return;
+      // 缩放前后，px 这个位置对应的那根 bar（浮点下标）保持不变。
+      var frac = (px - PAD.l) / barW;
+      start = clampStart(start + frac * (1 - barW / next));
+      barW = next;
+      userZoomed = true;
+      followLatest = false;
+      schedulePaint();
+      pushToLink();
+    }
+
+    // 双击回到最新：宽度回自动、贴最新 Bar，联动的其它周期也一起回最新。
+    function onDoubleClick() {
+      userZoomed = false;
+      followLatest = true;
+      barW = autoBarWidth();
+      start = clampStart(len - visibleSlots());
+      schedulePaint();
+      pushToLink();
+    }
+
     function onMouseEnter() {
       refreshRect();
     }
@@ -582,8 +610,8 @@
     function onMouseMove(ev) {
       var px = localX(ev.clientX);
       if (drag) {
-        var nextStart = clampStart(drag.start - Math.round((px - drag.px) / barW));
-        if (nextStart !== start) {
+        var nextStart = clampStart(drag.start + (drag.px - px) / barW);
+        if (Math.abs(nextStart - start) > 1e-6) {
           start = nextStart;
           schedulePaint();
           pushToLink();
@@ -634,15 +662,21 @@
     function onWheel(ev) {
       ev.preventDefault();
       var px = localX(ev.clientX);
-      var anchor = idxAt(px);
-      var next = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, barW * (ev.deltaY > 0 ? 0.9 : 1.1)));
-      if (Math.abs(next - barW) < 1e-5) return;
-      start = clampStart(Math.round(anchor - (px - PAD.l - next * 0.5) / next));
-      barW = next;
-      userZoomed = true;
-      followLatest = false;
-      schedulePaint();
-      pushToLink();
+
+      // 浏览器把触控板捏合映射成 ctrl+wheel；双指滑动是普通 wheel。
+      // 所以：捏合=缩放，双指滑动/滚轮=平移（和富途的触控板语义一致）。
+      if (ev.ctrlKey) {
+        var dy = Math.max(-80, Math.min(80, ev.deltaY));
+        zoomAt(px, Math.exp(-dy * 0.009));
+        return;
+      }
+
+      // line/page 模式的滚轮先换算成像素；横向滑动优先用 deltaX。
+      var d = ev.deltaY;
+      if (ev.deltaMode === 1) d *= 16;
+      else if (ev.deltaMode === 2) d *= plotW();
+      if (Math.abs(ev.deltaX) > Math.abs(d)) d = ev.deltaX;
+      panByPx(d);
     }
 
     function dist(t) {
@@ -657,7 +691,14 @@
       if (ev.touches.length === 1) {
         touchStart = { px: localX(ev.touches[0].clientX), start: start };
       } else if (ev.touches.length === 2) {
-        pinch = { d: dist(ev.touches), w: barW };
+        // 记下捏合开始时手指中心对应的那根 bar，缩放后它必须还在中心。
+        var cx = (ev.touches[0].clientX + ev.touches[1].clientX) * 0.5;
+        pinch = {
+          d: dist(ev.touches),
+          w: barW,
+          frac: (localX(cx) - PAD.l) / barW,
+          start: start
+        };
         touchStart = null;
       }
     }
@@ -665,18 +706,22 @@
     function onTouchMove(ev) {
       if (ev.touches.length === 2 && pinch) {
         ev.preventDefault();
-        var nextW = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, pinch.w * dist(ev.touches) / pinch.d));
+        var nextW = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX,
+          pinch.w * dist(ev.touches) / pinch.d));
         if (Math.abs(nextW - barW) > 1e-4) {
+          // 手指中心那根 bar 的位置不变：start + frac 在缩放前后相等。
+          var nextStart = clampStart(pinch.start + pinch.frac * (1 - pinch.w / nextW));
           barW = nextW;
+          start = nextStart;
           userZoomed = true;
-          start = clampStart(start);
+          followLatest = false;
           schedulePaint();
           pushToLink();
         }
       } else if (ev.touches.length === 1 && touchStart) {
         var px = localX(ev.touches[0].clientX);
-        var nextS = clampStart(touchStart.start - Math.round((px - touchStart.px) / barW));
-        if (nextS !== start) {
+        var nextS = clampStart(touchStart.start + (touchStart.px - px) / barW);
+        if (Math.abs(nextS - start) > 1e-6) {
           start = nextS;
           schedulePaint();
           pushToLink();
@@ -696,6 +741,7 @@
     canvas.addEventListener("mouseenter", onMouseEnter);
     canvas.addEventListener("mousemove", onMouseMove);
     canvas.addEventListener("mousedown", onMouseDown);
+    canvas.addEventListener("dblclick", onDoubleClick);
     document.addEventListener("mouseup", onMouseUp);
     canvas.addEventListener("mouseleave", onMouseLeave);
     canvas.addEventListener("wheel", onWheel, { passive: false });

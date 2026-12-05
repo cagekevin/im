@@ -764,7 +764,7 @@ td {
   padding: 8px 11px;
   border-bottom: 1px solid var(--line);
   font-size: 12.5px;
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -791,6 +791,22 @@ th {
 .multi-tbl tbody tr.group-a { background: #ffffff; }
 .multi-tbl tbody tr.group-b { background: #f6f8fb; }
 
+/* 多周期表的概念列：一组只占一格（rowspan），组名 + 成员数 */
+.multi-tbl td.concept-group {
+  vertical-align: middle;
+  background: var(--subtle);
+  border-right: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.multi-tbl .concept-group-count {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 tbody tr:hover {
   background: #f8fafc;
 }
@@ -806,13 +822,13 @@ tbody tr:last-child td {
 
 th.num,
 td.num {
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
 th.act,
 td.act {
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -1052,6 +1068,12 @@ td.why-cell {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* 信号池每行的迷你走势：从 CD 那天到现在，按本行周期 */
+.spark-cell { width: 84px; }
+.spark { display: block; width: 76px; height: 22px; }
+.spark.up { color: var(--up); }
+.spark.down { color: var(--down); }
 
 /* 信号池标的代码旁的周期标签：这一行的价格/上沿/位置/距离都属于它 */
 .lvl-tag {

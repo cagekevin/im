@@ -292,6 +292,39 @@
     return c;
   }
 
+  // 信号池每行的迷你走势：从 CD 那天到现在的**该行周期**收盘价。
+  // 后端已经切好序列（最多 80 点），这里只负责画，不重新算、不按默认周期画。
+  function sparkline(vals) {
+    if (!Array.isArray(vals) || vals.length < 2) return null;
+    var lo = Math.min.apply(null, vals);
+    var hi = Math.max.apply(null, vals);
+    var span = hi - lo || 1;
+    var W = 76, H = 22, pad = 2;
+    var pts = [], y0 = 0;
+    for (var i = 0; i < vals.length; i++) {
+      var x = pad + (W - 2 * pad) * i / (vals.length - 1);
+      var y = H - pad - (H - 2 * pad) * (vals[i] - lo) / span;
+      pts.push(x.toFixed(1) + "," + y.toFixed(1));
+      if (i === 0) y0 = y;
+    }
+    var up = vals[vals.length - 1] >= vals[0];
+    var svg = svgEl("svg", {
+      viewBox: "0 0 " + W + " " + H,
+      "class": "spark " + (up ? "up" : "down"),
+      preserveAspectRatio: "none",
+      role: "img"
+    });
+    svg.appendChild(svgEl("polyline", {
+      points: pts.join(" "), fill: "none", stroke: "currentColor",
+      "stroke-width": "1.5", "stroke-linejoin": "round",
+      "stroke-linecap": "round", "vector-effect": "non-scaling-stroke"
+    }));
+    svg.appendChild(svgEl("circle", {
+      cx: pad, cy: y0.toFixed(1), r: "2", fill: "currentColor"
+    }));
+    return svg;
+  }
+
   function lagText(min) {
     if (isMissing(min)) return "滞后未知";
     var n = Math.round(Number(min));
@@ -726,6 +759,7 @@
       ["共振", ""],
       ["现价", "num"],
       ["今日涨跌", "num"],
+      ["走势", ""],
       ["蓝上沿", "num"],
       ["距上沿", "num hide-sm"],
       ["位置", ""],
@@ -765,6 +799,18 @@
       var lvText = w.level ? levelName(w.level) : "?";
       tr.appendChild(cellOf("现价", "num", num(w.close)));
       tr.appendChild(cellOf("今日涨跌", "num " + cls4(w.chg), pct(w.chg)));
+
+      var tdSpark = h("td", "spark-cell");
+      tdSpark.setAttribute("data-th", "走势");
+      var spark = sparkline(w.spark);
+      if (spark) {
+        tdSpark.appendChild(spark);
+        tdSpark.title = "CD 日 " + (w.cdDate || "?") + " 起，" + lvText
+          + " 收盘走势（起点是 CD 那根）";
+      } else {
+        tdSpark.appendChild(h("span", "faint", "—"));
+      }
+      tr.appendChild(tdSpark);
 
       var upCell = cellOf("蓝上沿", "num", num(w.blueUpper));
       upCell.title = lvText + " 蓝梯上沿";
@@ -986,8 +1032,8 @@
     thead.appendChild(tr1);
 
     var tr2 = h("tr", "sub-head");
-    tr2.appendChild(h("th", null, "代码"));
     tr2.appendChild(h("th", "hide-sm", "概念"));
+    tr2.appendChild(h("th", null, "代码"));
     tr2.appendChild(h("th", "num sub lv-start", "最新价"));
     tr2.appendChild(h("th", "num sub", "今日涨跌"));
     for (var l2 = 0; l2 < activeLevels.length; l2++) {
@@ -998,29 +1044,39 @@
     thead.appendChild(tr2);
     tbl.appendChild(thead);
 
-    var frag = document.createDocumentFragment();
-    var lastConcept = null;
-    var groupIndex = 0;
+    // 按首概念分组（口径不变），概念列合并成一格跨住整组，不再每行重复。
+    var groups = [];
+    for (var gi = 0; gi < rows.length; gi++) {
+      var gname = (rows[gi].concepts && rows[gi].concepts[0]) || "";
+      if (!groups.length || groups[groups.length - 1].name !== gname) {
+        groups.push({ name: gname, rows: [] });
+      }
+      groups[groups.length - 1].rows.push(rows[gi]);
+    }
 
-    for (var i = 0; i < rows.length; i++) {
-      var x = rows[i];
-      var concept = (x.concepts && x.concepts[0]) || "";
-      var isStart = concept !== lastConcept;
-      if (isStart) {
-        groupIndex++;
-        lastConcept = concept;
+    var frag = document.createDocumentFragment();
+    for (var g = 0; g < groups.length; g++) {
+      var group = groups[g];
+      for (var j = 0; j < group.rows.length; j++) {
+        var x = group.rows[j];
+        var tr = h("tr", "group-" + (g % 2 ? "b" : "a") + (j === 0 ? " group-start" : ""));
+      // 概念列在前、合并成一格；代码列在后。
+      if (j === 0) {
+        var tdC = h("td", "hide-sm concept-group");
+        tdC.rowSpan = group.rows.length;
+        tdC.appendChild(h("span", "concept-group-name", group.name || "—"));
+        tdC.appendChild(h("span", "concept-group-count", group.rows.length + " 只"));
+        tdC.title = "按首概念分组 · " + group.rows.length + " 只";
+        tr.appendChild(tdC);
       }
 
-      var tr = h("tr", "group-" + (groupIndex % 2 ? "a" : "b") + (isStart ? " group-start" : ""));
       var tdCode = h("td");
       var a = h("a", "sym", shortSym(x.symbol));
       a.href = linkTo("symbol", { symbol: x.symbol });
       tdCode.appendChild(a);
+      // 合并列只显示首概念，完整归属放在代码上悬停，信息不丢。
+      if (x.concepts && x.concepts.length) tdCode.title = "归属：" + x.concepts.join(" / ");
       tr.appendChild(tdCode);
-
-      var tdC = h("td", "hide-sm");
-      tdC.appendChild(renderConcepts(x.concepts));
-      tr.appendChild(tdC);
 
       tr.appendChild(h("td", "num lv-start", num(x.close)));
       tr.appendChild(h("td", "num " + cls4(x.chg), pct(x.chg)));
@@ -1059,7 +1115,8 @@
         tr.appendChild(tdCd);
       }
 
-      frag.appendChild(tr);
+        frag.appendChild(tr);
+      }
     }
 
     var tbody = h("tbody");

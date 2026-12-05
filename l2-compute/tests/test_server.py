@@ -224,5 +224,70 @@ class TestReadModelShape(unittest.TestCase):
                          "清单外的旧文件不该刷成逐只 stale 异常")
 
 
+class TestWatchlistTodayChange(unittest.TestCase):
+    """信号池的「今日涨跌」必须是日线口径。
+
+    `Fact.chg` 是"本根相对前一根"：日线行等于今日，
+    30m 行只是最后 30 分钟的变化——表头写"今日"时不能拿它（2026-12-06 修）。
+    """
+
+    def test_chg_comes_from_daily_not_the_row_level(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import read_model
+
+        def fact(chg):
+            return SimpleNamespace(close=10.0, chg=chg, blueUpper=11.0,
+                                   blueLower=9.0, distBlueUpper=-9.0,
+                                   position=0, asOf="2026-12-04T16:00:00-05:00")
+
+        b = {
+            "state": {"watchlist": [{"symbol": "US.X", "level": "30m",
+                                     "cdDate": "2026-12-03", "days": 1}]},
+            "decisions": [],
+            "fact_index": {("US.X", "30m"): fact(0.65),
+                           ("US.X", "daily"): fact(-3.66)},
+            "resonance": {},
+        }
+        with mock.patch.object(read_model, "_concept_of", return_value=[]), \
+                mock.patch.object(read_model, "resonance_levels", return_value=[]), \
+                mock.patch.object(read_model, "resonance_desc", return_value=""), \
+                mock.patch.object(read_model, "_spark", return_value=[]):
+            rows = read_model._watchlist(None, b)
+
+        self.assertEqual(rows[0]["chg"], -3.66)
+        self.assertEqual(rows[0]["distBlueUpper"], -9.0,
+                         "距上沿仍取本行周期，别一起改成日线")
+
+
+class TestSpark(unittest.TestCase):
+    """信号池的迷你走势：从 CD 那天起、按该行周期、最多 80 点。"""
+
+    class Ctx(object):
+        def __init__(self, rows):
+            self.rows = rows
+
+        def facts(self, level, symbol):
+            return self.rows
+
+    def test_starts_at_cd_date(self):
+        import read_model
+        rows = [
+            {"asOf": "2026-12-01T16:00:00-05:00", "close": 10.0},
+            {"asOf": "2026-12-03T10:00:00-05:00", "close": 11.0},
+            {"asOf": "2026-12-04T10:00:00-05:00", "close": 12.0},
+        ]
+        got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-03")
+        self.assertEqual(got, [11.0, 12.0], "CD 日之前的不该画进来")
+
+    def test_capped_at_80(self):
+        import read_model
+        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
+                 "close": float(i)} for i in range(200)]
+        self.assertEqual(len(read_model._spark(self.Ctx(rows), "30m", "US.X",
+                                                "2026-12-01")), 80)
+
+
 if __name__ == "__main__":
     unittest.main()
