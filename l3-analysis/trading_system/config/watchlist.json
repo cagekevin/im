@@ -59,7 +59,6 @@
         "US.SNDK",
         "US.WDC",
         "US.STX",
-        "US.PSTG",
         "US.NTAP",
         "US.RMBS",
         "US.SIMO",
@@ -188,7 +187,6 @@
         "US.TSLA",
         "US.ISRG",
         "US.ROK",
-        "US.ABB",
         "US.TER",
         "US.SYM"
       ]
@@ -208,13 +206,16 @@
       ]
     }
   },
-  "低空经济": {
+  "无人机": {
     "subs": {
       "": [
         "US.ACHR",
         "US.JOBY",
         "US.EVEX",
-        "US.BLDE"
+        "US.AVAV",
+        "US.KTOS",
+        "US.RCAT",
+        "US.ONDS"
       ]
     }
   },
@@ -225,9 +226,7 @@
         "US.RTX",
         "US.NOC",
         "US.GD",
-        "US.BA",
-        "US.AVAV",
-        "US.KTOS"
+        "US.BA"
       ]
     }
   },

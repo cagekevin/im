@@ -615,6 +615,22 @@
     input.focus();
   }
 
+  function removeMemberDialog(concept, sub, symbol, onDone) {
+    var wrap = h("div");
+    wrap.appendChild(h("div", "modal-label",
+      "从「" + concept + (sub ? " · " + sub : "") + "」移除 " + shortSym(symbol) + "？"));
+    wrap.appendChild(h("div", "modal-note",
+      "只从概念清单移除，不影响已有账本记录和 K 线数据。"));
+    openModal("移除概念成员", wrap, function () {
+      return post("/api/watchlist", {
+        action: "remove", concept: concept, sub: sub, symbol: symbol
+      }).then(function () {
+        flash("已从 " + concept + " 移除 " + shortSym(symbol), true);
+        return onDone();
+      });
+    }, "确认移除");
+  }
+
   function addConceptDialog(onDone) {
     var wrap = h("div");
     wrap.appendChild(h("div", "modal-label", "新概念名称"));
@@ -623,7 +639,7 @@
     input.placeholder = "例如：光通信";
     wrap.appendChild(input);
     wrap.appendChild(h("div", "modal-note",
-      "新建后可在概念卡片点击“+ 成员”添加个股。"));
+      "新建后到概念详情页添加成员。"));
 
     openModal("新建概念", wrap, function () {
       var name = (input.value || "").trim();
@@ -975,15 +991,6 @@
 
       var foot = h("div", "cc-foot");
       foot.appendChild(h("span", null, "成员 " + (c.members || 0)));
-
-      var addMemBtn = h("button", "btn btn-xs cc-add", "+ 成员");
-      addMemBtn.type = "button";
-      addMemBtn.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        addMemberDialog(c.concept, c.sub || "", onRefresh);
-      });
-      foot.appendChild(addMemBtn);
       card.appendChild(foot);
 
       frag.appendChild(card);
@@ -1606,6 +1613,7 @@
 
     renderStatus(d.g3Passed, d);
     metaEl.textContent = "破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%";
+    metaEl.style.display = "";
     clear(viewEl);
 
     datePicker(d);
@@ -1670,6 +1678,7 @@
     var ledger = Array.isArray(d.ledger) ? d.ledger : [];
 
     metaEl.textContent = "持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔";
+    metaEl.style.display = "";
     clearDatePicker();
     clear(viewEl);
 
@@ -1845,7 +1854,9 @@
     var d = ov.concept || {};
     var daily = ov.daily || {};
 
-    metaEl.textContent = name + (sub ? " · " + sub : "");
+    // 概念名详情页标题里已经有了，顶部不再重复显示。
+    metaEl.textContent = "";
+    metaEl.style.display = "none";
     clearDatePicker();
     clear(viewEl);
 
@@ -1857,6 +1868,15 @@
     topBar.appendChild(back);
     topBar.appendChild(h("h2", "sec-title", name + (sub ? " · " + sub : "")));
     topBar.appendChild(h("span", "sec-count", ((d.summary && d.summary.members) ?? 0) + " 只成员"));
+    if (!STATIC) {
+      var addBtn = h("button", "btn btn-xs btn-quiet", "+ 加成员");
+      addBtn.type = "button";
+      addBtn.style.marginLeft = "auto";
+      addBtn.addEventListener("click", function () {
+        addMemberDialog(name, sub || "", function () { return renderConcept(name, sub); });
+      });
+      topBar.appendChild(addBtn);
+    }
     frag.appendChild(topBar);
 
     var sm = d.summary || {};
@@ -1879,8 +1899,7 @@
       emp.appendChild(h("b", null, "该概念成员暂无可用 K 线数据"));
       emp.appendChild(h("div", null, "成员数 " + (sm.members ?? 0) + "，有数据成员 0 只（属数据未就绪，非无信号）。"));
       frag.appendChild(emp);
-      viewEl.appendChild(frag);
-      return;
+      // 不提前返回：成员表必须始终可见，否则数据没就绪时反而没法移除成员。
     }
 
     var memberMap = Object.create(null);
@@ -1903,7 +1922,7 @@
     var tMat = h("table");
     var thMat = h("thead");
     var trMatH = h("tr");
-    [["标的", ""], ["CD 周期", "sig-buy"], ["CD 周期", "sig-sell"]].forEach(function (c) {
+    [["标的", ""], ["CD 周期", "sig-buy"], ["CD 周期", "sig-sell"], ["操作", ""]].forEach(function (c) {
       trMatH.appendChild(h("th", c[1], c[0]));
     });
     thMat.appendChild(trMatH);
@@ -1931,6 +1950,18 @@
         }
         tr.appendChild(td);
       });
+
+      var tdOp = h("td");
+      if (!STATIC) {
+        var rmBtn = h("button", "btn btn-xs btn-quiet", "移除");
+        rmBtn.type = "button";
+        rmBtn.addEventListener("click", function () {
+          removeMemberDialog(name, sub || "", item.symbol,
+            function () { return renderConcept(name, sub); });
+        });
+        tdOp.appendChild(rmBtn);
+      }
+      tr.appendChild(tdOp);
       matFrag.appendChild(tr);
     }
 
@@ -1969,6 +2000,7 @@
     var health = await api("/api/health");
     renderStatus(health.g3Passed, {});
     metaEl.textContent = shortSym(symbol) + " · " + levels.join(" / ");
+    metaEl.style.display = "";
 
     var frag = document.createDocumentFragment();
 
