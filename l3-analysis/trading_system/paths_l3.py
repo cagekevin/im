@@ -73,6 +73,37 @@ def messages_path():
     return os.path.join(trading_state_dir(), "messages.jsonl")
 
 
+def tick_lock():
+    """一轮的锁。**定时和手动共用一把。**
+
+    为什么要覆盖整轮（含抓数）：抓数几分钟，分段会多出"抓到一半被别人插进来"的状态；
+    而两轮同时"读-判-写"，writer 的锁只包单行写入，挡不住两笔 open。
+    撞上就返回 busy——页面说一句"上一轮还在跑"，不排队。
+    """
+    return os.path.join(trading_state_dir(), "tick.lock")
+
+
+# 能给人看的日志。**白名单，不是路径拼接**——接口收参数，拼路径就是目录穿越。
+LOGS = {"tick": "tick.log", "server": "server.log"}
+
+
+def log_path(name):
+    """日志文件路径。只认 LOGS 里的名字，别的直接抛错。"""
+    if name not in LOGS:
+        raise ValueError("没有这个日志：%r（可选 %s）"
+                         % (name, " / ".join(sorted(LOGS))))
+    return os.path.join(trading_state_dir(), LOGS[name])
+
+
+def scheduler_path():
+    """定时开关（前端右上角那个播放/暂停）。
+
+    跟着 TRADING_STATE_DIR 走：验收时把状态目录指到临时目录，
+    切开关不会动到真系统的定时。
+    """
+    return os.path.join(trading_state_dir(), "scheduler.json")
+
+
 # ---------- L3 的意图（配置） ----------
 #
 # **只有 L3 能读这里的文件。**

@@ -63,8 +63,7 @@ def bar_as_of(bar, level):
         return None
     import datetime
     utc = datetime.datetime.fromtimestamp(ms / 1000.0, datetime.timezone.utc)
-    offset = timeutil.et_offset_hours(utc.month)
-    et = utc.astimezone(datetime.timezone(datetime.timedelta(hours=offset)))
+    et = utc.astimezone(timeutil.et_tz())
 
     # 收盘时刻的规整：日线/周线的 time_key 是"日期标记"，不是收盘时刻。
     # 这是**抓数时的元数据口径**（L1 的事），不是可配置的策略，
@@ -243,7 +242,32 @@ def load_bars(symbol, level, drop_unclosed=True):
     if not out:
         return [], "no_closed_bar"
 
+    if level == "weekly":
+        # 周线的 asOf 用日线兜底（见 clamp_week）。只有周线多读一次日线。
+        daily, dgap = load_bars(symbol, "daily", drop_unclosed)
+        if not dgap and daily:
+            out = clamp_week(out, daily[-1]["ts"])
+
     return out, None
+
+
+def clamp_week(weekly, last_closed_day):
+    """周线的 `asOf` 不许超过"最后一根已收盘日线"。
+
+    富途的周线 `time_key` 是"这一周的标记"，进行中的周会被标到本周还没到的那天；
+    `bar_as_of` 又统一把它设成 16:00 —— 那是一个**未来时刻**，
+    会在 5 日窗口和 CD 里提前占位（快照生成未来日期踩过一次同类坑）。
+
+    不猜富途：日线是当天已经抓到的、确定收盘的那根，用它做上限。
+    夹到同一天时保留周线的 OHLC（那是本周截至目前的真实走势），只改 `asOf`。
+    """
+    if not last_closed_day or not weekly:
+        return weekly
+    merged = {}
+    for b in weekly:
+        ts = b["ts"] if b["ts"] <= last_closed_day else last_closed_day
+        merged[ts] = dict(b, ts=ts)
+    return [merged[k] for k in sorted(merged)]
 
 
 # ---------------------------------------------------------------------------

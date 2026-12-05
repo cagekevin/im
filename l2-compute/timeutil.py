@@ -11,22 +11,25 @@
 - 解析失败返回 None，不猜 0。
 """
 import datetime
+from zoneinfo import ZoneInfo
+
+# 美东时区。**用系统时区库，不按月猜。**
+#
+# 原来写的是 `3–11 月 -4，其余 -5`——那不是规则，是近似：
+# 2026-03-05 实际是 -5，那套算法给的是 -4，差 1 小时。夏令时切换日前后各错一条边，
+# 而这个错误会顺着 bar 的 asOf 流进 5 日窗口和信号有效期。
+# 时区规则是公开的（美国国会定的），tzdata 就是它的实现，没有理由自己再写一份。
+_ET = ZoneInfo("America/New_York")
 
 
-def et_offset_hours(month):
-    """美东时区偏移。3–11 月夏令时 -4，其余 -5。
-
-    只按月份粗判，够日线用。分钟级边界要等交易日历（架构 3.15）精确处理。
-    """
-    return -4 if 3 <= month <= 11 else -5
+def et_tz():
+    """美东时区对象。任何"UTC → 美东"的换算都从这里取。"""
+    return _ET
 
 
 def now_iso():
     """当前美东时刻，ISO8601 带偏移。"""
-    utc = datetime.datetime.now(datetime.timezone.utc)
-    offset = et_offset_hours(utc.month)
-    return utc.astimezone(
-        datetime.timezone(datetime.timedelta(hours=offset))).isoformat()
+    return datetime.datetime.now(datetime.timezone.utc).astimezone(_ET).isoformat()
 
 
 def today():

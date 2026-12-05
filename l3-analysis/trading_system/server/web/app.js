@@ -718,14 +718,15 @@
     var cols = [
       ["标的", ""],
       ["概念", "hide-sm"],
-      ["级别", ""],
+      // CD 日 + 共振周期挨着：一个说"什么时候出现的"，一个说"同时有几个周期命中"。
       ["CD 日", ""],
+      ["共振周期", ""],
       ["入池天数", "num hide-sm"],
       ["现价", "num"],
+      ["今日涨跌", "num"],
       ["蓝上沿", "num"],
       ["距上沿", "num hide-sm"],
       ["位置", ""],
-      ["共振周期", ""],
       ["状态", ""]
     ];
     if (opts.showActions) cols.push(["操作", "act"]);
@@ -746,19 +747,18 @@
       tdConcept.appendChild(renderConcepts(w.concepts));
       tr.appendChild(tdConcept);
 
-      tr.appendChild(cellOf("级别", null, w.level || "—"));
       tr.appendChild(cellOf("CD 日", null, w.cdDate ? String(w.cdDate).slice(5) : "—"));
+      tr.appendChild(resonanceCell(w.resonanceLevels));
       tr.appendChild(cellOf("入池天数", "num hide-sm",
         (w.days === null || w.days === undefined) ? "—" : w.days + " 天"));
       tr.appendChild(cellOf("现价", "num", num(w.close)));
+      tr.appendChild(cellOf("今日涨跌", "num " + cls4(w.chg), pct(w.chg)));
       tr.appendChild(cellOf("蓝上沿", "num", num(w.blueUpper)));
       tr.appendChild(cellOf("距上沿", "num hide-sm " + cls4(w.distBlueUpper), pct(w.distBlueUpper)));
 
       var tdPos = cellOf("位置", null, "");
       tdPos.appendChild(posBadge(w.position));
       tr.appendChild(tdPos);
-
-      tr.appendChild(resonanceCell(w.resonanceLevels));
 
       var tdSt = cellOf("状态", null, "");
       tdSt.appendChild(actionBadge(w.action, w.reasonText, w.reason));
@@ -831,136 +831,6 @@
     });
   }
 
-  // ---------- 板块热力图：大小=成员数，颜色=当日涨跌 ----------
-  function conceptHeatmap(rows) {
-    var sec = h("section");
-    var head = h("div", "sec-head");
-    head.appendChild(h("h2", "sec-title", "板块热力图"));
-    head.appendChild(h("span", "sec-count", "按成员数定尺寸 · 当日涨跌着色"));
-    sec.appendChild(head);
-
-    var groups = Object.create(null);
-    var source = Array.isArray(rows) ? rows : [];
-    for (var i = 0; i < source.length; i++) {
-      var r = source[i];
-      if (!r || !r.concept || r.concept === "大盘") continue;
-      var g = groups[r.concept] || (groups[r.concept] = {
-        concept: r.concept, sub: r.sub || "",
-        members: 0, haveData: 0, buyHits: 0, sellHits: 0,
-        chgSum: 0, chgN: 0
-      });
-      g.members += Number(r.members || 0);
-      g.haveData += Number(r.haveData || 0);
-      g.buyHits += Number(r.buyHits || 0);
-      g.sellHits += Number(r.sellHits || 0);
-      if (r.chg !== null && r.chg !== undefined && !isNaN(r.chg)) {
-        var w = Number(r.haveData || 1);
-        g.chgSum += Number(r.chg) * w;
-        g.chgN += w;
-      }
-    }
-
-    var items = [];
-    for (var name in groups) {
-      var g2 = groups[name];
-      g2.chg = g2.chgN ? g2.chgSum / g2.chgN : null;
-      if (g2.members > 0) items.push(g2);
-    }
-    if (!items.length) {
-      sec.appendChild(h("div", "empty", "暂无热力图数据"));
-      return sec;
-    }
-    items.sort(function (a, b) { return b.members - a.members; });
-
-    var W = 1000, H = 420;
-    function sumSize(list) {
-      var s = 0;
-      for (var i = 0; i < list.length; i++) s += list[i].members;
-      return s;
-    }
-    var rects = [];
-    function split(list, x, y, w, hh) {
-      if (!list.length) return;
-      if (list.length === 1) {
-        rects.push({ item: list[0], x: x, y: y, w: w, h: hh });
-        return;
-      }
-      var total = sumSize(list);
-      var acc = 0, cut = list.length - 1;
-      for (var i = 0; i < list.length - 1; i++) {
-        acc += list[i].members;
-        if (acc >= total / 2) { cut = i + 1; break; }
-      }
-      var a = list.slice(0, cut), b = list.slice(cut);
-      var sa = sumSize(a);
-      if (w >= hh) {
-        var wa = w * sa / total;
-        split(a, x, y, wa, hh);
-        split(b, x + wa, y, w - wa, hh);
-      } else {
-        var ha = hh * sa / total;
-        split(a, x, y, w, ha);
-        split(b, x, y + ha, w, hh - ha);
-      }
-    }
-    split(items, 0, 0, W, H);
-
-    function heatFill(chg) {
-      if (chg === null || chg === undefined || isNaN(chg)) return "#475569";
-      var n = Number(chg);
-      var alpha = Math.min(0.95, 0.55 + Math.abs(n) / 5 * 0.4);
-      return (n >= 0 ? "rgba(22,163,74," : "rgba(220,38,38,") + alpha.toFixed(2) + ")";
-    }
-
-    var svg = svgEl("svg", {
-      class: "heatmap-svg",
-      viewBox: "0 0 " + W + " " + H,
-      preserveAspectRatio: "none",
-      role: "img"
-    });
-    var overlay = h("div", "heatmap-overlay");
-    for (var ri = 0; ri < rects.length; ri++) {
-      var t = rects[ri];
-      svg.appendChild(svgEl("rect", {
-        x: t.x + 3, y: t.y + 3,
-        width: Math.max(0, t.w - 6), height: Math.max(0, t.h - 6),
-        rx: 7, fill: heatFill(t.item.chg), stroke: "rgba(255,255,255,.10)"
-      }));
-      if (t.w > 72 && t.h > 46) {
-        var tile = h("a", "heat-tile");
-        tile.href = linkTo("concept", { name: t.item.concept, sub: t.item.sub });
-        tile.style.left = (t.x / W * 100) + "%";
-        tile.style.top = (t.y / H * 100) + "%";
-        tile.style.width = (t.w / W * 100) + "%";
-        tile.style.height = (t.h / H * 100) + "%";
-        tile.appendChild(h("span", "heat-tile-name", t.item.concept));
-        tile.appendChild(h("span", "heat-tile-chg",
-          (t.item.chg === null || t.item.chg === undefined) ? "—" : pct(t.item.chg)));
-        if (t.w > 92 && t.h > 70 && (t.item.buyHits > 0 || t.item.sellHits > 0)) {
-          var cdWrap = h("span", "heat-tile-cd-wrap");
-          if (t.item.buyHits > 0) {
-            cdWrap.appendChild(h("span", "heat-cd-tag buy", "买 " + t.item.buyHits));
-          }
-          if (t.item.sellHits > 0) {
-            cdWrap.appendChild(h("span", "heat-cd-tag sell", "卖 " + t.item.sellHits));
-          }
-          tile.appendChild(cdWrap);
-        }
-        if (t.w > 110 && t.h > 92) {
-          tile.appendChild(h("span", "heat-tile-mem", "成员 " + t.item.members));
-        }
-        overlay.appendChild(tile);
-      }
-    }
-    var canvas = h("div", "heatmap-canvas");
-    canvas.appendChild(svg);
-    canvas.appendChild(overlay);
-    var box = h("div", "heatmap-box");
-    box.appendChild(canvas);
-    sec.appendChild(box);
-    return sec;
-  }
-
   // ---------- 概念卡片网格 ----------
   function conceptSection(d, onRefresh) {
     var sec = h("section");
@@ -991,9 +861,19 @@
       var card = h("a", "concept-card");
       card.href = linkTo("concept", { name: c.concept, sub: c.sub || "" });
 
-      var top = h("div");
-      top.appendChild(h("span", "cc-title", c.concept));
-      if (c.sub) top.appendChild(h("span", "cc-sub", c.sub));
+      // 第一行只放名称 + 涨跌幅，子板块另起一行。
+      // 三个挤一行时，名称会被压成"网络 / 安全"两行——那是标题，最不该断的地方。
+      var top = h("div", "cc-top");
+      var line = h("div", "cc-line");
+      line.appendChild(h("span", "cc-title", c.concept));
+      // 涨跌幅放右上角：成员当日涨跌的等权平均（read_model 已算好，不在这里重算）。
+      if (!isMissing(c.chg)) {
+        var chgEl = h("span", "cc-chg " + (Number(c.chg) >= 0 ? "up" : "down"), pct(c.chg));
+        chgEl.title = "成员当日涨跌幅（等权平均）";
+        line.appendChild(chgEl);
+      }
+      top.appendChild(line);
+      if (c.sub) top.appendChild(h("div", "cc-sub", c.sub));
       card.appendChild(top);
 
       var metrics = h("div", "cc-metrics");
@@ -1031,7 +911,7 @@
       var foot = h("div", "cc-foot");
       foot.appendChild(h("span", null, "成员 " + (c.members || 0)));
 
-      var addMemBtn = h("button", "btn btn-xs", "+ 成员");
+      var addMemBtn = h("button", "btn btn-xs cc-add", "+ 成员");
       addMemBtn.type = "button";
       addMemBtn.addEventListener("click", function (ev) {
         ev.preventDefault();
@@ -1519,6 +1399,130 @@
     slot.appendChild(btn);
   }
 
+  // ---------- 定时开关（右上角） ----------
+  // 这个按钮只改"定时要不要敲门"，不改判定口径：
+  // 暂停之后到点不抓数、不判定；手动点"抓数据/计算"照样能跑。
+  var SCHED = { enabled: false };
+
+  function paintScheduler(btn, s) {
+    var on = !!(s && s.enabled);
+    SCHED.enabled = on;
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.title = on
+      ? "定时已开启：到点自动抓数并判定。点一下暂停"
+      : "定时已暂停：到点不抓数、不判定（手动点按钮不受影响）。点一下开启";
+    clear(btn);
+    btn.appendChild(h("span", "sched-dot"));
+    btn.appendChild(h("span", null, on ? "定时中" : "已暂停"));
+  }
+
+  function mountSchedulerButton() {
+    var slot = document.getElementById("scheduler-slot");
+    if (!slot || STATIC || slot.childNodes.length) return;
+
+    var btn = h("button", "sched-btn");
+    btn.type = "button";
+    btn.disabled = true;
+    paintScheduler(btn, { enabled: false });
+
+    api("/api/scheduler").then(function (s) {
+      paintScheduler(btn, s);
+      btn.disabled = false;
+    }).catch(function (err) {
+      btn.title = "读不到定时状态：" + err.message;
+      btn.disabled = false;
+    });
+
+    btn.addEventListener("click", async function () {
+      var want = !SCHED.enabled;
+      btn.disabled = true;
+      try {
+        var s = await post("/api/scheduler", { enabled: want });
+        paintScheduler(btn, s);
+        flash(want ? "定时已开启" : "定时已暂停：到点不再抓数或判定", true);
+      } catch (err) {
+        flash("切换定时失败：" + err.message, false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    slot.appendChild(btn);
+  }
+
+  // ---------- 系统日志（右上角） ----------
+  // 定时"跑没跑"和"没信号"在页面上长得一样。日志里每次真的跑一轮都有一行，
+  // 点开就能对上——所以不再另存一份"上次运行结果"。
+  function mountLogButton() {
+    var slot = document.getElementById("log-slot");
+    if (!slot || STATIC || slot.childNodes.length) return;
+
+    var btn = h("button", "sched-btn log-btn");
+    btn.type = "button";
+    btn.title = "系统日志：每轮跑完一行（抓几个周期、补几根、开平几条）";
+    btn.appendChild(h("span", null, "日志"));
+    slot.appendChild(btn);
+
+    var panel = null;
+
+    function close() {
+      if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
+      panel = null;
+    }
+
+    function open() {
+      close();
+      panel = h("div", "log-panel");
+
+      var head = h("div", "log-head");
+      head.appendChild(h("b", null, "系统日志"));
+
+      var pick = h("select", "log-pick");
+      [["tick", "定时 / 一轮"], ["server", "服务"]].forEach(function (o) {
+        var opt = h("option", null, o[1]);
+        opt.value = o[0];
+        pick.appendChild(opt);
+      });
+
+      var refresh = h("button", "btn btn-xs", "刷新");
+      refresh.type = "button";
+      var shut = h("button", "btn btn-xs", "关闭");
+      shut.type = "button";
+      head.appendChild(pick);
+      head.appendChild(refresh);
+      head.appendChild(shut);
+
+      var body = h("pre", "log-body", "加载中…");
+      panel.appendChild(head);
+      panel.appendChild(body);
+      document.body.appendChild(panel);
+
+      async function load() {
+        try {
+          var d = await api("/api/log?name=" + encodeURIComponent(pick.value) + "&lines=300");
+          if (d.missing) {
+            body.textContent = "（还没有这个日志）";
+          } else {
+            body.textContent = (d.lines || []).join("\n") || "（空）";
+          }
+          body.scrollTop = body.scrollHeight;
+        } catch (err) {
+          body.textContent = "读取失败：" + err.message;
+        }
+      }
+
+      pick.addEventListener("change", load);
+      refresh.addEventListener("click", load);
+      shut.addEventListener("click", close);
+      load();
+    }
+
+    btn.addEventListener("click", function () {
+      if (panel) close(); else open();
+    });
+  }
+
   // ---------- 视图 1：每日观察台 / 历史回看 ----------
   async function renderDaily(date) {
     var query = date ? "?date=" + encodeURIComponent(date) : "";
@@ -1559,7 +1563,6 @@
     sumSec.appendChild(sumGrid);
     frag.appendChild(sumSec);
 
-    frag.appendChild(conceptHeatmap(d.concepts));
     frag.appendChild(marketSection(d));
 
     var watchSec = stockTable(watchlist, {
@@ -2080,6 +2083,8 @@
       a.classList.toggle("on", a.getAttribute("data-nav") === activeNav);
     });
     mountSnapshotButton();
+    mountSchedulerButton();
+    mountLogButton();
 
     try {
       if (STATIC && !SNAPSHOT) throw new Error("静态快照数据缺失");

@@ -57,20 +57,52 @@ class TestScanFill(unittest.TestCase):
         full.assert_called_once()
         one.assert_not_called()
 
+    def _bars(self, n=100):
+        """n 根递增的 Bar。ts 必须各不相同，否则测不出"补了哪几根"。"""
+        import datetime
+
+        out = []
+        for k in range(n):
+            d = datetime.date(2026, 1, 1) + datetime.timedelta(days=k)
+            out.append({"ts": d.isoformat() + "T16:00:00-05:00",
+                        "open": 100.0 + k, "high": 101.0 + k,
+                        "low": 99.0 + k, "close": 100.5 + k,
+                        "volume": 1000 + k})
+        return out
+
     def test_new_bar_is_incremental(self):
-        """事实表有历史、最新 Bar 更新 → 增量，只算最后一根。"""
-        self._write("daily", "US.X", ["2026-12-01T16:00:00-05:00"])
+        """事实表有历史、K 线更新 → 增量，**补 latest 之后的每一根**。"""
+        bars = self._bars(100)
+        self._write("daily", "US.X", [bars[89]["ts"]])
         with mock.patch.object(scan.bar_io, "load_bars",
-                               return_value=([{"ts": "2026-12-02T16:00:00-05:00"}]
-                                             * 200, None)), \
+                               return_value=(bars, None)), \
              mock.patch.object(scan, "scan_history") as full, \
-             mock.patch.object(scan, "scan_one",
-                               return_value=(7, [], None)) as one:
+             mock.patch.object(scan, "scan_one") as one:
             facts, mode, gap = scan.scan_fill("US.X", "daily")
         self.assertEqual(mode, "incr")
-        self.assertEqual(facts, [7])
-        one.assert_called_once()
+        self.assertIsNone(gap)
+        self.assertEqual([f.asOf for f in facts],
+                         [b["ts"] for b in bars[90:]])
         full.assert_not_called()
+        one.assert_not_called()
+
+    def test_eight_bar_gap_is_fully_backfilled(self):
+        """关机 4 小时补回 8 根 → 每一根都进事实表，不是只补最后一根。
+
+        这是本计划存在的理由。只补最后一根时，这里会只有 1 行，
+        而且因为"最新一根"是对的，整条链路不会报任何错。
+        """
+        bars = self._bars(100)
+        self._write("daily", "US.X", [bars[90]["ts"]])   # 表停在 9 根前
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(bars, None)):
+            r = scan.fill("daily", ["US.X"])
+
+        self.assertEqual(r["incr"], ["US.X"])
+        self.assertEqual(r["written"], 9)
+        asofs = sorted(x["asOf"] for x in l2_out._rows_of("daily", "US.X"))
+        self.assertEqual(len(asofs), 10, "缺口里每一根都要在表里")
+        self.assertEqual(asofs, [b["ts"] for b in bars[90:]])
 
     def test_already_latest_is_skip(self):
         """事实表已到最新 Bar → 什么都不做。重算是浪费，且会掩盖"没更新"。"""
@@ -249,6 +281,53 @@ class TestFactLevels(unittest.TestCase):
         # 有数据就必须有目录，且计数为正
         for lv, n in levels.items():
             self.assertGreater(n, 0, "%s 计到 0 只就不该出现在结果里" % lv)
+
+
+class TestWeekClamp(unittest.TestCase):
+    """周线的 asOf 不许是未来时刻。
+
+    富途的周线 time_key 是"这一周的标记"，进行中的周会被标到本周还没到的那天，
+    再统一设成 16:00 就成了未来时刻——它会提前占住 5 日窗口和 CD。
+    不用去实测富途，用日线（当天确定收盘的那根）做上限。
+    """
+
+    def _week(self, ts, close=1.5):
+        return [{"ts": ts, "open": 1.0, "high": 2.0, "low": 0.5, "close": close}]
+
+    def test_in_progress_week_is_clamped(self):
+        import bars as bar_io
+        out = bar_io.clamp_week(self._week("2026-12-04T16:00:00-05:00"),
+                                "2026-12-02T16:00:00-05:00")
+        self.assertEqual(out[-1]["ts"], "2026-12-02T16:00:00-05:00")
+        self.assertEqual(out[-1]["close"], 1.5, "OHLC 是真实走势，只改 asOf")
+
+    def test_finished_week_untouched(self):
+        import bars as bar_io
+        out = bar_io.clamp_week(self._week("2026-12-04T16:00:00-05:00"),
+                                "2026-12-04T16:00:00-05:00")
+        self.assertEqual(out[0]["ts"], "2026-12-04T16:00:00-05:00")
+
+    def test_no_daily_keeps_week(self):
+        import bars as bar_io
+        w = self._week("2026-12-04T16:00:00-05:00")
+        self.assertEqual(bar_io.clamp_week(w, None), w)
+
+
+class TestEtTimezone(unittest.TestCase):
+    """美东偏移用系统时区库（公开规则），不按月猜。"""
+
+    def test_dst_edges(self):
+        import datetime
+
+        import timeutil
+        cases = [
+            (datetime.datetime(2026, 3, 5, 12, tzinfo=datetime.timezone.utc), -5),
+            (datetime.datetime(2026, 7, 5, 12, tzinfo=datetime.timezone.utc), -4),
+        ]
+        for utc, want in cases:
+            with self.subTest(utc=utc):
+                offset = utc.astimezone(timeutil.et_tz()).utcoffset()
+                self.assertEqual(offset, datetime.timedelta(hours=want))
 
 
 if __name__ == "__main__":

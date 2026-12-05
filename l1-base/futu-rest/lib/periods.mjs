@@ -12,6 +12,7 @@
 //   · 蓝梯 EMA(24) / CD 的 MACD(26) 在 100 根内就收敛到 0.1%。
 //   · pct250 需要 250 根。
 //   取三者最大并留余量 -> 370（也是接口单页上限，正好一次请求）。
+// **所有周期都是 370，一页。不许按周期调大**（调大只会多一页、多一次请求）。
 // winDefault 是旧的时间窗口参数，`--bars 0` 时才用它。
 export const PERIODS = {
   daily: { ktype: 2, label: '日线', intraday: false, winArg: 'years', winDefault: 2, barsDefault: 370 },

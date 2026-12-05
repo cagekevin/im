@@ -54,7 +54,11 @@ const FORCE = flag('force');
 const MODE = FORCE ? 'full' : arg('mode', 'incr'); // incr | full
 const WINDOW = Number(arg(CFG.winArg, CFG.winDefault));
 // 目标根数。传 0 才退回"按时间窗口翻页"（旧行为）。
-const BARS = Number(arg('bars', CFG.barsDefault ?? 0));
+// **硬上限 370：所有周期一页抓完，不许超过。**
+// 370 是接口单次 num 的上限，也已经覆盖 EMA(89) 收敛和 pct250。
+// 传 390 不会多抓，只会被夹到 370 —— 多一页就是多一次请求。
+const BARS_MAX = 370;
+const BARS = Math.min(Number(arg('bars', CFG.barsDefault ?? 0)) || 0, BARS_MAX);
 const ONLY = arg('only', '') ? arg('only').split(',') : null;
 const TYPES = arg('types', '') ? arg('types').split(',') : null;
 const GAP_MS = Number(arg('gap', 700));

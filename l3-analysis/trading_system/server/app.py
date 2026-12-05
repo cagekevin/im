@@ -33,9 +33,11 @@ import events      # noqa: E402
 import executor    # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
+import scheduler   # noqa: E402
 import store       # noqa: E402
 import scan        # noqa: E402
 import snapshot_page  # noqa: E402
+import tick        # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
 
@@ -93,6 +95,70 @@ def health():
         # 展示词：action / position 的中文名
         "ui": decide.ui_text(),
     }
+
+
+@app.get("/api/scheduler")
+def api_scheduler():
+    """定时开关的当前状态（右上角播放/暂停读它）。
+
+    为什么单独一个端点、不塞进 `/api/daily`：
+    开关属于**全局运行时状态**，不属于某一天的视图；而且切换后要立刻回读，
+    混进日视图会让"切开关"看起来像"换了一天"。
+    """
+    return scheduler.status()
+
+
+@app.post("/api/scheduler")
+async def api_scheduler_set(request: Request):
+    """改定时开关。**只有人能改**，tick 只读。
+
+    这是唯一一个不产生事件的写入口：它写的不是判断结果，是"要不要自动跑"。
+    前端必须显式传 bool——`{"enabled": "false"}` 这种要拒绝，不许猜。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        return _err(422, "bad_body", '需要 {"enabled": true} 或 {"enabled": false}')
+    return scheduler.set_enabled(body["enabled"])
+
+
+@app.get("/api/log")
+def api_log(name: str = "tick", lines: int = 200):
+    """看日志尾巴。**只读白名单里的两个文件。**
+
+    为什么要有它：定时"跑没跑"在页面上和"没信号"长得一样。
+    日志里每次真的跑一轮都有一行（带时刻），点一下就能对上。
+    这也替代了"再存一份上次运行结果"——同一件事不存两份。
+    """
+    try:
+        path = paths.log_path(name)
+    except ValueError as exc:
+        return _err(404, "unknown_log", str(exc))
+
+    if not os.path.exists(path):
+        return {"name": name, "missing": True, "lines": []}
+
+    n = max(1, min(int(lines or 200), 2000))
+    # 文件可能很大（server.log 会滚动累积），从尾巴倒着读到够 n 行为止。
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            block = 8192
+            data = b""
+            while size > 0 and data.count(b"\n") <= n:
+                step = min(block, size)
+                size -= step
+                f.seek(size)
+                data = f.read(step) + data
+    except OSError as exc:
+        return _err(500, "log_unreadable", str(exc))
+
+    text = data.decode("utf-8", "replace").splitlines()
+    return {"name": name, "missing": False, "path": _display_path(path),
+            "lines": text[-n:]}
 
 
 @app.get("/api/daily")
@@ -250,16 +316,28 @@ async def api_run(request: Request):
         buf = io.StringIO()
         t0 = time.time()
         with contextlib.redirect_stdout(buf):
-            rc = executor.run(level, write=write)
-        return rc, buf.getvalue(), round(time.time() - t0, 1)
+            if write:
+                # 写事件的一轮 = tick（同一把锁、同一个写入口、同一份 b 去发通知）。
+                # 页面自己再拼一遍"抓数→补表→判定→写"，就是第四条拼装线。
+                r = tick.tick("manual")
+            else:
+                # dry-run 只算不写，不进 tick：它不产生副作用，也就不需要锁。
+                r = {"ok": executor.run(level, write=False) == 0}
+        return r, buf.getvalue(), round(time.time() - t0, 1)
 
-    # executor.run 是同步的（读文件 + 算 + 写），丢到线程里，
+    # tick 是同步的（读文件 + 算 + 写），丢到线程里，
     # 否则会卡住整个事件循环，页面其他请求全部排队。
-    rc, log, elapsed = await asyncio.to_thread(_do)
+    r, log, elapsed = await asyncio.to_thread(_do)
     # 事实表的解析缓存要清掉（判断结果不缓存——每个请求现算一轮，
     # 所以"页面还是旧的"这件事从结构上不会发生）。
     store.clear_cache()
-    return {"ok": rc == 0, "exit": rc, "log": log, "elapsed": elapsed,
+
+    if r.get("skipped") == "busy":
+        # 定时那轮正在跑。不排队、不静默——页面直接说"上一轮还在跑"。
+        return JSONResponse({"ok": False, "busy": True, "log": log,
+                             "message": "上一轮还在跑，稍后再试"}, status_code=409)
+
+    return {"ok": r.get("ok", True), "log": log, "elapsed": elapsed,
             "write": write, "level": level}
 
 

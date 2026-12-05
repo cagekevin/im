@@ -451,7 +451,7 @@ class TestRunBehaviour(BaseCase):
             return ({s: pairs[s] for s in symbols if s in pairs}, {})
 
         return [
-            mock.patch.object(executor, "_fill_facts"),   # 不写真事实表
+            mock.patch.object(executor, "fill_facts"),    # 不写真事实表
             mock.patch.object(executor.events, "derive", return_value=state),
             mock.patch.object(executor.bar_io, "scope_info",
                               return_value=(["US.INPOOL", "US.OUTPOOL"], [], [])),
@@ -634,6 +634,46 @@ class TestBreachCount(unittest.TestCase):
         b = executor.breach_state(facts, _IndexCtx())
         self.assertEqual(b["missing"], [])
         self.assertEqual(b["effective"], 4)
+
+
+class TestSignalValidity(unittest.TestCase):
+    """PRD 4.5：信号在本级别下一根收盘时失效。
+
+    为什么单独钉（2026-12-06）：`lagging()` 是"落后于全市场最新 Bar"，
+    `market_stale()` 要全市场停 3 天。全市场一起停在周五 16:00 时两条都不拦，
+    于是周五的 30m 信号周六还能开仓——用一句早就作废的理由。
+    """
+
+    class S(object):
+        def __init__(self, level, asOf):
+            self.level, self.asOf = level, asOf
+
+    def test_intraday_expires_after_one_bar(self):
+        """边界在那根收盘的那一刻：15:30 的信号，16:00 就是下一根收盘 = 失效。"""
+        s = self.S("30m", "2026-12-04T15:30:00-05:00")
+        self.assertFalse(decide.signal_expired(s, "2026-12-04T15:59:00-05:00"),
+                         "还没到下一根收盘")
+        self.assertTrue(decide.signal_expired(s, "2026-12-04T16:00:00-05:00"),
+                        "下一根收盘即失效")
+
+    def test_saturday_kills_friday_30m(self):
+        """周五最后一根 30m + 周六开机 → 过期，不是"现在就开"。"""
+        s = self.S("30m", "2026-12-04T16:00:00-05:00")
+        self.assertTrue(decide.signal_expired(s, "2026-12-05T10:00:00-05:00"))
+
+    def test_daily_survives_the_weekend(self):
+        """日线不吃这条：它的"下一根"是下一个交易日，用 24h 算会误杀。
+
+        周五 16:00 的日线信号，PRD 允许到下一个交易日收盘前
+        （4.3 明确认可"次日才看到、按昨收成交"）。
+        """
+        s = self.S("daily", "2026-12-04T16:00:00-05:00")
+        self.assertFalse(decide.signal_expired(s, "2026-12-07T10:00:00-05:00"))
+
+    def test_missing_observed_at_does_not_expire(self):
+        """没有观测时刻就是判不了，不许猜成"过期"（那会静默丢信号）。"""
+        s = self.S("30m", "2026-12-04T16:00:00-05:00")
+        self.assertFalse(decide.signal_expired(s, None))
 
 
 if __name__ == "__main__":

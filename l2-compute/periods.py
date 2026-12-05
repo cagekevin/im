@@ -116,5 +116,9 @@ def bars_per_5_days(name):
     if n is None:
         # 未知周期：退回按分钟估算，但要能被看见（不静默给个看似合理的数）
         m = minutes(name)
-        return max(1, int(5 * 6.5 * 60 // m))
-    return n * 5
+        n5 = max(1, int(5 * 6.5 * 60 // m))
+    else:
+        n5 = n * 5
+    # **抓数硬上限 370（AGENTS）**：窗口不可能比手上的数据更长。
+    # 比如 5m 的 5 个交易日是 390 根，实际只抓 370 根，窗口就是 370。
+    return min(n5, 370)

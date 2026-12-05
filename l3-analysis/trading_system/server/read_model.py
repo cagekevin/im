@@ -180,9 +180,13 @@ def _watchlist(ctx, b):
             "resonanceLevels": resonance_levels(b, w["symbol"]),
             "resonanceText": resonance_desc(b, w["symbol"]),
             "close": f.close if f else None,
+            "chg": f.chg if f else None,
             "blueUpper": f.blueUpper if f else None,
             "blueLower": f.blueLower if f else None,
             "distBlueUpper": f.distBlueUpper if f else None,
+            # 位置 = 收盘在蓝梯的哪一侧（2 站上 / 1 带内 / 0 带下）。
+            # 表格的"位置"列读的就是它；不给就是 undefined，前端只能画横线。
+            "position": f.position if f else None,
             "asOf": f.asOf if f else None,
             "action": d.action if d else "none",
             "reason": d.reason if d else None,
@@ -561,9 +565,11 @@ def _payload_from_archive(ctx, date):
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
             "resonance": w.get("resonance"),
             "close": f["close"] if f else None,
+            "chg": f.get("chg") if f else None,
             "blueUpper": f["blueUpper"] if f else None,
             "blueLower": f["blueLower"] if f else None,
             "distBlueUpper": f.get("distBlueUpper") if f else None,
+            "position": f.get("position") if f else None,
             "asOf": f["asOf"] if f else None,
             # 判定当时没落盘 → 留空，不补
             "action": "none",

@@ -583,7 +583,7 @@ def build_levels(levels=None, date=None, ctx=None):
     }
 
 
-def _fill_facts(ctx, levels):
+def fill_facts(ctx):
     """判定前先把事实表补齐——这是「执行扫描」按钮的完整链路。
 
     为什么必须在这里做（2026-12-05）：
@@ -635,7 +635,7 @@ def run(level="daily", write=False, date=None, limit=40):
     import data_ctx
     ctx = data_ctx.RoundContext(date)
     levels = decide_mod.want_levels() if level == "all" else [level]
-    _fill_facts(ctx, levels)
+    fill_facts(ctx)
 
     if level == "all":
         b = build_levels(levels=levels, ctx=ctx)
@@ -742,6 +742,21 @@ def run(level="daily", write=False, date=None, limit=40):
         print("（dry-run：以上仅为判断。加 --write 才会落事件）")
         return 0
 
+    return commit(b, ctx)
+
+
+def commit(b, ctx):
+    """把一轮判定的结果写成事件。**账本的唯一写入口。**
+
+    为什么从 run() 里抽出来（2026-12-06）：
+    tick 要用**同一份 b** 去发通知（notify.generate(b)），而 run() 只返回退出码。
+    两条路各写一遍写事件，就是第二套账本格式——迟早分叉，而且分叉时账本已经脏了。
+
+    顺序不可换：先把新 CD 落成 watch_add（入池），再执行判定结果。
+    """
+    params, state, decisions = b["params"], b["state"], b["decisions"]
+    today, observed_at, as_of = b["today"], b["observed_at"], b["as_of"]
+
     written = {"open": 0, "close": 0, "skip": 0, "watch_add": 0, "deduped": 0}
 
     # 先把新 CD 落成 watch_add（入池），再执行判定
@@ -809,7 +824,7 @@ def run(level="daily", write=False, date=None, limit=40):
     print()
     print("已写入：入池 %d / 开 %d / 平 %d / 跳过 %d（去重 %d）"
           % (written["watch_add"], written["open"], written["close"], written["skip"], written["deduped"]))
-    return 0
+    return written
 
 
 def main():

@@ -34,6 +34,14 @@ class LockTimeout(RuntimeError):
     """等锁超时。调用方应当把它当成"写失败"，不能当成"写成功"。"""
 
 
+class LockBusy(RuntimeError):
+    """非阻塞模式下锁被别人占着。
+
+    调用方应当当成"这一轮跳过"，不能当成失败：账本没动，下一分钟再来。
+    定时任务每分钟敲一次，如果阻塞等锁，进程会一个个堆在锁上。
+    """
+
+
 # Windows 上自旋多久算超时。正常写一行是微秒级，30 秒足够排掉一次死锁。
 _WIN_TIMEOUT = 30.0
 _WIN_POLL = 0.005
@@ -58,16 +66,25 @@ class exclusive(object):
     Windows 走 O_EXCL 建文件（进程死了要等 stale 判定，最多 5 分钟）。
     """
 
-    def __init__(self, lock_path, timeout=_WIN_TIMEOUT):
+    def __init__(self, lock_path, timeout=_WIN_TIMEOUT, blocking=True):
         self.path = lock_path
         self.timeout = timeout
+        self.blocking = blocking
         self._fh = None
 
     def __enter__(self):
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         if fcntl is not None:
             self._fh = open(self.path, "a+")
-            fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX)
+            if self.blocking:
+                fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX)
+            else:
+                try:
+                    fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    self._fh.close()
+                    self._fh = None
+                    raise LockBusy("锁被占用：%s" % self.path)
             return self
 
         deadline = time.time() + self.timeout
@@ -89,6 +106,8 @@ class exclusive(object):
                     except OSError:
                         # 别人刚好也在清，或文件还被占着——下一轮再试
                         pass
+                if not self.blocking:
+                    raise LockBusy("锁被占用：%s" % self.path)
                 if time.time() >= deadline:
                     raise LockTimeout(
                         "等锁超过 %.0f 秒：%s" % (self.timeout, self.path))

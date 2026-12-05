@@ -327,7 +327,7 @@ def scan_fill(symbol, level):
     |---|---|---|
     | 缺 CORE_FIELDS 里的任何字段 | 全量**重建** `scan_history` | 老表是旧 schema，补一个字段没用，要整表重算 |
     | 不存在 / 空 | 全量 `scan_history` | 没历史就只能整段算 |
-    | 有历史，最新一根 < 最新 Bar | 增量 `scan_one` | 只算最新那根 |
+    | 有历史，最新一根 < 最新 Bar | 增量逐根补 | **算 `latest` 之后的每一根** |
     | 有历史，最新一根 == 最新 Bar | 什么都不做 | 已经算过，重算是浪费 |
 
     **schema 检测放最前面**：老表即使 asOf 已经是最新，也是旧格式；
@@ -337,10 +337,11 @@ def scan_fill(symbol, level):
     以后往 `l2_out.Fact` 加任何 core 字段，这里自动重建整张表，
     不需要为那个字段写补丁、也不需要改这段判断。
 
-    为什么增量只算最后一根就够：
-    `scan_history` 是按"截至第 i 根"切片算的，所以第 i 根的 CD 只依赖
-    它自己及之前的数据。新增一根 Bar 时，之前那些根的结果不会变——
-    这就是"已经发生过的事情怎么算都不会改变"。
+    为什么增量要算 `latest` 之后的**全部**：
+    `scan_history` 是按"截至第 i 根"取的，所以第 i 根的 CD 只依赖它自己及之前的数据，
+    **已经算过的根不会变**——于是只需要补 `latest` 之后那些。
+    注意是"之后那些"，不是"最后一根"：关机一次补回 8 根时，中间 7 根也必须补，
+    否则 5 日窗口和 CD 序列都会断在缺口上，而且因为"最新一根"是对的，全程不报错。
     """
     bars, gap = bar_io.load_bars(symbol, level)
     if gap:
@@ -360,10 +361,29 @@ def scan_fill(symbol, level):
         return (facts or []), "full", gap
     if latest >= newest:
         return [], "skip", None
-    fact, _sigs, gap = scan_one(symbol, level)
-    if gap:
-        return [], "incr", gap
-    return [fact], "incr", None
+
+    # 增量：`latest` 之后的**每一根**，不是只算最后一根。
+    #
+    # 为什么不能只算最后一根（2026-12-06 修，关机 4 小时的场景）：
+    # "新增一根 Bar 时之前那些根不会变"这句对，但它隐含假设**一次只新增一根**。
+    # 机器关机 4 小时会一次补回 8 根，只算第 8 根的话前 7 根永久缺失：
+    # 5 日窗口少算、CD 序列断开、回看历史那几根是空的——而且全程不报错，
+    # 因为"最新一根"是对的。
+    pending = [i for i, b in enumerate(bars)
+               if b["ts"] > latest and i >= MIN_BARS - 1]
+    if not pending:
+        return [], "skip", None
+
+    # 梯子和 CD 各算一次，按下标取每一根（和 scan_history 同一套依据：
+    # 它们是因果序列，第 i 项只依赖第 i 根及之前，所以 lad[k][i] 就是截至第 i 根的值）。
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    closes = [b["close"] for b in bars]
+    lad = indicators.ladder(highs, lows)
+    cd = indicators.cd_signals(closes, highs, lows)
+    facts = [compute_fact(symbol, level, bars, None,
+                          lad=lad, cd=cd, i=i, closes=closes) for i in pending]
+    return facts, "incr", None
 
 
 def scan_all(level, symbols, observed_at=None):
