@@ -30,7 +30,7 @@
 //   l1-base/data/kline/<period>/<SYMBOL>.json   每只一个文件（内容变化才重写）
 //   l1-base/data/kline/<period>/_manifest.json  汇总索引
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { apiGet, historyKline, syncTime } from './lib/futu-client.mjs';
 import { PERIODS, barKeyFn } from './lib/periods.mjs';
 import { ROOT, KLINE_ROOT, klineDir } from '../paths.mjs';
@@ -175,10 +175,24 @@ function refreshSince(existing) {
 }
 
 // ---------------------------------------------------------------- 标的清单
-// 标的清单是 L3 的意图（我要抓这些票），L1 脚本读它来决定抓哪些——L3 告诉 L1 抓什么。
-const symbolsFile = join(ROOT, 'l3-analysis', 'trading-system', 'config', 'symbols.json');
-if (!existsSync(symbolsFile)) throw new Error(`缺少 ${symbolsFile}（L3 标的清单）`);
-let symbols = JSON.parse(readFileSync(symbolsFile, 'utf8')).symbols;
+// **L1 不认识任何一方的清单。** 抓哪些票由调用方通过 --list 传进来。
+//
+// 为什么（2026-12-05）：原来这里硬编码读交易线的 symbols.json，
+// 于是 L1 知道了"交易线把清单放在哪"——复盘线要抓数时就得借用交易线的清单，
+// 两条线因此被绑在一起。清单是各线的意图，L1 只该回答"你点的这些，我抓"。
+//
+//   --list <path>   标的清单 JSON，形如 {"symbols":[{"code":"US.SPY",...}]}
+//                   不传则报错：没有清单就不知道抓谁，不许猜。
+const LIST_FILE = arg('list', '');
+if (!LIST_FILE) {
+  throw new Error('缺少 --list <清单文件>。抓哪些标的是调用方的决定，L1 不替你选。');
+}
+const listPath = isAbsolute(LIST_FILE) ? LIST_FILE : join(ROOT, LIST_FILE);
+if (!existsSync(listPath)) throw new Error(`缺少清单文件 ${listPath}`);
+let symbols = JSON.parse(readFileSync(listPath, 'utf8')).symbols;
+if (!Array.isArray(symbols) || symbols.length === 0) {
+  throw new Error(`清单 ${listPath} 里没有 symbols，拒绝空跑`);
+}
 if (ONLY) symbols = symbols.filter((s) => ONLY.includes(s.code));
 if (TYPES) symbols = symbols.filter((s) => TYPES.includes(s.type));
 

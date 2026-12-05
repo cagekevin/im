@@ -16,12 +16,11 @@ import sys
 import os
 import json
 import subprocess
+import tempfile
 import argparse
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # review-system 是复盘线 L3：需求单执行器（触发 L1/L2）。L2 在 l2-processing/。
-_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
-sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
@@ -37,7 +36,6 @@ PY = sys.executable   # 用当前解释器，不用写死的 .venv/Scripts/pytho
 # 它们要读意图（symbols / symbol_types / 加工项），而意图归 L3。
 PROCESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "process.py")
 L3_FAIRNESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_group_fairness.py")
-WATCHLIST = paths_review.trading_watchlist()
 
 
 def request_date(req_id):
@@ -134,15 +132,9 @@ def resolve_symbol_set(name):
             raise RuntimeError("OpenD 拉分组失败: " + out.stderr[-200:])
         if not syms:
             raise RuntimeError("OpenD 返回空分组（组名=%s），不是空组就是接口异常" % group)
-        # 分组变了就自动同步派生清单——用户加/删标的后，这里跟得上
-        added, removed, changed = refresh_derived_watchlist(syms, group)
-        if added:
-            print("[执行器] 分组新增 %d 个，已写进抓数清单: %s" % (len(added), ",".join(added)), file=sys.stderr)
-        if removed:
-            print("[执行器] 分组移除 %d 个，已从抓数清单删掉: %s" % (len(removed), ",".join(removed)), file=sys.stderr)
-        if changed:
-            print("[执行器] 类型变化 %d 个: %s" % (len(changed),
-                  "; ".join("%s %s→%s" % c for c in changed)), file=sys.stderr)
+        # 只返回成员，不写任何清单。
+        # 同步清单是交易线自己的事（它的 symbols.json 归它维护）；
+        # 复盘线要算哪些票由需求单决定，算完就完，不留下状态。
         return syms
     if name == "通信服务":
         # GICS 通信服务行业标准 ETF（见 l3-analysis/review-system/config/watchlists/通信服务.md）
@@ -178,63 +170,15 @@ def lookup_symbol_identity(codes):
     return out
 
 
-def refresh_derived_watchlist(syms, group_name):
-    """把「分组当前成员」同步到两个派生文件。
-
-    分组是用户在富途里维护的，symbols.json 和 symbol_types.json 只是它的缓存。
-    用户加/删标的，这里必须跟着变——否则 K线不会抓、类型查不到，
-    而错误会静默传播：2026-11-26 我在富途加了 IYZ，但 symbols.json 仍是 80 个、
-    symbol_types.json 里也没有它，L2 只能报"类型未知"，我还以为那是数据源的问题。
-
-    返回 (新增, 移除, 类型变化) 三个列表，供调用方打印——不静默改。
-    """
-    import datetime
-    truth = lookup_symbol_identity(syms)
-
-    # ---- 1) symbols.json：REST 抓 K线用的清单，必须等于当前分组 ----
-    path = paths_review.trading_watchlist()
-    old_codes = []
-    if os.path.exists(path):
-        try:
-            old_codes = [x["code"] for x in json.load(open(path, encoding="utf-8")).get("symbols", [])]
-        except Exception:
-            old_codes = []
-    data = {"fetched_at": datetime.date.today().isoformat(), "count": len(syms),
-            "symbols": [{"code": s,
-                         "name": truth.get(s, {}).get("name", ""),
-                         "type": truth.get(s, {}).get("stock_type", "")} for s in syms]}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-    # ---- 2) symbol_types.json：类型注册表。合并，不删旧的 ----
-    # 不删是因为别的池（如 通信服务）可能还在用不在本分组里的标的
-    tpath = paths_review.trading_symbol_types()
-    reg = {"source": "futu_opend get_stock_basicinfo", "fetched_at": "", "types": {}}
-    if os.path.exists(tpath):
-        try:
-            reg = json.load(open(tpath, encoding="utf-8"))
-            reg.setdefault("types", {})
-        except Exception:
-            pass
-    changed = []
-    for s, v in truth.items():
-        if not v.get("stock_type"):
-            continue                      # 查不到就留旧值，不用空覆盖好数据
-        old = reg["types"].get(s) or {}
-        if old.get("stock_type") != v["stock_type"] or old.get("name") != v["name"]:
-            changed.append((s, old.get("stock_type"), v["stock_type"]))
-        reg["types"][s] = {"name": v.get("name", ""), "stock_type": v["stock_type"]}
-    reg["fetched_at"] = datetime.date.today().isoformat()
-    with open(tpath, "w", encoding="utf-8") as f:
-        json.dump(reg, f, ensure_ascii=False, indent=2)
-
-    return ([s for s in syms if s not in old_codes],
-            [s for s in old_codes if s not in syms],
-            changed)
-
-
 def ensure_kline(symbols, days):
-    """确保 REST 有这些标的的 K线。缺的写进 symbols.json 重拉。"""
+    """确保 L1 有这些标的的 K 线。缺的拉一次。
+
+    **不碰交易线的任何文件**（2026-12-05 改）。
+    以前这里写交易线的 symbols.json（备份 → 覆盖 → 恢复），
+    等于复盘线在改交易线的意图——两条线因此绑死，而且失败时会把交易线清单留在脏状态。
+    现在给 kline.mjs 传一个**临时清单文件**（--list），跑完删掉。
+    复盘线的池子归复盘线，交易线的清单归交易线，互不写。
+    """
     have = set()
     for sym in symbols:
         if l2_in.kline_exists(sym, "daily"):
@@ -242,31 +186,30 @@ def ensure_kline(symbols, days):
     missing = [s for s in symbols if s not in have]
     if not missing:
         return [], []
-    # 补数据用临时清单，不覆盖全局 symbols.json（ADR-0000：别留下脏状态）
-    # REST 脚本只认 symbols.json，所以：备份原文件 → 写临时清单 → 跑 → 无论成败都恢复
-    backup = None
-    if os.path.exists(WATCHLIST):
-        backup = WATCHLIST + ".bak"
-        with open(WATCHLIST, "rb") as f:
-            data_bytes = f.read()
-        with open(backup, "wb") as f:
-            f.write(data_bytes)
+
+    # 名字和类型必须问数据源要，不能拿代码冒充名字（ADR-0000 诚实）
+    truth = lookup_symbol_identity(missing)
+    data = {"fetched_at": "auto", "count": len(missing),
+            "symbols": [{"code": s,
+                         "name": truth.get(s, {}).get("name", ""),
+                         "type": truth.get(s, {}).get("stock_type", "")} for s in missing]}
+
+    script = os.path.join(ROOT, "l1-base", "futu-rest", "kline.mjs")
+    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False,
+                                      encoding="utf-8")
     try:
-        # 名字和类型必须问数据源要，不能拿代码冒充名字（ADR-0000 诚实）
-        # 之前写 {"name": s, "type": "STOCK"} 把 11 个标的的 name 落成了代码、type 落成了 STOCK
-        truth = lookup_symbol_identity(missing)
-        data = {"fetched_at": "auto", "count": len(missing),
-                "symbols": [{"code": s,
-                             "name": truth.get(s, {}).get("name", ""),
-                             "type": truth.get(s, {}).get("stock_type", "")} for s in missing]}
-        json.dump(data, open(WATCHLIST, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-        script = os.path.join(ROOT, "l1-base", "futu-rest", "kline.mjs")
-        r = subprocess.run(["node", script, "--period", "daily"], cwd=os.path.join(ROOT, "l1-base", "futu-rest"),
-                           capture_output=True, text=True, timeout=600)
+        json.dump(data, tmp, ensure_ascii=False)
+        tmp.close()
+        r = subprocess.run(
+            ["node", script, "--period", "daily", "--list", tmp.name],
+            cwd=os.path.join(ROOT, "l1-base", "futu-rest"),
+            capture_output=True, text=True, timeout=600)
     finally:
-        # 无论成功失败，恢复原清单——不留脏状态
-        if backup and os.path.exists(backup):
-            os.replace(backup, WATCHLIST)
+        # 临时文件用完就删。它不是任何一方的清单，只是这次调用的参数。
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
     # 不靠 returncode 判断成功——验证文件是否真的落地了
     still_missing = [s for s in missing if not l2_in.kline_exists(s, "daily")]
     notes = []

@@ -34,8 +34,6 @@ import argparse
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # 本文件是复盘线 L3：它要读"算哪些标的、哪些加工项"这类意图，而意图归 L3。
 # 公式仍然全部来自 L2 的 indicators / scan——这里只调用，不自己写公式。
-_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
-sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, _HERE)
 _L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
 sys.path.insert(0, _L2)
@@ -46,7 +44,9 @@ import paths_review
 import scan
 
 # 标的类型来自 L1 查回的注册表（不硬编码、不靠代码前缀猜）
-SYMBOL_TYPES = paths_review.trading_symbol_types()
+# 标的类型从**复盘线自己的池子**里取（每条都带 type）。
+# 以前借交易线的 symbol_types.json，那等于复盘线依赖交易线的配置。
+SYMBOL_TYPES = paths_review.pool_path()
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
 
 # beta 的基准标的。这不是"大盘四指数"，是另一个概念，所以不引用 constants.INDICES
@@ -352,10 +352,17 @@ BREADTH_REGISTRY = {
 
 
 def load_symbol_types():
-    """读 L1 查回的标的类型注册表。读不到就返回空——不猜。"""
+    """从复盘线自己的池子里取标的类型（每条带 type）。
+
+    以前读交易线的 symbol_types.json——那是另一条线的配置，
+    复盘线不该依赖它。池子里已经写明每只是 ETF/PLATE/FUTURE。
+    """
     if not os.path.exists(SYMBOL_TYPES):
         return {}
-    return json.load(open(SYMBOL_TYPES, encoding="utf-8")).get("types", {})
+    doc = json.load(open(SYMBOL_TYPES, encoding="utf-8"))
+    return {s["code"]: {"name": s.get("name", ""),
+                        "stock_type": s.get("type", "")}
+            for s in (doc.get("symbols") or []) if s.get("code")}
 
 
 def emit(symbol, name, field, value, ts, req, unit="数值", raw="计算值"):
@@ -515,8 +522,9 @@ def main():
     if args.symbols:
         syms = [x.strip() for x in args.symbols.split(",") if x.strip()]
     else:
-        wl = paths_review.trading_watchlist()   # 清单是交易线的意图，经它的总口取
-        syms = [s["code"] for s in json.load(open(wl, encoding="utf-8"))["symbols"]]
+        # 默认用**复盘线自己的池子**，不借交易线的清单（两条线独立）。
+        pool = paths_review.pool_path()
+        syms = [s["code"] for s in json.load(open(pool, encoding="utf-8"))["symbols"]]
 
     wanted = [x.strip() for x in args.items.split(",") if x.strip()] if args.items else (
         list(ITEM_REGISTRY.keys()) + list(CROSS_SECTIONAL_REGISTRY.keys()) + list(BREADTH_REGISTRY.keys()))

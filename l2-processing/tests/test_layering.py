@@ -137,6 +137,69 @@ class TestL3DoesNotWriteL2Products(unittest.TestCase):
         self.assertEqual(bad, [], "L3 写 L2 产物必须经 l2_out：\n  " + "\n  ".join(bad))
 
 
+class TestTwoLinesAreIndependent(unittest.TestCase):
+    """复盘线和交易线**互相不许 import**，也不许读对方的配置。
+
+    用户原话："复盘归复盘，交易归交易，数据流要单向，不能两个里面互相导入，
+    2 个系统必须独立。"
+
+    为什么必须机器检查：这两条线都在 L3，目录相邻，import 一次"看着很方便"，
+    但代价是两边永远绑死——改交易线的清单会悄悄改变复盘线算出的结果，
+    而且谁也不知道是哪次改动导致的。
+    """
+
+    TRADING = os.path.join(L3, "trading-system")
+    REVIEW = os.path.join(L3, "review-system")
+
+    def _imports_of(self, base):
+        """{文件: [import 的模块名]}，跳过测试和缓存。"""
+        out = {}
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
+                out[rel] = imported_modules(full)
+        return out
+
+    def test_review_does_not_import_trading(self):
+        bad = []
+        for rel, mods in self._imports_of(self.REVIEW).items():
+            for m in mods:
+                if m in ("paths_l3", "decide", "executor", "notify", "events",
+                         "writer", "money", "concepts"):
+                    bad.append("%s: import %s" % (rel, m))
+        self.assertEqual(bad, [], "复盘线不许 import 交易线：\n  " + "\n  ".join(bad))
+
+    def test_trading_does_not_import_review(self):
+        bad = []
+        for rel, mods in self._imports_of(self.TRADING).items():
+            for m in mods:
+                if m in ("paths_review", "process", "run_request", "report",
+                         "day", "snapshot", "check_group_fairness"):
+                    bad.append("%s: import %s" % (rel, m))
+        self.assertEqual(bad, [], "交易线不许 import 复盘线：\n  " + "\n  ".join(bad))
+
+    def test_no_cross_line_paths(self):
+        """两边的**代码**里不许拼对方的路径。
+
+        用 string_literals()：它跳过文档字符串和注释——
+        文档里写"别 import 交易线"是说明，不是违规。
+        """
+        bad = []
+        for rel in self._imports_of(self.REVIEW):
+            for lit in string_literals(os.path.join(ROOT, rel)):
+                if "trading-system" in lit:
+                    bad.append("复盘线 %s: %r" % (rel, lit[:60]))
+        for rel in self._imports_of(self.TRADING):
+            for lit in string_literals(os.path.join(ROOT, rel)):
+                if "review-system" in lit:
+                    bad.append("交易线 %s: %r" % (rel, lit[:60]))
+        self.assertEqual(bad, [], "两条线不许互相拼路径：\n  " + "\n  ".join(bad))
+
+
 class TestNoDuplicatedUtilities(unittest.TestCase):
     """同一个工具不许抄几份。抄了就会有一天只改一处。"""
 

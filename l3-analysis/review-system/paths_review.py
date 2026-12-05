@@ -7,7 +7,7 @@
 
 分工：
   l2-processing/paths.py           → 只留 ROOT + rel（层无关的路径工具）
-  trading-system/paths_l3.py       → 交易线：config / state / snapshots
+  trading-system/paths_l3.py       → 交易线：config / state / snapshots（本线不 import）
   paths_review.py（本文件）        → 复盘线：config / output / 快照 / 需求单
 
 规矩：
@@ -64,30 +64,17 @@ def concepts_path():
     return os.path.join(config_dir(), "concepts", "concepts.json")
 
 
-# ---------- 交易线的意图（跨线只读） ----------
+# ---------- 复盘线自己的池子 ----------
 #
-# 复盘线要读交易线的清单/类型表（核对分组、排除期货），但**不拥有它们**。
-# 路径从交易线的总口取（paths_l3），这里只做一层转接，
-# 免得复盘线自己去拼 trading-system/config/ 的路径——那就是绕过。
+# **不复用交易线的 symbols.json。** 两条线看的东西不一样：
+#   交易线：要交易的 81 只（ETF/板块/期货），用来出信号
+#   复盘线：要研究的 14 只（大盘/板块/行业），用来做横截面分析
+# 重叠的部分（SPY/QQQ）各存各的——共享一份就意味着"改一边动另一边"，
+# 而两边调整的时机和理由完全不同。
 
-def _trading_paths():
-    """交易线 L3 的路径总口。延迟 import：避免循环依赖。"""
-    import sys
-    tl3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
-    if tl3 not in sys.path:
-        sys.path.insert(0, tl3)
-    import paths_l3
-    return paths_l3
-
-
-def trading_watchlist():
-    """交易线的标的清单（那边的意图，这边只读）。"""
-    return _trading_paths().watchlist_snapshot()
-
-
-def trading_symbol_types():
-    """交易线的标的类型注册表（那边查回的元数据，这边只读）。"""
-    return _trading_paths().symbol_types()
+def pool_path():
+    """复盘线自己的观察池。"""
+    return os.path.join(config_dir(), "pool.json")
 
 
 # ---------- 按天产物 ----------

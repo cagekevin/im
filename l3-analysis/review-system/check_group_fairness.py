@@ -25,8 +25,6 @@ import collections
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # review-system 是复盘线 L3：核查分组公平性（只报告偏差，不改）。
 # L2 在 l2-processing/；OpenD 适配器的路径在下面 ROOT 定义后补。
-_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
-sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import constants
@@ -39,7 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "l1-base", "futu-opend"))
 os.environ.setdefault("appdata", os.path.join(ROOT, "data", ".appdata"))
 
 BENCHMARKS = set(constants.INDICES)
-TYPES = paths_review.trading_symbol_types()
+TYPES = paths_review.pool_path()
 
 
 def pull_group(name="ETF"):
@@ -57,7 +55,10 @@ def pull_group(name="ETF"):
 def load_types():
     if not os.path.exists(TYPES):
         return {}
-    return json.load(open(TYPES, encoding="utf-8")).get("types", {})
+    doc = json.load(open(TYPES, encoding="utf-8"))
+    return {s["code"]: {"name": s.get("name", ""),
+                        "stock_type": s.get("type", "")}
+            for s in (doc.get("symbols") or []) if s.get("code")}
 
 
 def load_bar_counts():
@@ -129,16 +130,14 @@ def main():
     if len(etfs) < 20:
         issues.append("ETF 只有 %d 个，池子太窄，百分位区分度不足" % len(etfs))
 
-    # 6. 与本地快照一致性
-    snap_path = paths_review.trading_watchlist()
-    if os.path.exists(snap_path):
-        snap = {s["code"] for s in json.load(open(snap_path, encoding="utf-8"))["symbols"]}
-        only_live = sorted(set(codes) - snap)
-        only_snap = sorted(snap - set(codes))
-        if only_live or only_snap:
-            issues.append("本地快照 symbols.json 与实时分组不一致："
-                          "实时多 %d 个 %s，快照多 %d 个 %s（快照该刷新）"
-                          % (len(only_live), only_live[:5], len(only_snap), only_snap[:5]))
+    # 6. 与复盘线自己的池子一致性
+    pool = {s["code"] for s in json.load(open(TYPES, encoding="utf-8"))["symbols"]}
+    only_live = sorted(set(codes) - pool)
+    only_pool = sorted(pool - set(codes))
+    if only_live or only_pool:
+        issues.append("池子 pool.json 与实时分组不一致："
+                      "实时多 %d 个 %s，池子多 %d 个 %s（池子该刷新）"
+                      % (len(only_live), only_live[:5], len(only_pool), only_pool[:5]))
 
     print()
     if issues:

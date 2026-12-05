@@ -101,6 +101,11 @@ def symbol_types():
     return os.path.join(config_dir(), "symbol_types.json")
 
 
+def concepts_path():
+    """概念注册表（交易线的意图：哪些票属于同一个题材，用于同概念限仓）。"""
+    return os.path.join(config_dir(), "concepts.json")
+
+
 def discipline_path():
     return os.path.join(config_dir(), "discipline.json")
 

@@ -15,8 +15,6 @@ import datetime
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # review-system 是复盘线 L3：六区快照（判断留痕）。L2 在 l2-processing/。
-_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
-sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import paths

@@ -26,10 +26,10 @@ sys.path.insert(0, _L2)
 
 import paths_l3 as paths
 
-# 概念注册表是**复盘线 L3** 的意图（哪只票属于哪个题材），放在 review-system/config/。
-# 交易线读它来限仓，但定义权在复盘线——这里只取路径，不改内容。
-DEFAULT_PATH = os.path.join(
-    paths.ROOT, "l3-analysis", "review-system", "config", "concepts", "concepts.json")
+# 概念注册表是**交易线自己的意图**（2026-12-05 从复盘线搬来）。
+# 它决定"同概念最多持有 2 笔"这个限仓规则，而限仓是交易规则，不是复盘题材。
+# 复盘线不读它、不需要它——两条线各自独立，不共享配置。
+DEFAULT_PATH = paths.concepts_path()
 
 
 def load_raw(path=None):
