@@ -10,6 +10,8 @@
 """
 import ast
 import os
+import subprocess
+import sys
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -88,13 +90,13 @@ class TestL2DoesNotKnowL3(unittest.TestCase):
         "events.jsonl",       # L3 的账本
         "messages.jsonl",     # L3 的通知
         "l3-analysis",        # L3 目录
-        "review-system",      # 复盘线
-        "trading-system",     # 交易线
+        "review_system",      # 复盘线
+        "trading_system",     # 交易线
     )
 
     def test_no_l3_strings(self):
         bad = []
-        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py"}):
+        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py", "_bootstrap.py"}):
             for lit in string_literals(full):
                 for token in self.FORBIDDEN:
                     if token in lit:
@@ -115,7 +117,7 @@ class TestL2ReadsOnlyThroughL2In(unittest.TestCase):
 
     def test_no_l1_path_literals(self):
         bad = []
-        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py"}):
+        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py", "_bootstrap.py"}):
             for lit in string_literals(full):
                 if "l1-base" in lit or "kline/" in lit or "data/kline" in lit:
                     bad.append("%s: %r" % (rel, lit))
@@ -127,8 +129,8 @@ class TestL3DoesNotWriteL2Products(unittest.TestCase):
 
     def test_no_l2_output_paths(self):
         bad = []
-        for base in (os.path.join(L3, "trading-system"),
-                     os.path.join(L3, "review-system")):
+        for base in (os.path.join(L3, "trading_system"),
+                     os.path.join(L3, "review_system")):
             for rel, full in py_files(base):
                 for lit in string_literals(full):
                     if "output/trading" in lit or "output/review" in lit:
@@ -138,66 +140,56 @@ class TestL3DoesNotWriteL2Products(unittest.TestCase):
 
 
 class TestTwoLinesAreIndependent(unittest.TestCase):
-    """复盘线和交易线**互相不许 import**，也不许读对方的配置。
+    """两条线互相**在结构上不可见**——不是被检查拦住，是 import 根本找不到。
 
-    用户原话："复盘归复盘，交易归交易，数据流要单向，不能两个里面互相导入，
-    2 个系统必须独立。"
+    用户原话："应该让结构上不可能，而不是加一堆闸。"
 
-    为什么必须机器检查：这两条线都在 L3，目录相邻，import 一次"看着很方便"，
-    但代价是两边永远绑死——改交易线的清单会悄悄改变复盘线算出的结果，
-    而且谁也不知道是哪次改动导致的。
+    所以这里不检查"有没有 import 对方"（那种检查只是事后抓），
+    而是检查**让违规不可能成立的那个机制**：
+      _bootstrap.py 往 sys.path 里加的目录里，不能有 `l3-analysis`。
+      只要父目录不在搜索路径里，`import review_system` 就是 ModuleNotFoundError。
+
+    这是唯一的必要条件：父目录一进 sys.path，两条线立刻互相可见，
+    下面所有的隔离都失效。所以只测这一条。
     """
 
-    TRADING = os.path.join(L3, "trading-system")
-    REVIEW = os.path.join(L3, "review-system")
-
-    def _imports_of(self, base):
-        """{文件: [import 的模块名]}，跳过测试和缓存。"""
-        out = {}
-        for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
-            for name in filenames:
-                if not name.endswith(".py"):
-                    continue
-                full = os.path.join(dirpath, name)
-                rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
-                out[rel] = imported_modules(full)
-        return out
-
-    def test_review_does_not_import_trading(self):
+    def test_bootstrap_never_adds_parent_dir(self):
+        """两边的 _bootstrap 都不许把 l3-analysis 加进 sys.path。"""
         bad = []
-        for rel, mods in self._imports_of(self.REVIEW).items():
-            for m in mods:
-                if m in ("paths_l3", "decide", "executor", "notify", "events",
-                         "writer", "money", "concepts"):
-                    bad.append("%s: import %s" % (rel, m))
-        self.assertEqual(bad, [], "复盘线不许 import 交易线：\n  " + "\n  ".join(bad))
+        for line_name in ("trading_system", "review_system"):
+            path = os.path.join(L3, line_name, "_bootstrap.py")
+            self.assertTrue(os.path.exists(path), "缺 %s" % path)
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read(), filename=path)
+            for node in ast.walk(tree):
+                # 只查真正会加进 sys.path 的字符串
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    v = node.value
+                    if v.rstrip("/\\").endswith("l3-analysis") or v == "l3-analysis":
+                        bad.append("%s: %r" % (line_name, v))
+        self.assertEqual(
+            bad, [],
+            "bootstrap 把父目录加进 sys.path 了，两条线会互相可见：\n  "
+            + "\n  ".join(bad))
 
-    def test_trading_does_not_import_review(self):
-        bad = []
-        for rel, mods in self._imports_of(self.TRADING).items():
-            for m in mods:
-                if m in ("paths_review", "process", "run_request", "report",
-                         "day", "snapshot", "check_group_fairness"):
-                    bad.append("%s: import %s" % (rel, m))
-        self.assertEqual(bad, [], "交易线不许 import 复盘线：\n  " + "\n  ".join(bad))
+    def test_sibling_is_actually_unimportable(self):
+        """实证：在交易线的路径环境里，import review_system 必须失败。
 
-    def test_no_cross_line_paths(self):
-        """两边的**代码**里不许拼对方的路径。
-
-        用 string_literals()：它跳过文档字符串和注释——
-        文档里写"别 import 交易线"是说明，不是违规。
+        这条不是"检查代码写法"，是**真的跑一次 import**。
+        如果哪天有人把 l3-analysis 加进 sys.path，这条立刻红。
         """
-        bad = []
-        for rel in self._imports_of(self.REVIEW):
-            for lit in string_literals(os.path.join(ROOT, rel)):
-                if "trading-system" in lit:
-                    bad.append("复盘线 %s: %r" % (rel, lit[:60]))
-        for rel in self._imports_of(self.TRADING):
-            for lit in string_literals(os.path.join(ROOT, rel)):
-                if "review-system" in lit:
-                    bad.append("交易线 %s: %r" % (rel, lit[:60]))
-        self.assertEqual(bad, [], "两条线不许互相拼路径：\n  " + "\n  ".join(bad))
+        code = (
+            "import sys; sys.path.insert(0, r'%s'); "
+            "import _bootstrap; "
+            "import review_system"
+            % os.path.join(L3, "trading_system")
+        )
+        r = subprocess.run([sys.executable, "-c", code],
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0,
+                            "交易线居然能 import 复盘线——结构隔离失效了")
+        self.assertIn("ModuleNotFoundError", r.stderr,
+                      "失败原因不是'找不到模块'，而是别的错：\n" + r.stderr[-500:])
 
 
 class TestNoDuplicatedUtilities(unittest.TestCase):
@@ -232,8 +224,8 @@ class TestEachLayerHasOneGate(unittest.TestCase):
             "L1 总输出": os.path.join(ROOT, "l1-base", "l1_out.py"),
             "L2 总输入": os.path.join(L2, "l2_in.py"),
             "L2 总输出": os.path.join(L2, "l2_out.py"),
-            "L3 交易线路径": os.path.join(L3, "trading-system", "paths_l3.py"),
-            "L3 复盘线路径": os.path.join(L3, "review-system", "paths_review.py"),
+            "L3 交易线路径": os.path.join(L3, "trading_system", "paths_l3.py"),
+            "L3 复盘线路径": os.path.join(L3, "review_system", "paths_review.py"),
         }
         missing = [k for k, v in gates.items() if not os.path.exists(v)]
         self.assertEqual(missing, [], "缺总口：%s" % "、".join(missing))

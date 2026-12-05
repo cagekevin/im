@@ -24,7 +24,7 @@ import sys
 
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = L2  # 测试从 l2-processing/ 跑
-L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading-system"))
+L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading_system"))
 
 # (说明, 文件, 原文, 改成, 应该变红的测试)
 CASES = [
@@ -99,7 +99,7 @@ def run_test(name):
 def main():
     ok = True
     for desc, rel, old, new, test in CASES:
-        # 2026-12-05 两层迁移：server/* + executor.py → L3 trading-system/；
+        # 2026-12-05 两层迁移：server/* + executor.py → L3 trading_system/；
         # events.py/writer.py → L2 trading/；其余仍在 L2 根。
         if rel.startswith("server/") or rel in ("executor.py", "decide.py", "notify.py"):
             base = L3

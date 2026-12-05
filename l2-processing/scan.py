@@ -22,7 +22,7 @@ import os
 import sys
 from dataclasses import dataclass, asdict
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
 
 import indicators
 import l2_in

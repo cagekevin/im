@@ -23,7 +23,7 @@ import unittest
 _MODULE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _MODULE_DIR)                                   # L2 根：scan / paths / periods
 sys.path.insert(0, os.path.join(_MODULE_DIR, "..", "l1-base"))    # L1 总输出口：l1_out
-_TL3 = os.path.join(_MODULE_DIR, "..", "l3-analysis", "trading-system")
+_TL3 = os.path.join(_MODULE_DIR, "..", "l3-analysis", "trading_system")
 sys.path.insert(0, os.path.join(_TL3, "ledger"))                  # 交易线 L3：events / writer / money
 sys.path.insert(0, _TL3)                                          # L3 decide/executor/paths_l3
 

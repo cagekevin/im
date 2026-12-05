@@ -18,7 +18,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_ROOT, "l1-base"))
+import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
 
 import l1_out
 

@@ -1,0 +1,284 @@
+{
+  "cells": [
+    {
+      "symbol": "US.SPY",
+      "field": "5日涨跌百分比",
+      "value": -1.8488
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "20日涨跌百分比",
+      "value": -7.2005
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "60日涨跌百分比",
+      "value": -5.6837
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "200日均线的5日变化率",
+      "value": 0.1025
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.3653
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "距250日高点百分比",
+      "value": -8.0081
+    },
+    {
+      "symbol": "US.SPY",
+      "field": "自身250日价格分位",
+      "value": 43.2
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "5日涨跌百分比",
+      "value": 1.2844
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "20日涨跌百分比",
+      "value": 4.2045
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "60日涨跌百分比",
+      "value": 5.3576
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "200日均线的5日变化率",
+      "value": 0.1171
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "价格相对200日均线的Z分数",
+      "value": 2.1532
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "距250日高点百分比",
+      "value": -0.3574
+    },
+    {
+      "symbol": "US.SPLV",
+      "field": "自身250日价格分位",
+      "value": 98.4
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "5日涨跌百分比",
+      "value": 0.2765
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "20日涨跌百分比",
+      "value": -1.3313
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "60日涨跌百分比",
+      "value": 0.7441
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "200日均线的5日变化率",
+      "value": 0.1435
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.2855
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "距250日高点百分比",
+      "value": -2.8325
+    },
+    {
+      "symbol": "US.USMV",
+      "field": "自身250日价格分位",
+      "value": 90.8
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "5日涨跌百分比",
+      "value": -4.8959
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "20日涨跌百分比",
+      "value": -18.4346
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "60日涨跌百分比",
+      "value": -15.0684
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "200日均线的5日变化率",
+      "value": 0.2537
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.7613
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "距250日高点百分比",
+      "value": -22.8762
+    },
+    {
+      "symbol": "US.XLK",
+      "field": "自身250日价格分位",
+      "value": 40.0
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "5日涨跌百分比",
+      "value": 1.2283
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "20日涨跌百分比",
+      "value": 6.2874
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "60日涨跌百分比",
+      "value": 8.9857
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "200日均线的5日变化率",
+      "value": 0.1585
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "价格相对200日均线的Z分数",
+      "value": 2.6702
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "距250日高点百分比",
+      "value": -0.324
+    },
+    {
+      "symbol": "US.XLP",
+      "field": "自身250日价格分位",
+      "value": 98.8
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "5日涨跌百分比",
+      "value": 0.1378
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "20日涨跌百分比",
+      "value": 2.6359
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "60日涨跌百分比",
+      "value": 3.2189
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "200日均线的5日变化率",
+      "value": 0.0371
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "价格相对200日均线的Z分数",
+      "value": -0.1788
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "距250日高点百分比",
+      "value": -6.7166
+    },
+    {
+      "symbol": "US.XLU",
+      "field": "自身250日价格分位",
+      "value": 50.0
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "5日涨跌百分比",
+      "value": 1.3854
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "20日涨跌百分比",
+      "value": 2.2034
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "60日涨跌百分比",
+      "value": 7.4026
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "200日均线的5日变化率",
+      "value": 0.4126
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "价格相对200日均线的Z分数",
+      "value": 1.7555
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "距250日高点百分比",
+      "value": -3.153
+    },
+    {
+      "symbol": "US.XLV",
+      "field": "自身250日价格分位",
+      "value": 93.6
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "5日涨跌百分比",
+      "value": -1.4346
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "20日涨跌百分比",
+      "value": 1.8729
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "60日涨跌百分比",
+      "value": 2.7549
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "200日均线的5日变化率",
+      "value": -0.0319
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "价格相对200日均线的Z分数",
+      "value": 0.7244
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "距250日高点百分比",
+      "value": -5.0586
+    },
+    {
+      "symbol": "US.XLY",
+      "field": "自身250日价格分位",
+      "value": 61.6
+    }
+  ]
+}

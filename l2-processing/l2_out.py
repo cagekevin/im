@@ -22,7 +22,7 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _HERE)
+import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
 
 import filelock
 
