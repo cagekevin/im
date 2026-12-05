@@ -5,8 +5,8 @@
 账本放哪、意图放哪。用户定下"每层一个总输入/总输出"后，三层的路径各自归位：
 
     L1 抓到什么、在哪   →  l1-base/l1_out.py
-    L2 读到什么         →  l2-processing/l2_in.py
-    L2 产物放哪、怎么读 →  l2-processing/l2_out.py
+    L2 读到什么         →  l2-compute/l2_in.py
+    L2 产物放哪、怎么读 →  l2-compute/l2_out.py
     交易线 L3 的路径    →  l3-analysis/trading-system/paths_l3.py
     复盘线 L3 的路径    →  l3-analysis/review-system/paths_review.py
 

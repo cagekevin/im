@@ -56,12 +56,12 @@ l3-analysis/trading_system/
 ├── state/           ← events.jsonl（唯一真相）+ messages.jsonl
 └── snapshots/       ← 每日静态快照
 
-l2-processing/       ← L2 + 执行层 + 呈现层
+l2-compute/       ← L2 + 执行层 + 呈现层
 l1-base/             ← L1：只拉数据
 l1-base/data/kline/          ← L1 的元数据
 ```
 
-**L3 的代码就一个文件 `decide.py`，26 KB。** 它不在 `l2-processing/` 里了（Plan7 P7-d 搬的）。
+**L3 的代码就一个文件 `decide.py`，26 KB。** 它不在 `l2-compute/` 里了（Plan7 P7-d 搬的）。
 用 `sys.path.insert` 指过去再 `import decide`，**没有 `__init__.py`**——不需要把它做成包。
 
 ### 2.3 数据流（一条链）
@@ -126,7 +126,7 @@ l1-base/data/kline/          ← L1 的元数据
 | `server/snapshot_page.py` | **L3** | 冻结单文件 HTML | 不重算历史、不覆盖历史日 |
 | `server/web/` | **L3** | 渲染 DOM / 蜡烛 / 卡片 | 不算 EMA/CD/额度、不判断、不硬编码展示词 |
 
-> 以上 L3 模块的真实路径前缀都是 `l3-analysis/trading_system/`；L2 模块前缀是 `l2-processing/`。
+> 以上 L3 模块的真实路径前缀都是 `l3-analysis/trading_system/`；L2 模块前缀是 `l2-compute/`。
 > `store.py` 已从 L2 移到 L3 的 `server/` 下（它 `import executor`，是 L3 内部落盘）。
 
 ### 2.5 四条硬规则（怎么验证）
@@ -134,8 +134,8 @@ l1-base/data/kline/          ← L1 的元数据
 | # | 规则 | 验证命令 |
 |---|---|---|
 | 1 | **能力靠探测，不写在代码或配置里** | `python3 -c "import paths; print(paths.l1_levels())"` —— 加一个 `l1-base/data/kline/60m/` 目录，不改代码就出现 |
-| 2 | **意图只在 L3 的 config/，只有 `decide.py` 读** | `grep -rn "l3_config_dir\|intent_path\|watchlist_snapshot" l2-processing/` —— 除 `paths.py` 提供函数外无命中 |
-| 3 | **判断只有一个出口，L2 不依赖 L3** | `grep -rn "import decide\|import executor\|import notify\|import read_model" l2-processing/ --include=*.py \| grep -v /tests/` 为空；`grep -nE "action ==\|in_pool" l3-analysis/trading_system/server/app.py` 为空 |
+| 2 | **意图只在 L3 的 config/，只有 `decide.py` 读** | `grep -rn "l3_config_dir\|intent_path\|watchlist_snapshot" l2-compute/` —— 除 `paths.py` 提供函数外无命中 |
+| 3 | **判断只有一个出口，L2 不依赖 L3** | `grep -rn "import decide\|import executor\|import notify\|import read_model" l2-compute/ --include=*.py \| grep -v /tests/` 为空；`grep -nE "action ==\|in_pool" l3-analysis/trading_system/server/app.py` 为空 |
 | 4 | **写只有一个入口** | `grep -rn "open(.*[\"']a" l3-analysis/trading_system/server server/web` —— 只允许命中 `writer.py`（在 L2） |
 
 **现状：四条都通过。**
@@ -338,7 +338,7 @@ python3 l3-analysis/trading_system/notify.py
 python3 l3-analysis/trading_system/server/snapshot_page.py --date 2026-12-04
 
 # L2：扫描 / 重置（只算数、只管真相）
-cd l2-processing
+cd l2-compute
 python3 scan.py --level daily --json
 python3 reset.py --yes
 ```

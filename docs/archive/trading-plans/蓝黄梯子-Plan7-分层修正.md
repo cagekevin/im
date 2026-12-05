@@ -27,7 +27,7 @@
 |---|---|---|
 | E1 | **配置散在三处**，没人说清谁是"意图" | `rules/config/params.json`、`data/watchlist/symbols.json`、`l3-analysis/concepts/concepts.json` |
 | E2 | **周期表写死在 L2 的代码里** | `constants.LEVELS = ("weekly","daily","4h","2h","30m")`——这是替 L1 声明"我有什么" |
-| E3 | **L3 没有代码实体** | `decide.py` 住在 `l2-processing/`（名字叫加工层） |
+| E3 | **L3 没有代码实体** | `decide.py` 住在 `l2-compute/`（名字叫加工层） |
 | E4 | **L3 有两个出口** | `decide.py` + `server/app.py`（后者自己挑 Decision、自己查池） |
 | E5 | **缺口被默认值盖住** | 周线没有 → `resonance = 1` → 页面显示"共振 1 级"，像算过一样 |
 
@@ -100,7 +100,7 @@ SPY 在观察池 + 今天穿出上沿 + 没持仓 + 额度够
 
 ### E2 · 周期表写死在 L2 代码里
 
-```12:16:l2-processing/constants.py
+```12:16:l2-compute/constants.py
 LEVELS = ("weekly", "daily", "4h", "2h", "30m")
 ```
 
@@ -125,7 +125,7 @@ LEVELS = ("weekly", "daily", "4h", "2h", "30m")
 ### E3 · L3 没有代码实体
 
 ```
-l2-processing/decide.py    ← 唯一发意图的代码，住在"加工层"目录
+l2-compute/decide.py    ← 唯一发意图的代码，住在"加工层"目录
 ```
 
 **改**：搬到 `l3-analysis/trading_system/decide.py`。
@@ -142,11 +142,11 @@ l2-processing/decide.py    ← 唯一发意图的代码，住在"加工层"目�
 **代价**：5 处 `sys.path` + 5 处 `import` + 1 个 `__init__.py`。
 风险是"文档目录里混进 .py"——**取舍：分层可见 > 目录整齐**。
 
-**判据**：`ls l2-processing/decide.py` 不存在；`grep -n "import decide" scan.py indicators.py` 为空。
+**判据**：`ls l2-compute/decide.py` 不存在；`grep -n "import decide" scan.py indicators.py` 为空。
 
 ### E4 · L3 有两个出口
 
-```185:205:l2-processing/server/app.py
+```185:205:l2-compute/server/app.py
 d = next((x for x in b["decisions"] if ...), None)
 if d is None:
     in_pool = any(...)
@@ -170,7 +170,7 @@ decide.remove_verdict(b, symbol, level)  → 移不移得出去
 
 ### E5 · 缺口被默认值盖住
 
-```46:46:l2-processing/decide.py
+```46:46:l2-compute/decide.py
 resonance: int = 1
 ```
 
@@ -228,7 +228,7 @@ E3 只说"L3 没有代码实体"。这一节说**怎么搬、动哪些行、怎�
 
 ```
 现状：
-l2-processing/
+l2-compute/
 ├── decide.py          ← 唯一发意图的代码，住在"加工层"目录
 ├── executor.py        ← 执行层，import decide
 ├── scan.py            ← L2，算数
@@ -243,7 +243,7 @@ l3-analysis/trading_system/
 ├── __init__.py        ← 新加，让它成为包
 └── （其余 .md 文档不动）
 
-l2-processing/
+l2-compute/
 ├── scan.py / indicators.py / concepts.py / store.py   ← L2 只算数
 ├── executor.py / writer.py / events.py / notify.py    ← 执行层
 └── server/                                            ← 呈现层
@@ -266,13 +266,13 @@ l2-processing/
 
 | # | 文件 | 改什么 |
 |---|---|---|
-| 1 | `l2-processing/decide.py` | 整个文件移到 `l3-analysis/trading_system/decide.py`；文件头的 `sys.path.insert` 加一行指向 `l2-processing`（否则找不到 `money` / `paths`） |
+| 1 | `l2-compute/decide.py` | 整个文件移到 `l3-analysis/trading_system/decide.py`；文件头的 `sys.path.insert` 加一行指向 `l2-compute`（否则找不到 `money` / `paths`） |
 | 2 | `l3-analysis/trading_system/__init__.py` | 新建空文件 |
-| 3 | `l2-processing/executor.py` | 顶部加 `sys.path.insert(0, <l3 路径>)`；`import decide as decide_mod` 不变 |
-| 4 | `l2-processing/server/app.py` | 同上，加 L3 路径 + `import decide` |
-| 5 | `l2-processing/server/read_model.py` | 同上（它用 `decide.REASONS` 翻译原因码） |
-| 6 | `l2-processing/tests/test_engine.py` | 加 L3 路径 |
-| 7 | `l2-processing/tests/test_events_api.py` | 加 L3 路径（它 `import decide` 构造 Decision） |
+| 3 | `l2-compute/executor.py` | 顶部加 `sys.path.insert(0, <l3 路径>)`；`import decide as decide_mod` 不变 |
+| 4 | `l2-compute/server/app.py` | 同上，加 L3 路径 + `import decide` |
+| 5 | `l2-compute/server/read_model.py` | 同上（它用 `decide.REASONS` 翻译原因码） |
+| 6 | `l2-compute/tests/test_engine.py` | 加 L3 路径 |
+| 7 | `l2-compute/tests/test_events_api.py` | 加 L3 路径（它 `import decide` 构造 Decision） |
 
 ### 3.4 代价与风险（说清楚，不藏）
 
@@ -281,13 +281,13 @@ l2-processing/
 | 改动文件数 | 7 个 |
 | 新增代码 | 每个文件 2 行（`sys.path.insert`），共约 14 行 |
 | 风险 1 | `l3-analysis/trading_system/` 里全是 `.md`，混进 `.py` 显得不整齐。**取舍：分层可见 > 目录整齐** |
-| 风险 2 | 如果哪天有人从 `l3-analysis/` 里 import 了 `l2-processing` 的东西却忘了加路径，会 `ModuleNotFoundError`。**缓解：在 `decide.py` 顶部用 `os.path.dirname(__file__)` 相对定位，不用绝对路径** |
+| 风险 2 | 如果哪天有人从 `l3-analysis/` 里 import 了 `l2-compute` 的东西却忘了加路径，会 `ModuleNotFoundError`。**缓解：在 `decide.py` 顶部用 `os.path.dirname(__file__)` 相对定位，不用绝对路径** |
 | 风险 3 | `git mv` 之后历史会断（文件改名）。**可接受**，diff 里仍能看出内容没变 |
 
 ### 3.5 回滚
 
 ```bash
-git mv l3-analysis/trading_system/decide.py l2-processing/decide.py
+git mv l3-analysis/trading_system/decide.py l2-compute/decide.py
 # 撤掉 7 个文件里的 sys.path 那两行
 ```
 
@@ -295,19 +295,19 @@ git mv l3-analysis/trading_system/decide.py l2-processing/decide.py
 
 ```bash
 # ① L2 里不该再有 decide.py
-test ! -f l2-processing/decide.py && echo "OK"
+test ! -f l2-compute/decide.py && echo "OK"
 
 # ② L3 里有
 test -f l3-analysis/trading_system/decide.py && echo "OK"
 
 # ③ L2 不依赖 L3（反向依赖检查）
-grep -n "import decide" l2-processing/scan.py l2-processing/indicators.py \
-    l2-processing/concepts.py l2-processing/store.py
+grep -n "import decide" l2-compute/scan.py l2-compute/indicators.py \
+    l2-compute/concepts.py l2-compute/store.py
 #   → 必须为空
 
 # ④ 全链路能跑
 python3 -m unittest discover -s tests
-python3 l2-processing/executor.py --level daily
+python3 l2-compute/executor.py --level daily
 ```
 
 ---
@@ -336,17 +336,17 @@ python3 l2-processing/executor.py --level daily
 | 改 `indicators.py` 的公式 | 公式是 L2 的资产，不在本次范围 |
 | 给 L2 加"读配置"的能力 | 那是这次要消灭的东西 |
 | 顺手实现共振级算法 | 本次只把"算不出"如实表达出来，真算法另开任务 |
-| 把 `executor` / `server` 也搬出 `l2-processing` | 再搬是四层大重构，另开一版 |
+| 把 `executor` / `server` 也搬出 `l2-compute` | 再搬是四层大重构，另开一版 |
 
 ---
 
 ## 六、做完的标志
 
-- [ ] `grep -rn "LEVELS = (" l2-processing/` 无命中
+- [ ] `grep -rn "LEVELS = (" l2-compute/` 无命中
 - [ ] 加一个 `data/kline/60m/` 目录，不改代码就出现在可选周期里
 - [ ] L3 的 `want = ["daily","30m"]`，30m 只有 4 只 → 异常清单出现 `level_partial`
-- [ ] `ls l2-processing/decide.py` 不存在；`ls l3-analysis/trading_system/decide.py` 存在
-- [ ] `grep -n "import decide" l2-processing/scan.py l2-processing/indicators.py` 为空
+- [ ] `ls l2-compute/decide.py` 不存在；`ls l3-analysis/trading_system/decide.py` 存在
+- [ ] `grep -n "import decide" l2-compute/scan.py l2-compute/indicators.py` 为空
 - [ ] `grep -nE "action ==|in_pool|already_open" server/app.py` 只剩原因码透传
 - [ ] 删 weekly → 自动聚合（带 `derivedFrom`）；再删 daily → 报 `aggregate_failed`，共振级显示"算不出"
 - [ ] `data/` 下没有任何"我要什么"的文件
@@ -380,7 +380,7 @@ python3 l2-processing/executor.py --level daily
 |---|---|---|
 | 2.5 节「每种原语谁能改」 | "**Level（周期枚举）✅ 能加**：加周期 = 加数据通道 + 加换算，不改公式" | 改成：**加周期是两件事**——① L1 有没有这个通道（探测）② L3 要不要它（意图）。两件事都满足才算"能加" |
 | 2.5 节末尾 | "目前它只写在文档里，机器读不到。第一步要把它变成一份机器可读的配置" | 这句话现在要**分成两半**：能变的（意图）落 L3 配置；不能变的（公式）留在 L2 代码。**不要一份 JSON 装两层的东西** |
-| 5.4 落位表 | Fact/Signal/Decision 都在 `l2-processing/output/` | Decision 是 L3 的产物，落位可以不变（产物跨层没问题），但要注明"**产出者是 L3**" |
+| 5.4 落位表 | Fact/Signal/Decision 都在 `l2-compute/output/` | Decision 是 L3 的产物，落位可以不变（产物跨层没问题），但要注明"**产出者是 L3**" |
 
 ### 7.4 `蓝黄梯子-HANDOFF.md`
 

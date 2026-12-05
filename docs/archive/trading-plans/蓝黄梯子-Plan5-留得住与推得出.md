@@ -118,7 +118,7 @@ G-5a 因此**不许拿今天当样本**——必须造一个 `open` 来验（见
 
 | 项 | 定 |
 |---|---|
-| 模块 | `l2-processing/notify.py`（与 decide / executor 同级） |
+| 模块 | `l2-compute/notify.py`（与 decide / executor 同级） |
 | 输入 | **一次 `executor.build()` 的结果**，不自己再 scan + decide（否则第三条链路） |
 | 触发 | tick：`notify.generate(b)` —— **复用 executor 那份 b**；CLI：`python notify.py`（自己 build，只用于写事件之前或手动补发） |
 | **禁止** | **在 GET 里调**——`/api/daily` 是读接口，调 notify 就变成"看一眼页面就产生一条通知" |
@@ -166,7 +166,7 @@ G-5a 因此**不许拿今天当样本**——必须造一个 `open` 来验（见
 | **P5-d** | 移动端：pinch 缩放、卡片化 | — | ✅ 完成（2026-12-04，待真机确认） |
 
 P5-a 已交付（2026-12-04，含二次复核三条）：
-- `l2-processing/notify.py` —— `from_build()` 纯函数 + `append()` 幂等写 + `generate(b)` 主入口 + `run()` CLI
+- `l2-compute/notify.py` —— `from_build()` 纯函数 + `append()` 幂等写 + `generate(b)` 主入口 + `run()` CLI
 - `paths.messages_path()` → `trading_state_dir()/messages.jsonl`（`TRADING_STATE_DIR` 连锁隔离）
 - `constants.LEVEL_CN` —— 级别中文名（标题写"BOTZ 日线 开仓"而不是"BOTZ daily"）
 - 未知 anomaly kind 默认 `warn`：新加的异常类型不报，等于白加
@@ -224,7 +224,7 @@ pinch 的实际手感（两根手指会不会误触页面缩放、放大后横�
 ⑥ **口径不许混**："被放弃"（钱/概念/现金）和"没资格"（not_in_pool / already_open /
    lifecycle_used）要分成两张表说。今天 9 条全是 not_in_pool——把它们标成"放弃原因"
    会让人以为今天放弃了 9 只
-⑦ **模块在 `server/` 下**：`l2-processing/snapshot_page.py` 不许存在（否则它就是反向依赖 read_model）
+⑦ **模块在 `server/` 下**：`l2-compute/snapshot_page.py` 不许存在（否则它就是反向依赖 read_model）
 ```
 
 ⑤⑥ 是 12-05 补的：原闸门只验了"能生成、不覆盖、挡未来"，
@@ -257,7 +257,7 @@ pinch 的实际手感（两根手指会不会误触页面缩放、放大后横�
 **2026-12-05 加：这句话原来是口号，现在是脚本。**
 
 用户看过后指出"你把代码抄一遍然后说写了测试，脱裤子放屁"。判据落地成
-`l2-processing/tests/mutation_check.py`：把实现逐条改坏，确认对应测试变红。
+`l2-compute/tests/mutation_check.py`：把实现逐条改坏，确认对应测试变红。
 
 三条自证特征（中一条就等于没测）：
 
@@ -271,20 +271,20 @@ pinch 的实际手感（两根手指会不会误触页面缩放、放大后横�
 
 ## 四、命名冲突（必须先解决）
 
-`l2-processing/snapshot.py` **已被 L3 六区快照占用**（`快照_YYYY-MM-DD.json`，给分析用）。
+`l2-compute/snapshot.py` **已被 L3 六区快照占用**（`快照_YYYY-MM-DD.json`，给分析用）。
 
 新的每日快照页**不能也叫 snapshot**——`import snapshot` 取谁取决于 `sys.path` 顺序，
 这正是所有权文档要防的"同名两份"。定为：
 
 ```
-l2-processing/server/snapshot_page.py → 生成 snapshots/YYYY-MM-DD.html（本 Plan）
-l2-processing/snapshot.py             → L3 六区快照（不动，不是同一件事）
+l2-compute/server/snapshot_page.py → 生成 snapshots/YYYY-MM-DD.html（本 Plan）
+l2-compute/snapshot.py             → L3 六区快照（不动，不是同一件事）
 ```
 
 两个产物不同：一个是**给人看的静态页**，一个是**给分析用的 JSON**。
 在 `rules/所有权.md` 里登记，否则下一个人一定会混。
 
-**⚠️ 2026-12-05 修正：它必须在 `server/` 下，不能在 `l2-processing/` 根目录。**
+**⚠️ 2026-12-05 修正：它必须在 `server/` 下，不能在 `l2-compute/` 根目录。**
 
 第一版放在根目录，结果它 `import read_model`，而 `read_model` 在 `server/`——
 **叶子反向依赖上层**，能不能 import 成功取决于 `sys.path` 先插了谁。
@@ -315,7 +315,7 @@ L3 侧不需要 import 这个模块，只需要 `snapshots/*.html` 这个产物�
 - [ ] 重跑生成器，历史日 md5 不变
 - [ ] 推送失败在页面上看得见（`state=failed`）
 - [ ] 375px 下三个视图能看，图能 pinch 缩放
-- [ ] `grep -rn "TODO\|以后\|留给" l2-processing/ server/` 每一处都有对应 anomaly 或债务单
+- [ ] `grep -rn "TODO\|以后\|留给" l2-compute/ server/` 每一处都有对应 anomaly 或债务单
 
 ## 七、文档要一起改的三处
 

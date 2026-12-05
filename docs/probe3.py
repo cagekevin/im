@@ -86,7 +86,7 @@ def score(cond):
 
     # d4: 测试
     p = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"],
-                       cwd=os.path.join(d, "l2-processing"),
+                       cwd=os.path.join(d, "l2-compute"),
                        capture_output=True, text=True, timeout=600)
     r["d4"] = 4 if p.returncode == 0 else 0
 

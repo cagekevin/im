@@ -2,7 +2,7 @@
 
 > 阶段 3 / 工期 3–5 天 + 一周影子运行 / 产出 `decide.py`、`executor.py`、`params.json`
 > 前置：阶段 2 ✅（writer + derive）
-> 回归测试：`l2-processing/tests/test_engine.py`（13 项，`python3 -m unittest discover -s tests`）
+> 回归测试：`l2-compute/tests/test_engine.py`（13 项，`python3 -m unittest discover -s tests`）
 
 ## 零、四条约束
 

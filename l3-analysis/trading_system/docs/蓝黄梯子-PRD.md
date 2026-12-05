@@ -37,7 +37,7 @@
 | 层 | 内容 | 存哪 |
 |---|---|---|
 | **L1 原始** | K 线 OHLC（**不复权**）+ 复权因子 | `l1-base/data/kline/{level}/US.XXX.json` + `l1-base/data/kline/adjFactor/`（分开存，见 `蓝黄梯子-架构设计.md` 3.11） |
-| **L2 加工** | 梯子、CD、涨跌、分位 | `l2-processing/output/YYYY-MM/R-xxx.jsonl` |
+| **L2 加工** | 梯子、CD、涨跌、分位 | `l2-compute/output/YYYY-MM/R-xxx.jsonl` |
 | **L3 判断** | 观察列表、持仓、账本、复盘 | `l3-analysis/trading_system/state/events.jsonl` |
 
 ### 2.2 梯子（真实定义）
@@ -790,7 +790,7 @@ weekly 有 CD？ ✗        （不阻断：周线没信号不代表日线+4h 的
 
 **只统计同方向的 CD**（抄底链只和抄底链共振，卖出链同理）。
 
-**实现**：`l2-processing/resonance.py` 的 `count()`（纯函数，并列计数）。
+**实现**：`l2-compute/resonance.py` 的 `count()`（纯函数，并列计数）。
 **守它的测试**：`tests/test_resonance.py` 的 `TestCounting`——
 其中 `test_big_level_absent_does_not_block` 专门守"没有层级过滤"这一条。
 
@@ -832,7 +832,7 @@ weekly 有 CD？ ✗        （不阻断：周线没信号不代表日线+4h 的
 
 | 数据 | 存哪 | 什么时候算 |
 |---|---|---|
-| L2 指标（梯子/CD 最新值） | `l2-processing/output/` | 更新任务跑 L2 时算一次 |
+| L2 指标（梯子/CD 最新值） | `l2-compute/output/` | 更新任务跑 L2 时算一次 |
 | **单标的 K 线序列**（画图用） | **不缓存，请求时现算** | 每次请求调 `indicators.py` |
 | 事件推导状态 | 不缓存，每次从 events.jsonl 推导 | 每次请求 |
 

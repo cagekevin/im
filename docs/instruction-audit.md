@@ -15,7 +15,7 @@
 | 规则 | 18 | ~110KB | `rules/*.md` + `rules/config/*.md` |
 | 治理 | 11 | ~22KB | `governance/adr/*.md` + 治理制度 + 债务 |
 | 角色定义 | 4 | ~6KB | `agents/*.md` |
-| 各层必读 | 3 | ~16KB | `l1-base` / `l2-processing` / `l3-analysis` 各一份 |
+| 各层必读 | 3 | ~16KB | `l1-base` / `l2-compute` / `l3-analysis` 各一份 |
 | 技能 | 24 | ~80KB | `shepherd-perspective/`（SKILL + FIDELITY + voice + casebook + 23 份 research） |
 | 交易线文档 | 14 | ~230KB | PRD / 架构设计 / 执行手册 / 思想体系 / Plan0-7 |
 | 复盘线文档 | 3 | ~21KB | 分析框架 / watchlist |
@@ -32,7 +32,7 @@
 
 | 陈述 | 类 | 处理 |
 |---|---|---|
-| §1 三层目录树（含"134 文件""trading/(events/writer...)"） | A | **已过时**：`l2-processing/trading/` 已搬 L3，`output/review/` 已删。删掉整棵树，只留一行指向 `rules/三层架构.md` |
+| §1 三层目录树（含"134 文件""trading/(events/writer...)"） | A | **已过时**：`l2-compute/trading/` 已搬 L3，`output/review/` 已删。删掉整棵树，只留一行指向 `rules/三层架构.md` |
 | §2 分层导航表（14 行） | A | 路径可由 `ls` 得到；保留 3 行最关键的（架构/判断规则/目录约定） |
 | §3 配置列表 | A | 配置文件名 `ls rules/config/` 即得，删 |
 | §4 铁律 1「判断只在 L3」 | B | → `test_layering.TestL2DoesNotKnowL3` 等 12 条红线，删文字 |
@@ -137,7 +137,7 @@
 
 ### 2.1 新建的检查器
 
-`l2-processing/tests/test_rules_enforced.py` —— 6 条测试，把编码准则机械化：
+`l2-compute/tests/test_rules_enforced.py` —— 6 条测试，把编码准则机械化：
 
 | 测试 | 替代的文档陈述 |
 |---|---|
@@ -163,7 +163,7 @@ l3-analysis/review_system/run_request.py: 'l1-base' × 3  ← 自己拼适配器
 
 ```
 FAIL: test_no_re_import
-AssertionError: Lists differ: ['l2-processing/scan.py: import re'] != []
+AssertionError: Lists differ: ['l2-compute/scan.py: import re'] != []
 ```
 
 ### 2.4 CI
@@ -231,7 +231,7 @@ AssertionError: Lists differ: ['l2-processing/scan.py: import re'] != []
 
 | 文件 | 作用 |
 |---|---|
-| `l2-processing/tests/test_rules_enforced.py` | 6 条测试，替代编码准则的 6 段文字 |
+| `l2-compute/tests/test_rules_enforced.py` | 6 条测试，替代编码准则的 6 段文字 |
 | `.github/workflows/check.yml` | CI：分层 / 编码准则 / 业务测试 / 变异检查 |
 
 **检查器当场抓到 4 处真实违规**（`common.py` 自己拼 `l1-base/data`、

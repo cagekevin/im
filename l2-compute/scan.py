@@ -56,14 +56,16 @@ class Fact:
     position: int      # 2 站上 / 1 带内 / 0 跌破
     blueOverYellow: bool
     bars: int          # 参与计算的根数
-    rev: int = 1
-    ageDays: int = None   # 该 Bar 距 observedAt 的自然日数（陈旧判定交给 L3，L2 只报数）
-    # 距离类（页面要的，公式 owner 在 indicators；以前由 process.py 另算一份）
+    # CD：**这根 Bar 上**有没有。它是这根 Bar 的事实，不是"最近几天"的查询结果。
+    # 要问"5 日内有没有"，数最后 N 行的这个字段，不要另存一份。
+    cdBuy: bool = False
+    cdSell: bool = False
+    # 距离类（同一根 Bar 算出来的，也是事实）
     chg20: float = None       # 20 日涨跌 %
     chg60: float = None       # 60 日涨跌 %
     distHigh: float = None    # 距 250 日高点 %
     pct250: float = None      # 自身 250 日价格分位 0-100
-    distBlueUpper: float = None  # 收盘距蓝梯上沿 %（观察列表"距上沿"就是它）
+    distBlueUpper: float = None  # 收盘距蓝梯上沿 %
 
 
 @dataclass
@@ -315,11 +317,11 @@ def symbol_name(symbol, level):
     return (doc or {}).get("name") or ""
 
 
-def compute_fact(symbol, level, bars, observed_at=None, lad=None):
+def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
     """Bar 序列 → Fact。只算数。
 
-    lad: 已经算好的梯子。scan_one 会传进来，避免同一只票的 746 根被算两遍。
-         传 None 时自己算。
+    lad / cd: 已经算好的梯子和 CD。scan_one 传进来，避免同一只票的 746 根被算两遍。
+              传 None 时自己算（只有单测会这样）。
     """
     if observed_at is None:
         observed_at = timeutil.now_iso()
@@ -329,6 +331,10 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None):
     if lad is None:
         lad = indicators.ladder([b["high"] for b in bars],
                                 [b["low"] for b in bars])
+    if cd is None:
+        cd = indicators.cd_signals(closes,
+                                   [b["high"] for b in bars],
+                                   [b["low"] for b in bars])
     blue_upper = lad["blue_upper"][-1]
     blue_lower = lad["blue_lower"][-1]
     yellow_upper = lad["yellow_upper"][-1]
@@ -363,8 +369,9 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None):
         position=position,
         blueOverYellow=blue_mid > yellow_mid,
         bars=len(bars),
-        rev=1,
-        ageDays=timeutil.age_days(last["ts"], observed_at),
+        # CD 是这根 Bar 的事实，和梯子一起算出来、一起存下来
+        cdBuy=bool(cd["buy"][-1]),
+        cdSell=bool(cd["sell"][-1]),
         chg20=_round(indicators.return_over_n(closes, 20)),
         chg60=_round(indicators.return_over_n(closes, 60)),
         distHigh=_round(indicators.distance_from_high(closes, 250)),
@@ -378,13 +385,13 @@ def _round(v, n=2):
     return None if v is None else round(v, n)
 
 
-def detect_signals(symbol, level, bars, observed_at=None, lad=None):
+def detect_signals(symbol, level, bars, observed_at=None, lad=None, cd=None):
     """只看最后一根 Bar 上发生了什么。历史信号不在这里补。
 
     穿出：昨收 <= 昨上沿 且 今收 > 今上沿（必须"从下方来"）
     跌破：昨收 >= 昨下沿 且 今收 < 今下沿
 
-    lad: 同 compute_fact，由 scan_one 算一次传进来，不重复算。
+    lad / cd: 由 scan_one 算一次传进来，这里不重复算。
     """
     if len(bars) < 2:
         return []
@@ -416,7 +423,7 @@ def detect_signals(symbol, level, bars, observed_at=None, lad=None):
                           round(prev_close, 4), round(cur_close, 4),
                           round(bl_prev, 4), round(bl, 4), observed_at, age))
 
-    cd = indicators.cd_signals(closes, highs, lows)
+    # CD 由 scan_one 传进来，这里只读结果，不再算
     if cd["buy"][-1]:
         out.append(Signal(symbol, level, last["ts"], "cd_buy",
                           round(prev_close, 4), round(cur_close, 4),
@@ -427,56 +434,6 @@ def detect_signals(symbol, level, bars, observed_at=None, lad=None):
                           round(bl_prev, 4), round(bl, 4), observed_at, age))
 
     return out
-
-
-def cd_in_window(symbol, level, direction="buy", bars=None):
-    """该标的该周期，**最近 bars_per_5_days(level) 根**里出过同方向 CD 吗。
-
-    为什么需要"窗口"而不是"最后一根"（2026-12-05）：
-    多周期共振要问"这个周期最近有没有在抄底"。只看最后一根太苛刻——
-    30m 一天 13 根，日线一天 1 根，要求它们在同一时刻同时出 CD 几乎不可能。
-    PRD 5.6 定死了窗口口径：该级别"5 个交易日"的根数（周1/日5/4h10/2h20/30m65）。
-
-    返回 (hit, detail)
-      hit     bool
-      detail  {"window": N, "hits": 最近 N 根里 CD 出现的根数, "lastAt": 最近一次 CD 的 ts}
-    """
-    if bars is None:
-        bars, gap = load_bars(symbol, level)
-        if gap:
-            return False, {"window": 0, "hits": 0, "lastAt": None, "gap": gap}
-
-    n = periods.bars_per_5_days(level)
-    if len(bars) < 2:
-        return False, {"window": 0, "hits": 0, "lastAt": None, "gap": "low_bars"}
-
-    # CD 是 MACD 背离类公式，**必须带预热**（2026-12-05 定）：
-    #   只喂窗口 N 根 → 算出来的信号和全历史完全不同
-    #     （实测 PLmain 全历史 19 次 CD，只喂最后 5 根算出 0 次）
-    #   喂全历史 → 对，但浪费（日线 747 根，其中 500+ 根对结果没影响）
-    #
-    # 所以喂 `periods.cd_bars_needed(level)` 根 = 预热 150 + 窗口，再乘 1.5 预留。
-    # 实测 123 只日线标的：喂 150 根与全历史完全一致。
-    need = periods.cd_bars_needed(level)
-    feed = bars[-need:] if len(bars) > need else bars
-
-    closes = [b["close"] for b in feed]
-    highs = [b["high"] for b in feed]
-    lows = [b["low"] for b in feed]
-    r = indicators.cd_signals(closes, highs, lows)
-    flags = r["buy"] if direction == "buy" else r["sell"]
-
-    # 从结果里取最近 n 根（窗口）
-    take = max(1, n)
-    recent = flags[-take:]
-    base = len(flags) - take
-    idx = [base + i for i, v in enumerate(recent) if v]
-    return bool(idx), {
-        "window": min(take, len(feed)),
-        "fed": len(feed),          # 实际喂了多少根（调试用）
-        "hits": len(idx),
-        "lastAt": feed[idx[-1]]["ts"] if idx else None,
-    }
 
 
 def scan_one(symbol, level, observed_at=None):
@@ -490,11 +447,55 @@ def scan_one(symbol, level, observed_at=None):
     if len(bars) < MIN_BARS:
         return None, [], "low_bars:%d" % len(bars)
 
-    # 梯子只算一次，Fact 和 Signal 共用（原来各算一遍，等于给"只改一处"留了口子）
-    lad = indicators.ladder([b["high"] for b in bars], [b["low"] for b in bars])
-    fact = compute_fact(symbol, level, bars, observed_at, lad=lad)
-    signals = detect_signals(symbol, level, bars, observed_at, lad=lad)
+    # **梯子和 CD 各算一次，都进 Fact。之后谁都不许再算。**
+    # 这是整个系统的唯一计算点：
+    #   grep "indicators.ladder\|indicators.cd_signals" 只应命中 scan.py
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    closes = [b["close"] for b in bars]
+    lad = indicators.ladder(highs, lows)
+    cd = indicators.cd_signals(closes, highs, lows)
+
+    fact = compute_fact(symbol, level, bars, observed_at, lad=lad, cd=cd)
+    signals = detect_signals(symbol, level, bars, observed_at, lad=lad, cd=cd)
     return fact, signals, None
+
+
+def scan_history(symbol, level):
+    """把这只票**全部历史 Bar** 算成 Fact 列表。
+
+    为什么需要它（2026-12-05）：
+    事实表是"一根 Bar 一行"，要问"5 日内有没有 CD"得往前读几行。
+    但 `scan_one` 只算最后一根——历史从哪来？
+
+    **不是逐根重算**：`ladder()` 和 `cd_signals()` 本来就返回与 bars 等长的序列。
+    算一次整段，取每一根即可。这就是"公式算一次"。
+
+    返回 (facts, gap)。gap 非空表示这只票算不了。
+    """
+    bars, gap = load_bars(symbol, level)
+    if gap:
+        return [], gap
+    if len(bars) < MIN_BARS:
+        return [], "low_bars:%d" % len(bars)
+
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    closes = [b["close"] for b in bars]
+    lad = indicators.ladder(highs, lows)
+    cd = indicators.cd_signals(closes, highs, lows)
+
+    out = []
+    # 前 MIN_BARS-1 根不产 Fact：梯子和 CD 都还没稳定。
+    # 从 MIN_BARS 开始，每一根都是一个完整的事实。
+    for i in range(MIN_BARS - 1, len(bars)):
+        # 每根只用"截至这根"的序列切片，保证第 i 根的值就是当天算出来的值
+        seg = bars[:i + 1]
+        seg_lad = {k: v[:i + 1] for k, v in lad.items()}
+        seg_cd = {k: v[:i + 1] for k, v in cd.items()}
+        out.append(compute_fact(symbol, level, seg, None,
+                                lad=seg_lad, cd=seg_cd))
+    return out, None
 
 
 def scan_all(level, symbols, observed_at=None):

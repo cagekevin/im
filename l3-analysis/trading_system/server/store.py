@@ -25,27 +25,14 @@ import paths
 
 
 def append_run(b, date=None):
-    """把一轮 build 的 Fact/Signal 落盘。返回写了多少行。
+    """把一轮 build 的 Fact 落盘。
 
-    写盘细节（锁、fsync、rev、追加）全在 `l2_out`，这里只管传数据。
+    写盘细节（锁、fsync、按 symbol 累积、asOf 幂等）全在 `l2_out`，
+    这里只管传数据。
     """
     date = date or b["today"]
-    run_id, observed = b["runId"], b["observed_at"]
-
-    n_facts = l2_out.append_facts(date, b["facts"], run_id, observed)
-    n_signals = l2_out.append_signals(date, b["signals"], run_id, observed)
-    return {"date": date, "runId": run_id,
-            "facts": n_facts, "signals": n_signals,
-            "path": l2_out.rel(l2_out.facts_path(date))}
-
-
-def load_facts(date):
-    """读某天的 Fact（rev 最大者胜）。没落盘返回 None。
-
-    调用方必须返回 `not_archived`，**不许**临时重算一份冒充历史
-    （那是用后见之明伪造当时）。
-    """
-    return l2_out.load_facts(date)
+    n = l2_out.append_facts(b["facts"])
+    return {"date": date, "runId": b["runId"], "facts": n}
 
 
 def archive_today(date=None):
@@ -55,8 +42,8 @@ def archive_today(date=None):
         print("没有可落盘的 Fact（缺口：%s）" % (b["gaps"] or "无"))
         return 1
     info = append_run(b, date)
-    print("[落盘] %s · %s · Fact %d 行 · Signal %d 行"
-          % (info["path"], info["runId"], info["facts"], info["signals"]))
+    print("[落盘] %s · %s · 新增 %d 行"
+          % (info["date"], info["runId"], info["facts"]))
     return 0
 
 

@@ -6,7 +6,7 @@
 ## 第一步：永远先跑这个
 
 ```
-cd l2-processing && python -m unittest discover -s tests
+cd l2-compute && python -m unittest discover -s tests
 ```
 
 红了就是违规。**测试名比文档更准**，因为它不会过时。

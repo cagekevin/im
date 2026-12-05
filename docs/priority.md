@@ -10,7 +10,7 @@
 
 | HANDOFF 说 | 实际 | 处理 |
 |---|---|---|
-| 账本 `events.py/writer.py/money.py/concepts.py/reset.py` 在 `l2-processing/` | 已搬到 `l3-analysis/trading_system/ledger/` | 以代码为准 |
+| 账本 `events.py/writer.py/money.py/concepts.py/reset.py` 在 `l2-compute/` | 已搬到 `l3-analysis/trading_system/ledger/` | 以代码为准 |
 | `mockup/` 是"参照实现，不是契约" | **已删除** | 删掉这条 |
 | L3 代码"就一个文件 `decide.py`" | 现在 17 个文件（decide/executor/notify/ledger/server/paths_l3） | 以代码为准 |
 | 四条硬规则"现状：都通过" | ✅ 仍通过（`test_layering` 12 条绿） | 保留 |

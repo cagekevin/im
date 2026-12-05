@@ -1,12 +1,12 @@
 """交易线 L3 的路径入口。**L2 不许 import 这个文件。**
 
 为什么单独一份（2026-12-05）：
-`l2-processing/paths.py` 里原来混着 L3 的路径（config/symbols.json、
+`l2-compute/paths.py` 里原来混着 L3 的路径（config/symbols.json、
 state/events.jsonl、snapshots/*.html）。L2 的模块一旦调 `paths.events_path()`，
 它就知道"账本放在哪"——那是 L3 的决定。路径是意图的延伸，意图归 L3。
 
 分工：
-  l2-processing/paths.py  →  L1 原始数据 + L2 产物（谁能算、算完放哪）
+  l2-compute/paths.py  →  L1 原始数据 + L2 产物（谁能算、算完放哪）
   paths_l3.py（本文件）    →  交易线的配置 / 状态 / 快照 / 页面
 
 规矩：

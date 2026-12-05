@@ -12,7 +12,7 @@
 **在 CI 启用之前，本地跑同样的事**：
 
 ```
-cd l2-processing && python -m unittest discover -s tests
+cd l2-compute && python -m unittest discover -s tests
 ```
 
 这就是 4 个 step 的全部内容，红了就是违规。

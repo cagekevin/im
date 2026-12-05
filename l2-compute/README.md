@@ -1,0 +1,254 @@
+# L2 · 计算层
+
+> **这一层只做计算。没有判断，没有意图，没有配置。**
+
+---
+
+## 一、它是什么
+
+**输入一根 Bar，输出这根 Bar 的事实。**
+
+```
+Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
+```
+
+事实是"已经发生过的东西"：2026-12-01 那根日线，它的梯子在哪、
+有没有 CD，**那天就定死了**。今天算、明天算、十年后算都是同一个答案。
+
+所以：**算一次，存永久，永不修改。**
+
+---
+
+## 二、它不是什么
+
+| 不做 | 为什么 |
+|---|---|
+| 不判断"该不该开仓" | 那是 L3 |
+| 不判断"谁强谁弱" | 那是 L3 |
+| 不读 `config/` | 配置 = 意图，归 L3 |
+| 不读 `events.jsonl` | 谁持仓是 L3 的事 |
+| 不决定"要算哪些周期" | 调用方传进来 |
+| 不决定"要算哪些标的" | 调用方传进来 |
+| 不写页面、不发通知 | 那是 L3 |
+
+**判断权 100% 在 L3。L2 是哑巴管道。**
+
+---
+
+## 三、文件清单（每个文件只干一件事）
+
+| 文件 | 干什么 | 行数 |
+|---|---|---|
+| `indicators.py` | **公式 owner**：EMA / 梯子 / CD / 涨跌 / 分位 | 196 |
+| `scan.py` | Bar → Fact / Signal。**唯一的公式调用点** | 550 |
+| `resonance.py` | 多周期结果组合成共振级（数数） | 68 |
+| `periods.py` | 周期名的语法 + "5 个交易日"换算 | 141 |
+| `timeutil.py` | 美东时区 / now_iso / age_days | 90 |
+| `paths.py` | 项目根 + 路径显示口径 | 44 |
+| `l2_in.py` | **总输入口**：读 L1 | 56 |
+| `l2_out.py` | **总输出口**：写事实（只写不读） | 137 |
+| `appendlog.py` | 追加日志原语（锁 + fsync） | 67 |
+| `filelock.py` | 跨平台文件锁 | 112 |
+| `constants.py` | 跨模块常量（只剩四指数） | 22 |
+| `_boot_l2.py` | sys.path 唯一设置点 | 31 |
+
+---
+
+## 四、怎么算
+
+### 4.1 公式只有一份
+
+**`indicators.py` 是公式的唯一 owner。**
+
+```python
+ema(values, n)                  # 指数移动平均
+ladder(highs, lows)             # 蓝梯 + 黄梯，六条线
+cd_signals(closes, highs, lows) # CD 抄底 / 卖出
+return_over_n(closes, n)        # N 日涨跌
+distance_from_high(closes, n)   # 距 N 日高点
+price_percentile(closes, n)     # 自身 N 日价格分位
+```
+
+**别的文件只许调用，不许重写。**
+`test_layering.TestOneFormulaOnePlace` 守着这条。
+
+### 4.2 一根 Bar 算一次
+
+`scan.scan_one()` 是**唯一的计算点**：
+
+```python
+def scan_one(symbol, level):
+    bars = load_bars(symbol, level)        # 读 L1
+    lad = indicators.ladder(highs, lows)   # 梯子算一次
+    cd  = indicators.cd_signals(closes, highs, lows)  # CD 算一次
+    fact = compute_fact(..., lad=lad, cd=cd)   # 两者都进 Fact
+    signals = detect_signals(..., lad=lad, cd=cd)  # 复用，不再算
+    return fact, signals
+```
+
+**梯子和 CD 各算一次，都进 Fact。之后谁都不许再算。**
+
+验收：`grep "indicators.ladder\|indicators.cd_signals"` 只应命中 `scan.py`。
+
+历史回填用 `scan_history()`：同样是算一次整段，取每一根。
+
+### 4.3 Fact 是什么
+
+```python
+@dataclass
+class Fact:
+    symbol: str
+    level: str
+    asOf: str          # 这根 Bar 的收盘时刻
+    close/open/high/low: float
+    blueUpper/blueLower/blueMid: float      # 蓝梯
+    yellowUpper/yellowLower/yellowMid: float # 黄梯
+    position: int      # 2 站上 / 1 带内 / 0 跌破
+    blueOverYellow: bool
+    bars: int          # 参与计算的根数
+    cdBuy: bool        # 这根 Bar 上有 CD 买点
+    cdSell: bool       # 这根 Bar 上有 CD 卖点
+    chg20/chg60: float        # 20 / 60 日涨跌 %
+    distHigh: float           # 距 250 日高点 %
+    pct250: float             # 自身 250 日价格分位
+    distBlueUpper: float      # 收盘距蓝梯上沿 %
+```
+
+**没有 `rev`、没有 `calcRev`**——公式就那一套，没有"新算法"，不需要版本。
+
+**没有 `ageDays`**——那是"相对今天"的派生量，不是 Bar 的事实。
+
+### 4.4 CD 是 Bar 的属性
+
+`cdBuy` 说的是**这根 Bar 上有没有 CD**，不是"最近几天"。
+
+要问"5 日内有没有 CD"，数最后 N 行：
+
+```python
+any(f.cdBuy for f in facts[-N:])
+```
+
+**不要另存一个 `cdBuyIn5d` 字段**——那是查询结果，不是事实。
+
+### 4.5 多周期共振也是计算
+
+`resonance.count()` 只做一件事：数有几个周期命中。
+
+```python
+n, chain = resonance.count({"weekly": True, "daily": True, "4h": False})
+# n = 2, chain 能说出哪几个在共振
+```
+
+**这是计算，不是判断**——它不说"该不该开仓"，只说"几个周期在说同一件事"。
+
+口径：**并列计数**，不是"从大级别起算连续命中几层"。
+窗口 = 5 个交易日（周 1 / 日 5 / 4h 10 / 2h 20 / 30m 65 根）。
+
+---
+
+## 五、怎么存
+
+### 5.1 一张表，一行 = 一根 Bar 的全部事实
+
+```
+output/facts/{level}/{symbol}.jsonl
+```
+
+```json
+{"asOf": "2026-12-04T16:00:00-05:00",
+ "close": 728.08, "open": 734.11, "high": 736.2, "low": 725.665,
+ "blueUpper": 743.501, "blueLower": 731.9017, "blueMid": 737.7014,
+ "yellowUpper": 753.1666, "yellowLower": 744.3292, "yellowMid": 748.7479,
+ "position": 0, "blueOverYellow": false, "bars": 747,
+ "cdBuy": false, "cdSell": false,
+ "chg20": -0.67, "chg60": -3.69, "distHigh": -6.55,
+ "pct250": 44.4, "distBlueUpper": -2.07}
+```
+
+**为什么一张表**：梯子和 CD 是**同一根 Bar 的两个属性**，来自同一次计算。
+拆成两张表就是把一条记录劈成两半，查的时候还要拼回去——拼错没人看得出来。
+
+**以后加任何指标，就往这一行加字段。** 不建新表、不改结构。
+旧行没有这个字段就是 `null`——"那根 Bar 当时没算这个"，如实记录。
+
+### 5.2 为什么按 symbol 分文件
+
+读总是按标的读（"SPY 的历史"）。按 symbol 一个文件 → 查一只票只读一个文件。
+
+按 level 存一个大文件 → 查一只票要扫全表。
+
+### 5.3 只写不读
+
+`l2_out.py` **只提供写**：`append_facts()` 和 `facts_path()`。
+
+**L2 不提供 `load_*`。** 读是读者的事——谁要用谁自己读文件。
+
+L2 提供读接口就是在替上层决定"该怎么查"，
+而"该怎么查"取决于上层要什么，L2 不知道。
+
+### 5.4 同一根 Bar 只写一次
+
+写之前先看 `asOf` 是否已存在，存在就跳过。
+
+**事实是已经发生过的东西，同一根 Bar 不可能有两个状态。**
+没有这个检查，同一天跑两次就会写两行同样的数据——
+那不是"追加历史"，那是把同一件事记了两遍。
+
+### 5.5 历史回填
+
+`scan_history(symbol, level)` 把全部历史 Bar 算成 Fact 列表。
+
+**不是逐根重算**：`ladder()` 和 `cd_signals()` 本来就返回与 bars 等长的序列。
+算一次整段，取每一根即可。
+
+实测：SPY 658 条 Fact，0.03 秒；81 只全量回填 53345 行，3.1 秒，约 23MB。
+
+## 六、输入：从哪来
+
+`l2_in.py` 是**总输入口**，L2 读外部世界只能经它：
+
+```python
+kline_doc(symbol, level)      # 读一只票一个周期的原始 K 线
+kline_levels()                # L1 实际有哪些周期（探测）
+kline_symbols(level)          # L1 在某个周期有哪些标的
+kline_exists(symbol, level)   # L1 有没有
+adapter_dir(name)             # L1 某个适配器的目录
+```
+
+**L2 不自己拼 `l1-base/` 路径，不自己 `open()` K 线文件。**
+
+---
+
+## 七、边界：一律报出来，不猜
+
+L2 遇到算不了的情况，**只做一件事：报出来**。
+
+| 情况 | L2 做什么 |
+|---|---|
+| K 线文件不存在 | 返回 `gap = "no_file"` |
+| 只有 1 根 Bar | 返回 `gap = "low_bars:1"` |
+| 数据是残缺 Bar | `load_bars` 丢掉它（`drop_unclosed`） |
+| 文件损坏 | 返回 `gap = "unreadable"` |
+
+**不猜、不兜底、不自动修、不用代理值。**
+
+`gap` 由调用方（L3）决定怎么处理——那是 L3 的事。
+
+---
+
+## 八、红线（由测试守着）
+
+| 红线 | 守着它的测试 |
+|---|---|
+| 公式只有一份 | `test_layering.TestOneFormulaOnePlace` |
+| 不 import L3 | `test_layering.TestL2DoesNotKnowL3` |
+| 不自己拼 L1 路径 | `test_layering.TestL2ReadsOnlyThroughL2In` |
+| 零正则 | `test_rules_enforced.TestNoRegex` |
+| 不硬编码路径 | `test_rules_enforced.TestNoHardcodedPaths` |
+| 不造假数据 | `test_rules_enforced.TestNoFakeData` |
+
+---
+
+## 九、一句话
+
+**Bar 进来，事实出去。算一次，存永久。**

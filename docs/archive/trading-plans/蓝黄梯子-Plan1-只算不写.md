@@ -82,7 +82,7 @@ Bar（原始 K 线） → Fact（梯子等数值） + Signal（穿出/跌破/CD�
 
 ## 三、数据结构（先定形状，再写函数）
 
-放 `l2-processing/scan.py`，用 `dataclass`（不用 Pydantic，L2 不该依赖 web 框架）。
+放 `l2-compute/scan.py`，用 `dataclass`（不用 Pydantic，L2 不该依赖 web 框架）。
 
 ```python
 @dataclass
@@ -146,9 +146,9 @@ def scan_all(level, symbols=None) -> (list[Fact], list[Signal])
 ## 五、CLI（本阶段唯一的"界面"）
 
 ```bash
-python l2-processing/scan.py --level daily
-python l2-processing/scan.py --level daily --symbols US.SPY,US.QQQ
-python l2-processing/scan.py --level daily --json > out.json
+python l2-compute/scan.py --level daily
+python l2-compute/scan.py --level daily --symbols US.SPY,US.QQQ
+python l2-compute/scan.py --level daily --json > out.json
 ```
 
 默认输出（人看）：
@@ -203,7 +203,7 @@ US.AIQ  daily  2026-12-03   ____       ____       ____         ____           __
 | 画图 | 阶段 4 |
 | 跑 30m/2h/4h | 阶段 6（数据只有 5 只，跑了也是空） |
 | 改事件类型名 | 阶段 2（和 writer 一起改，避免改两遍） |
-| 输出到 `l2-processing/output/` | 阶段 4 接页面时再定格式 |
+| 输出到 `l2-compute/output/` | 阶段 4 接页面时再定格式 |
 
 ## 八、两个已知风险
 

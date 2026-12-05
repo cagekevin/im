@@ -8,7 +8,7 @@
 直接跑：
 
 ```
-cd l2-processing && python -m unittest discover -s tests
+cd l2-compute && python -m unittest discover -s tests
 ```
 
 红了就是违规，看测试名就知道违反了哪条。规则与测试的对应：

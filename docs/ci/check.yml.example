@@ -23,26 +23,26 @@ jobs:
           python-version: "3.12"
 
       - name: 装依赖
-        run: pip install -r l2-processing/requirements.txt
+        run: pip install -r l2-compute/requirements.txt
 
       # 结构红线：分层 / 两线独立 / 单一 owner / 总口存在
       - name: 分层与所有权（test_layering）
-        working-directory: l2-processing
+        working-directory: l2-compute
         run: python -m unittest tests.test_layering -v
 
       # 编码准则的机器化版本：零正则 / 不硬编码 / 公式唯一 / 不造假 / 空头承诺
       - name: 编码准则（test_rules_enforced）
-        working-directory: l2-processing
+        working-directory: l2-compute
         run: python -m unittest tests.test_rules_enforced -v
 
       # 业务行为：事件账本 / 通知 / 快照 / 读模型
       - name: 业务测试
-        working-directory: l2-processing
+        working-directory: l2-compute
         run: python -m unittest discover -s tests -v
 
       # 变异检查：把实现改坏，测试必须红。**不红就是摆设。**
       - name: 变异检查
-        working-directory: l2-processing
+        working-directory: l2-compute
         run: python tests/mutation_check.py
 
       # 文档路由自洽：路由表指向的文件必须存在（防止让智能体去找已删文件）

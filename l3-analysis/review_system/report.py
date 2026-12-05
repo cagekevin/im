@@ -6,7 +6,7 @@
   只有 AI 报告，无法核对它有没有编数字；只有原始报告，看不出结论。
 
 用法：
-  python report.py --result ../../l2-processing/output/review/2026-11/R-xxx.jsonl
+  python report.py --result ../../l2-compute/output/review/2026-11/R-xxx.jsonl
   python report.py --result ... --sort "池内250日涨幅百分位" --limit 20
   python report.py --result ... --out 输出路径
 

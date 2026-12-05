@@ -3,7 +3,7 @@
 L2 是**共享层**：交易线和复盘线都读它，但它不认识任何一方。
 所以它的 sys.path 里只有：
 
-    l2-processing/   自己（scan / indicators / l2_out / paths / periods）
+    l2-compute/   自己（scan / indicators / l2_out / paths / periods）
     l1-base/         L1 的总输出口
 
 **不加 l3-analysis/**，也不加任何一条线的目录。

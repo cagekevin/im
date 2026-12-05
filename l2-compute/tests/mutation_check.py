@@ -7,7 +7,7 @@
 
 判据只有一条：**把实现改坏，它红不红。** 不红 = 摆设。
 
-跑法（在 l2-processing/ 下）：
+跑法（在 l2-compute/ 下）：
     python3 tests/mutation_check.py
 
 输出：
@@ -23,7 +23,7 @@ import subprocess
 import sys
 
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT = L2  # 测试从 l2-processing/ 跑
+ROOT = L2  # 测试从 l2-compute/ 跑
 L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading_system"))
 
 # (说明, 文件, 原文, 改成, 应该变红的测试)

@@ -17,7 +17,7 @@ import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 L1 = os.path.join(ROOT, "l1-base")
-L2 = os.path.join(ROOT, "l2-processing")
+L2 = os.path.join(ROOT, "l2-compute")
 L3 = os.path.join(ROOT, "l3-analysis")
 
 
@@ -96,10 +96,10 @@ class TestNoHardcodedPaths(unittest.TestCase):
 
     # 允许出现层目录名的文件（路径 owner + boot）
     ALLOWED = {
-        "l2-processing/paths.py",
-        "l2-processing/l2_out.py",
-        "l2-processing/l2_in.py",
-        "l2-processing/_boot_l2.py",
+        "l2-compute/paths.py",
+        "l2-compute/l2_out.py",
+        "l2-compute/l2_in.py",
+        "l2-compute/_boot_l2.py",
         "l3-analysis/trading_system/paths_l3.py",
         "l3-analysis/trading_system/_boot_trading.py",
         "l3-analysis/review_system/paths_review.py",
@@ -107,7 +107,7 @@ class TestNoHardcodedPaths(unittest.TestCase):
         "l1-base/_boot_l1.py",
         "l1-base/paths.mjs",
     }
-    LAYER_NAMES = ("l1-base", "l2-processing", "l3-analysis")
+    LAYER_NAMES = ("l1-base", "l2-compute", "l3-analysis")
 
     def test_paths_only_in_owners(self):
         bad = []
@@ -139,15 +139,15 @@ class TestOneFormulaOnePlace(unittest.TestCase):
 
     # 公式 owner：谁算，只有它能算
     FORMULA_OWNERS = {
-        "ema": "l2-processing/indicators.py",
-        "ladder": "l2-processing/indicators.py",
-        "cd_signals": "l2-processing/indicators.py",
+        "ema": "l2-compute/indicators.py",
+        "ladder": "l2-compute/indicators.py",
+        "cd_signals": "l2-compute/indicators.py",
     }
 
     def test_formula_functions_not_redefined(self):
         bad = []
         for rel, full in py_files(L1) + py_files(L2) + py_files(L3):
-            if rel == "l2-processing/indicators.py":
+            if rel == "l2-compute/indicators.py":
                 continue
             for node in ast.walk(tree_of(full)):
                 if isinstance(node, ast.FunctionDef) and node.name in self.FORMULA_OWNERS:

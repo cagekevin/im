@@ -15,7 +15,7 @@ import sys
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-L2 = os.path.join(ROOT, "l2-processing")
+L2 = os.path.join(ROOT, "l2-compute")
 L3 = os.path.join(ROOT, "l3-analysis")
 
 
@@ -208,7 +208,7 @@ class TestLayersAreStacked(unittest.TestCase):
     三层的可见性：
 
         L1  l1-base          →  只看得见自己（不认识任何上层）
-        L2  l2-processing    →  看得见 L1（经 l1_out）；看不见 L3
+        L2  l2-compute    →  看得见 L1（经 l1_out）；看不见 L3
         L3  trading_system   →  看得见 L2；**看不见 L1**（数据必须经 L2）
             review_system    →  同上
 
@@ -220,9 +220,9 @@ class TestLayersAreStacked(unittest.TestCase):
         """每层的 bootstrap 只许往下加，不许往上、不许加兄弟。"""
         rules = {
             "l1-base": ([], "_boot_l1.py"),
-            "l2-processing": (["l1-base"], "_boot_l2.py"),
-            "l3-analysis/trading_system": (["l2-processing"], "_boot_trading.py"),
-            "l3-analysis/review_system": (["l2-processing"], "_boot_review.py"),
+            "l2-compute": (["l1-base"], "_boot_l2.py"),
+            "l3-analysis/trading_system": (["l2-compute"], "_boot_trading.py"),
+            "l3-analysis/review_system": (["l2-compute"], "_boot_review.py"),
         }
         bad = []
         for layer, (allowed, bootname) in rules.items():
@@ -230,7 +230,7 @@ class TestLayersAreStacked(unittest.TestCase):
             self.assertTrue(os.path.exists(path), "缺 %s" % path)
             for v in string_literals(path):
                 # 只看像目录名的字符串
-                for token in ("l1-base", "l2-processing", "l3-analysis",
+                for token in ("l1-base", "l2-compute", "l3-analysis",
                               "trading_system", "review_system"):
                     if token not in v:
                         continue
@@ -276,7 +276,7 @@ class TestLayersAreStacked(unittest.TestCase):
 class TestOneOwnerPerFile(unittest.TestCase):
     """**每个文件只有一个 owner。** 写它只能走 owner 提供的函数。
 
-    用户问："l2-processing/output 这个文件夹还有必要吗？"
+    用户问："l2-compute/output 这个文件夹还有必要吗？"
     查出来两件事：
       1. output/review/ 是 L3 写进 L2 的目录，而且没有任何读者 → 删了
       2. reset.py 裸 open(events_path, "w") 截断账本，绕过唯一写入口
@@ -373,7 +373,7 @@ class TestNoDuplicatedUtilities(unittest.TestCase):
     """同一个工具不许抄几份。抄了就会有一天只改一处。"""
 
     def test_only_one_rel(self):
-        """`rel()` 只能有一份定义（在 l2-processing/paths.py）。"""
+        """`rel()` 只能有一份定义（在 l2-compute/paths.py）。"""
         bad = []
         for base in (L2, L3):
             for dirpath, dirnames, filenames in os.walk(base):
@@ -383,7 +383,7 @@ class TestNoDuplicatedUtilities(unittest.TestCase):
                         continue
                     full = os.path.join(dirpath, name)
                     rel_path = os.path.relpath(full, ROOT).replace(os.sep, "/")
-                    if rel_path == "l2-processing/paths.py":
+                    if rel_path == "l2-compute/paths.py":
                         continue
                     with open(full, encoding="utf-8") as f:
                         tree = ast.parse(f.read(), filename=full)

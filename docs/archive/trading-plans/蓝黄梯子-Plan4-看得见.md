@@ -1,6 +1,6 @@
 # Plan 4 · 看得见（读模型 + 服务 + 三视图）
 
-> 阶段 4 / 工期 5–7 天 / 产出 `l2-processing/server/` + `server/web/` + 每日落盘
+> 阶段 4 / 工期 5–7 天 / 产出 `l2-compute/server/` + `server/web/` + 每日落盘
 > 闸门 **G-4**：PRD 验收 1–8 条逐条过，且异常清单必须有
 
 ## 零、入场条件（三件事先摆平）
@@ -128,7 +128,7 @@ P4-c 已交付（2026-12-04）：
 
 ```
 POST /api/run/full 完成
-  → l2-processing/output/YYYY-MM/facts-YYYY-MM-DD.jsonl   （Fact + Signal，只追加）
+  → l2-compute/output/YYYY-MM/facts-YYYY-MM-DD.jsonl   （Fact + Signal，只追加）
   → 同目录            /signals-YYYY-MM-DD.jsonl
 ```
 
@@ -194,7 +194,7 @@ POST /api/run/full 完成
 | 项 | 决定 | 理由 |
 |---|---|---|
 | 框架 | **FastAPI + uvicorn**，`requirements.txt` 一个文件 | 7 个端点 + 请求校验 + 长任务 jobId；标准库要自造路由与校验 |
-| 目录 | `l2-processing/server/`，前端 `server/web/` | 必须与 `scan`/`writer` 同进程 import。**不新建 `services/` 目录**——架构文档里的 `services/` 是期望形状，落地就是已有的 `l2-processing/`，多一个目录=多一份真相 |
+| 目录 | `l2-compute/server/`，前端 `server/web/` | 必须与 `scan`/`writer` 同进程 import。**不新建 `services/` 目录**——架构文档里的 `services/` 是期望形状，落地就是已有的 `l2-compute/`，多一个目录=多一份真相 |
 | 端口 | 8765，可用 `PORT` 覆盖 | 避 8000 常被占 |
 | 并发 | `ThreadingHTTPServer` 级别即可；写操作靠 `writer` 的文件锁 | 单人使用，不需要队列 |
 | **SSE** | **阶段 4 不做**，用 30s 轮询 | 单人、一天看几次；断线重连是白送的复杂度。通知在阶段 5 |

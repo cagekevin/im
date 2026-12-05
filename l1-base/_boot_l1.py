@@ -2,7 +2,7 @@
 
 L1 是最底层：**它不认识任何上层**。
 所以这里只加 L1 自己的子目录（各数据源适配器），
-不加 l2-processing、不加 l3-analysis。
+不加 l2-compute、不加 l3-analysis。
 
 于是 L1 里 `import scan` / `import trading_system` 都是 ModuleNotFoundError——
 L1 不可能依赖上层，这是结构保证。

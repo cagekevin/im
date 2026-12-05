@@ -9,7 +9,7 @@
   6. 孤儿 close 无痕迹   → test_orphan_close_is_recorded / test_close_requires_trade_id
 外加：7 破位缺指数按最坏计
 
-跑法（在 l2-processing/ 下）：
+跑法（在 l2-compute/ 下）：
     python -m unittest discover -s tests -v
 """
 import contextlib
@@ -51,7 +51,7 @@ def make_fact(symbol, close, lower, upper=None, age=0, position=2,
         blueUpper=upper if upper is not None else close + 1,
         blueLower=lower, blueMid=close,
         yellowUpper=close + 3, yellowLower=close - 3, yellowMid=close,
-        position=position, blueOverYellow=True, bars=200, rev=1, ageDays=age)
+        position=position, blueOverYellow=True, bars=200, cdBuy=False, cdSell=False)
 
 
 def make_signal(symbol, price=10.0, kind="cross_up", age=0,

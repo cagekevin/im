@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def run_tests(workdir):
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"],
-                       cwd=os.path.join(workdir, "l2-processing"),
+                       cwd=os.path.join(workdir, "l2-compute"),
                        capture_output=True, text=True, timeout=600)
     out = r.stdout + r.stderr
     for line in out.split("\n"):

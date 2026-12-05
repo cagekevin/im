@@ -6,7 +6,7 @@
 3. 推进 Bar 后叠仓 → 必须 already_open 422
 4. 移出不在池的票 → 原来会写成功但状态没变（"页面说移出了，其实没移"）
 
-跑法（在 l2-processing/ 下）：
+跑法（在 l2-compute/ 下）：
     python3 -m unittest tests.test_events_api -v
 """
 import json

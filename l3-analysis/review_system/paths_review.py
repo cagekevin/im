@@ -2,11 +2,11 @@
 
 为什么单独一份（2026-12-05）：
 复盘线和交易线是 L3 内部两条独立的线，各有自己的 config / output / 产物。
-以前它们的路径全混在 `l2-processing/paths.py` 里，L2 因此知道
+以前它们的路径全混在 `l2-compute/paths.py` 里，L2 因此知道
 "复盘线的快照放哪""标的清单在哪"——判断权就跟着路径一起下沉了。
 
 分工：
-  l2-processing/paths.py           → 只留 ROOT + rel（层无关的路径工具）
+  l2-compute/paths.py           → 只留 ROOT + rel（层无关的路径工具）
   trading_system/paths_l3.py       → 交易线：config / state / snapshots（本线不 import）
   paths_review.py（本文件）        → 复盘线：config / output / 快照 / 需求单
 

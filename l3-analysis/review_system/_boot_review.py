@@ -15,7 +15,7 @@ _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 def setup():
     dirs = [
         _HERE,                                   # review_system：run_request / process / report
-        os.path.join(_ROOT, "l2-processing"),    # L2
+        os.path.join(_ROOT, "l2-compute"),    # L2
     ]
     for d in dirs:
         if d not in sys.path:
