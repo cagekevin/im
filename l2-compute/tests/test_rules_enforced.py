@@ -1,8 +1,7 @@
 """把文档里的规则变成机器检查。**这里是规则的唯一执行者。**
 
 为什么要有这个文件（2026-12-05）：
-`rules/编码准则.md` 写了 6 条准则、`rules/三层架构.md` 写了分层红线、
-`rules/所有权.md` 写了 owner 唯一——但它们是**文字**。
+`AGENTS.md` 写了 6 条准则、分层红线、owner 唯一——但它们是**文字**。
 文字不会在你写错时变红，只有测试会。
 
 所以这里把每一条能机械化的规则变成一条测试，然后文档里只留一句
@@ -89,7 +88,7 @@ class TestNoRegex(unittest.TestCase):
 class TestNoHardcodedPaths(unittest.TestCase):
     """层目录名只能出现在各层的路径 owner 里。
 
-    为什么：`rules/目录约定.md` 说"路径唯一入口"。
+    为什么：`AGENTS.md` 的「目录约定」说"路径唯一入口"。
     如果 A 文件也拼 `l3-analysis/...`，改目录就要改 N 处，必然漏一处，
     漏了不报错、只把文件写到旧位置。
     """
@@ -132,7 +131,7 @@ class TestNoHardcodedPaths(unittest.TestCase):
 class TestOneFormulaOnePlace(unittest.TestCase):
     """公式只能出现在 owner 文件里。
 
-    为什么：`rules/所有权.md` 说"在第二个文件里看到同一实现就是错的，
+    为什么：`AGENTS.md` 的「所有权」说"在第二个文件里看到同一实现就是错的，
     哪怕现在结果一致"。两份公式，改一处漏一处那天必然出现两个答案，
     而没人知道该信哪个。
     """
@@ -196,7 +195,7 @@ class TestNoFakeData(unittest.TestCase):
 class TestNoEmptyPromises(unittest.TestCase):
     """代码里出现"暂时/以后/留给"必须同时有一条 TODO 追踪。
 
-    为什么：`rules/编码准则.md` 交付前自检 #3——
+    为什么：`AGENTS.md` 的「交付前自检」——
     三者皆无 = 埋雷。写"以后再说"然后忘掉，比不写更糟。
     """
 

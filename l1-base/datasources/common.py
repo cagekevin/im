@@ -2,7 +2,7 @@
 
 契约说明：
 - FIELDS 是架构契约常量（8 字段固定），写死以保证统一——它不是"可配置项"。
-- 易变的枚举字典（source/field 取值）留在 rules/统一数据格式.md，不内联。
+- 易变的枚举字典（source/field 取值）留在 rules/数据与教训.md，不内联。
 """
 import json
 import os

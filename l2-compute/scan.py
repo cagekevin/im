@@ -369,6 +369,11 @@ def scan_fill(symbol, level):
 def scan_all(level, symbols, observed_at=None):
     """全量扫描。返回 (facts, signals, gaps)。
 
+    ⚠️ **诊断入口，不是数据源。**
+    L3 的判定只读事实表（`data_ctx.latest_facts`）。谁要是从这里给页面供数，
+    同一根 Bar 就又有了两个来源——列表显示现场值、详情显示表值（2026-12-05
+    修过一次，别修回去）。日常补表走 `scan.fill()`。
+
     `symbols` 必须显式给：扫谁是 L3 的决定，L2 不猜、不兜底。
     """
     facts, signals, gaps = [], [], {}

@@ -1,7 +1,7 @@
 # datasources · L1 基础数据层
 
 ## 角色
-基础数据层——给大模型分析准备"粮食"。只做三件事：抓数、转统一格式、契约校验。**不做任何判断**（判断在 L3，见 `rules/三层架构.md`）。
+基础数据层——给大模型分析准备"粮食"。只做三件事：抓数、转统一格式、契约校验。**不做任何判断**（判断在 L3，见 `AGENTS.md`）。
 
 ## 架构：一个主源 + 替补降级链
 **不是所有源并列跑**。默认只用主源出数；主源跑不通才按顺序降级到替补。降级链读自 `datasources/数据源符号配置.md`（不硬编码）。
@@ -14,7 +14,7 @@
 "跑不通"判定：抛异常 / 无记录 / 全缺口。全部失败则输出空，不造假。
 
 ## 统一输出格式（硬契约）
-8 字段 JSON Lines，顺序固定：`symbol, name, value, unit, ts, source, field, raw`。详见 `rules/统一数据格式.md`。
+8 字段 JSON Lines，顺序固定：`symbol, name, value, unit, ts, source, field, raw`。详见 `rules/数据与教训.md` 第二节。
 - `value` 统一数值（两位）或 null；`raw` 保留源原值可追溯
 - 缺口写 `value:null + raw:"ERROR:原因"`
 - 契约校验结果写 stderr，数据写 stdout
