@@ -221,15 +221,17 @@ def _concepts(ctx=None):
         chg_sum = 0.0
         chg_n = 0
         for sym in syms:
-            window = _facts(ctx, level, sym)[-n:]
-            if not window:
+            rows = _facts(ctx, level, sym)
+            if not rows:
                 continue
             have += 1
-            if any(f.get("cdBuy") for f in window):
+            # 窗口口径只有一份实现：ctx.window_hits()
+            has_buy, has_sell = ctx.window_hits(level, sym)
+            if has_buy:
                 buy += 1
-            if any(f.get("cdSell") for f in window):
+            if has_sell:
                 sell += 1
-            chg = window[-1].get("chg")
+            chg = rows[-1].get("chg")
             if chg is not None:
                 chg_sum += float(chg)
                 chg_n += 1
@@ -350,14 +352,11 @@ def _brief_impl(ctx, symbols, use_watchlist_order):
     all_levels = [lv for lv in periods.order(periods.KNOWN)
                   if lv in ctx.fact_levels]
     for lv in all_levels:
-        n = periods.bars_per_5_days(lv)
         for sym in symbols:
             rows = _facts(ctx, lv, sym)
             if not rows:
                 continue
-            window = rows[-n:]
-            has_buy = any(f.get("cdBuy") for f in window)
-            has_sell = any(f.get("cdSell") for f in window)
+            has_buy, has_sell = ctx.window_hits(lv, sym)
             if has_buy or has_sell:
                 cd_by[(sym, lv)] = "buy" if has_buy else "sell"
             row = dict(rows[-1])
@@ -875,6 +874,24 @@ def stock(symbol, level="daily", ctx=None):
         # 否则三个月后没人知道这张图是哪来的。
         "source": _series_source(ctx, symbol, level),
     }
+
+
+def overview(date=None, concept=None, sub=None):
+    """**一次页面加载 = 一次请求 = 一轮 build。**
+
+    概念页前端原来是 `Promise.all([/api/concept, /api/daily])`：
+    两个请求各自造 ctx、各自 build 一轮，同一屏把 6 个周期 × 85 只算两遍。
+    这不是"缓存没加"，是**边界挂错了层**——ctx 的寿命应该是"这次请求"，
+    而页面要的两块数据应该在同一次请求里出。
+
+    返回 {"daily": ..., "concept": ...}；概念不存在就抛 KeyError，
+    由 app 层翻成 404（判断留在这里，不搬到路由里）。
+    """
+    ctx = _ctx(date)
+    out = {"daily": daily(date, ctx)}
+    if concept:
+        out["concept"] = concept_detail(concept, sub, ctx=ctx)
+    return out
 
 
 def anomalies(ctx=None):

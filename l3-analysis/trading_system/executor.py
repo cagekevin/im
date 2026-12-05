@@ -383,7 +383,23 @@ def build(level="daily", date=None, ctx=None, coverage=True):
     if extra:
         scope_source = scope_source + "+holdings"
 
-    facts, signals, gaps = scan.scan_all(level, symbols=scan_list)
+    # **Fact 的唯一来源 = 事实表。这里不再扫 K 线。**
+    #
+    # 原来这里调 `scan.scan_all()` 从 K 线现场算一遍，于是同一根 Bar 有两个
+    # 来源：页面列表用现场算的，详情页读事实表；`/api/fetch` 之后、`/api/run`
+    # 之前，两边显示的是两个数（2026-12-05 修）。
+    # 现在"算"只有一条路：`scan.fill()` 补表（`run()` 里做），判定只读表。
+    pairs, gaps = ctx.latest_facts(level, scan_list)
+    facts, signals = [], []
+    for sym in scan_list:
+        pair = pairs.get(sym)
+        if not pair:
+            continue
+        prev, cur = pair
+        facts.append(cur)
+        if prev:
+            signals.extend(scan.signals_between(sym, level, prev, cur,
+                                                observed_at))
     breach = breach_state(facts, ctx)
 
     latest = decide_mod.market_latest(facts)
@@ -527,18 +543,10 @@ def build_levels(levels=None, date=None, ctx=None):
     # 现在先按 (sym, lv) 读一次、算出"这个周期窗口内有没有买/卖"，
     # 再组装共振。读取次数降到 82 × 5 = 410 次，且每次只算一遍。
     for sym in all_syms:
-        hits = {}          # {level: (hasBuy, hasSell)}
-        for lv in scan_levels:
-            n = periods.bars_per_5_days(lv)
-            window = ctx.facts(lv, sym)[-n:]
-            if not window:
-                continue
-            hits[lv] = (any(f.get("cdBuy") for f in window),
-                        any(f.get("cdSell") for f in window))
-        resonance_map[(sym, "buy")] = [lv for lv in scan_levels
-                                       if hits.get(lv, (False, False))[0]]
-        resonance_map[(sym, "sell")] = [lv for lv in scan_levels
-                                        if hits.get(lv, (False, False))[1]]
+        # 窗口口径的 owner 是 `ctx.window_hits()`：这里只负责按级别拼结果。
+        hits = {lv: ctx.window_hits(lv, sym) for lv in scan_levels}
+        resonance_map[(sym, "buy")] = [lv for lv in scan_levels if hits[lv][0]]
+        resonance_map[(sym, "sell")] = [lv for lv in scan_levels if hits[lv][1]]
 
     # 回填共振级到观察池和 fresh_cd。
     # 为什么在这里回填而不是在 build() 里算：单周期 build() 看不到别的周期，

@@ -118,6 +118,20 @@ def api_stock(symbol: str, levels: str = "daily"):
                     {"levels": list(read_model.scan.LEVELS)})
 
 
+@app.get("/api/overview")
+def api_overview(date: str = None, concept: str = None, sub: str = None):
+    """**一屏一次请求**：观察台 + 某个概念详情，共用一轮 build。
+
+    前端概念页原来发两个请求（`Promise.all`），服务端就把同一轮算了两遍。
+    这里一次出两块——"一次页面加载只 build 一次"靠**接口形状**保证，不靠缓存。
+    """
+    try:
+        return read_model.overview(date, concept, sub)
+    except KeyError:
+        return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
+                    {"concept": concept, "sub": sub})
+
+
 @app.get("/api/concept/{name}")
 def api_concept(name: str, sub: str = None, days: int = 10):
     """概念详情：最近 N 日 CD 信号 + 黄蓝梯子位置。

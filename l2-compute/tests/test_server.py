@@ -38,9 +38,11 @@ class TestScanScope(unittest.TestCase):
 
         seen = {}
 
-        def fake_scan_all(level, symbols=None, **kw):
+        import data_ctx
+
+        def fake_latest(_self, level, symbols):
             seen["symbols"] = list(symbols or [])
-            return [], [], {"US.GONE": "no_file"}
+            return {}, {"US.GONE": "no_fact"}
 
         state = {
             "watchlist": [], "ledger": [], "anomalies": [],
@@ -49,7 +51,8 @@ class TestScanScope(unittest.TestCase):
         with mock.patch.object(executor.events, "derive", return_value=state), \
                 mock.patch.object(executor.bar_io, "scope_info",
                                   return_value=([], ["US.GONE"], [])), \
-                mock.patch.object(executor.scan, "scan_all", side_effect=fake_scan_all), \
+                mock.patch.object(data_ctx.RoundContext, "latest_facts",
+                                  new=fake_latest), \
                 mock.patch.object(executor.concepts, "all_members",
                                   return_value=["US.X"]), \
                 mock.patch.object(executor.decide_mod, "load_params",

@@ -205,6 +205,41 @@ class TestLastAsofTakesMax(unittest.TestCase):
         self.assertIsNone(l2_out.last_asof("daily", "US.NOPE"))
 
 
+class TestHistoryMatchesOneBar(unittest.TestCase):
+    """**历史回填的第 i 根 == 只算第 i 根。**
+
+    这是 `scan_history` 敢不切片的依据：梯子和 CD 是因果序列，
+    第 i 项只依赖第 i 根及之前，所以 `lad[k][i]` 就是"截至第 i 根的值"。
+    一旦有人把某个指标改成"依赖未来"（居中均线、后视窗口），这条会红——
+    那时历史回填就不能再取下标了。
+    """
+
+    def test_last_history_row_equals_scan_one(self):
+        import bars as bar_io
+        sym = "US.SPY"
+        bars, gap = bar_io.load_bars(sym, "daily")
+        if gap or len(bars) < scan.MIN_BARS:
+            self.skipTest("本机没有足够的日线数据")
+        facts, gap = scan.scan_history(sym, "daily")
+        self.assertIsNone(gap)
+        one, _sigs, gap = scan.scan_one(sym, "daily")
+        self.assertIsNone(gap)
+        self.assertEqual(facts[-1], one,
+                         "历史回填的最后一根必须等于只算这一根的结果")
+
+    def test_optional_metrics_only_look_at_tail(self):
+        """可选指标只看尾部窗口，所以传尾 250 根和传全历史必须一致。"""
+        import bars as bar_io
+        bars, gap = bar_io.load_bars("US.SPY", "daily")
+        if gap or len(bars) < 300:
+            self.skipTest("本机没有足够的日线数据")
+        i = len(bars) - 1
+        tail = [b["close"] for b in bars][-250:]
+        full = [b["close"] for b in bars]
+        self.assertEqual(scan.optional_metrics(tail, full[-1], 1.0),
+                         scan.optional_metrics(full, full[-1], 1.0))
+
+
 class TestFactLevels(unittest.TestCase):
     """`fact_levels()` 是"我算过哪些周期"的事实，供共振数周期用。"""
 

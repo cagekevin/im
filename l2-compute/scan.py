@@ -66,16 +66,24 @@ class Signal:
 # 时间
 # ---------------------------------------------------------------------------
 
-def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
+def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
+                 i=None, closes=None):
     """Bar 序列 → Fact。只算数。
 
     lad / cd: 已经算好的梯子和 CD。scan_one 传进来，避免同一只票的 746 根被算两遍。
               传 None 时自己算（只有单测会这样）。
+    i / closes: **只算第 i 根**（默认最后一根），closes 是预先取好的收盘序列。
+              历史回填用这两个参数：梯子和 CD 是**因果序列**（第 i 项只依赖
+              第 i 根及之前），所以 `lad[k][i]` 就是"截至第 i 根算出来的值"，
+              不需要为每一根重新切片——那是 O(n²)（2026-12-05 修）。
     """
     if observed_at is None:
         observed_at = timeutil.now_iso()
-    closes = [b["close"] for b in bars]
-    last = bars[-1]
+    if closes is None:
+        closes = [b["close"] for b in bars]
+    if i is None:
+        i = len(bars) - 1
+    last = bars[i]
 
     if lad is None:
         lad = indicators.ladder([b["high"] for b in bars],
@@ -84,14 +92,18 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
         cd = indicators.cd_signals(closes,
                                    [b["high"] for b in bars],
                                    [b["low"] for b in bars])
-    blue_upper = lad["blue_upper"][-1]
-    blue_lower = lad["blue_lower"][-1]
-    yellow_upper = lad["yellow_upper"][-1]
-    yellow_lower = lad["yellow_lower"][-1]
+    blue_upper = lad["blue_upper"][i]
+    blue_lower = lad["blue_lower"][i]
+    yellow_upper = lad["yellow_upper"][i]
+    yellow_lower = lad["yellow_lower"][i]
     # 中心线：上下沿的中值（与"蜡烛和两梯 6 种排列"的判定口径一致）
     # 中值由 indicators.ladder 一并给出，这里不再自己算（唯一 owner）
-    blue_mid = lad["blue_mid"][-1]
-    yellow_mid = lad["yellow_mid"][-1]
+    blue_mid = lad["blue_mid"][i]
+    yellow_mid = lad["yellow_mid"][i]
+
+    # 可选指标只看尾部窗口（N ≤ 250），所以只喂最后 250 根，
+    # 不把整段前缀复制一遍——那正是历史回填 O(n²) 的来源。
+    tail = closes[max(0, i + 1 - 250):i + 1]
 
     close = last["close"]
     if close > blue_upper:
@@ -117,17 +129,21 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
         yellowMid=round(yellow_mid, 4),
         position=position,
         blueOverYellow=blue_mid > yellow_mid,
-        bars=len(bars),
+        # 参与计算的根数 = 截至这一根有多少根（不是整段长度）
+        bars=i + 1,
         # CD 是这根 Bar 的事实，和梯子一起算出来、一起存下来
-        cdBuy=bool(cd["buy"][-1]),
-        cdSell=bool(cd["sell"][-1]),
-        chg=_round(indicators.return_over_n(closes, 1)),
-        **optional_metrics(closes, close, blue_upper),
+        cdBuy=bool(cd["buy"][i]),
+        cdSell=bool(cd["sell"][i]),
+        chg=_round(indicators.return_over_n(tail, 1)),
+        **optional_metrics(tail, close, blue_upper),
     )
 
 
 def optional_metrics(closes, close, blue_upper):
     """按 `metrics.enabled()` 算可选指标。
+
+    `closes` 只需要**末尾最多 250 根**：这三个指标都只读尾部窗口，
+    所以历史回填可以只传尾部，不必复制整段前缀。
 
     **关掉的指标不写进 Fact 的字段里**——不是写 None。
     区别：
@@ -158,54 +174,80 @@ def _round(v, n=2):
     return None if v is None else round(v, n)
 
 
-def detect_signals(symbol, level, bars, observed_at=None, lad=None, cd=None):
-    """只看最后一根 Bar 上发生了什么。历史信号不在这里补。
+def signal_rules(prev, cur):
+    """两根 Bar 的事实 → [(kind, 前一根的边, 这一根的边)]。**唯一的信号规则。**
 
     穿出：昨收 <= 昨上沿 且 今收 > 今上沿（必须"从下方来"）
     跌破：昨收 >= 昨下沿 且 今收 < 今下沿
 
+    prev / cur 只要有 close / blueUpper / blueLower / cdBuy / cdSell 就行——
+    可以是 `Fact`（读事实表），也可以是刚算出来的两根（scan_one）。
+    规则只写这一处：改口径不会出现"K 线路径改了、表路径没改"。
+    """
+    out = []
+    if prev.close <= prev.blueUpper and cur.close > cur.blueUpper:
+        out.append(("cross_up", prev.blueUpper, cur.blueUpper))
+    if prev.close >= prev.blueLower and cur.close < cur.blueLower:
+        out.append(("break_down", prev.blueLower, cur.blueLower))
+    if cur.cdBuy:
+        out.append(("cd_buy", prev.blueUpper, cur.blueUpper))
+    if cur.cdSell:
+        out.append(("cd_sell", prev.blueLower, cur.blueLower))
+    return out
+
+
+def _signal(symbol, level, as_of, kind, prev, cur, prev_lv, cur_lv):
+    return Signal(symbol, level, as_of, kind,
+                  round(prev, 4), round(cur, 4),
+                  round(prev_lv, 4), round(cur_lv, 4),
+                  timeutil.now_iso())
+
+
+def signals_between(symbol, level, prev, cur, observed_at=None):
+    """两根 `Fact`（或任何带这几个字段的对象）→ 信号。**不读盘、不算公式。**"""
+    out = []
+    for kind, prev_lv, cur_lv in signal_rules(prev, cur):
+        s = _signal(symbol, level, cur.asOf, kind, prev.close, cur.close,
+                    prev_lv, cur_lv)
+        s.observedAt = observed_at or s.observedAt
+        out.append(s)
+    return out
+
+
+class _BarFace(object):
+    """把 bars + 梯子 + CD 的第 i 项拼成"这根 Bar 的事实"，喂给 signal_rules。"""
+
+    __slots__ = ("asOf", "close", "blueUpper", "blueLower", "cdBuy", "cdSell")
+
+    def __init__(self, bars, lad, cd, i):
+        self.asOf = bars[i]["ts"]
+        self.close = bars[i]["close"]
+        self.blueUpper = lad["blue_upper"][i]
+        self.blueLower = lad["blue_lower"][i]
+        self.cdBuy = bool(cd["buy"][i])
+        self.cdSell = bool(cd["sell"][i])
+
+
+def detect_signals(symbol, level, bars, observed_at=None, lad=None, cd=None):
+    """只看最后一根 Bar 上发生了什么。历史信号不在这里补。
+
     lad / cd: 由 scan_one 算一次传进来，这里不重复算。
+    规则本身在 `signal_rules()`——这条路径和"从事实表读"共用同一份。
     """
     if len(bars) < 2:
         return []
 
-    closes = [b["close"] for b in bars]
-    highs = [b["high"] for b in bars]
-    lows = [b["low"] for b in bars]
-    last = bars[-1]
-    prev = bars[-2]
-
     if lad is None:
-        lad = indicators.ladder(highs, lows)
-    bu, bu_prev = lad["blue_upper"][-1], lad["blue_upper"][-2]
-    bl, bl_prev = lad["blue_lower"][-1], lad["blue_lower"][-2]
+        lad = indicators.ladder([b["high"] for b in bars],
+                                [b["low"] for b in bars])
+    if cd is None:
+        cd = indicators.cd_signals([b["close"] for b in bars],
+                                   [b["high"] for b in bars],
+                                   [b["low"] for b in bars])
 
-    if observed_at is None:
-        observed_at = timeutil.now_iso()
-
-    out = []
-    cur_close, prev_close = last["close"], prev["close"]
-
-    if prev_close <= bu_prev and cur_close > bu:
-        out.append(Signal(symbol, level, last["ts"], "cross_up",
-                          round(prev_close, 4), round(cur_close, 4),
-                          round(bu_prev, 4), round(bu, 4), observed_at))
-    if prev_close >= bl_prev and cur_close < bl:
-        out.append(Signal(symbol, level, last["ts"], "break_down",
-                          round(prev_close, 4), round(cur_close, 4),
-                          round(bl_prev, 4), round(bl, 4), observed_at))
-
-    # CD 由 scan_one 传进来，这里只读结果，不再算
-    if cd["buy"][-1]:
-        out.append(Signal(symbol, level, last["ts"], "cd_buy",
-                          round(prev_close, 4), round(cur_close, 4),
-                          round(bu_prev, 4), round(bu, 4), observed_at))
-    if cd["sell"][-1]:
-        out.append(Signal(symbol, level, last["ts"], "cd_sell",
-                          round(prev_close, 4), round(cur_close, 4),
-                          round(bl_prev, 4), round(bl, 4), observed_at))
-
-    return out
+    prev = _BarFace(bars, lad, cd, len(bars) - 2)
+    cur = _BarFace(bars, lad, cd, len(bars) - 1)
+    return signals_between(symbol, level, prev, cur, observed_at)
 
 
 def scan_one(symbol, level, observed_at=None):
@@ -260,13 +302,14 @@ def scan_history(symbol, level):
     out = []
     # 前 MIN_BARS-1 根不产 Fact：梯子和 CD 都还没稳定。
     # 从 MIN_BARS 开始，每一根都是一个完整的事实。
+    #
+    # **不切片**：梯子和 CD 是因果序列（第 i 项只依赖第 i 根及之前），
+    # 所以 `lad[k][i]` 就是"截至第 i 根算出来的值"。原来每根都切 6 条数组
+    # （`{k: v[:i+1]}`）+ 切一次 bars，1000 根 × 6 周期 × 86 只 = O(n²)。
+    # 可选指标需要"截至第 i 根"的收盘序列，`compute_fact` 内部只取末尾 250 根。
     for i in range(MIN_BARS - 1, len(bars)):
-        # 每根只用"截至这根"的序列切片，保证第 i 根的值就是当天算出来的值
-        seg = bars[:i + 1]
-        seg_lad = {k: v[:i + 1] for k, v in lad.items()}
-        seg_cd = {k: v[:i + 1] for k, v in cd.items()}
-        out.append(compute_fact(symbol, level, seg, None,
-                                lad=seg_lad, cd=seg_cd))
+        out.append(compute_fact(symbol, level, bars, None,
+                                lad=lad, cd=cd, i=i, closes=closes))
     return out, None
 
 

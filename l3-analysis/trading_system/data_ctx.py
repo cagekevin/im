@@ -36,6 +36,7 @@ import decide              # noqa: E402
 import events              # noqa: E402
 import l2_in               # noqa: E402
 import l2_out              # noqa: E402
+import periods             # noqa: E402
 import store               # noqa: E402
 import timeutil            # noqa: E402
 
@@ -63,6 +64,7 @@ class RoundContext(object):
         self._facts = {}        # {(level, symbol): [row, ...]}
         self._bars = {}         # {(level, symbol): (bars, gap)}
         self._names = {}        # {(level, symbol): 名称}
+        self._hits = {}         # {(level, symbol): (has_buy, has_sell)}
         self._fact_levels = None
         self._capable = None
         self._kline_syms = {}
@@ -203,6 +205,64 @@ class RoundContext(object):
 
     def has_facts(self, level, symbol):
         return bool(self.facts(level, symbol))
+
+    def window_hits(self, level, symbol):
+        """该周期最近 5 个交易日窗口内出过 CD 吗 → (has_buy, has_sell)。
+
+        **唯一的 5 日窗口实现（2026-12-05）。**
+        原来共振、概念表、多周期简表各写一遍循环，三个地方靠
+        `periods.bars_per_5_days()` 对齐口径——改口径那天只会改到其中一处。
+
+        窗口 = 5 个交易日，根数按周期换算（日 5 / 30m 65 / 周 1）。
+        结果按 (level, symbol) 记住：同一轮里三个消费者问的是同一件事。
+        """
+        key = (level, symbol)
+        got = self._hits.get(key)
+        if got is None:
+            n = periods.bars_per_5_days(level)
+            window = self.facts(level, symbol)[-n:]
+            got = (any(f.get("cdBuy") for f in window),
+                   any(f.get("cdSell") for f in window))
+            self._hits[key] = got
+        return got
+
+    def _as_fact(self, level, symbol, row):
+        """事实表的一行 → `Fact`。
+
+        **这是"Fact 从哪来"的唯一实现。** 判断层要的 Fact 只能是落盘的这一份：
+        让它在内存里再扫一遍 K 线，同一根 Bar 就有两个来源，
+        页面列表和详情页会对不上（2026-12-05 修）。
+        """
+        kwargs = {k: v for k, v in row.items() if k in l2_out.CORE_FIELDS}
+        return l2_out.Fact(symbol=symbol, level=level, **kwargs)
+
+    def latest_facts(self, level, symbols):
+        """{(symbol): (前一根 Fact 或 None, 这一根 Fact)}，以及缺口。
+
+        返回 (pairs, gaps)：
+          pairs  {symbol: (prev, cur)}
+          gaps   {symbol: 原因} —— 表里没有 / 表是旧 schema
+
+        判断只需要**每只票的最新一根**（外加再前一根用来判穿出/跌破），
+        所以这里只取最后两行，不把整段历史搬进内存。
+        """
+        pairs, gaps = {}, {}
+        need = set(l2_out.CORE_FIELDS)
+        for sym in symbols:
+            rows = self.facts(level, sym)
+            if not rows:
+                gaps[sym] = "no_fact"
+                continue
+            cur_row = rows[-1]
+            lack = need.difference(cur_row)
+            if lack:
+                # 老 schema：缺 core 字段。补表要整表重建，这里如实报缺，不猜默认值。
+                gaps[sym] = "schema_old:%s" % ",".join(sorted(lack)[:3])
+                continue
+            cur = self._as_fact(level, sym, cur_row)
+            prev = self._as_fact(level, sym, rows[-2]) if len(rows) > 1 else None
+            pairs[sym] = (prev, cur)
+        return pairs, gaps
 
     # ------------------------------------------------------------------
     # K 线

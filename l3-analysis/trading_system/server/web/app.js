@@ -348,6 +348,15 @@
       var qs = new URLSearchParams(query);
       if (p === "/api/health") return SNAPSHOT.health;
       if (p === "/api/daily") return SNAPSHOT.daily;
+      if (p === "/api/overview") {
+        var ocn = qs.get("concept") || "";
+        var osub = qs.get("sub") || "";
+        return {
+          daily: SNAPSHOT.daily,
+          concept: ocn ? (SNAPSHOT.concepts[ocn + "|" + osub] ||
+            { error: { message: "快照里没有这个概念" } }) : null
+        };
+      }
       if (p.indexOf("/api/concept/") === 0) {
         var cname = decodeURIComponent(p.slice("/api/concept/".length));
         var sub = qs.get("sub") || "";
@@ -1750,13 +1759,12 @@
 
   // ---------- 视图 3：概念详情 ----------
   async function renderConcept(name, sub) {
-    var qs = "?days=10" + (sub ? "&sub=" + encodeURIComponent(sub) : "");
-    var pair = await Promise.all([
-      api("/api/concept/" + encodeURIComponent(name) + qs),
-      api("/api/daily")
-    ]);
-    var d = pair[0];
-    var daily = pair[1];
+    // 一次请求拿全屏：服务端用同一个 ctx 出观察台 + 概念详情，只 build 一轮。
+    // 原来 Promise.all 两个请求，服务端把同一轮算了两遍。
+    var ov = await api("/api/overview?concept=" + encodeURIComponent(name) +
+      (sub ? "&sub=" + encodeURIComponent(sub) : ""));
+    var d = ov.concept || {};
+    var daily = ov.daily || {};
 
     metaEl.textContent = name + (sub ? " · " + sub : "");
     clearDatePicker();

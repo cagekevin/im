@@ -417,29 +417,48 @@ class TestEventIntegrity(BaseCase):
 
 
 class TestRunBehaviour(BaseCase):
-    """跑真 run()，验证"实际写进账本的东西"（审计 C：常量断言测不出行为）。"""
+    """跑真 run()，验证"实际写进账本的东西"（审计 C：常量断言测不出行为）。
+
+    数据从**事实表**来（`RoundContext.latest_facts`），所以这里造的也是
+    "最后两根 Fact"，不是"scan 算出来的 facts"——`build()` 已经不许再扫 K 线了。
+    """
 
     def _patch(self):
         from unittest import mock
-        facts = [
-            # 四指数全跌破 → 额度 0，候选必然落 quota_insufficient
-            make_fact("US.SPY", close=100, lower=101, position=0),
-            make_fact("US.QQQ", close=100, lower=101, position=0),
-            make_fact("US.DIA", close=100, lower=101, position=0),
-            make_fact("US.IWM", close=100, lower=101, position=0),
-            make_fact("US.INPOOL", close=10.0, lower=9.0, upper=9.5),
-            make_fact("US.OUTPOOL", close=10.0, lower=9.0, upper=9.5),
-        ]
-        signals = [make_signal("US.INPOOL"), make_signal("US.OUTPOOL")]
+        import data_ctx
+
+        def pair(sym, cur_close=10.0, lower=9.0, upper=9.5):
+            """前一根在带内、这一根穿出上沿 → cross_up 信号。"""
+            return (make_fact(sym, close=9.0, lower=lower, upper=upper),
+                    make_fact(sym, close=cur_close, lower=lower, upper=upper))
+
+        pairs = {
+            "US.SPY": (None, make_fact("US.SPY", close=100, lower=101,
+                                       position=0)),
+            "US.QQQ": (None, make_fact("US.QQQ", close=100, lower=101, position=0)),
+            "US.DIA": (None, make_fact("US.DIA", close=100, lower=101, position=0)),
+            "US.IWM": (None, make_fact("US.IWM", close=100, lower=101, position=0)),
+            "US.INPOOL": pair("US.INPOOL"),
+            "US.OUTPOOL": pair("US.OUTPOOL"),
+        }
         state = {
             "watchlist": [{"symbol": "US.INPOOL", "level": "daily",
                            "cdDate": "2026-11-27", "days": 6,
                            "lifecycleUsed": False}],
             "positions": [], "ledger": [], "anomalies": [],
         }
-        return mock.patch.object(executor.scan, "scan_all",
-                                 return_value=(facts, signals, {})), \
-            mock.patch.object(executor.events, "derive", return_value=state)
+
+        def fake_latest(_self, level, symbols):
+            return ({s: pairs[s] for s in symbols if s in pairs}, {})
+
+        return [
+            mock.patch.object(executor, "_fill_facts"),   # 不写真事实表
+            mock.patch.object(executor.events, "derive", return_value=state),
+            mock.patch.object(executor.bar_io, "scope_info",
+                              return_value=(["US.INPOOL", "US.OUTPOOL"], [], [])),
+            mock.patch.object(data_ctx.RoundContext, "latest_facts",
+                              new=fake_latest),
+        ]
 
     def _rows(self):
         with open(events.EVENTS_PATH) as f:
@@ -447,9 +466,11 @@ class TestRunBehaviour(BaseCase):
 
     def test_write_only_keeps_whitelisted_skips(self):
         """run(write=True) 只能多出白名单里的 skipped（审计 C）。"""
-        p1, p2 = self._patch()
-        with p1, p2, contextlib.redirect_stdout(io.StringIO()):
-            executor.run(write=True)
+        with contextlib.ExitStack() as st:
+            for p in self._patch():
+                st.enter_context(p)
+            with contextlib.redirect_stdout(io.StringIO()):
+                executor.run(write=True)
 
         rows = self._rows()
         self.assertEqual(len(rows), 1, "not_in_pool 不许写进账本")
@@ -464,11 +485,31 @@ class TestRunBehaviour(BaseCase):
                        "cdDate": "2026-12-03", "source": "cd"})
         before = os.path.getsize(events.EVENTS_PATH)
 
-        p1, p2 = self._patch()
-        with p1, p2, contextlib.redirect_stdout(io.StringIO()):
-            executor.run(write=False)
+        with contextlib.ExitStack() as st:
+            for p in self._patch():
+                st.enter_context(p)
+            with contextlib.redirect_stdout(io.StringIO()):
+                executor.run(write=False)
 
         self.assertEqual(os.path.getsize(events.EVENTS_PATH), before)
+
+
+class TestFactHasOneSource(unittest.TestCase):
+    """**Fact 只有一个来源：事实表。**
+
+    2026-12-05：`build()` 原来现场 `scan.scan_all()` 从 K 线算一遍，而页面其他
+    地方（列表/详情/共振）读事实表。于是同一根 Bar 有两个来源——抓了新 K 线
+    还没补表时，一屏里两个数。
+
+    这条测试把"再算一遍"堵死：build 里只要出现扫描就红。
+    """
+
+    def test_build_does_not_scan_kline(self):
+        from unittest import mock
+        boom = AssertionError("build 又回 K 线现算了——Fact 只能来自事实表")
+        with mock.patch.object(scan, "scan_all", side_effect=boom), \
+                mock.patch.object(scan, "scan_one", side_effect=boom):
+            executor.build("daily")
 
 
 class TestConceptMultiplicity(unittest.TestCase):
