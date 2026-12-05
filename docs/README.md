@@ -16,7 +16,7 @@ cd l2-processing && python -m unittest discover -s tests
 | 我要做什么 | 读这些（按顺序） |
 |---|---|
 | **改代码**（加功能、修 bug） | `AGENTS.md` → `rules/三层架构.md` → 跑测试 |
-| **加一个指标/加工项** | `l3-analysis/review_system/process.py`（`ITEM_REGISTRY` + `NEEDS_FULL_HISTORY`） |
+| **加一个指标/加工项** | `l3-analysis/review_system/process.py` 的 `ITEM_REGISTRY`（每项必须写 `needsFullHistory`，漏写会 TypeError） |
 | **改交易规则**（开仓/平仓/额度） | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` → `l3-analysis/trading_system/decide.py` |
 | **改复盘判断口径** | `l3-analysis/review_system/docs/分析框架.md` |
 | **查某个数归谁** | `rules/所有权.md` |

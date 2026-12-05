@@ -30,6 +30,7 @@ import sys
 import os
 import json
 import argparse
+from dataclasses import dataclass
 
 import _boot_review  # noqa: E402,F401  sys.path 只在这里设一次
 
@@ -285,30 +286,84 @@ def ma200_slope_historical_percentile(bars):
 
 
 # 注册表：加工项名 → (函数, 输出字段, 需要参数?)
+@dataclass
+class Item:
+    """一个加工项。**needsFullHistory 是必填字段，不是另一个 set。**
+
+    为什么改成这样（2026-12-05，探针抓到的真问题）：
+    原来"要不要全历史"记在另一个 `NEEDS_FULL_HISTORY` 集合里。
+    加一个"历史分位"类指标时忘了登记那个集合 → 只读 250 根 K 线 →
+    永远算不出 → 报"数据不足"，而没人知道是漏登记。
+    **消融实验里三个条件（1423KB / 112KB / 532B 文档）全都踩了这个坑，
+    说明文档提醒没用。**
+
+    现在 `needsFullHistory` 是 dataclass 的必填位置参数：
+    少写一个参数 → TypeError，程序起不来。
+    漏登记在结构上不可能。
+
+    字段：
+      fn               实现函数名（公式 owner 在别处，这里只引用）
+      field            输出字段名（给人看/给前端用）
+      param            传给 fn 的参数；None 表示 fn(bars)
+      needsFullHistory True = 必须全历史（分位/中位/斜率类）；
+                       False = 只按窗口取（涨跌幅/距离类）
+    """
+    fn: str
+    field: str
+    param: object = None
+    needsFullHistory: bool = None   # **必须显式传**；默认 None 会在 __post_init__ 报错
+
+    def __post_init__(self):
+        # 为什么不给默认 False（2026-12-05）：
+        # 默认 False 是**危险默认值**——新加一个"历史分位"指标时忘了标 True，
+        # 程序照跑、只读 250 根、永远算不出、报"数据不足"，
+        # 而没人知道是漏标。消融实验里三个条件（1423KB/112KB/532B 文档）
+        # 全都踩了这个坑，说明文档提醒没用。
+        # 所以：不给默认值，漏写就 TypeError，程序起不来。
+        if self.needsFullHistory is None:
+            raise TypeError(
+                "Item(%r) 必须显式写 needsFullHistory=True/False。"
+                "分位/中位/斜率类指标的分布分母是自身历史，截断会算错，所以不许漏。" % self.field)
+
+
 ITEM_REGISTRY = {
-    "200日均线的5日变化率": ("moving_average_200_change_5day", "200日均线的5日变化率", None),
-    "价格相对200日均线的Z分数": ("price_zscore_against_200day_average", "价格相对200日均线的Z分数", None),
+    # ---- 只按窗口取 ----
+    "200日均线的5日变化率": Item("moving_average_200_change_5day", "200日均线的5日变化率", needsFullHistory=False),
+    "价格相对200日均线的Z分数": Item("price_zscore_against_200day_average", "价格相对200日均线的Z分数", needsFullHistory=False),
     # 单日涨跌：和 N日涨跌 同一个函数（N=1），不另写一份公式（ADR-0004）
-    "当日涨跌": ("return_over_n_days", "当日涨跌百分比", 1),
-    "5日涨跌": ("return_over_n_days", "5日涨跌百分比", 5),
-    "20日涨跌": ("return_over_n_days", "20日涨跌百分比", 20),
-    "60日涨跌": ("return_over_n_days", "60日涨跌百分比", 60),
-    "距250日高点": ("distance_from_250day_high", "距250日高点百分比", None),
+    "当日涨跌": Item("return_over_n_days", "当日涨跌百分比", 1, needsFullHistory=False),
+    "5日涨跌": Item("return_over_n_days", "5日涨跌百分比", 5, needsFullHistory=False),
+    "20日涨跌": Item("return_over_n_days", "20日涨跌百分比", 20, needsFullHistory=False),
+    "60日涨跌": Item("return_over_n_days", "60日涨跌百分比", 60, needsFullHistory=False),
+    "距250日高点": Item("distance_from_250day_high", "距250日高点百分比", needsFullHistory=False),
     # 改名：原名「250日价格百分位」容易被读成"池内排名"，实际是"自己跟自己比"
-    "自身250日价格分位": ("own_250day_price_percentile", "自身250日价格分位", None),
+    "自身250日价格分位": Item("own_250day_price_percentile", "自身250日价格分位", needsFullHistory=False),
     # 保留旧名指向同一个函数（老需求单还能跑），但输出字段用新名
-    "250日价格百分位": ("own_250day_price_percentile", "自身250日价格分位", None),
-    "当日收益率相对20日收益率标准差的倍数": ("daily_return_over_20day_std", "当日收益率标准差倍数", None),
-    # 新增：修正分母膨胀问题
-    "当日收益率相对历史中位波动率的倍数": ("daily_return_over_historical_std", "当日收益率相对历史中位波动率倍数", None),
-    "当前20日波动率相对历史中位的倍数": ("current_20day_volatility_multiple", "当前20日波动率相对历史中位倍数", None),
+    "250日价格百分位": Item("own_250day_price_percentile", "自身250日价格分位", needsFullHistory=False),
+    "当日收益率相对20日收益率标准差的倍数": Item("daily_return_over_20day_std", "当日收益率标准差倍数", needsFullHistory=False),
+
+    # ---- 必须全历史：分母是"自身历史分布"，截断就变味 ----
+    "当日收益率相对历史中位波动率的倍数": Item(
+        "daily_return_over_historical_std", "当日收益率相对历史中位波动率倍数",
+        needsFullHistory=True),
+    "当前20日波动率相对历史中位的倍数": Item(
+        "current_20day_volatility_multiple", "当前20日波动率相对历史中位倍数",
+        needsFullHistory=True),
     # 历史强度分位：0=自身历史上最差，100=最好
-    "20日涨跌历史强度分位": ("twenty_day_return_historical_strength_percentile", "20日涨跌历史强度分位", None),
+    "20日涨跌历史强度分位": Item(
+        "twenty_day_return_historical_strength_percentile", "20日涨跌历史强度分位",
+        needsFullHistory=True),
     # 斜率按自身历史分布标准化（标准差倍数 + 分位）
-    "200日均线斜率历史Z分数": ("ma200_slope_historical_zscore", "200日均线斜率历史Z分数", None),
-    "200日均线斜率历史分位": ("ma200_slope_historical_percentile", "200日均线斜率历史分位", None),
+    "200日均线斜率历史Z分数": Item(
+        "ma200_slope_historical_zscore", "200日均线斜率历史Z分数",
+        needsFullHistory=True),
+    "200日均线斜率历史分位": Item(
+        "ma200_slope_historical_percentile", "200日均线斜率历史分位",
+        needsFullHistory=True),
     # 旧名保留，指向同一函数（老需求单还能跑），输出用新名
-    "当前20日涨跌的历史分位": ("twenty_day_return_historical_strength_percentile", "20日涨跌历史强度分位", None),
+    "当前20日涨跌的历史分位": Item(
+        "twenty_day_return_historical_strength_percentile", "20日涨跌历史强度分位",
+        needsFullHistory=True),
 }
 
 # 梯子与 CD：来自用户提供的通达信公式。
@@ -441,14 +496,6 @@ def breadth_above_ma200_ratio(bars_by_symbol, as_of):
 
 
 # 需要全历史才能算的指标（截断会失真）
-NEEDS_FULL_HISTORY = {
-    "20日涨跌历史强度分位",
-    "当前20日涨跌的历史分位",
-    "200日均线斜率历史Z分数",
-    "200日均线斜率历史分位",
-    "当日收益率相对历史中位波动率的倍数",
-    "当前20日波动率相对历史中位的倍数",
-}
 
 
 def _daily_returns(values, n):
@@ -543,7 +590,8 @@ def main():
         max_n = max(max_n, 250)   # 广度要用 MA200 和 250日窗口
     need_days = max(args.days, max_n + 1)
     # 有需要全历史的指标时，读全部；否则按窗口读
-    use_full = any(x in NEEDS_FULL_HISTORY for x in per_symbol)
+    # 只要有一个项要全历史，就全读——但判断依据在 Item 里，不在另一个集合。
+    use_full = any(ITEM_REGISTRY[x].needsFullHistory for x in per_symbol)
     bars_by_symbol = {}
     names = {}
     for sym in syms:
@@ -561,13 +609,13 @@ def main():
             continue
         ts = bars[-1][0]
         for item in per_symbol:
-            fn_name, out_field, param = ITEM_REGISTRY[item]
-            fn = globals()[fn_name]
-            val = fn(bars, param) if param is not None else fn(bars)
+            spec = ITEM_REGISTRY[item]
+            fn = globals()[spec.fn]
+            val = fn(bars, spec.param) if spec.param is not None else fn(bars)
             if val is None:
-                print("[L2缺口] %s %s 算不出（数据不足）" % (sym, out_field), file=sys.stderr)
+                print("[L2缺口] %s %s 算不出（数据不足）" % (sym, spec.field), file=sys.stderr)
                 continue
-            emit(sym, names[sym], out_field, val, ts, args.request)
+            emit(sym, names[sym], spec.field, val, ts, args.request)
         # 梯子 / CD：同组只算一次，多个字段共用（ADR-0004）
         if shared:
             cache = {}

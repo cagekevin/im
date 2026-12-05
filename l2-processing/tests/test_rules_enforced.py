@@ -186,6 +186,71 @@ class TestNoFakeData(unittest.TestCase):
 
 
 # ===========================================================================
+# 加工项必须显式声明"要不要全历史"
+# ===========================================================================
+
+class TestItemDeclaresFullHistory(unittest.TestCase):
+    """`ITEM_REGISTRY` 的每一项都必须显式写 `needsFullHistory`。
+
+    为什么（2026-12-05，消融实验抓到的真问题）：
+    "要不要全历史"原来记在另一个 `NEEDS_FULL_HISTORY` 集合里。
+    加一个"历史分位"类指标时忘了登记那个集合 → 只读 250 根 K 线 →
+    永远算不出 → 报"数据不足"，而没人知道是漏登记。
+
+    **消融实验里三个条件（1423KB / 112KB / 532B 文档）全都踩了这个坑**，
+    说明写文档提醒没用。所以改成结构约束：`Item.needsFullHistory` 没有安全默认值，
+    漏写就 TypeError。
+
+    这条测试守两件事：
+      1. 漏写必须抛 TypeError（不是静默 False）
+      2. 现有每一项都明确标了 True 或 False
+    """
+
+    def setUp(self):
+        import sys
+        HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for p in (os.path.join(HERE, "..", "l3-analysis", "review_system"),
+                  HERE, os.path.join(HERE, "..", "l1-base")):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import process
+        self.process = process
+
+    def test_missing_flag_raises(self):
+        """漏写 needsFullHistory 必须 TypeError，不许默认 False。"""
+        with self.assertRaises(TypeError):
+            self.process.Item("some_fn", "某历史分位")
+
+    def test_every_item_declares(self):
+        """现有每一项都必须明确 True/False。"""
+        bad = [k for k, v in self.process.ITEM_REGISTRY.items()
+               if not isinstance(v.needsFullHistory, bool)]
+        self.assertEqual(bad, [], "这些项没标 needsFullHistory：%s" % bad)
+
+    def test_history_items_are_marked(self):
+        """名字里带"历史"或"中位"的项，必须标 True。
+
+        **为什么不含"分位"**：
+        「自身250日价格分位」名字里有"分位"，但它量的是"当前价在最近 250 根
+        里的位置"——窗口固定 250，截断到 250 根正好够，不需要全历史。
+        而「20日涨跌历史强度分位」量的是"在**自身全部历史**里的位置"，
+        截断就变味，必须全历史。
+
+        两者都叫"分位"，含义完全不同。所以判据用"历史/中位"这类
+        明确指向"自身历史分布"的词，不用"分位"。
+        """
+        bad = []
+        for name, spec in self.process.ITEM_REGISTRY.items():
+            looks_historical = any(w in name for w in ("历史", "中位"))
+            if looks_historical and not spec.needsFullHistory:
+                bad.append(name)
+        self.assertEqual(
+            bad, [],
+            "名字像历史类但标了 needsFullHistory=False：%s\n"
+            "（如果确实不需要全历史，请改名去掉这些词）" % bad)
+
+
+# ===========================================================================
 # 交付前自检 #3：空头承诺必须有落点
 # ===========================================================================
 

@@ -403,10 +403,26 @@ B(112KB)  − C(532B) = 0 分   → 未达阈值 2 分 → 删除
 | 空头承诺没有落点 | `TestNoEmptyPromises` |
 | 用假数据冒充 | `TestNoFakeData` |
 
-**新增建议（未实施，需要用户决定）**：
-`ITEM_REGISTRY` 每项带 `needsFullHistory: bool`，
-让"漏登记 `NEEDS_FULL_HISTORY`"在结构上不可能——
-这是探针 3 抓到的真实问题，应该用代码解决而不是写文档提醒。
+**已实施（2026-12-05，用户批准）**：
+`ITEM_REGISTRY` 改成 `Item` dataclass，每项必填 `needsFullHistory`。
+
+`NEEDS_FULL_HISTORY` 那个手工维护的 `set` 已**彻底删除**。
+漏写 `needsFullHistory` → `TypeError`，程序起不来，不可能静默算不出。
+
+**为什么不给默认 `False`**：默认 `False` 是危险默认值——
+新加"历史分位"指标时忘了标 `True`，程序照跑、只读 250 根、
+永远算不出、报"数据不足"，而没人知道是漏标。
+这正是消融实验里三个条件全都踩的坑。
+
+守它的是 `test_rules_enforced.TestItemDeclaresFullHistory`（3 条）：
+  1. 漏写必须 TypeError
+  2. 现有每项都必须明确 True/False
+  3. 名字带"历史/中位"的项必须标 True
+
+**测试当场抓到一处命名歧义**：「自身250日价格分位」名字有"分位"
+但窗口固定 250，不需要全历史；而「20日涨跌历史强度分位」量的是
+"在自身全部历史里的位置"，必须全历史。两者都叫"分位"，含义完全不同。
+判据因此改为"历史/中位"，不用"分位"。
 
 ---
 
