@@ -19,7 +19,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
 sys.path.insert(0, _HERE)
 sys.path.insert(0, _L2)
-sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线：events / writer / money / concepts
+sys.path.insert(0, os.path.join(_HERE, "ledger"))  # L3 账本：events / writer / money / concepts
 
 import concepts
 import constants
@@ -247,7 +247,10 @@ def build(level="daily", date=None):
     # 只按清单扫的话，清单调整后持仓票会拿不到 Fact → 平仓循环 skip → 永远平不掉，
     # 而且不会报错（"缺口不留痕"）。持仓必须在扫描范围内，这是硬约束。
     state = events.derive()
-    symbols, scope_source, out_of_scope, missing_files = scan.scope_info(level)
+    # 清单是 L3 的意图，由 L3 自己读；L2 的 scan 只做"你点的这些磁盘上有没有"。
+    want_codes = decide_mod.watch_symbols()
+    symbols, out_of_scope, missing_files = scan.scope_info(level, want_codes)
+    scope_source = "watchlist" if want_codes else "empty_watchlist"
     held = {p["symbol"] for p in state["positions"] if p["level"] == level}
     watched = {w["symbol"] for w in state["watchlist"] if w["level"] == level}
     extra = sorted((held | watched) - set(symbols))

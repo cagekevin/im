@@ -25,11 +25,12 @@ from dataclasses import dataclass, asdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import indicators
+import l2_in
 import paths
 import periods
 import timeutil
 
-# 合法周期名（名字层，不等于"有数据"）。有数据用 paths.l1_levels() 探测。
+# 合法周期名（名字层，不等于"有数据"）。有数据用 l2_in.kline_levels() 探测。
 LEVELS = periods.order(periods.KNOWN)
 
 # 计算黄梯需要 89/90 根，少于这个数结果不可信
@@ -90,20 +91,14 @@ class Signal:
 def level_coverage():
     """每个周期**实际**有多少只标的有 K 线。
 
-    配置（levels.json）只回答"允许哪些周期"，**不回答"有没有数据"**。
+    配置只回答"允许哪些周期"，**不回答"有没有数据"**。
     这两件事混在一起，前端就会渲染五个按钮、点进去四个是空的——
     等于向 L1 要一个它没给的东西。有就是有，没有就是 0，别拿配置当成事实。
+
+    数据来自 L1 的探测（`l2_in.kline_levels()`），不读配置、不看常量。
     """
-    out = {}
-    for level in LEVELS:
-        d = paths.l1_kline_dir(level)
-        if not os.path.isdir(d):
-            out[level] = 0
-            continue
-        # _manifest.json 不是标的
-        out[level] = sum(1 for f in os.listdir(d)
-                         if f.endswith(".json") and not f.startswith("_"))
-    return out
+    probe = l2_in.kline_levels()
+    return {level: (probe.get(level) or {}).get("symbols", 0) for level in LEVELS}
 
 
 def _parse_ts(text):
@@ -160,53 +155,30 @@ def bar_as_of(bar, level):
 # ---------------------------------------------------------------------------
 
 def _disk_symbols(level):
-    """磁盘上有 K 线文件的标的（跳过 _manifest.json 之类的辅助文件）。"""
-    d = paths.l1_kline_dir(level)
-    if not os.path.isdir(d):
-        return []
-    return [name[:-5] for name in sorted(os.listdir(d))
-            if name.endswith(".json") and not name.startswith("_")]
+    """磁盘上有 K 线文件的标的。由 L1 的探测回答（`l2_in.kline_symbols`）。"""
+    return l2_in.kline_symbols(level)
 
 
-def _scope_codes():
-    """L3 的标的清单（l3-analysis/trading-system/config/symbols.json）。读不到返回 None，不猜。"""
-    path = paths.watchlist_snapshot()
-    if not os.path.exists(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            doc = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return None
-    codes = [s.get("code") for s in (doc.get("symbols") or []) if s.get("code")]
-    return codes or None
+def scope_info(level, codes):
+    """对账：**L3 给的清单** vs 磁盘上实际有的文件。
 
+    为什么清单必须由调用方传（2026-12-05 改）：
+    这个函数以前自己读 `symbols.json`——那是 L3 的意图。L2 一旦读它，
+    就拥有了"该算谁"的判断权：清单里加一只票，L2 的扫描范围就变了。
+    而 L2 只该回答"给我这根 Bar，我算出多少"。
 
-def scope_info(level):
-    """扫描范围从哪来：清单，不是目录。
+    所以这里不读任何配置，只做两件事：磁盘上有什么（事实）、清单要什么（入参），
+    然后报差异。要扫谁由 L3 决定，L2 只负责"你点的这些，我这边有没有"。
 
-    为什么要这一步（2026-12-04）：清单裁到 81 只，磁盘还留着 122 个旧文件。
-    L1 按清单抓数（不在清单的永远不更新），L2 却按目录扫 →
-    每天固定十几条"落后"异常，而那些票根本不该被扫。数据范围归清单，不归文件系统。
-
-    返回 (在范围内的标的, 来源, 清单外文件, 清单内缺文件)。
+    返回 (在范围内的标的, 清单外文件, 清单内缺文件)。
     """
     disk = _disk_symbols(level)
-    codes = _scope_codes()
-    if codes is None:
-        return disk, "disk_fallback", [], []
-
     disk_set = set(disk)
     in_scope = [c for c in codes if c in disk_set]
     missing_file = [c for c in codes if c not in disk_set]
     code_set = set(codes)
     out_of_scope = [s for s in disk if s not in code_set]
-    return in_scope, "watchlist", out_of_scope, missing_file
-
-
-def list_symbols(level):
-    """该周期要扫的标的。范围由 L1 清单决定（见 scope_info）。"""
-    return scope_info(level)[0]
+    return in_scope, out_of_scope, missing_file
 
 
 def _aggregate_weekly(symbol, drop_unclosed=True):
@@ -258,22 +230,18 @@ def load_bars(symbol, level, drop_unclosed=True):
     drop_unclosed: 丢掉最后一根未收盘的（PRD 6.3.1 盘中插针不算）。
     返回 (bars, gap_reason)：bars 为空时 gap_reason 说明原因，不许静默返回空。
     """
-    path = paths.l1_kline(symbol, level)
+    # 一律经 l2_in 读 L1。L2 不拼 L1 的路径——那是 L1 自己的事（l1_out）。
+    raw = l2_in.kline_doc(symbol, level)
 
     # 周线：L1 没给时的兜底——**L2 从日线聚合**（Plan7 E6）。
     # "L1 没有"不是终点，L1 只有元数据；元数据不够时 L2 要用它算出来。
     # 只有日线也没有时才报 aggregate_failed，不许用 weekly_not_aggregated
     # 那种"没实现"的说法糊弄过去。
-    if level == "weekly" and not os.path.exists(path):
+    if level == "weekly" and raw is None:
         return _aggregate_weekly(symbol, drop_unclosed)
 
-    if not os.path.exists(path):
+    if raw is None:
         return [], "no_file"
-    try:
-        with open(path, encoding="utf-8") as f:
-            raw = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return [], "unreadable"
 
     bars = raw.get("bars") or []
     if not bars:
@@ -326,14 +294,8 @@ def load_bars(symbol, level, drop_unclosed=True):
 
 def symbol_name(symbol, level):
     """标的名称（K 线文件里的元数据）。读不到返回空串——页面显示空白，不编。"""
-    path = paths.l1_kline(symbol, level)
-    if not os.path.exists(path):
-        return ""
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f).get("name") or ""
-    except (json.JSONDecodeError, OSError):
-        return ""
+    doc = l2_in.kline_doc(symbol, level)
+    return (doc or {}).get("name") or ""
 
 
 def compute_fact(symbol, level, bars, observed_at=None, lad=None):
@@ -468,10 +430,11 @@ def scan_one(symbol, level, observed_at=None):
     return fact, signals, None
 
 
-def scan_all(level, symbols=None, observed_at=None):
-    """全量扫描。返回 (facts, signals, gaps)。"""
-    if symbols is None:
-        symbols = list_symbols(level)
+def scan_all(level, symbols, observed_at=None):
+    """全量扫描。返回 (facts, signals, gaps)。
+
+    `symbols` 必须显式给：扫谁是 L3 的决定，L2 不猜、不兜底。
+    """
     facts, signals, gaps = [], [], {}
     for sym in symbols:
         fact, sigs, gap = scan_one(sym, level, observed_at)

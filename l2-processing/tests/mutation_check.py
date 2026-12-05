@@ -104,7 +104,7 @@ def main():
         if rel.startswith("server/") or rel in ("executor.py", "decide.py", "notify.py"):
             base = L3
         elif rel in ("events.py", "writer.py", "money.py", "concepts.py", "reset.py"):
-            base = os.path.join(L2, "trading")
+            base = os.path.join(L3, "ledger")
         else:
             base = L2
         path = os.path.join(base, rel)

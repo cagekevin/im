@@ -27,11 +27,11 @@ _L2 = os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing"))
 sys.path.insert(0, HERE)                     # server：read_model
 sys.path.insert(0, os.path.dirname(HERE))    # trading-system：decide
 sys.path.insert(0, _L2)                      # L2 根：constants / paths / timeutil
-sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线：events / writer
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ledger"))  # L3 账本：events / writer
 
 import constants  # noqa: E402
 import decide     # noqa: E402
-import paths      # noqa: E402
+import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
 import timeutil   # noqa: E402
 

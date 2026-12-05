@@ -22,7 +22,7 @@ _L2 = os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing"))
 sys.path.insert(0, HERE)                     # server（read_model / store）
 sys.path.insert(0, os.path.dirname(HERE))    # trading-system（L3：decide/executor）
 sys.path.insert(0, _L2)                      # L2 根（scan / paths / indicators）
-sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线（events / writer / money / concepts）
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ledger"))  # L3 账本（events / writer / money / concepts）
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
@@ -32,7 +32,7 @@ import constants   # noqa: E402
 import decide      # noqa: E402
 import events      # noqa: E402
 import executor    # noqa: E402
-import paths       # noqa: E402
+import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
 import scan        # noqa: E402
 import timeutil    # noqa: E402

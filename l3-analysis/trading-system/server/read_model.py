@@ -19,7 +19,7 @@ _L2 = os.path.abspath(os.path.join(HERE, "..", "..", "..", "l2-processing"))
 sys.path.insert(0, HERE)                     # server（store）
 sys.path.insert(0, os.path.dirname(HERE))    # trading-system（L3）
 sys.path.insert(0, _L2)                      # L2 根（scan / paths / indicators）
-sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线（events / writer / money）
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ledger"))  # L2 交易线（events / writer / money）
 
 import store  # noqa: E402
 import concepts
@@ -28,7 +28,9 @@ import decide
 import events
 import executor
 import indicators
-import paths
+import l2_in
+import l2_out
+import paths_l3 as paths
 import periods
 import scan
 import timeutil
@@ -57,7 +59,7 @@ def _source(symbol, level):
     `l1-base\\data\\kline\\...`，同一份代码在两个平台产出不同的 JSON，
     前端拼 URL、日志比对、测试断言全得跟着平台变。
     """
-    return paths.rel(paths.l1_kline(symbol, level))
+    return paths.rel(l2_in.kline_path(symbol, level))
 
 
 def g3_passed():
@@ -85,12 +87,12 @@ def levels_view():
 
     两个来源分开，不许混：
       · 名字（weekly/daily/4h…）来自 `periods.KNOWN` —— 语法层
-      · 有没有数据来自 `paths.l1_levels()` —— L1 的探测事实
+      · 有没有数据来自 `l2_in.kline_levels()` —— L1 的探测事实
 
     合并成一张表，前端才知道"这档存在但现在没有数据"，
     而不是渲染一个点进去空的按钮。
     """
-    capable = paths.l1_levels()
+    capable = l2_in.kline_levels()
     out = []
     for key in periods.order(periods.KNOWN):
         n = (capable.get(key) or {}).get("symbols", 0)
@@ -438,7 +440,7 @@ def daily(date=None):
             return {"date": date, "error": {
                 "code": "not_archived",
                 "message": "该日没有落盘 Fact，不重算历史（PRD 3.5.1）",
-                "detail": {"path": paths.rel(paths.l2_facts(date))},
+                "detail": {"path": l2_out.rel(l2_out.facts_path(date))},
             }}
         return _payload_from_archive(date, rows)
 
@@ -474,7 +476,7 @@ def stock(symbol, level="daily"):
     bars, gap = scan.load_bars(symbol, level)
     if gap == "no_file":
         # 完全没有这个标的 → 404；只是这个周期没接 → 200 + not_ingested
-        if not os.path.exists(paths.l1_kline(symbol, "daily")):
+        if not l2_in.kline_exists(symbol, "daily"):
             raise KeyError(symbol)
         return {"symbol": symbol, "level": level, "bars": [],
                 "reason": "not_ingested", "asOf": None, "lastBarAt": None,
@@ -513,7 +515,7 @@ def stock(symbol, level="daily"):
         # 否则三个月后没人知道这张图是哪来的。
         "source": ("derived:weekly<-daily（L2 从日线聚合）"
                    if level == "weekly"
-                   and not os.path.exists(paths.l1_kline(symbol, level))
+                   and not l2_in.kline_exists(symbol, level)
                    else _source(symbol, level)),
     }
 

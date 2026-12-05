@@ -23,12 +23,13 @@ from dataclasses import dataclass, asdict
 # 方向只有一个：L3 → L2。L2 永远不 import 本模块。
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
-for _p in (_L2, os.path.join(_L2, "trading"), _HERE):
+for _p in (_L2, os.path.join(_HERE, "ledger"), _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import money
-import paths
+import l2_in
+import paths_l3 as paths
 
 # 七种原因码，只有这些
 REASONS = {
@@ -121,7 +122,7 @@ def default_level():
 
 def _config_json(name, what):
     """读 L3 自己的配置。只有 L3 能调——下面两层不许碰。"""
-    path = os.path.join(paths.l3_config_dir(), name)
+    path = os.path.join(paths.config_dir(), name)
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     if not doc:
@@ -141,7 +142,7 @@ def ui_text():
             "position": doc.get("position") or {}}
 
 
-def _watch_symbols():
+def watch_symbols():
     """L3 要看的标的（意图）。读不到就空列表，由调用方决定怎么报。"""
     path = paths.watchlist_snapshot()
     if not os.path.exists(path):
@@ -163,8 +164,8 @@ def check_coverage(want=None, capable=None, symbols=None):
     import periods
 
     want = want or want_levels()
-    capable = capable if capable is not None else paths.l1_levels()
-    syms = symbols if symbols is not None else _watch_symbols()
+    capable = capable if capable is not None else l2_in.kline_levels()
+    syms = symbols if symbols is not None else watch_symbols()
 
     out = []
     for lv in want:
@@ -193,7 +194,7 @@ def check_coverage(want=None, capable=None, symbols=None):
             continue
 
         if syms:
-            missing = [s for s in syms if not os.path.exists(paths.l1_kline(s, lv))]
+            missing = [s for s in syms if not l2_in.kline_exists(s, lv)]
             if missing:
                 out.append({
                     "kind": "level_partial", "level": lv,

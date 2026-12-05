@@ -23,13 +23,13 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
 sys.path.insert(0, _HERE)
 sys.path.insert(0, _L2)
-sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线：events / writer / concepts
+sys.path.insert(0, os.path.join(_HERE, "ledger"))  # L3 账本：events / writer / concepts
 
 import concepts
 import constants
 import decide
 import executor
-import paths
+import paths_l3 as paths
 import scan
 
 

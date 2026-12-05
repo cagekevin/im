@@ -21,15 +21,17 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-# trading/ 是交易线 L2：事件真相。根目录拿 paths/periods/timeutil。
-sys.path.insert(0, _HERE)
-sys.path.insert(0, os.path.dirname(_HERE))
+_TL3 = os.path.dirname(_HERE)                                  # trading-system（L3 根）
+_L2 = os.path.abspath(os.path.join(_TL3, "..", "..", "l2-processing"))  # L2 根
+sys.path.insert(0, _HERE)     # ledger 自己（events / writer / concepts 互相 import）
+sys.path.insert(0, _TL3)      # trading-system：paths_l3
+sys.path.insert(0, _L2)       # L2：paths / periods / timeutil / filelock / scan
 
-import paths
+import paths_l3 as paths
 import periods
 import timeutil
 
-# 路径 owner 是 paths.py，级别名字的 owner 是 periods.py（Plan7 收口）
+# 路径 owner 是 paths_l3.py（L3），级别名字的 owner 是 periods.py（L2）
 EVENTS_PATH = paths.events_path()
 
 VALID_TYPES = ("watch_add", "watch_remove", "open", "close", "review", "skipped")

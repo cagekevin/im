@@ -15,10 +15,21 @@ PRD 5.3 的口径是"该概念当前持仓 + 本轮新开 ≤ 2"，所以这里�
 """
 import json
 import os
+import sys
 
-import paths
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_TL3 = os.path.dirname(_HERE)
+_L2 = os.path.abspath(os.path.join(_TL3, "..", "..", "l2-processing"))
+sys.path.insert(0, _HERE)
+sys.path.insert(0, _TL3)
+sys.path.insert(0, _L2)
 
-DEFAULT_PATH = paths.l3_concepts()
+import paths_l3 as paths
+
+# 概念注册表是**复盘线 L3** 的意图（哪只票属于哪个题材），放在 review-system/config/。
+# 交易线读它来限仓，但定义权在复盘线——这里只取路径，不改内容。
+DEFAULT_PATH = os.path.join(
+    paths.ROOT, "l3-analysis", "review-system", "config", "concepts", "concepts.json")
 
 
 def load_raw(path=None):

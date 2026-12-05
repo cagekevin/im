@@ -1,4 +1,14 @@
-"""L2 数据加工层：只算数，不判断。每个指标名字必须说清算法（ADR-0006）。
+"""复盘线 L3 的加工入口：定"算哪些标的、算哪些项"，公式全部来自 L2。
+
+为什么在 L3（2026-12-05 搬）：
+它读 `symbol_types.json` 排除期货、读 `symbols.json` 决定池子——
+**这两个都是 L3 的意图**。意图一旦被 L2 读取，L2 就有了"该算谁"的判断权，
+而 L2 只该回答"给我这根 Bar，我算出多少"。
+
+公式一条都不在这里：`indicators.py`（梯子/CD）和 `scan.py`（Fact/Signal）是 owner。
+本文件只做三件事：挑标的、挑加工项、把结果 emit 出去。
+每个指标名字必须说清算法（ADR-0006）。
+
 
 指标分两类：
 
@@ -22,8 +32,13 @@ import json
 import argparse
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-# review/ 是复盘线 L2：只算指标。根目录拿 indicators/paths/scan。
-sys.path.insert(0, os.path.dirname(_HERE))
+# 本文件是复盘线 L3：它要读"算哪些标的、哪些加工项"这类意图，而意图归 L3。
+# 公式仍然全部来自 L2 的 indicators / scan——这里只调用，不自己写公式。
+_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
+sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
+sys.path.insert(0, _HERE)
+_L2 = os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing"))
+sys.path.insert(0, _L2)
 
 import indicators
 import paths

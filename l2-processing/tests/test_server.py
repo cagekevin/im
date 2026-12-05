@@ -12,12 +12,14 @@ import unittest
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading-system"))
 sys.path.insert(0, L2)
-sys.path.insert(0, os.path.join(L2, "trading"))          # 交易线 L2：events / writer
+sys.path.insert(0, os.path.join(L3, "ledger"))           # 交易线 L3：events / writer / money / concepts
 sys.path.insert(0, os.path.join(L3, "server"))
 sys.path.insert(0, L3)
 
 import events      # noqa: E402
 import executor    # noqa: E402
+import l2_in       # noqa: E402
+import l2_out      # noqa: E402
 import paths       # noqa: E402
 import read_model  # noqa: E402
 import store       # noqa: E402
@@ -32,14 +34,14 @@ class TestFactArchive(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self._old = store.paths.l2_facts
-        store.paths.l2_facts = lambda d: os.path.join(self.tmp, "facts-%s.jsonl" % d)
+        self._old = l2_out.facts_path
+        l2_out.facts_path = lambda d: os.path.join(self.tmp, "facts-%s.jsonl" % d)
 
     def tearDown(self):
-        store.paths.l2_facts = self._old
+        l2_out.facts_path = self._old
 
     def _write(self, date, rows):
-        path = store.paths.l2_facts(date)
+        path = l2_out.facts_path(date)
         with open(path, "w", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")
@@ -97,7 +99,7 @@ class TestFactArchive(unittest.TestCase):
         self.assertIsNone(store.load_facts("2026-01-05"))
 
     def test_bad_line_is_skipped_loudly(self):
-        path = store.paths.l2_facts("2026-12-04")
+        path = l2_out.facts_path("2026-12-04")
         with open(path, "w", encoding="utf-8") as f:
             f.write('{"symbol":"US.X","level":"daily","asOf":"t","calcRev":1}\n')
             f.write("半行损坏\n")
@@ -120,12 +122,12 @@ class TestArchiveHistory(unittest.TestCase):
         self._old_events = events.EVENTS_PATH
         events.EVENTS_PATH = os.path.join(self.tmp, "events.jsonl")
         open(events.EVENTS_PATH, "w").close()
-        self._old_facts = store.paths.l2_facts
-        store.paths.l2_facts = lambda d: os.path.join(self.tmp, "facts-%s.jsonl" % d)
+        self._old_facts = l2_out.facts_path
+        l2_out.facts_path = lambda d: os.path.join(self.tmp, "facts-%s.jsonl" % d)
 
     def tearDown(self):
         events.EVENTS_PATH = self._old_events
-        store.paths.l2_facts = self._old_facts
+        l2_out.facts_path = self._old_facts
 
     def test_positions_restored_from_events(self):
         writer.append({"date": "2026-12-02", "type": "watch_add",
@@ -135,7 +137,7 @@ class TestArchiveHistory(unittest.TestCase):
                        "symbol": "US.X", "level": "daily", "price": 10.0,
                        "qty": 100, "signalAt": "2026-12-03T16:00:00-05:00"})
 
-        with open(store.paths.l2_facts("2026-12-03"), "w", encoding="utf-8") as f:
+        with open(l2_out.facts_path("2026-12-03"), "w", encoding="utf-8") as f:
             f.write(json.dumps({
                 "symbol": "US.X", "level": "daily",
                 "asOf": "2026-12-03T16:00:00-05:00", "calcRev": 1,
@@ -154,7 +156,7 @@ class TestArchiveHistory(unittest.TestCase):
                           "当时的判定没落盘，就只能留空")
 
     def test_no_events_means_empty_not_error(self):
-        with open(store.paths.l2_facts("2026-12-02"), "w", encoding="utf-8") as f:
+        with open(l2_out.facts_path("2026-12-02"), "w", encoding="utf-8") as f:
             f.write(json.dumps({
                 "symbol": "US.X", "level": "daily",
                 "asOf": "2026-12-02T16:00:00-05:00", "calcRev": 1,
@@ -184,8 +186,10 @@ class TestScanScope(unittest.TestCase):
         }
         with mock.patch.object(executor.events, "derive", return_value=state), \
                 mock.patch.object(executor.scan, "scope_info",
-                                  return_value=([], "watchlist", ["US.GONE"], [])), \
+                                  return_value=([], ["US.GONE"], [])), \
                 mock.patch.object(executor.scan, "scan_all", side_effect=fake_scan_all), \
+                mock.patch.object(executor.decide_mod, "watch_symbols",
+                                  return_value=["US.X"]), \
                 mock.patch.object(executor.decide_mod, "load_params",
                                   return_value=(PARAMS, "t")), \
                 mock.patch.object(executor.concepts, "symbol_index", return_value={}):
@@ -197,7 +201,7 @@ class TestScanScope(unittest.TestCase):
         self.assertNotIn("out_of_scope", kinds, "补扫进来的不算清单外")
 
 
-@unittest.skipUnless(os.path.exists(paths.l1_kline("US.SPY", "daily")),
+@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
                      "本机没有 K 线数据")
 class TestReadModelShape(unittest.TestCase):
 

@@ -17,13 +17,13 @@ from unittest import mock
 
 _L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _L2)
-sys.path.insert(0, os.path.join(_L2, "trading"))
+sys.path.insert(0, os.path.join(os.path.abspath(os.path.join(_L2, "..", "l3-analysis", "trading-system")), "ledger"))
 sys.path.insert(0, os.path.abspath(os.path.join(_L2, "..", "l3-analysis", "trading-system")))
 
 import decide
 import events
 import notify
-import paths
+import paths_l3 as paths
 import timeutil
 import writer
 

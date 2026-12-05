@@ -25,6 +25,8 @@ import collections
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # review-system 是复盘线 L3：核查分组公平性（只报告偏差，不改）。
 # L2 在 l2-processing/；OpenD 适配器的路径在下面 ROOT 定义后补。
+_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
+sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import constants
@@ -58,9 +60,14 @@ def load_types():
 
 
 def load_bar_counts():
-    """每只票的 K 线根数。K 线读取的 owner 是 scan，这里不再自己解析文件。"""
+    """每只票的 K 线根数。K 线读取的 owner 是 scan，这里不再自己解析文件。
+
+    扫哪些票由**本线 L3** 决定（读自己的清单），不是 scan 替我们猜——
+    scan 只回答"给我这个 symbol，我读出几根"。
+    """
     cnt = collections.Counter()
-    for sym in scan.list_symbols("daily"):
+    for sym in [s["code"] for s in json.load(open(WATCHLIST, encoding="utf-8"))["symbols"]
+                if s.get("code")]:
         bars, gap = scan.load_bars(sym, "daily")
         if not gap:
             cnt[sym] = len(bars)

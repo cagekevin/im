@@ -21,10 +21,16 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _HERE)
-sys.path.insert(0, os.path.dirname(_HERE))
+_TL3 = os.path.dirname(_HERE)                                  # trading-system（L3 根）
+_L2 = os.path.abspath(os.path.join(_TL3, "..", "..", "l2-processing"))  # L2 根
+sys.path.insert(0, _HERE)     # ledger 自己（events / writer / concepts 互相 import）
+sys.path.insert(0, _TL3)      # trading-system：paths_l3
+sys.path.insert(0, _L2)       # L2：l2_out / paths / periods / timeutil / filelock
+sys.path.insert(0, os.path.abspath(os.path.join(_TL3, "..", "..", "l1-base")))  # L1：l1_out
 
-import paths
+import l1_out
+import l2_out
+import paths_l3 as paths
 
 
 def targets():
@@ -56,8 +62,11 @@ def main():
         print("  （已经是干净的）")
 
     print("\n保留（数据产物）：")
-    print("  output/trading/*/facts-*.jsonl   Fact 是算术，不含判断")
-    print("  l1-base/data/kline/**     L1 原始 K 线")
+    # 路径从各自的 owner 取，不在这里硬编码——L3 不该知道 L2 的目录长什么样。
+    print("  %-40s Fact 是算术，不含判断"
+          % l2_out.rel(l2_out.facts_path("YYYY-MM-DD")))
+    print("  %-40s L1 原始 K 线"
+          % (l1_out.data_root() + "/kline/**"))
 
     if not force:
         print("\n这是破坏性操作。确认要删就加 --yes：")

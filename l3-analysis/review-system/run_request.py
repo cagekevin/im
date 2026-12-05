@@ -20,16 +20,21 @@ import argparse
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # review-system 是复盘线 L3：需求单执行器（触发 L1/L2）。L2 在 l2-processing/。
+_TL3 = os.path.abspath(os.path.join(_HERE, "..", "trading-system"))
+sys.path.insert(0, _TL3)   # 交易线 L3：paths_l3（L3 的路径都在这）
 sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..", "..", "l2-processing")))
 
 import constants
+import l2_in
+import l2_out
 import paths
 
 ROOT = paths.ROOT
 PY = sys.executable   # 用当前解释器，不用写死的 .venv/Scripts/python.exe（Windows 路径，macOS 上不存在）
-# process.py 是复盘线 L2，在 l2-processing/review/；check_group_fairness.py 是本线 L3。
-L2_PROCESS = os.path.join(ROOT, "l2-processing", "review", "process.py")
+# process.py 和 check_group_fairness.py 都是本线 L3（同目录）：
+# 它们要读意图（symbols / symbol_types / 加工项），而意图归 L3。
+PROCESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "process.py")
 L3_FAIRNESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_group_fairness.py")
 WATCHLIST = paths.watchlist_snapshot()
 
@@ -231,7 +236,7 @@ def ensure_kline(symbols, days):
     """确保 REST 有这些标的的 K线。缺的写进 symbols.json 重拉。"""
     have = set()
     for sym in symbols:
-        if os.path.exists(paths.l1_kline(sym, "daily")):
+        if l2_in.kline_exists(sym, "daily"):
             have.add(sym)
     missing = [s for s in symbols if s not in have]
     if not missing:
@@ -262,7 +267,7 @@ def ensure_kline(symbols, days):
         if backup and os.path.exists(backup):
             os.replace(backup, WATCHLIST)
     # 不靠 returncode 判断成功——验证文件是否真的落地了
-    still_missing = [s for s in missing if not os.path.exists(paths.l1_kline(s, "daily"))]
+    still_missing = [s for s in missing if not l2_in.kline_exists(s, "daily")]
     notes = []
     if r.returncode != 0:
         notes.append("REST进程失败:" + r.stderr[-150:])
@@ -278,8 +283,8 @@ def ensure_kline(symbols, days):
 
 def run_process(proc_items, req_id, symbols=None):
     """调 L2 算指标，把需求单的加工项原样传给 L2（表驱动执行）。"""
-    script = L2_PROCESS
-    out_file = paths.l2_data(request_date(req_id), req_id)
+    script = PROCESS
+    out_file = l2_out.review_data_path(request_date(req_id), req_id)
     items = ",".join(proc_items)
     # 横截面 250 日指标要 251 个交易日才够算（涨幅需要 N+1 个点）
     days = "260" if "池内" in items else "250"
@@ -364,7 +369,7 @@ def main():
 
     # 结果单落盘
     # 结果单是 L2 给 L3 的答复，属于 L2 的产物，不放 L3 的 requests 目录
-    rpath = paths.l2_result(request_date(req.get("id", "")), req.get("id", "unknown"))
+    rpath = l2_out.review_result_path(request_date(req.get("id", "")), req.get("id", "unknown"))
     with open(rpath, "w", encoding="utf-8") as f:
         f.write("# 结果单 " + req.get("id", "") + "\n\n```yaml\n")
         for k, v in result.items():
