@@ -24,6 +24,7 @@ from dataclasses import dataclass, asdict
 
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
+import bars as bar_io
 import indicators
 import l2_in
 import paths
@@ -34,7 +35,7 @@ import timeutil
 LEVELS = periods.order(periods.KNOWN)
 
 # 计算黄梯需要 89/90 根，少于这个数结果不可信
-MIN_BARS = 90
+MIN_BARS = bar_io.MIN_BARS
 
 
 @dataclass
@@ -83,239 +84,11 @@ class Signal:
     prevLevelValue: float
     curLevelValue: float
     observedAt: str
-    ageDays: int = None  # 信号 Bar 距 observedAt 的自然日数；过期与否由 L3 按参数判
 
 
 # ---------------------------------------------------------------------------
 # 时间
 # ---------------------------------------------------------------------------
-
-def level_coverage():
-    """每个周期**实际**有多少只标的有 K 线。
-
-    配置只回答"允许哪些周期"，**不回答"有没有数据"**。
-    这两件事混在一起，前端就会渲染五个按钮、点进去四个是空的——
-    等于向 L1 要一个它没给的东西。有就是有，没有就是 0，别拿配置当成事实。
-
-    数据来自 L1 的探测（`l2_in.kline_levels()`），不读配置、不看常量。
-    """
-    probe = l2_in.kline_levels()
-    return {level: (probe.get(level) or {}).get("symbols", 0) for level in LEVELS}
-
-
-def _parse_ts(text):
-    """ISO8601 → 带时区 datetime。解析不了返回 None，不猜。
-
-    为什么必须有它（2026-12-05）：
-    L1 的 `fetched_at` 是 `2026-12-04T06:41:18.383Z`（UTC），
-    `bar_as_of` 产出的是 `2026-12-04T16:00:00-05:00`（美东）。
-    **两种偏移的字符串直接比大小是错的**——"T16" > "T06" 只是碰巧
-    这次结论对，换个时区/换个小时就反了。时间比较必须比时间。
-    """
-    import datetime
-    if not text:
-        return None
-    try:
-        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    if dt.tzinfo is None:
-        return None
-    return dt
-
-
-def bar_as_of(bar, level):
-    """把 Futu 的 time_key（UTC 毫秒）转成"美东 ISO8601 带偏移"。
-
-    ⚠️ 实测：日线的 time_key 是**当天 00:00 ET 的日期标记**，不是收盘时刻
-    （12-03 那根的 time_key 落在 2026-12-03T00:00-05:00，不是 12-04）。
-    所以日线要按收盘时刻修正为 16:00。
-    分钟级的 time_key 语义待阶段 6 验证，暂直接使用。
-    """
-    ms = bar.get("time_key")
-    if not ms:
-        return None
-    import datetime
-    utc = datetime.datetime.fromtimestamp(ms / 1000.0, datetime.timezone.utc)
-    offset = timeutil.et_offset_hours(utc.month)
-    et = utc.astimezone(datetime.timezone(datetime.timedelta(hours=offset)))
-
-    # 收盘时刻的规整：日线/周线的 time_key 是"日期标记"，不是收盘时刻。
-    # 这是**抓数时的元数据口径**（L1 的事），不是可配置的策略，
-    # 所以按周期名的语义判断，不读配置文件、也不做成可选项。
-    if level in ("daily", "weekly"):
-        et = et.replace(hour=16, minute=0, second=0, microsecond=0)
-
-    return et.isoformat()
-
-
-
-
-
-# ---------------------------------------------------------------------------
-# 读取
-# ---------------------------------------------------------------------------
-
-def _disk_symbols(level):
-    """磁盘上有 K 线文件的标的。由 L1 的探测回答（`l2_in.kline_symbols`）。"""
-    return l2_in.kline_symbols(level)
-
-
-def scope_info(level, codes):
-    """对账：**L3 给的清单** vs 磁盘上实际有的文件。
-
-    为什么清单必须由调用方传（2026-12-05 改）：
-    这个函数以前自己读 `symbols.json`——那是 L3 的意图。L2 一旦读它，
-    就拥有了"该算谁"的判断权：清单里加一只票，L2 的扫描范围就变了。
-    而 L2 只该回答"给我这根 Bar，我算出多少"。
-
-    所以这里不读任何配置，只做两件事：磁盘上有什么（事实）、清单要什么（入参），
-    然后报差异。要扫谁由 L3 决定，L2 只负责"你点的这些，我这边有没有"。
-
-    返回 (在范围内的标的, 清单外文件, 清单内缺文件)。
-
-    **可派生周期不算缺文件**（2026-12-05 修）：
-    `weekly/` 目录是空的，但 `_aggregate_weekly()` 能从日线算出来。
-    只看磁盘会报"weekly 缺 81 只"，而真相是"weekly 能算，只是不在磁盘上"。
-    这两件事混为一谈，`build_levels()` 就会把 weekly 的扫描范围算成 0 只——
-    对账说"可用"，执行却扫 0 只，自相矛盾。
-
-    判据：这个周期的 Bar 能不能从**日线**推出来。目前只有 weekly 是这种。
-    """
-    disk = _disk_symbols(level)
-    disk_set = set(disk)
-
-    # 可派生：磁盘没有，但 L2 能从日线算出来
-    if level == "weekly":
-        daily_set = set(_disk_symbols("daily"))
-        derivable = [c for c in codes if c in daily_set]
-        in_scope = derivable
-        missing_file = [c for c in codes if c not in daily_set]
-    else:
-        in_scope = [c for c in codes if c in disk_set]
-        missing_file = [c for c in codes if c not in disk_set]
-
-    code_set = set(codes)
-    out_of_scope = [s for s in disk if s not in code_set]
-    return in_scope, out_of_scope, missing_file
-
-
-def _aggregate_weekly(symbol, drop_unclosed=True):
-    """从日线聚合周线（L2 的加工，不是 L1 的元数据）。
-
-    按自然周（ISO week）分组：O=周一那根的开，H/L=周内极值，C=周五那根的收。
-    `asOf` 取该周最后一根日线的收盘时刻——**不是日历周末**，
-    否则周五收盘会被标成周日的时刻，那是在编时间。
-
-    两条都断（日线也没有）→ 返回 ( [], "aggregate_failed" )，
-    异常清单里能看见，共振级显示"算不出"，不许假装 1 级。
-    """
-    import datetime
-
-    daily, gap = load_bars(symbol, "daily", drop_unclosed)
-    if gap or not daily:
-        return [], "aggregate_failed"
-
-    groups = {}
-    for b in daily:
-        ts = b.get("ts") or ""
-        try:
-            d = datetime.date.fromisoformat(ts[:10])
-            iso = d.isocalendar()
-            key = "%04d-W%02d" % (iso[0], iso[1])
-        except (ValueError, TypeError):
-            # 时间戳坏了就如实报，不把坏行悄悄丢掉
-            return [], "aggregate_failed"
-        groups.setdefault(key, []).append(b)
-
-    out = []
-    for key in sorted(groups):
-        rows = groups[key]
-        out.append({
-            "ts": rows[-1]["ts"],          # 该周最后一根日线的收盘时刻
-            "open": rows[0]["open"],
-            "high": max(x["high"] for x in rows if x.get("high") is not None),
-            "low": min(x["low"] for x in rows if x.get("low") is not None),
-            "close": rows[-1]["close"],
-        })
-    if not out:
-        return [], "aggregate_failed"
-    return out, None
-
-
-def load_bars(symbol, level, drop_unclosed=True):
-    """读该标的该周期的 bars。
-
-    drop_unclosed: 丢掉最后一根未收盘的（PRD 6.3.1 盘中插针不算）。
-    返回 (bars, gap_reason)：bars 为空时 gap_reason 说明原因，不许静默返回空。
-    """
-    # 一律经 l2_in 读 L1。L2 不拼 L1 的路径——那是 L1 自己的事（l1_out）。
-    raw = l2_in.kline_doc(symbol, level)
-
-    # 周线：L1 没给时的兜底——**L2 从日线聚合**（Plan7 E6）。
-    # "L1 没有"不是终点，L1 只有元数据；元数据不够时 L2 要用它算出来。
-    # 只有日线也没有时才报 aggregate_failed，不许用 weekly_not_aggregated
-    # 那种"没实现"的说法糊弄过去。
-    if level == "weekly" and raw is None:
-        return _aggregate_weekly(symbol, drop_unclosed)
-
-    if raw is None:
-        return [], "no_file"
-
-    bars = raw.get("bars") or []
-    if not bars:
-        return [], "empty"
-
-    # 统一成只有我们需要的小字段，避免把 pe_ratio 之类的噪音带进 L2
-    now = timeutil.now_iso()
-    # 抓取时刻。判断"这根 Bar 抓的时候收没收盘"必须用它，不能用当前时刻——
-    # 见下面 drop_unclosed 的注释。
-    fetched_at = _parse_ts(raw.get("fetched_at"))
-    now_dt = _parse_ts(now)
-    out = []
-    for b in bars:
-        ts = bar_as_of(b, level)
-        if ts is None:
-            continue
-        ts_dt = _parse_ts(ts)
-        # 丢掉未收盘的最后一根（PRD 6.3.1）。ISO8601 同偏移下字符串序=时间序。
-        #
-        # 为什么用 fetched_at 而不是 now（2026-12-05 修，真实事故）：
-        # 铜/铂/银三只期货 12-04 凌晨 01:41 ET 抓过一次，当时 12-04 这个交易日
-        # 才刚开始，抓到的是残缺 Bar。晚上 20:24 再跑，`ts > now` 早就不成立了
-        # （16:00 < 20:24），那根残缺 Bar 被当成已收盘收下，asOf 顶到 12-04。
-        # 于是全市场最新时刻被三只期货抬到 12-04，78 只美股全被判"落后"，
-        # 9 条穿出信号全判过期——**整个交易系统当天一笔不开**。
-        #
-        # 正确的问法不是"现在收盘了吗"，而是"抓它的时候收盘了吗"：
-        # 数据是那个时刻的快照，之后没重抓，它就永远是那个时刻的样子。
-        if drop_unclosed and fetched_at and ts_dt and ts_dt > fetched_at:
-            continue
-        if drop_unclosed and ts_dt and now_dt and ts_dt > now_dt:
-            continue
-        out.append({
-            "ts": ts,
-            "open": b.get("open"),
-            "high": b.get("high"),
-            "low": b.get("low"),
-            "close": b.get("close"),
-        })
-
-    if not out:
-        return [], "no_closed_bar"
-
-    return out, None
-
-
-# ---------------------------------------------------------------------------
-# 计算（纯函数）
-# ---------------------------------------------------------------------------
-
-def symbol_name(symbol, level):
-    """标的名称（K 线文件里的元数据）。读不到返回空串——页面显示空白，不编。"""
-    doc = l2_in.kline_doc(symbol, level)
-    return (doc or {}).get("name") or ""
-
 
 def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
     """Bar 序列 → Fact。只算数。
@@ -410,28 +183,27 @@ def detect_signals(symbol, level, bars, observed_at=None, lad=None, cd=None):
     if observed_at is None:
         observed_at = timeutil.now_iso()
 
-    age = timeutil.age_days(last["ts"], observed_at)
     out = []
     cur_close, prev_close = last["close"], prev["close"]
 
     if prev_close <= bu_prev and cur_close > bu:
         out.append(Signal(symbol, level, last["ts"], "cross_up",
                           round(prev_close, 4), round(cur_close, 4),
-                          round(bu_prev, 4), round(bu, 4), observed_at, age))
+                          round(bu_prev, 4), round(bu, 4), observed_at))
     if prev_close >= bl_prev and cur_close < bl:
         out.append(Signal(symbol, level, last["ts"], "break_down",
                           round(prev_close, 4), round(cur_close, 4),
-                          round(bl_prev, 4), round(bl, 4), observed_at, age))
+                          round(bl_prev, 4), round(bl, 4), observed_at))
 
     # CD 由 scan_one 传进来，这里只读结果，不再算
     if cd["buy"][-1]:
         out.append(Signal(symbol, level, last["ts"], "cd_buy",
                           round(prev_close, 4), round(cur_close, 4),
-                          round(bu_prev, 4), round(bu, 4), observed_at, age))
+                          round(bu_prev, 4), round(bu, 4), observed_at))
     if cd["sell"][-1]:
         out.append(Signal(symbol, level, last["ts"], "cd_sell",
                           round(prev_close, 4), round(cur_close, 4),
-                          round(bl_prev, 4), round(bl, 4), observed_at, age))
+                          round(bl_prev, 4), round(bl, 4), observed_at))
 
     return out
 
@@ -441,7 +213,7 @@ def scan_one(symbol, level, observed_at=None):
 
     gap 不为空表示这只票没算出来，必须如实上报，不许静默跳过。
     """
-    bars, gap = load_bars(symbol, level)
+    bars, gap = bar_io.load_bars(symbol, level)
     if gap:
         return None, [], gap
     if len(bars) < MIN_BARS:
@@ -473,7 +245,7 @@ def scan_history(symbol, level):
 
     返回 (facts, gap)。gap 非空表示这只票算不了。
     """
-    bars, gap = load_bars(symbol, level)
+    bars, gap = bar_io.load_bars(symbol, level)
     if gap:
         return [], gap
     if len(bars) < MIN_BARS:

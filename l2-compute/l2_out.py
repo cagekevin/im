@@ -51,7 +51,7 @@ import os
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
-import filelock
+import appendlog
 
 ROOT = os.path.abspath(os.path.join(_HERE, ".."))
 
@@ -71,20 +71,6 @@ def facts_path(level, symbol):
 # ---------------------------------------------------------------------------
 # 写
 # ---------------------------------------------------------------------------
-
-def _append_lines(path, rows):
-    """追加若干行并 fsync。并发写靠跨平台文件锁。"""
-    if not rows:
-        return 0
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with filelock.exclusive(path + ".lock"):
-        with open(path, "a", encoding="utf-8", newline="") as f:
-            for row in rows:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-    return len(rows)
-
 
 def _row(f):
     """Fact → 事实表的一行。
@@ -143,5 +129,5 @@ def append_facts(facts):
         fresh = [f for f in group if f.asOf not in have]
         if not fresh:
             continue
-        n += _append_lines(path, [_row(f) for f in fresh])
+        n += appendlog.append_lines(path, [_row(f) for f in fresh])
     return n

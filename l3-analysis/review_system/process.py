@@ -37,6 +37,7 @@ import _boot_review  # noqa: E402,F401  sys.path 只在这里设一次
 import indicators
 import paths
 import paths_review
+import bars as bar_io
 import scan
 
 # 标的类型来自 L1 查回的注册表（不硬编码、不靠代码前缀猜）
@@ -59,12 +60,12 @@ def load_ohlc_rows(symbol, days):
     返回 (name, [(ts, open, high, low, close), ...])，按日期排序。
     days=None 表示取全部历史（分位类指标必须用全部历史，截断会压缩分位）。
     """
-    scan_bars, gap = scan.load_bars(symbol, "daily")
+    scan_bars, gap = bar_io.load_bars(symbol, "daily")
     if gap:
         return "", []
     rows = [(b["ts"], b["open"], b["high"], b["low"], b["close"])
             for b in scan_bars]
-    return scan.symbol_name(symbol, "daily"), (rows if days is None else rows[-days:])
+    return bar_io.symbol_name(symbol, "daily"), (rows if days is None else rows[-days:])
 
 
 # ---------- 梯子与 CD：通达信公式（实现唯一来源 indicators.py） ----------

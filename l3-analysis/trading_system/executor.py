@@ -20,6 +20,7 @@ import constants
 import decide as decide_mod
 import money
 import events
+import bars as bar_io
 import scan
 import timeutil
 import writer
@@ -61,7 +62,7 @@ def breach_state(facts):
 
 def closed_range(symbol, level, since_date):
     """持有期最高/最低，用于 close 事件冻结统计。"""
-    bars, gap = scan.load_bars(symbol, level)
+    bars, gap = bar_io.load_bars(symbol, level)
     if gap:
         return None, None
     highs = [b["high"] for b in bars if b["ts"][:10] >= since_date]
@@ -251,7 +252,7 @@ def build(level="daily", date=None):
     state = events.derive()
     # 清单是 L3 的意图，由 L3 自己读；L2 的 scan 只做"你点的这些磁盘上有没有"。
     want_codes = decide_mod.watch_symbols()
-    symbols, out_of_scope, missing_files = scan.scope_info(level, want_codes)
+    symbols, out_of_scope, missing_files = bar_io.scope_info(level, want_codes)
     scope_source = "watchlist" if want_codes else "empty_watchlist"
     held = {p["symbol"] for p in state["positions"] if p["level"] == level}
     watched = {w["symbol"] for w in state["watchlist"] if w["level"] == level}

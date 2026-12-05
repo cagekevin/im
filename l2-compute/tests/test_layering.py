@@ -345,10 +345,10 @@ class TestIntentMatchesExecution(unittest.TestCase):
 
     def test_derivable_level_is_in_scope(self):
         """能从日线派生的周期（weekly），不能因为磁盘没文件就判"范围为空"。"""
-        import scan
+        import bars as bar_io
         codes = ["US.SPY", "US.QQQ"]
-        daily_in, _, _ = scan.scope_info("daily", codes)
-        weekly_in, _, _ = scan.scope_info("weekly", codes)
+        daily_in, _, _ = bar_io.scope_info("daily", codes)
+        weekly_in, _, _ = bar_io.scope_info("weekly", codes)
         if daily_in:          # 本机有日线数据时才验
             self.assertTrue(
                 weekly_in,

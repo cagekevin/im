@@ -46,7 +46,7 @@ class TestScanScope(unittest.TestCase):
             "positions": [{"tradeId": "T1", "symbol": "US.GONE", "level": "daily"}],
         }
         with mock.patch.object(executor.events, "derive", return_value=state), \
-                mock.patch.object(executor.scan, "scope_info",
+                mock.patch.object(executor.bar_io, "scope_info",
                                   return_value=([], ["US.GONE"], [])), \
                 mock.patch.object(executor.scan, "scan_all", side_effect=fake_scan_all), \
                 mock.patch.object(executor.decide_mod, "watch_symbols",

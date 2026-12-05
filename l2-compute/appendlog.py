@@ -45,23 +45,3 @@ def append_lines(path, rows, fsync=True):
         if fsync:
             os.fsync(f.fileno())
     return len(rows)
-
-
-def read_lines(path):
-    """逐行读 JSON。坏行跳过但报出来（半行/损坏行不能静默）。
-
-    返回 (rows, bad_count)。文件不存在返回 ([], 0)。
-    """
-    if not os.path.exists(path):
-        return [], 0
-    rows, bad = [], 0
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                bad += 1
-    return rows, bad

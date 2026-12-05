@@ -60,7 +60,7 @@ def make_signal(symbol, price=10.0, kind="cross_up", age=0,
         symbol=symbol, level="daily", asOf=as_of,
         kind=kind, prevClose=price - 1, curClose=price,
         prevLevelValue=price - 0.5, curLevelValue=price - 0.2,
-        observedAt=as_of, ageDays=age)
+        observedAt=as_of)
 
 
 def make_market_fact(symbol):

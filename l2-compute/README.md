@@ -40,7 +40,8 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 | 文件 | 干什么 | 行数 |
 |---|---|---|
 | `indicators.py` | **公式 owner**：EMA / 梯子 / CD / 涨跌 / 分位 | 196 |
-| `scan.py` | Bar → Fact / Signal。**唯一的公式调用点** | 550 |
+| `bars.py` | **读**：L1 原始 K 线 → Bar 序列。**不计算任何指标** | 260 |
+| `scan.py` | **算**：Bar → Fact / Signal。**唯一的公式调用点** | 300 |
 | `resonance.py` | 多周期结果组合成共振级（数数） | 68 |
 | `periods.py` | 周期名的语法 + "5 个交易日"换算 | 141 |
 | `timeutil.py` | 美东时区 / now_iso / age_days | 90 |
@@ -89,6 +90,13 @@ def scan_one(symbol, level):
 **梯子和 CD 各算一次，都进 Fact。之后谁都不许再算。**
 
 验收：`grep "indicators.ladder\|indicators.cd_signals"` 只应命中 `scan.py`。
+
+**读和算是分开的两个文件**：
+- `bars.py` 管 IO（读文件、转格式、丢未收盘 Bar、周线聚合）
+- `scan.py` 管计算（调公式、组 Fact、出 Signal）
+
+混在一起的代价：改一个公式要翻过几百行的读文件逻辑，
+而且"哪里在碰磁盘"说不清楚。
 
 历史回填用 `scan_history()`：同样是算一次整段，取每一根。
 

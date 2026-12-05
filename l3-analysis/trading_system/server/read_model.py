@@ -29,6 +29,7 @@ import l2_in
 import l2_out
 import paths_l3 as paths
 import periods
+import bars as bar_io
 import scan
 import timeutil
 
@@ -44,7 +45,7 @@ DECISION_REASONS = ("quota_insufficient", "concept_limit", "no_cash")
 def _name(symbol, level):
     key = (symbol, level)
     if key not in _NAME_CACHE:
-        _NAME_CACHE[key] = scan.symbol_name(symbol, level)
+        _NAME_CACHE[key] = bar_io.symbol_name(symbol, level)
     return _NAME_CACHE[key]
 
 
@@ -452,7 +453,7 @@ def _lag_vs_daily(symbol, level, as_of):
     """
     if level == "daily":
         return {"lagging": False, "dailyAsOf": as_of}
-    dbars, gap = scan.load_bars(symbol, "daily")
+    dbars, gap = bar_io.load_bars(symbol, "daily")
     if gap or not dbars:
         return {"lagging": False, "dailyAsOf": None}
     daily_as_of = dbars[-1]["ts"]
@@ -470,7 +471,7 @@ def stock(symbol, level="daily"):
     if level not in scan.LEVELS:
         raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(scan.LEVELS)))
 
-    bars, gap = scan.load_bars(symbol, level)
+    bars, gap = bar_io.load_bars(symbol, level)
     if gap == "no_file":
         # 完全没有这个标的 → 404；只是这个周期没接 → 200 + not_ingested
         if not l2_in.kline_exists(symbol, "daily"):

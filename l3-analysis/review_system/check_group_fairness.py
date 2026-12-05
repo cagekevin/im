@@ -27,6 +27,7 @@ import _boot_review  # noqa: E402,F401  sys.path 只在这里设一次
 import constants
 import paths
 import paths_review
+import bars as bar_io
 import scan
 
 ROOT = paths.ROOT
@@ -66,7 +67,7 @@ def load_bar_counts():
     cnt = collections.Counter()
     for sym in [s["code"] for s in json.load(open(WATCHLIST, encoding="utf-8"))["symbols"]
                 if s.get("code")]:
-        bars, gap = scan.load_bars(sym, "daily")
+        bars, gap = bar_io.load_bars(sym, "daily")
         if not gap:
             cnt[sym] = len(bars)
     return cnt
