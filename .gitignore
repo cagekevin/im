@@ -58,3 +58,12 @@ l3-analysis/trading_system/state/messages.jsonl
 
 # 每日快照页：由读模型生成，可重建
 l3-analysis/trading_system/snapshots/
+
+# macOS 垃圾文件
+.DS_Store
+
+# 打包产物：由 packaging/mac/menubar/build.sh 从 main.swift 编译，可重建
+packaging/mac/Review.app/
+
+# 服务运行时状态
+l3-analysis/trading_system/state/server.pid
