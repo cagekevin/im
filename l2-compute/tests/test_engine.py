@@ -698,5 +698,48 @@ class TestFactKeepsOptionalMetrics(unittest.TestCase):
         self.assertEqual(f.pct250, 88.5)
 
 
+class TestOptionalMetricNoneKept(unittest.TestCase):
+    """开着指标但数据不够（如短历史 pct250）→ 写 null，不丢字段。
+
+    2026-12-06：原来 _row 把 None 一律丢掉，把"算了但算不出"
+    抹成"指标关着"，SKHY 上市短没有 pct250 → 页面读属性 500。
+    判据必须是开关，不是值。
+    """
+
+    def test_enabled_metric_none_is_written_as_null(self):
+        import l2_out
+
+        f = l2_out.Fact(
+            symbol="US.SHORT", level="daily",
+            asOf="2026-12-04T16:00:00-05:00",
+            close=10.0, open=10.0, high=10.0, low=10.0,
+            blueUpper=10.0, blueLower=9.0, blueMid=9.5,
+            yellowUpper=11.0, yellowLower=8.0, yellowMid=9.5,
+            position=1, blueOverYellow=False, bars=15,
+        )
+        row = l2_out._row(f, enabled={"pct250", "chg20"})
+
+        self.assertIn("pct250", row, "开着但算不出必须写成 null，不能丢字段")
+        self.assertIsNone(row["pct250"])
+        self.assertIn("chg20", row)
+        self.assertIsNone(row["chg20"])
+        self.assertNotIn("distHigh", row, "关着的指标不写")
+
+    def test_disabled_metric_absent_even_with_value(self):
+        import l2_out
+
+        f = l2_out.Fact(
+            symbol="US.X", level="daily",
+            asOf="2026-12-04T16:00:00-05:00",
+            close=10.0, open=10.0, high=10.0, low=10.0,
+            blueUpper=10.0, blueLower=9.0, blueMid=9.5,
+            yellowUpper=11.0, yellowLower=8.0, yellowMid=9.5,
+            position=1, blueOverYellow=False, bars=300, pct250=88.5,
+        )
+        row = l2_out._row(f, enabled=set())
+
+        self.assertNotIn("pct250", row, "关着的指标即使有值也不写")
+
+
 if __name__ == "__main__":
     unittest.main()

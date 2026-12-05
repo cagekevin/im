@@ -127,31 +127,36 @@ def facts_path(level, symbol):
 # 写
 # ---------------------------------------------------------------------------
 
-def _row(f):
+def _row(f, enabled=None):
     """Fact → 事实表的一行。
 
     **可选指标关掉时不写进这一行**（不是写 null）。
 
     区别很重要：
       字段不存在 = 指标关着，本来就没算
-      字段是 null = 算了但算不出（数据不够）
+      字段是 null = 开了但算了算不出（数据不够）
 
     如果全写进去，读的人分不清"没算"和"算不出"——
     而这两件事的处理方式完全不同（前者打开开关重算，后者要补数据）。
 
+    关键：`scan.optional_metrics()` 开着指标但数据不够时**明确传 None**
+    （短历史的 pct250 就是），这一行必须把它写成 null，不能因为值是 None
+    就当成"没开"丢掉。判据是**开关**，不是值。（2026-12-06 修）
+
+    `enabled` 默认取 `metrics.enabled()`，两个写入调用点不用改签名。
     `symbol` / `level` 不写进行里（它们在文件名里），省空间。
     """
+    on = metrics.enabled() if enabled is None else enabled
     d = asdict(f)
     # symbol / level 在文件名里，不写进每一行
     d.pop("symbol", None)
     d.pop("level", None)
     out = {k: v for k, v in d.items() if k in CORE_FIELDS}
-    # 可选指标：只有真算过（不是默认 None）才写
+    # 可选指标：开着就写（值为 None 也写成 null = 算了但算不出）；关着不写
     for k, v in d.items():
-        if k in CORE_FIELDS:
+        if k in CORE_FIELDS or k not in on:
             continue
-        if v is not None:
-            out[k] = v
+        out[k] = v
     return out
 
 

@@ -155,6 +155,7 @@ def check_coverage(ctx, want):
     import periods
 
     capable = ctx.capable_levels
+    facts = ctx.fact_levels
     syms = ctx.watch_symbols
 
     out = []
@@ -171,12 +172,16 @@ def check_coverage(ctx, want):
             continue
 
         if (capable.get(lv) or {}).get("symbols", 0) == 0:
-            # L1 没给，不等于"没有"：L2 可能能从已有元数据算出来（周线←日线）。
-            # 混为一谈会报一条假的 level_missing，让人以为系统没能力。
+            # 对账问的是"该有的有没有"，不是"数据从哪来"。
+            # 周线 L1 没有原始文件，但 L2 从日线聚合出了事实表、页面能看——
+            # 这叫"有"，报异常就是谎。（2026-12-06 修）
+            if facts.get(lv, 0) > 0:
+                continue
+            # 事实表也没有，才是真缺口：周线能聚合但还没算出来。
             if lv == "weekly" and (capable.get("daily") or {}).get("symbols", 0) > 0:
                 out.append({
                     "kind": "level_derived", "level": lv,
-                    "detail": "L1 未提供 %s，L2 从日线聚合（可用）" % lv})
+                    "detail": "L1 未提供 %s 原始 K 线，L2 可从日线聚合，但事实表还没有 %s 数据" % (lv, lv)})
             else:
                 out.append({
                     "kind": "level_missing", "level": lv,

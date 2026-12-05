@@ -1300,7 +1300,7 @@
       btn.disabled = true;
       btn.classList.add("busy");
       btn.textContent = "扫描中…";
-      hint.textContent = "正在扫描，预计 5–15 秒（6 个周期 × 86 只标的）";
+      hint.textContent = "正在扫描，预计 5–15 秒（全周期）";
 
       post("/api/run", { write: true, level: "all" }).then(function (r) {
         var logText = r.log || "";
@@ -1568,11 +1568,20 @@
         pick.appendChild(opt);
       });
 
+      var copy = h("button", "btn btn-xs", "复制");
+      copy.type = "button";
+      copy.addEventListener("click", function () {
+        copyText(body.textContent).then(function () {
+          copy.textContent = "已复制";
+          setTimeout(function () { copy.textContent = "复制"; }, 1500);
+        });
+      });
       var refresh = h("button", "btn btn-xs", "刷新");
       refresh.type = "button";
       var shut = h("button", "btn btn-xs", "关闭");
       shut.type = "button";
       head.appendChild(pick);
+      head.appendChild(copy);
       head.appendChild(refresh);
       head.appendChild(shut);
 
