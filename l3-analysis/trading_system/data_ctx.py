@@ -206,25 +206,41 @@ class RoundContext(object):
     def has_facts(self, level, symbol):
         return bool(self.facts(level, symbol))
 
-    def window_hits(self, level, symbol):
-        """该周期最近 5 个交易日窗口内出过 CD 吗 → (has_buy, has_sell)。
+    def window(self, level, symbol):
+        """该周期最近 5 个交易日窗口内命中的 CD → (buy 命中行, sell 命中行)。
 
-        **唯一的 5 日窗口实现（2026-12-05）。**
-        原来共振、概念表、多周期简表各写一遍循环，三个地方靠
-        `periods.bars_per_5_days()` 对齐口径——改口径那天只会改到其中一处。
+        **唯一的 5 日窗口实现。** 返回**命中的那一行**（dict，没有就是 None），
+        不是布尔——因为消费者需要的形状不一样：
+
+          · 共振 / 概念表 / 简表 只需要"有没有"      → 用 `window_hits()`
+          · `new_cd_signals` 还要命中那根的 asOf    → 用 `window()`
+
+        只给布尔的话，后者会绕开这里自己再切一次窗口——那就是第四份实现，
+        改口径时它不会跟着改（2026-12-06 修的就是这个漏网）。
 
         窗口 = 5 个交易日，根数按周期换算（日 5 / 30m 65 / 周 1）。
-        结果按 (level, symbol) 记住：同一轮里三个消费者问的是同一件事。
+        取窗口里**最新**的那一根命中（`reversed`），早先的已经过期。
+        结果按 (level, symbol) 记住：同一轮里所有消费者问的是同一件事。
         """
         key = (level, symbol)
         got = self._hits.get(key)
         if got is None:
             n = periods.bars_per_5_days(level)
             window = self.facts(level, symbol)[-n:]
-            got = (any(f.get("cdBuy") for f in window),
-                   any(f.get("cdSell") for f in window))
+            got = (
+                next((f for f in reversed(window) if f.get("cdBuy")), None),
+                next((f for f in reversed(window) if f.get("cdSell")), None),
+            )
             self._hits[key] = got
         return got
+
+    def window_hits(self, level, symbol):
+        """该周期窗口内有没有出过 CD → (has_buy, has_sell)。
+
+        `window()` 的布尔视图。两者共用同一份缓存，不会各算一次。
+        """
+        buy, sell = self.window(level, symbol)
+        return (buy is not None, sell is not None)
 
     def _as_fact(self, level, symbol, row):
         """事实表的一行 → `Fact`。

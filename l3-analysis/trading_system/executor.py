@@ -113,13 +113,13 @@ def new_cd_signals(ctx, state, latest, levels=None):
 
     cd_sell 不入池——它只属于做空链。
 
-    返回 Signal 列表（每个 (symbol, level) 最多一个）。
+    窗口口径**不在这里写**：`ctx.window()` 是唯一实现，它连"命中那一行"
+    一起给（只需要布尔的地方用 `ctx.window_hits()`）。这里只做组装。
     """
     existing = {(w["symbol"], w["level"]) for w in state["watchlist"]}
     out = []
     seen = set()
     for lv in (levels or [decide_mod.default_level()]):
-        n = periods.bars_per_5_days(lv)
         for sym in ctx.watch_symbols:
             key = (sym, lv)
             if key in existing or key in seen:
@@ -127,12 +127,10 @@ def new_cd_signals(ctx, state, latest, levels=None):
             rows = ctx.facts(lv, sym)
             if not rows:
                 continue
-            window = rows[-n:]
             # 窗口最后一根必须跟得上全市场，否则这个窗口是"旧数据里的窗口"
-            last = _Row(window[-1])
-            if decide_mod.lagging(last, latest):
+            if decide_mod.lagging(_Row(rows[-1]), latest):
                 continue
-            hit = next((f for f in reversed(window) if f.get("cdBuy")), None)
+            hit, _sell = ctx.window(lv, sym)
             if not hit:
                 continue
             seen.add(key)
@@ -141,7 +139,9 @@ def new_cd_signals(ctx, state, latest, levels=None):
                 prevClose=hit.get("close"), curClose=hit.get("close"),
                 prevLevelValue=hit.get("blueUpper"),
                 curLevelValue=hit.get("blueUpper"),
-                observedAt=timeutil.now_iso()))
+                # 和整轮同一个时钟：每条 Signal 各取一次 now_iso()，
+                # 同一轮里就有了几十个"观察时刻"
+                observedAt=ctx.observed_at))
     return out
 
 

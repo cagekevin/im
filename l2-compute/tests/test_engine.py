@@ -512,6 +512,53 @@ class TestFactHasOneSource(unittest.TestCase):
             executor.build("daily")
 
 
+class TestOneWindowOwner(unittest.TestCase):
+    """**5 日窗口只有一份实现。**（2026-12-06 补）
+
+    重构时漏了一处：`new_cd_signals` 自己又切了一遍窗口，因为共享接口
+    只给布尔、它还要命中那一根的 asOf。后果和以前一样——改口径时它不会跟着改。
+
+    所以这里钉的是**结构**：谁想按 5 日窗口取数，就必须走 `ctx.window()` /
+    `ctx.window_hits()`；自己算 `bars_per_5_days` 一律红。
+    """
+
+    def test_only_context_computes_window(self):
+        import ast
+        path = os.path.join(_TL3, "executor.py")
+        tree = ast.parse(io.open(path, encoding="utf-8").read(), filename=path)
+        bad = [n.name for n in ast.walk(tree)
+               if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and any(isinstance(s, ast.Attribute) and s.attr == "bars_per_5_days"
+                       for s in ast.walk(n))]
+        self.assertEqual(
+            bad, [],
+            "这些函数自己算了 5 日窗口，应该用 ctx.window()：%s" % bad)
+
+    def test_signal_uses_the_round_clock(self):
+        """信号上的 observedAt 必须和整轮同一个时刻。
+
+        原来每条 Signal 各取一次 `now_iso()`，同一轮里就有几十个"观察时刻"，
+        而 `ctx.observed_at` 只给别的字段用——两个时钟。
+        """
+
+        class _Ctx(object):
+            observed_at = "2026-12-04T20:00:00-05:00"
+            watch_symbols = ["US.X"]
+            fact_rows = [{"asOf": "2026-12-04T16:00:00-05:00", "close": 10,
+                          "blueUpper": 11, "cdBuy": True, "cdSell": False}]
+
+            def facts(self, level, sym):
+                return self.fact_rows
+
+            def window(self, level, sym):
+                return (self.fact_rows[-1], None)
+
+        out = executor.new_cd_signals(
+            _Ctx(), {"watchlist": []}, "2026-12-04T16:00:00-05:00")
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].observedAt, _Ctx.observed_at)
+
+
 class TestConceptMultiplicity(unittest.TestCase):
     """一只票属于两个概念时，两个概念的额度都要占（审计第 2 条）。"""
 

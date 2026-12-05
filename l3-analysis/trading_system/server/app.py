@@ -119,14 +119,15 @@ def api_stock(symbol: str, levels: str = "daily"):
 
 
 @app.get("/api/overview")
-def api_overview(date: str = None, concept: str = None, sub: str = None):
+def api_overview(date: str = None, concept: str = None, sub: str = None,
+                 anomalies: bool = False):
     """**一屏一次请求**：观察台 + 某个概念详情，共用一轮 build。
 
     前端概念页原来发两个请求（`Promise.all`），服务端就把同一轮算了两遍。
     这里一次出两块——"一次页面加载只 build 一次"靠**接口形状**保证，不靠缓存。
     """
     try:
-        return read_model.overview(date, concept, sub)
+        return read_model.overview(date, concept, sub, anomalies)
     except KeyError:
         return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
                     {"concept": concept, "sub": sub})

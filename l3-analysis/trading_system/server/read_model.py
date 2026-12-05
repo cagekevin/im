@@ -213,7 +213,6 @@ def _concepts(ctx=None):
     """
     ctx = ctx or _ctx()
     level = "daily"
-    n = periods.bars_per_5_days(level)
     out = []
     for cname, sub, syms in ctx.by_subconcept():
         have = 0
@@ -242,7 +241,6 @@ def _concepts(ctx=None):
             "buyHits": buy,
             "sellHits": sell,
             "chg": round(chg_sum / chg_n, 2) if chg_n else None,
-            "windowBars": n,
         })
     return out
 
@@ -876,7 +874,7 @@ def stock(symbol, level="daily", ctx=None):
     }
 
 
-def overview(date=None, concept=None, sub=None):
+def overview(date=None, concept=None, sub=None, anomalies=False):
     """**一次页面加载 = 一次请求 = 一轮 build。**
 
     概念页前端原来是 `Promise.all([/api/concept, /api/daily])`：
@@ -888,9 +886,14 @@ def overview(date=None, concept=None, sub=None):
     由 app 层翻成 404（判断留在这里，不搬到路由里）。
     """
     ctx = _ctx(date)
-    out = {"daily": daily(date, ctx)}
+    daily_payload = daily(date, ctx)
+    out = {"daily": daily_payload}
     if concept:
         out["concept"] = concept_detail(concept, sub, ctx=ctx)
+    if anomalies:
+        # 异常本来就在 daily 里；单独取一次只是为了不逼调用方从 daily 里挖，
+        # **复用同一个 ctx**，不会再算一轮。
+        out["anomalies"] = daily_payload["anomalies"]
     return out
 
 
