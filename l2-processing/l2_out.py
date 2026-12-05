@@ -14,8 +14,11 @@ L2 才知道自己算出什么，L3 只该问"给我某天某周期的 Fact"。
 产物布局：
     output/trading/YYYY-MM/facts-YYYY-MM-DD.jsonl    ← Fact（一根 Bar 一行）
     output/trading/YYYY-MM/signals-YYYY-MM-DD.jsonl  ← Signal
-    output/review/YYYY-MM/<需求单号>.jsonl            ← 复盘线加工结果
-    output/review/YYYY-MM/<需求单号>-结果.md          ← 复盘线结果单
+
+**只有交易线在这里落盘。** 复盘线的加工结果存在它自己的
+`review_system/output/<日期>/`——那是 L3 的触发留痕，不是 L2 的产物。
+（2026-12-05 删掉 output/review/：它由 L3 写进 L2 的目录，属于越界，
+  而且没有任何读者。复盘线真正要留的是 AI 分析报告和原始报告，那两个在 L3。）
 """
 import json
 import os
@@ -28,7 +31,7 @@ import filelock
 
 ROOT = os.path.abspath(os.path.join(_HERE, ".."))
 
-L2_LINES = ("trading", "review")
+L2_LINES = ("trading",)
 
 WRITE_KEY = ("symbol", "level", "asOf", "calcRev")
 READ_KEY = ("symbol", "level", "asOf")
@@ -47,7 +50,7 @@ def month_of(date):
 
 
 def output_dir(date, line):
-    """某条线某月的产物目录。line 必须是 trading / review。"""
+    """L2 产物的月份目录。目前只有 trading（复盘线的产物不归 L2）。"""
     if line not in L2_LINES:
         raise ValueError("L2 产物线只能是 %s，收到 %r" % ("/".join(L2_LINES), line))
     d = os.path.join(_HERE, "output", line, month_of(date))
@@ -63,14 +66,6 @@ def facts_path(date):
 
 def signals_path(date):
     return os.path.join(output_dir(date, "trading"), "signals-%s.jsonl" % date)
-
-
-def review_data_path(date, request_id):
-    return os.path.join(output_dir(date, "review"), request_id + ".jsonl")
-
-
-def review_result_path(date, request_id):
-    return os.path.join(output_dir(date, "review"), request_id + "-结果.md")
 
 
 # ---------- 写 ----------

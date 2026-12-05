@@ -273,6 +273,43 @@ class TestLayersAreStacked(unittest.TestCase):
                       "失败原因不是'找不到模块'：\n" + r.stderr[-500:])
 
 
+class TestOneOwnerPerFile(unittest.TestCase):
+    """**每个文件只有一个 owner。** 写它只能走 owner 提供的函数。
+
+    用户问："l2-processing/output 这个文件夹还有必要吗？"
+    查出来两件事：
+      1. output/review/ 是 L3 写进 L2 的目录，而且没有任何读者 → 删了
+      2. reset.py 裸 open(events_path, "w") 截断账本，绕过唯一写入口
+
+    第 2 条是这类问题的通用形态：**文件是某个模块的，但别人也能直接 open 它。**
+    所以这里只测一条：账本只能由 writer 写。
+    """
+
+    def test_ledger_only_written_by_writer(self):
+        """events.jsonl 的写操作只能出现在 writer.py 里。"""
+        bad = []
+        for base in (L3, L2):
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+                for name in filenames:
+                    if not name.endswith(".py") or name.startswith("test_"):
+                        continue
+                    full = os.path.join(dirpath, name)
+                    rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
+                    if rel.endswith("ledger/writer.py"):
+                        continue
+                    # 找 open(...events_path...) 或 open(...,"w") 打在账本上
+                    with open(full, encoding="utf-8") as f:
+                        src = f.read()
+                    if "events_path()" in src and 'open(' in src:
+                        # 允许读取（"r" 或无 mode），只禁写
+                        for line in src.split("\n"):
+                            if "events_path()" in line and "open(" in line:
+                                if '"w"' in line or "'w'" in line or '"a"' in line or "'a'" in line:
+                                    bad.append("%s: %s" % (rel, line.strip()))
+        self.assertEqual(bad, [], "账本只能由 writer 写：\n  " + "\n  ".join(bad))
+
+
 class TestNoDuplicatedUtilities(unittest.TestCase):
     """同一个工具不许抄几份。抄了就会有一天只改一处。"""
 

@@ -224,7 +224,10 @@ def ensure_kline(symbols, days):
 def run_process(proc_items, req_id, symbols=None):
     """调 L2 算指标，把需求单的加工项原样传给 L2（表驱动执行）。"""
     script = PROCESS
-    out_file = l2_out.review_data_path(request_date(req_id), req_id)
+    # 结果存**本线自己的 output**，不写 L2 的目录。
+    # L2 的 process.py 只往 stdout 输出（纯函数、不写盘，和 scan 一致）；
+    # 谁来落盘、落到哪，是触发方（L3）的事。
+    out_file = paths_review.request_data_path(request_date(req_id), req_id)
     items = ",".join(proc_items)
     # 横截面 250 日指标要 251 个交易日才够算（涨幅需要 N+1 个点）
     days = "260" if "池内" in items else "250"
@@ -307,9 +310,10 @@ def main():
               "失败原因": failure_reasons}
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
-    # 结果单落盘
-    # 结果单是 L2 给 L3 的答复，属于 L2 的产物，不放 L3 的 requests 目录
-    rpath = l2_out.review_result_path(request_date(req.get("id", "")), req.get("id", "unknown"))
+    # 结果单落盘到**本线自己的 output**。
+    # 它记录的是"这次需求单要的数据齐不齐、指标算没算出来"——那是 L3 的触发留痕，
+    # 不是 L2 的产物（L2 只负责算，算完就返回）。
+    rpath = paths_review.request_result_path(request_date(req.get("id", "")), req.get("id", "unknown"))
     with open(rpath, "w", encoding="utf-8") as f:
         f.write("# 结果单 " + req.get("id", "") + "\n\n```yaml\n")
         for k, v in result.items():

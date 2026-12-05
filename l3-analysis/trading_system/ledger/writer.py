@@ -18,6 +18,7 @@ import uuid
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
+import appendlog
 import events
 import filelock
 import paths_l3 as paths
@@ -157,14 +158,28 @@ def append(event):
         if not event.get("recordedAt"):
             event["recordedAt"] = timeutil.now_iso()
 
-        with open(events.EVENTS_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(event, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+        # 追加与 fsync 的实现在 appendlog，和 notify 共用同一份。
+        appendlog.append_lines(events.EVENTS_PATH, [event])
 
         return {"appended": 1, "deduped": False,
                 "eventId": event["eventId"],
                 "tradeId": event.get("tradeId")}
+
+
+def truncate():
+    """把账本清空成 0 字节文件（不是删掉）。
+
+    为什么由 writer 提供而不是让调用方 open(path, "w")：
+    账本文件只有一个 owner。连"清空"也在锁里做，才不会有
+    "reset 正在截断、同时有人 append" 这种半行。
+    保留文件本身（而不是 unlink）是因为很多地方靠"文件存在"判断，
+    缺文件比空文件更容易走到意外分支。
+    """
+    os.makedirs(os.path.dirname(events.EVENTS_PATH), exist_ok=True)
+    with filelock.exclusive(_lock_path()):
+        with open(events.EVENTS_PATH, "w", encoding="utf-8") as f:
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def append_many(event_list):

@@ -26,6 +26,7 @@ import sys
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
+import appendlog
 import events
 import executor
 import filelock
@@ -177,12 +178,8 @@ def append(messages, now=None):
             row["createdAt"] = stamp
             rows.append(row)
 
-        if rows:
-            with open(path, "a", encoding="utf-8") as f:
-                for row in rows:
-                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
+        # 追加与 fsync 的实现在 appendlog，和 writer 共用同一份。
+        appendlog.append_lines(path, rows)
 
         return {"appended": len(rows),
                 "deduped": len(messages) - len(rows),

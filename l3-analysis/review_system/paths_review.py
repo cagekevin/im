@@ -89,6 +89,16 @@ def snapshot_path(date):
     return os.path.join(day_dir(date), "快照_%s.json" % date)
 
 
+def request_data_path(date, request_id):
+    """某次需求单的加工结果（每只票每指标的原始值，jsonl）。"""
+    return os.path.join(day_dir(date), "%s.jsonl" % request_id)
+
+
+def request_result_path(date, request_id):
+    """某次需求单的结果单（满足/部分满足/失败 + 缺口）。"""
+    return os.path.join(day_dir(date), "%s-结果.md" % request_id)
+
+
 def raw_report_path(date, name):
     """原始报告：机器生成，只排版数字，不加判断。给人核对用。
     和 AI 分析报告配对，缺一不可（只有 AI 报告无法核对有没有编数字）。"""

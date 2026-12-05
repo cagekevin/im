@@ -23,6 +23,7 @@ import sys
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 import l2_in
+import writer
 import l2_out
 import paths_l3 as paths
 
@@ -72,8 +73,10 @@ def main():
         if os.path.exists(p):
             os.remove(p)
 
-    # events.jsonl 必须是空文件而不是不存在
-    open(paths.events_path(), "w").close()
+    # events.jsonl 必须是空文件而不是不存在。
+    # 走 writer 的 truncate()，不在外面裸 open——账本文件只有一个 owner，
+    # 连"清空"这个动作也该由它提供，否则锁和格式的约定就散了。
+    writer.truncate()
     print("\n已重置：events.jsonl 清空（0 字节），messages / snapshots 已删")
     print("下一步：python3 l3-analysis/trading_system/executor.py        # 先 dry-run 看一轮")
     return 0
