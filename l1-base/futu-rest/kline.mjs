@@ -53,6 +53,8 @@ mkdirSync(OUT_DIR, { recursive: true });
 const FORCE = flag('force');
 const MODE = FORCE ? 'full' : arg('mode', 'incr'); // incr | full
 const WINDOW = Number(arg(CFG.winArg, CFG.winDefault));
+// 目标根数。传 0 才退回"按时间窗口翻页"（旧行为）。
+const BARS = Number(arg('bars', CFG.barsDefault ?? 0));
 const ONLY = arg('only', '') ? arg('only').split(',') : null;
 const TYPES = arg('types', '') ? arg('types').split(',') : null;
 const GAP_MS = Number(arg('gap', 700));
@@ -96,7 +98,11 @@ async function pull(symbol, sinceISO) {
   let prevEarliest = null;
 
   for (let p = 0; p < MAX_PAGES; p++) {
-    const r = await historyKline(symbol, { end, num: 370, ktype: CFG.ktype });
+    // 够根数就停：这是 `--bars` 生效的地方，不等时间窗口
+    if (BARS && bars.size >= BARS) break;
+    // num 是"这次要几根"（上限 370），不是页大小——差多少要多少
+    const want = BARS ? Math.min(370, BARS - bars.size) : 370;
+    const r = await historyKline(symbol, { end, num: want, ktype: CFG.ktype });
     if (r.ret_code !== 0) return { ok: false, error: `${r.ret_code} ${r.ret_msg}` };
 
     const list = r.data?.kline_list ?? [];
@@ -112,6 +118,8 @@ async function pull(symbol, sinceISO) {
       if (b.open == null || b.high == null || b.low == null || b.close == null) continue;
       bars.set(barKey(b), b);
     }
+
+    if (BARS && bars.size >= BARS) break;   // 本页拿够就不再看窗口
 
     const earliest = list[0];
     if (ymdToISO(earliest.date) <= sinceISO) break;
@@ -237,7 +245,9 @@ if (flag('check')) {
         try {
           const d = JSON.parse(readFileSync(f, 'utf8'));
           const key = cfg.intraday ? d.last_time : d.last_date;
-          return key == null ? { code: s.code, state: 'missing' } : { code: s.code, key };
+          const n = Array.isArray(d.bars) ? d.bars.length : 0;
+          return key == null ? { code: s.code, state: 'missing' }
+            : { code: s.code, key, n };
         } catch {
           return { code: s.code, state: 'missing' };
         }
@@ -273,10 +283,19 @@ if (flag('check')) {
       if (behind.length && behind.length <= 8) {
         console.log(`  落后: ${behind.map((r) => `${r.code}(${fmt(name, r.key)})`).join(' ')}`);
       }
+      // 根数够不够：数据"完整"不等于"够算"。EMA(89) 要 ~300 根才收敛，
+      // pct250 要 250 根。不足就明说，别等到指标全是 None 才发现。
+      const want = cfg.barsDefault ?? 0;
+      const short = want ? have.filter((r) => (r.n ?? 0) < want) : [];
+      if (short.length) {
+        const least = Math.min(...have.map((r) => r.n ?? 0));
+        console.log(`  根数不足(<${want}): ${short.length} 只，最少 ${least} 根` +
+          `  ${short.map((r) => `${r.code}(${r.n})`).slice(0, 8).join(' ')}`);
+      }
     }
   }
 
-  console.log('\n补齐：node fetch/rest/kline.mjs --period <daily|30m|60m>');
+  console.log('\n补齐：node fetch/rest/kline.mjs --list <清单> --period <weekly|daily|4h|2h|60m|30m>');
   process.exit(0);
 }
 
@@ -292,7 +311,8 @@ for (const m of markets) {
 }
 console.log(`交易日闸门: ${markets.map((m) => `${m}=${latestTradingDay[m] ?? 'n/a'}`).join('  ')}`);
 console.log(
-  `周期 ${CFG.label}(${PERIOD}) | 标的 ${symbols.length} 只 | 模式 ${MODE} | 回看 ${WINDOW} ${CFG.intraday ? '个月' : '年'} | 间隔 ${GAP_MS}ms\n`
+  `周期 ${CFG.label}(${PERIOD}) | 标的 ${symbols.length} 只 | 模式 ${MODE} | ` +
+  `${BARS ? `目标 ${BARS} 根` : `回看 ${WINDOW} ${CFG.intraday ? '个月' : '年'}`} | 间隔 ${GAP_MS}ms\n`
 );
 
 // ---------------------------------------------------------------- 主循环
@@ -399,7 +419,7 @@ for (const [i, s] of symbols.entries()) {
 writeFileSync(
   join(OUT_DIR, '_manifest.json'),
   JSON.stringify(
-    { fetched_at: new Date().toISOString(), period: PERIOD, ktype: CFG.ktype, mode: MODE, window: WINDOW, latest_trading_day: latestTradingDay, stat, items: manifest },
+    { fetched_at: new Date().toISOString(), period: PERIOD, ktype: CFG.ktype, mode: MODE, window: WINDOW, bars: BARS, latest_trading_day: latestTradingDay, stat, items: manifest },
     null,
     2
   )
