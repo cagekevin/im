@@ -515,6 +515,13 @@ class TestConceptMultiplicity(unittest.TestCase):
         self.assertEqual(out[0].action, "open")
 
 
+class _IndexCtx(object):
+    """只回答"大盘是哪几只"。破位是**算术契约**，不该绑在真实清单上。"""
+
+    def members(self, _concept):
+        return ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]
+
+
 class TestBreachCount(unittest.TestCase):
 
     def test_missing_index_counts_as_breach(self):
@@ -527,7 +534,7 @@ class TestBreachCount(unittest.TestCase):
             make_fact("US.QQQ", close=100, lower=101, position=0),   # 跌破
             make_fact("US.IWM", close=100, lower=101, position=0),   # 跌破
         ]
-        b = executor.breach_state(facts)
+        b = executor.breach_state(facts, _IndexCtx())
 
         self.assertEqual(b["actual"], 3)
         self.assertEqual(b["found"], 3)
@@ -537,7 +544,7 @@ class TestBreachCount(unittest.TestCase):
     def test_all_four_present(self):
         facts = [make_fact(s, close=100, lower=101, position=0)
                  for s in ("US.SPY", "US.QQQ", "US.DIA", "US.IWM")]
-        b = executor.breach_state(facts)
+        b = executor.breach_state(facts, _IndexCtx())
         self.assertEqual(b["missing"], [])
         self.assertEqual(b["effective"], 4)
 

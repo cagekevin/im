@@ -234,10 +234,8 @@ async def api_run(request: Request):
     # executor.run 是同步的（读文件 + 算 + 写），丢到线程里，
     # 否则会卡住整个事件循环，页面其他请求全部排队。
     rc, log, elapsed = await asyncio.to_thread(_do)
-    # 写完必须让**两个**缓存都失效，否则页面还是旧的：
-    #   read_model 缓存的是 build 结果（判断）
-    #   store 缓存的是事实表内容（数据）
-    read_model.invalidate_cache()
+    # 事实表的解析缓存要清掉（判断结果不缓存——每个请求现算一轮，
+    # 所以"页面还是旧的"这件事从结构上不会发生）。
     store.clear_cache()
     return {"ok": rc == 0, "exit": rc, "log": log, "elapsed": elapsed,
             "write": write, "level": level}
@@ -360,10 +358,8 @@ def _run_kline(periods, months, years, jid):
             proc.wait()
             if proc.returncode != 0:
                 _job_log(jid, "!! %s 失败，退出码 %d" % (period, proc.returncode))
-        # 抓完 K 线，事实表还没重算，但缓存里的"事实表指纹"要作废——
-        # 否则下一次跑一轮可能读到旧指纹，误判成"没有新数据"。
+        # 抓完 K 线就清掉事实表的解析缓存，下一次读一定重新解析。
         store.clear_cache()
-        read_model.invalidate_cache()
         _job_done(jid, "done", "抓完了 %d 个周期 × %d 只" % (len(periods), len(syms)))
     except Exception as exc:                      # noqa: BLE001
         _job_log(jid, "!! 异常：%s" % exc)
@@ -462,7 +458,6 @@ async def api_watchlist(request: Request):
             return _err(409, "exists", "概念已存在：%s" % concept)
         doc[concept] = {"subs": {sub: []}}
         _save_watchlist(path, doc)
-        read_model.invalidate_cache()
         return {"ok": True, "concept": concept}
 
     if action not in ("add", "remove"):
@@ -494,7 +489,6 @@ async def api_watchlist(request: Request):
     if not members:
         del subs[sub]
     _save_watchlist(path, doc)
-    read_model.invalidate_cache()
     return {"ok": True, "action": action, "concept": concept,
             "symbol": symbol, "members": len(members)}
 

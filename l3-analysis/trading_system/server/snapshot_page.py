@@ -16,10 +16,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
-import decide     # noqa: E402
+import data_ctx    # noqa: E402
+import decide      # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
-import timeutil   # noqa: E402
+import timeutil    # noqa: E402
 
 MAX_KB = 2048
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +44,10 @@ def _web_js():
 
 
 def _payload(date):
-    daily = read_model.daily(date)
+    # 一张快照 = 一次请求：观察台 + 每个概念 + 每只票共用同一个上下文，
+    # 否则"daily 算一轮、concept_detail 再算一轮"（同一天被算两遍）。
+    ctx = data_ctx.RoundContext(date)
+    daily = read_model.daily(date, ctx)
     if "error" in daily:
         return daily
 
@@ -62,7 +66,8 @@ def _payload(date):
             continue
         sub = c.get("sub") or ""
         try:
-            detail = read_model.concept_detail(name, sub or None, days=10)
+            detail = read_model.concept_detail(name, sub or None, days=10,
+                                               ctx=ctx)
         except KeyError:
             detail = {"concept": name, "sub": sub, "summary": {}, "members": [],
                       "error": {"message": "快照里没有这个概念"}}
@@ -76,7 +81,7 @@ def _payload(date):
         level = row.get("level") or decide.default_level()
         # 摘要，不是整条序列：快照只需要最后一根，`stock()` 会把
         # 全历史铺成 6 条等长数组再丢掉——85 只票各来一遍。
-        s = read_model.stock_facts(sym, level)
+        s = read_model.stock_facts(sym, level, ctx)
         if not s:
             continue
         stocks[sym] = {

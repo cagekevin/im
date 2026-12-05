@@ -1,15 +1,14 @@
 """读模型：页面/API 的唯一组装点。
 
-**这里只调一次 `executor.build_levels()`。**
+**这个文件不读盘。** 外部数据（事件流 / 事实表 / K 线 / 清单）全部从
+`data_ctx.RoundContext` 取，一次请求一个 ctx。这条由
+`tests/test_layering.py::TestDataComesFromOnePlace` 钉着——
+这里写 `store.read_facts` 或 `events.load_events` 会直接红。
 
 为什么是 build_levels 而不是 build（2026-12-05 改）：
 `build("daily")` 只跑一个周期，**看不到别的周期**，所以共振级永远是 None
 （页面显示"算不出"）。而共振是"几个周期在说同一件事"，
 必须跨周期汇总——那是 `build_levels()` 的活。
-
-单周期 `build()` 仍然保留，它是"跑一个周期"的原语，但**页面不许用它**。
-服务里再拼一遍 `scan + derive + decide` 就是第三条链路——两个页面拿到的"能不能开"
-可能不同，而错误不会报出来。
 
 三条规矩：
 1. GET 不改状态：不落盘、不写事件、不动事件流。
@@ -25,109 +24,30 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
-import store  # noqa: E402
-import concepts
-import decide
-import events
-import executor
-import indicators
-import l2_in
-import l2_out
-import paths_l3 as paths
-import periods
-import bars as bar_io
-import scan
-import timeutil
+import decide     # noqa: E402
+import executor   # noqa: E402
+import l2_in      # noqa: E402
+import paths_l3 as paths  # noqa: E402
+import periods    # noqa: E402
+import scan       # noqa: E402
+import timeutil   # noqa: E402
 
-# 标的名是元数据，不常变。只缓存它，不缓存 bar 序列（架构 4.3 约束 3）
-_NAME_CACHE = {}
-
-# build_levels 的结果缓存。
+# build 结果**不在这里缓存**（2026-12-05 删除）。
 #
-# 为什么必须缓存（2026-12-05）：
-# 一次 build_levels 要扫 5 个周期 × 82 只票、读 37 万行 JSON，实测 3-7 秒。
-# 而页面一次加载会调 daily() 一次、anomalies() 一次、概念页再一次——
-# 每次都全量重算，页面就要等十几秒。测试里更明显：123 个测试 94 秒。
+# 原来有个 _BUILD_CACHE，键是 (date, 事实表指纹)。它存在的唯一理由是
+# "一个页面加载会调三次 build"——观察台一次、异常一次、概念页一次。
+# 那是**重复调用**的问题，缓存只是让第 2、3 次变快。
 #
-# **缓存键里必须带事实表的修改时间**：事实表是只追加的，
-# 新增一行 → mtime 变 → 缓存失效。这样"有新数据就重算，没新数据就用缓存"，
-# 不会出现"页面显示的是昨天的判断"。
-#
-# 不缓存历史日（`_payload_from_archive`）：它读的是事件流截断，
-# 本来就快，而且历史不会变，缓存它只是多一份要维护的东西。
-_BUILD_CACHE = {"key": None, "value": None}
+# 现在由 `data_ctx.RoundContext` 持有这一轮的结果（`ctx.build()`），
+# 同一个 ctx 上只算一次。重复调用不存在了，缓存就没有存在的意义。
+# 顺带消失的还有 `_facts_stamp()`：每次请求 516 次 stat，只为算缓存键。
 
 
-def _facts_stamp():
-    """事实表的指纹：每层「文件数 + 总字节 + 最新 mtime」，三层拼起来。
+def _ctx(date=None):
+    """给没传 ctx 的调用者现造一个。**一次请求内应该由调用方造好传进来。**"""
+    import data_ctx
+    return data_ctx.RoundContext(date)
 
-    为什么不能只看目录 mtime：追加发生在文件里，目录的 mtime 不变，
-    所以"新算了一根 Bar"目录看不出来。真正会变的是文件本身。
-
-    为什么不是"取了目录 mtime 就不用遍历文件"（旧注释这么说，代码却不是）：
-    那不成立——目录 mtime 对追加无感。要么看文件，要么缓存永不失效。
-
-    为什么用 scandir 而不是 listdir + getsize：
-    scandir 的 DirEntry 自带 stat 缓存，一次遍历就够；分开写要对每个文件
-    再拼一次路径、再 stat 一次。516 个文件（6 周期 × 86 只）就是 516 次
-    多余的系统调用，而**每次页面请求都会调一次这个函数**。
-
-    为什么带上 mtime 而不是只有字节数：schema 升级会整文件原子替换，
-    换了内容大小可能一模一样——只看字节数会拿旧缓存算出旧数字。
-    """
-    base = os.path.join(os.path.dirname(l2_out.facts_path("daily", "X")), "..")
-    base = os.path.abspath(base)
-    if not os.path.isdir(base):
-        return None
-    parts = []
-    with os.scandir(base) as it:
-        levels = sorted((e for e in it if e.is_dir()), key=lambda e: e.name)
-    for lve in levels:
-        n = size = newest = 0
-        with os.scandir(lve.path) as it:
-            for f in it:
-                if not f.name.endswith(".jsonl"):
-                    continue
-                try:
-                    st = f.stat()
-                except OSError:
-                    continue
-                n += 1
-                size += st.st_size
-                if st.st_mtime_ns > newest:
-                    newest = st.st_mtime_ns
-        parts.append("%s:%d:%d:%d" % (lve.name, n, size, newest))
-    return "|".join(parts)
-
-
-def invalidate_cache():
-    """让缓存失效。**任何写操作之后必须调这个。**
-
-    否则页面还会显示写之前的判断——而人会以为"我点了按钮但没生效"。
-    这是缓存唯一的接口，不要在别处直接改 _BUILD_CACHE。
-    """
-    _BUILD_CACHE["key"] = None
-    _BUILD_CACHE["value"] = None
-
-
-def build_cached(date=None):
-    """带缓存地跑一轮。同一份事实表不重复算。
-
-    **"今天"和"不传日期"是同一件事**（2026-12-05 修）：
-    `build_levels(None, date)` 里 `today = date or 现在`，传今天的日期和不传
-    得到的是同一轮结果。但缓存键里它们原本是两个不同的值，于是
-    观察台走 `build_cached("2026-12-05")`、概念页走 `build_cached()`，
-    **同一个页面加载把 6 个周期 × 85 只算了两遍**（实测快照生成 2.5 秒白烧）。
-    键归一化之后只剩一轮。
-    """
-    key_date = None if (not date or date == timeutil.today()) else date
-    key = (key_date, _facts_stamp())
-    if _BUILD_CACHE["key"] == key:
-        return _BUILD_CACHE["value"]
-    b = executor.build_levels(None, key_date)
-    _BUILD_CACHE["key"] = key
-    _BUILD_CACHE["value"] = b
-    return b
 
 # "被放弃的"三个原因码：钱不够 / 概念满 / 现金不足。
 # 与 executor 的 SKIP_WRITE_REASONS 同一口径——那边是"要落盘留痕的放弃"，
@@ -135,11 +55,8 @@ def build_cached(date=None):
 DECISION_REASONS = ("quota_insufficient", "concept_limit", "no_cash")
 
 
-def _name(symbol, level):
-    key = (symbol, level)
-    if key not in _NAME_CACHE:
-        _NAME_CACHE[key] = bar_io.symbol_name(symbol, level)
-    return _NAME_CACHE[key]
+def _name(ctx, symbol, level):
+    return ctx.symbol_name(level, symbol)
 
 
 def _source(symbol, level):
@@ -153,22 +70,9 @@ def _source(symbol, level):
     return paths.rel(l2_in.kline_path(symbol, level))
 
 
-def _facts(level, symbol, memo=None):
-    """取一只票一个周期的事实序列。`memo` 给了就在**同一次组装内**复用。
-
-    `store.read_facts` 已经按 (mtime, size) 缓存了解析结果，但每次调用仍要做
-    `exists` + `stat` 两次系统调用。观察台一次组装要问「6 个周期 × 84 只」，
-    概念页再问一遍同样几只票的日线——同一份文件在一轮里被 stat 三五次。
-
-    这里不重复实现缓存，只是把"这次请求已经问过了"记下来：
-    事实在这一轮里不会变，问第二次没有任何新信息。
-    """
-    if memo is None:
-        return store.read_facts(level, symbol)
-    key = (level, symbol)
-    if key not in memo:
-        memo[key] = store.read_facts(level, symbol)
-    return memo[key]
+def _facts(ctx, level, symbol):
+    """这只票这个周期的事实。**从 ctx 取，不自己读盘。**"""
+    return ctx.facts(level, symbol)
 
 
 def g3_passed():
@@ -191,7 +95,7 @@ def _main_level(level):
     return level or decide.default_level()
 
 
-def levels_view():
+def levels_view(ctx=None):
     """给页面看的周期表：**名字合法 + 实际有多少只**。
 
     可用 = L1 有原始 K 线 **或** L2 事实表有数据。
@@ -200,8 +104,9 @@ def levels_view():
     前端详情页把周线置灰、显示"未接入"，可事实表里明明有 86 只。
     能看的是事实表，不是原始文件——用事实表判可用才对。
     """
-    capable = l2_in.kline_levels()
-    facts = l2_out.fact_levels()
+    ctx = ctx or _ctx()
+    capable = ctx.capable_levels
+    facts = ctx.fact_levels
     out = []
     for key in periods.order(periods.KNOWN):
         n = max((capable.get(key) or {}).get("symbols", 0), facts.get(key, 0))
@@ -213,11 +118,11 @@ def levels_view():
 # 由 build() 组装（今天，现算）
 # ---------------------------------------------------------------------------
 
-def _market(b):
+def _market(ctx, b):
     """大盘成员的当日状态。成员来自清单的「大盘」概念，不是写死的四只。"""
     out = []
     res = b.get("resonance") or {}
-    for sym in executor.indices():
+    for sym in executor.indices(ctx):
         f = b["fact_index"].get((sym, "daily"))
         if not f:
             continue
@@ -238,21 +143,9 @@ def _market(b):
     return out
 
 
-def _concept_of(symbol):
-    """这只票属于哪些概念。清单是人的意图、不常变，缓存一份反查表。"""
-    global _CONCEPT_MAP
-    if _CONCEPT_MAP is None:
-        m = {}
-        for cname, members in concepts.members_by_concept().items():
-            if cname.startswith("_"):
-                continue
-            for sym in members:
-                m.setdefault(sym, []).append(cname)
-        _CONCEPT_MAP = m
-    return _CONCEPT_MAP.get(symbol, [])
-
-
-_CONCEPT_MAP = None
+def _concept_of(ctx, symbol):
+    """这只票属于哪些概念。反查表挂在 ctx 上，一次请求建一次。"""
+    return ctx.concept_of(symbol)
 
 
 def resonance_levels(b, symbol, direction="buy"):
@@ -270,7 +163,7 @@ def resonance_desc(b, symbol, n=None):
     return " + ".join(periods.cn(x) for x in hit) if hit else "—"
 
 
-def _watchlist(b):
+def _watchlist(ctx, b):
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
     out = []
     for w in b["state"]["watchlist"]:
@@ -278,7 +171,7 @@ def _watchlist(b):
         d = dec.get((w["symbol"], w["level"]))
         out.append({
             "symbol": w["symbol"], "level": w["level"],
-            "concepts": _concept_of(w["symbol"]),
+            "concepts": _concept_of(ctx, w["symbol"]),
             "cdDate": w.get("cdDate"),
             "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
@@ -302,7 +195,7 @@ def _watchlist(b):
     return out
 
 
-def _concepts(memo=None):
+def _concepts(ctx=None):
     """按**子类**分行统计窗口内的 CD 命中。
 
     口径（2026-12-05，PRD 5.6）：
@@ -315,19 +208,20 @@ def _concepts(memo=None):
     **数据从事实表数，不从 signals 反推。**
     signals 只含"今天这一根"的 CD，用它算窗口必然错。
 
-    `memo` 是同一次装箱（`_payload`）里事实读取的复用表：
-    概念成员和清单标的在 daily 上大面积重叠，各问一遍就是各 stat 一遍。
+    事实从 ctx 取：概念成员和清单标的在 daily 上大面积重叠，
+    各读一遍就是各 stat 一遍。
     """
+    ctx = ctx or _ctx()
     level = "daily"
     n = periods.bars_per_5_days(level)
     out = []
-    for cname, sub, syms in concepts.by_subconcept():
+    for cname, sub, syms in ctx.by_subconcept():
         have = 0
         buy = sell = 0
         chg_sum = 0.0
         chg_n = 0
         for sym in syms:
-            window = _facts(level, sym, memo)[-n:]
+            window = _facts(ctx, level, sym)[-n:]
             if not window:
                 continue
             have += 1
@@ -435,30 +329,30 @@ class _LastFact(object):
         return self._row.get(k, default)
 
 
-def _brief_for(symbols, use_watchlist_order=True, memo=None):
+def _brief_for(ctx, symbols, use_watchlist_order=True):
     """给定标的集合 → 多周期简表。观察台和概念页共用同一套口径。
 
     use_watchlist_order=True 时按 watchlist 概念顺序排（观察台）；
     False 时按传入 symbols 的顺序排（概念页——概念内部的成员顺序就是配置顺序）。
     """
-    return _brief_impl(symbols, use_watchlist_order, memo)
+    return _brief_impl(ctx, symbols, use_watchlist_order)
 
 
-def _brief(b, memo=None):
+def _brief(ctx, b):
     """全量简表：一只票一行，各周期横向铺开。观察台用。"""
-    return _brief_for(decide.watch_symbols(), use_watchlist_order=True, memo=memo)
+    return _brief_for(ctx, ctx.watch_symbols, use_watchlist_order=True)
 
 
-def _brief_impl(symbols, use_watchlist_order, memo=None):
+def _brief_impl(ctx, symbols, use_watchlist_order):
     """_brief_for 的实现：从给定标的算多周期简表。"""
     cd_by = {}
     by_sym = {}
     all_levels = [lv for lv in periods.order(periods.KNOWN)
-                  if lv in l2_out.fact_levels()]
+                  if lv in ctx.fact_levels]
     for lv in all_levels:
         n = periods.bars_per_5_days(lv)
         for sym in symbols:
-            rows = _facts(lv, sym, memo)
+            rows = _facts(ctx, lv, sym)
             if not rows:
                 continue
             window = rows[-n:]
@@ -474,7 +368,7 @@ def _brief_impl(symbols, use_watchlist_order, memo=None):
     main_level = decide.default_level()
     if use_watchlist_order:
         ordered = []
-        for _c, members in concepts.members_by_concept().items():
+        for _c, members in ctx.members_by_concept().items():
             for sym in members:
                 if sym in by_sym and sym not in ordered:
                     ordered.append(sym)
@@ -482,10 +376,10 @@ def _brief_impl(symbols, use_watchlist_order, memo=None):
     else:
         ordered = [s for s in symbols if s in by_sym]
 
-    return _assemble_brief_rows(ordered, by_sym, cd_by, main_level)
+    return _assemble_brief_rows(ctx, ordered, by_sym, cd_by, main_level)
 
 
-def _assemble_brief_rows(ordered, by_sym, cd_by, main_level):
+def _assemble_brief_rows(ctx, ordered, by_sym, cd_by, main_level):
     order = periods.order(periods.KNOWN)   # 一次算好，不要在每只票里再问一遍
     rows = []
     for sym in ordered:
@@ -493,8 +387,8 @@ def _assemble_brief_rows(ordered, by_sym, cd_by, main_level):
         main = levels.get(main_level) or next(iter(levels.values()))
         row = {
             "symbol": sym,
-            "name": _name(sym, main.level),
-            "concepts": _concept_of(sym),
+            "name": _name(ctx, sym, main.level),
+            "concepts": _concept_of(ctx, sym),
             "level": main.level,
             "close": main.close,
             "chg": main.get("chg"),
@@ -531,12 +425,8 @@ def _anomalies(rows):
     return out
 
 
-def _payload(b):
+def _payload(ctx, b):
     breach = b["breach"]
-    # 一轮组装里概念表和简表问的是**同一批票的同一批文件**：
-    # 概念页按概念成员数 5 日 CD，简表按清单标的数据 6 个周期。
-    # 两者在 daily 上大面积重叠，共用一份 memo 就只 stat 一次。
-    memo = {}
     return {
         "date": b["today"],
         "asOf": b["as_of"],
@@ -545,24 +435,23 @@ def _payload(b):
         "scope": b["scope"],
         "archived": False,
         "g3Passed": g3_passed(),
-        # 事件流按 (mtime, size) 缓存，这里不再是一轮一次全量重读
-        "eventsCount": len(events.load_events()),
-        "market": _market(b),
+        "eventsCount": len(ctx.events),
+        "market": _market(ctx, b),
         "breachCount": breach["actual"],
         "breachEffective": breach["effective"],
         "breachMissing": breach["missing"],
         "quotaPct": round(decide.quota_ratio(breach["effective"], b["params"]) * 100, 4),
-        "watchlist": _watchlist(b),
+        "watchlist": _watchlist(ctx, b),
         "positions": [_with_text(p) for p in b["state"]["positions"]],
         "ledger": [_with_text(x) for x in b["state"]["ledger"]],
         "account": _account(b),
-        "concepts": _concepts(memo),
+        "concepts": _concepts(ctx),
         "actions": _actions(b),
         "anomalies": _anomalies(b["anomalies"]),
-        "brief": _brief(b, memo),
+        "brief": _brief(ctx, b),
         "gaps": _gaps(b),
         # 日期条：最近 10 个交易日（最新在前）。前端据此渲染"回看"按钮。
-        "recentDates": recent_dates(10),
+        "recentDates": recent_dates(ctx, 10),
         "isToday": True,
     }
 
@@ -595,14 +484,14 @@ def _gaps(b):
 # 历史：只读落盘，不重算
 # ---------------------------------------------------------------------------
 
-def _events_until(date):
+def _events_until(ctx, date):
     """截到某天（含）为止的事件。
 
     `derive()` 不会自己按日期过滤，它只是拿 as_of 当"多少天"的基准。
     要回看某天的持有状态，必须先把事件截断——这是"读当时的状态"，
     和"用今天的代码重算当时的判断"是两件事，PRD 3.5.1 只禁止后者。
     """
-    return [e for e in events.load_events() if (e.get("date") or "") <= date]
+    return ctx.events_until(date)
 
 
 def _watchlist_history(st, by_sym):
@@ -612,7 +501,7 @@ def _watchlist_history(st, by_sym):
         r = by_sym.get((w["symbol"], w["level"]))
         out.append({
             "symbol": w["symbol"], "level": w["level"],
-            "concepts": _concept_of(w["symbol"]),
+            "concepts": _concept_of(ctx, w["symbol"]),
             "cdDate": w.get("cdDate"),
             "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
@@ -628,7 +517,7 @@ def _watchlist_history(st, by_sym):
     return out
 
 
-def _payload_from_archive(date):
+def _payload_from_archive(ctx, date):
     """历史读模型：**全部由事件流还原**，不依赖任何"按日期归档"的产物。
 
     为什么这样改（2026-12-05）：
@@ -651,8 +540,8 @@ def _payload_from_archive(date):
     **判定（action/reason）留空**：那是当时的判断，当时没落盘，补就是编。
     """
     # 截断**一次**：derive 和 eventsCount 用的是同一份事件，读两遍只是白读。
-    evs = _events_until(date)
-    st = events.derive(evs, as_of=date)
+    evs = _events_until(ctx, date)
+    st = ctx.derive(evs, as_of=date)
 
     # 每只票在 date 当天（或之前最近一根）的事实。
     # 记下结果而不是重算：指数在 market 里查过一遍，breachMissing 又要问一次，
@@ -663,14 +552,14 @@ def _payload_from_archive(date):
         key = (symbol, level)
         if key in fact_at:
             return fact_at[key]
-        rows = [r for r in store.read_facts(level, symbol)
+        rows = [r for r in ctx.facts(level, symbol)
                 if (r.get("asOf") or "")[:10] <= date]
         fact_at[key] = rows[-1] if rows else None
         return fact_at[key]
 
     # 大盘：成员来自清单的「大盘」概念
     market = []
-    for sym in executor.indices():
+    for sym in executor.indices(ctx):
         f = _fact_at(sym, "daily")
         if not f:
             continue
@@ -692,7 +581,7 @@ def _payload_from_archive(date):
         f = _fact_at(w["symbol"], w["level"])
         watchlist.append({
             "symbol": w["symbol"], "level": w["level"],
-            "concepts": _concept_of(w["symbol"]),
+            "concepts": _concept_of(ctx, w["symbol"]),
             "cdDate": w.get("cdDate"),
             "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
@@ -721,7 +610,7 @@ def _payload_from_archive(date):
         "market": market,
         "breachCount": sum(1 for m in market if m["position"] == 0),
         "breachEffective": sum(1 for m in market if m["position"] == 0),
-        "breachMissing": [s for s in executor.indices() if not _fact_at(s, "daily")],
+        "breachMissing": [s for s in executor.indices(ctx) if not _fact_at(s, "daily")],
         "quotaPct": None,
         "watchlist": watchlist,
         "positions": [_with_text(p) for p in st["positions"]],
@@ -743,12 +632,12 @@ def _payload_from_archive(date):
         "brief": [],
         "gaps": ["历史页 = 截断到该日的事件流 + 事实表里 asOf ≤ 该日的最后一根",
                  "action/reason 当时未落盘，历史页留空，不补判"],
-        "recentDates": recent_dates(10),
+        "recentDates": recent_dates(ctx, 10),
         "isToday": False,
     }
 
 
-def concept_detail(name, sub=None, days=10):
+def concept_detail(name, sub=None, days=10, ctx=None):
     """概念详情页：**该概念最近 10 个交易日的 CD 信号 + 黄蓝梯子情况**。
 
     为什么要这个页面（2026-12-05 用户定）：
@@ -769,11 +658,12 @@ def concept_detail(name, sub=None, days=10):
     - 子类不合并（挖矿和交易所不是一件事）。
     - 分母是**有数据的成员**，不是全部成员。
     """
+    ctx = ctx or _ctx()
     level = "daily"
-    all_members = concepts.members(name)
+    all_members = ctx.members(name)
     if sub:
-        # 只取该子类的成员
-        raw = concepts.load_raw().get(name) or {}
+        # 只取该子类的成员（清单正文已经在 ctx 里，不再读盘）
+        raw = ctx.watchlist_raw.get(name) or {}
         all_members = list((raw.get("subs") or {}).get(sub) or [])
 
     if not all_members:
@@ -781,14 +671,13 @@ def concept_detail(name, sub=None, days=10):
 
     # CD 视图统一 5 日窗口、全周期，直接取 executor 已算好的 resonance_map。
     # 不再单独算 10 日 daily 矩阵——那是重复计算，且口径和共振不一致。
-    b = build_cached()
+    b = ctx.build()
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
     pool = {(w["symbol"], w["level"]): w for w in b["state"]["watchlist"]}
 
     rows_out = []
-    memo = {}
     for sym in all_members:
-        facts = _facts(level, sym, memo)
+        facts = _facts(ctx, level, sym)
         w = pool.get((sym, level)) or {}
         d = dec.get((sym, level))
         state = {
@@ -804,7 +693,7 @@ def concept_detail(name, sub=None, days=10):
         }
         if not facts:
             rows_out.append(dict({
-                "symbol": sym, "name": _name(sym, level),
+                "symbol": sym, "name": _name(ctx, sym, level),
                 "haveData": False,
                 "position": None, "close": None,
                 "blueUpper": None, "blueLower": None,
@@ -814,7 +703,7 @@ def concept_detail(name, sub=None, days=10):
             continue
         last = facts[-1]
         rows_out.append(dict({
-            "symbol": sym, "name": _name(sym, level),
+            "symbol": sym, "name": _name(ctx, sym, level),
             "haveData": True,
             "position": last.get("position"),
             "close": last.get("close"),
@@ -847,7 +736,7 @@ def concept_detail(name, sub=None, days=10):
     }
 
 
-def recent_dates(n=10):
+def recent_dates(ctx=None, n=10):
     """最近 n 个**交易日**，最新在前。
 
     为什么由事实表驱动、不是由事件驱动：
@@ -863,10 +752,11 @@ def recent_dates(n=10):
     数据来源：拿一只**必然有数据**的标的（大盘第一只）的日线 asOf。
     不扫全表——那要读 82 个文件，而日期轴只需要一条序列。
     """
-    idx = executor.indices()
+    ctx = ctx or _ctx()
+    idx = executor.indices(ctx)
     if not idx:
         return []
-    rows = store.read_facts("daily", idx[0])
+    rows = ctx.facts("daily", idx[0])
     ds = sorted({(r.get("asOf") or "")[:10] for r in rows if r.get("asOf")},
                 reverse=True)
     return ds[:n]
@@ -876,16 +766,20 @@ def recent_dates(n=10):
 # 对外
 # ---------------------------------------------------------------------------
 
-def daily(date=None):
-    """今日读模型。date 早于今天 → 读落盘，缺就 not_archived。"""
-    today = timeutil.today()
-    if date and date < today:
-        return _payload_from_archive(date)
+def daily(date=None, ctx=None):
+    """今日读模型。date 早于今天 → 读落盘，缺就 not_archived。
 
-    return _payload(build_cached(date))
+    `ctx` 由调用方给（一次请求一个），不给就现造。
+    页面要观察台 + 异常 + 概念页三块时，传同一个 ctx 就只算一轮。
+    """
+    ctx = ctx or _ctx(date)
+    if date and date < timeutil.today():
+        return _payload_from_archive(ctx, date)
+
+    return _payload(ctx, ctx.build())
 
 
-def _lag_vs_daily(symbol, level, as_of):
+def _lag_vs_daily(ctx, symbol, level, as_of):
     """这个周期的数据比日线落后多少。
 
     30m 停在 12-02、日线已经 12-03 时，图会少一天。asOf 本身是对的，
@@ -893,7 +787,7 @@ def _lag_vs_daily(symbol, level, as_of):
     """
     if level == "daily":
         return {"lagging": False, "dailyAsOf": as_of}
-    dbars, gap = bar_io.load_bars(symbol, "daily")
+    dbars, gap = ctx.bars("daily", symbol)
     if gap or not dbars:
         return {"lagging": False, "dailyAsOf": None}
     daily_as_of = dbars[-1]["ts"]
@@ -901,14 +795,14 @@ def _lag_vs_daily(symbol, level, as_of):
     return {"lagging": bool(a and b and a < b), "dailyAsOf": daily_as_of}
 
 
-def _series_source(symbol, level):
+def _series_source(ctx, symbol, level):
     """这个周期的序列从哪个文件来（周线可能是 L2 从日线聚合的）。"""
-    if level == "weekly" and not l2_in.kline_exists(symbol, level):
+    if level == "weekly" and not ctx.has_kline(symbol, level):
         return "derived:weekly<-daily（L2 从日线聚合）"
     return _source(symbol, level)
 
 
-def stock_facts(symbol, level="daily"):
+def stock_facts(symbol, level="daily", ctx=None):
     """一根 Bar 的摘要 + 来源。**不铺整条序列。**
 
     快照页要对每只票写一行：最后一根的 OHLC、梯子位置、CD 命中次数。
@@ -918,7 +812,8 @@ def stock_facts(symbol, level="daily"):
     没有事实表就返回 None（"还没算"由调用方决定怎么显示，不在这里编）。
     """
     level = _main_level(level)
-    facts = store.read_facts(level, symbol)
+    ctx = ctx or _ctx()
+    facts = ctx.facts(level, symbol)
     if not facts:
         return None
     last = facts[-1]
@@ -932,11 +827,11 @@ def stock_facts(symbol, level="daily"):
         "cdBuyCount": sum(1 for f in facts if f.get("cdBuy")),
         "cdSellCount": sum(1 for f in facts if f.get("cdSell")),
         "asOf": last.get("asOf"),
-        "source": _series_source(symbol, level),
+        "source": _series_source(ctx, symbol, level),
     }
 
 
-def stock(symbol, level="daily"):
+def stock(symbol, level="daily", ctx=None):
     """任意标的的序列。现算，不缓存。
 
     不预置档案：磁盘有 K 线就画，没有就 unknown_symbol。
@@ -949,16 +844,17 @@ def stock(symbol, level="daily"):
     # **读 L2 的事实表，不重算。**
     # 事实表里每根 Bar 的梯子和 CD 都已经算好了（L2 算一次存永久）。
     # 这里再调 indicators 就是第五个数据源——同一个公式五处实现，必然分叉。
-    facts = store.read_facts(level, symbol)
+    ctx = ctx or _ctx()
+    facts = ctx.facts(level, symbol)
     if not facts:
         # 完全没有这个标的 → 404；只是这个周期没算 → 200 + not_ingested
-        if not l2_in.kline_exists(symbol, "daily"):
+        if not ctx.has_kline(symbol, "daily"):
             raise KeyError(symbol)
         return {"symbol": symbol, "level": level, "bars": [],
                 "reason": "not_ingested", "asOf": None, "lastBarAt": None,
                 "lagging": False, "dailyAsOf": None}
 
-    lag = _lag_vs_daily(symbol, level, facts[-1]["asOf"])
+    lag = _lag_vs_daily(ctx, symbol, level, facts[-1]["asOf"])
 
     return {
         "symbol": symbol, "level": level,
@@ -977,15 +873,15 @@ def stock(symbol, level="daily"):
         "dailyAsOf": lag["dailyAsOf"],
         # 周线若 L1 没给，就是 L2 从日线聚合出来的——来源必须说清，
         # 否则三个月后没人知道这张图是哪来的。
-        "source": _series_source(symbol, level),
+        "source": _series_source(ctx, symbol, level),
     }
 
 
-def anomalies():
-    """异常清单。**直接取缓存里的那一份**，不为一个字段把整个 payload 拼一遍。
+def anomalies(ctx=None):
+    """异常清单。**直接取这一轮的判定结果**，不为一个字段把整个 payload 拼一遍。
 
-    以前是 `_payload(build_cached())["anomalies"]`：build 有缓存，
-    但 `_market` / `_watchlist` / `_concepts` / `_brief` / `_account` / `_actions`
-    全部白组装一次，只为拿最后那个数组。`/api/anomalies` 一次请求就是几万次函数调用。
+    以前是 `_payload(build_cached())["anomalies"]`：`_market` / `_watchlist` /
+    `_concepts` / `_brief` / `_account` / `_actions` 全部白组装一次，只为拿最后那个数组。
     """
-    return _anomalies(build_cached()["anomalies"])
+    ctx = ctx or _ctx()
+    return _anomalies(ctx.build()["anomalies"])

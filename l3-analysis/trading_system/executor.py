@@ -31,9 +31,12 @@ import writer
 MARKET_CONCEPT = "大盘"
 
 
-def indices():
-    """大盘成员。清单里没有「大盘」概念 → 空列表（破位数算不出，异常会报）。"""
-    return concepts.members(MARKET_CONCEPT)
+def indices(ctx):
+    """大盘成员。清单里没有「大盘」概念 → 空列表（破位数算不出，异常会报）。
+
+    成员是清单的一部分，从 ctx 拿（清单一次请求只读一次）。
+    """
+    return ctx.members(MARKET_CONCEPT)
 
 # 只有"候选被放弃"才写 skipped（PRD 5.4）。
 # not_in_pool / already_open / lifecycle_used 都是"本来就没资格"，不是排序后被放弃；
@@ -51,14 +54,14 @@ def _lag_min(signal_at, observed_at):
     return timeutil.lag_min(signal_at, observed_at)
 
 
-def breach_state(facts):
+def breach_state(facts, ctx):
     """大盘破位情况。
 
     缺指数时按**最坏情况**计（当成它也跌破）并报异常：
     缺的那只正好是跌破的那只，4/4 会被算成 3/4，额度从 0 变成 25%（审计第 7 条）。
     宁可少开，不可多开。
     """
-    idx = indices()
+    idx = indices(ctx)
     seen = {f.symbol: f.position for f in facts if f.symbol in idx}
     missing = [s for s in idx if s not in seen]
     return {
@@ -70,9 +73,9 @@ def breach_state(facts):
     }
 
 
-def closed_range(symbol, level, since_date):
+def closed_range(ctx, symbol, level, since_date):
     """持有期最高/最低，用于 close 事件冻结统计。"""
-    bars, gap = bar_io.load_bars(symbol, level)
+    bars, gap = ctx.bars(level, symbol)
     if gap:
         return None, None
     highs = [b["high"] for b in bars if b["ts"][:10] >= since_date]
@@ -93,7 +96,7 @@ class _Row(object):
         return self._row.get(k, default)
 
 
-def new_cd_signals(state, latest, levels=None):
+def new_cd_signals(ctx, state, latest, levels=None):
     """本轮该入池的票：**该周期的 5 个交易日窗口内出过 cd_buy**。
 
     为什么看窗口不是看今天（2026-12-05 用户定）：
@@ -117,11 +120,11 @@ def new_cd_signals(state, latest, levels=None):
     seen = set()
     for lv in (levels or [decide_mod.default_level()]):
         n = periods.bars_per_5_days(lv)
-        for sym in decide_mod.watch_symbols():
+        for sym in ctx.watch_symbols:
             key = (sym, lv)
             if key in existing or key in seen:
                 continue
-            rows = store.read_facts(lv, sym)
+            rows = ctx.facts(lv, sym)
             if not rows:
                 continue
             window = rows[-n:]
@@ -344,44 +347,33 @@ def open_event(b, d, source="auto"):
     }
 
 
-def build(level="daily", date=None, env=None):
+def build(level="daily", date=None, ctx=None, coverage=True):
     """跑完一轮的全部中间结果。
 
     run() 和 --json 共用这一个函数：两条路径各跑一遍的话，
     同一时刻会得到不同结论（审计第 8 条）。
 
-    `env` = 一次多周期构建里**整轮共用**的只读输入（参数 / 清单索引 / 账户状态 /
-    时刻 / runId）。给了就不再重复读；不给就现读，单周期调用照旧。
-
-    为什么必须能共享：`build_levels()` 跑 3 个周期，原来配置读 3 遍、
-    事件流解析并推导 3 遍、时钟取 3 次——**同一轮建出 3 个不同的 runId**。
-    这些不是"每个周期各自的输入"，是整轮共用的。
+    `ctx`（`data_ctx.RoundContext`）= 整轮共用的外部数据：
+    参数 / 清单 / 账户状态 / 时刻 / runId 全部从它取，只读一次。
+    不给就现造一个——单周期调用照旧，但它仍然只读一次。
     """
-    if env is None:
-        env = {
-            "params": None, "version": None, "concepts": None,
-            "observed_at": None, "state": None, "runId": None,
-        }
-        env["params"], env["version"] = decide_mod.load_params()
-        env["concepts"] = concepts.symbol_index()
-        env["observed_at"] = timeutil.now_iso()
-        env["state"] = events.derive()
-        env["runId"] = "run-%s-%s" % (env["observed_at"][:10].replace("-", ""),
-                                      env["observed_at"][11:19].replace(":", ""))
+    if ctx is None:
+        import data_ctx
+        ctx = data_ctx.RoundContext(date)
 
-    params, version = env["params"], env["version"]
-    concept_index = env["concepts"]
-    observed_at = env["observed_at"]
-    state = env["state"]
-    today = date or observed_at[:10]
-    run_id = env["runId"]
+    params, version = ctx.params, ctx.version
+    concept_index = ctx.symbol_index()
+    observed_at = ctx.observed_at
+    state = ctx.state
+    today = date or ctx.today
+    run_id = ctx.runId
 
     # 扫描范围 = 清单 ∪ 持仓 ∪ 观察池。
     # 只按清单扫的话，清单调整后持仓票会拿不到 Fact → 平仓循环 skip → 永远平不掉，
     # 而且不会报错（"缺口不留痕"）。持仓必须在扫描范围内，这是硬约束。
     # 清单是 L3 的意图，由 L3 自己读；L2 的 scan 只做"你点的这些磁盘上有没有"。
     # 扫描范围 = 清单。大盘是清单里的一个概念，成员照样在里面，没有特殊通道。
-    want_codes = env.get("symbols") or decide_mod.watch_symbols()
+    want_codes = ctx.watch_symbols
     symbols, _unused, missing_files = bar_io.scope_info(level, want_codes)
     scope_source = "watchlist" if want_codes else "empty_watchlist"
     held = {p["symbol"] for p in state["positions"] if p["level"] == level}
@@ -392,7 +384,7 @@ def build(level="daily", date=None, env=None):
         scope_source = scope_source + "+holdings"
 
     facts, signals, gaps = scan.scan_all(level, symbols=scan_list)
-    breach = breach_state(facts)
+    breach = breach_state(facts, ctx)
 
     latest = decide_mod.market_latest(facts)
     mstale = decide_mod.market_stale(latest, observed_at, params)
@@ -423,12 +415,11 @@ def build(level="daily", date=None, env=None):
         # 的 kline_exists 探测，一次都不留。
         "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
                                        missing_files)
-                     + (decide_mod.check_coverage() if env.get("coverage", True)
-                        else []),
+                     + (decide_mod.check_coverage() if coverage else []),
     }
 
 
-def build_levels(levels=None, date=None):
+def build_levels(levels=None, date=None, ctx=None):
     """按**意图里的全部周期**跑一轮，返回合并结果。
 
     为什么需要它（2026-12-05）：
@@ -454,24 +445,17 @@ def build_levels(levels=None, date=None):
     if not levels:
         raise ValueError("意图里没有任何周期，拒绝空跑")
 
-    # 整轮共用一份输入：配置读一次、事件流解析并推导一次、时钟取一次。
+    # 整轮共用一份数据上下文：配置读一次、事件流解析并推导一次、时钟取一次。
     # 每个周期各读一遍不会得到不同答案，只会得到 3 个不同的 runId。
-    observed_at = timeutil.now_iso()
-    env = {
-        "params": None, "version": None, "concepts": None,
-        "observed_at": observed_at, "state": None, "runId": None,
-        # 清单和对账各算一次：逐周期的结果会被合并逻辑丢掉，没必要算。
-        "symbols": decide_mod.watch_symbols(), "coverage": False,
-    }
-    env["params"], env["version"] = decide_mod.load_params()
-    env["concepts"] = concepts.symbol_index()
-    env["state"] = events.derive()
-    env["runId"] = "run-%s-%s" % (observed_at[:10].replace("-", ""),
-                                  observed_at[11:19].replace(":", ""))
+    if ctx is None:
+        import data_ctx
+        ctx = data_ctx.RoundContext(date)
 
     per_level = {}
     for lv in levels:
-        per_level[lv] = build(lv, date, env)
+        # coverage=False：逐周期的对账结果会被下面的合并逻辑整体丢掉
+        # （level_* 三条全部过滤），跑它只是 3 × 81 次白探。
+        per_level[lv] = build(lv, date, ctx, coverage=False)
 
     # ---- 合并 ----
     facts, signals, decisions, anomalies = [], [], [], []
@@ -528,9 +512,9 @@ def build_levels(levels=None, date=None):
     # 共振问的是"几个周期在说同一件事"，事实表里有几个周期就该数几个；
     # 意图只决定"哪些周期要做开平仓判定"，两件事不一样。
     resonance_map = {}
-    have_facts = l2_out.fact_levels()          # L2 回答"我算过哪些周期"
+    have_facts = ctx.fact_levels              # L2 回答"我算过哪些周期"
     scan_levels = [lv for lv in periods.order(periods.KNOWN) if lv in have_facts]
-    all_syms = sorted(decide_mod.watch_symbols())
+    all_syms = sorted(ctx.watch_symbols)
 
     # **每个 (symbol, level) 只读一次文件。**（2026-12-05 修，原来慢 6 倍）
     #
@@ -545,7 +529,7 @@ def build_levels(levels=None, date=None):
         hits = {}          # {level: (hasBuy, hasSell)}
         for lv in scan_levels:
             n = periods.bars_per_5_days(lv)
-            window = store.read_facts(lv, sym)[-n:]
+            window = ctx.facts(lv, sym)[-n:]
             if not window:
                 continue
             hits[lv] = (any(f.get("cdBuy") for f in window),
@@ -587,13 +571,13 @@ def build_levels(levels=None, date=None):
     # CD 平均 65 根才出现一次，只看最后一根会漏掉 92% 的信号。
     main_state = main["state"]
     latest_all = max((b["as_of"] for b in per_level.values() if b["as_of"]), default=None)
-    fresh_cd = new_cd_signals(main_state, latest_all, levels=levels)
+    fresh_cd = new_cd_signals(ctx, main_state, latest_all, levels=levels)
     for s_ in fresh_cd:
         hit = resonance_map.get((s_.symbol, "buy"))
         if hit is not None:
             s_.resonance = len(hit)
-    merge_into_watchlist(main_state, fresh_cd, timeutil.now_iso(), resonance_map)
-    # 不需要再"同步给每个周期"：整轮只有一份 state（见上面的 env），
+    merge_into_watchlist(main_state, fresh_cd, ctx.observed_at, resonance_map)
+    # 不需要再"同步给每个周期"：整轮只有一份 state（ctx.state），
     # 入池写进 main_state 就等于写进了所有周期看到的那个池子。
 
     return {
@@ -625,7 +609,7 @@ def build_levels(levels=None, date=None):
     }
 
 
-def _fill_facts(levels):
+def _fill_facts(ctx, levels):
     """判定前先把事实表补齐——这是「执行扫描」按钮的完整链路。
 
     为什么必须在这里做（2026-12-05）：
@@ -644,26 +628,17 @@ def _fill_facts(levels):
     结果 4h/2h/60m 有 K 线却永远不进事实表，详情页切过去是空的。
     加工是事实层的活——L1 有什么就加工什么；判定才是意图层的活。
     """
-    import l2_in
     # L1 实际有 K 线的周期（事实），不是意图。weekly 是 L2 从日线聚合的，
     # kline_levels() 里没有它——判定要它，所以并进来。
-    capable = l2_in.kline_levels()
+    capable = ctx.capable_levels
     want = [lv for lv in periods.order(periods.KNOWN)
             if (capable.get(lv) or {}).get("symbols", 0) > 0]
     for lv in decide_mod.want_levels():
         if lv not in want:
             want.append(lv)
     written = 0
+    syms = ctx.watch_symbols      # 清单全部成员（跨概念去重）——和抓数据用同一批
     for lv in want:
-        syms = concepts.members_of_all() if hasattr(concepts, "members_of_all") else None
-        if syms is None:
-            # 清单的全部成员（跨概念去重）——和抓数据用的是同一批。
-            syms, seen = [], set()
-            for _c, members in concepts.members_by_concept().items():
-                for sym in members:
-                    if sym not in seen:
-                        seen.add(sym)
-                        syms.append(sym)
         if not syms:
             continue
         r = scan.fill(lv, syms)
@@ -683,13 +658,15 @@ def run(level="daily", write=False, date=None, limit=40):
     """
     # 先补齐事实表，再判定——build() 读的就是事实表。
     # dry-run 也补：不写事件账本，但事实表是"算过的数"，落盘不算判断。
+    import data_ctx
+    ctx = data_ctx.RoundContext(date)
     levels = decide_mod.want_levels() if level == "all" else [level]
-    _fill_facts(levels)
+    _fill_facts(ctx, levels)
 
     if level == "all":
-        b = build_levels(None, date)
+        b = build_levels(levels=levels, ctx=ctx)
     else:
-        b = build(level, date)
+        b = build(level, date, ctx)
     params, state, decisions = b["params"], b["state"], b["decisions"]
     today, observed_at, as_of = b["today"], b["observed_at"], b["as_of"]
     breach, gaps, facts = b["breach"], b["gaps"], b["facts"]
@@ -824,7 +801,8 @@ def run(level="daily", write=False, date=None, limit=40):
             f = b["fact_index"].get((d.symbol, d.level))
             qty = (pos or {}).get("qty") or 0
             entry = (pos or {}).get("entry") or 0
-            hi, lo = closed_range(d.symbol, d.level, (pos or {}).get("openDate") or today)
+            hi, lo = closed_range(ctx, d.symbol, d.level,
+                                  (pos or {}).get("openDate") or today)
             entry_fee = (pos or {}).get("fee") or 0
             exit_fee = money.sell(params)
             r = writer.append({
@@ -872,7 +850,10 @@ def main():
     args = ap.parse_args()
 
     if args.json:
-        b = build_levels(None, args.date) if args.level == "all" else build(args.level, args.date)
+        import data_ctx
+        ctx = data_ctx.RoundContext(args.date)
+        b = (build_levels(ctx=ctx) if args.level == "all"
+             else build(args.level, args.date, ctx))
         print(json.dumps({
             "date": b["today"],
             "paramsVersion": b["version"],

@@ -1,0 +1,234 @@
+"""一次请求 / 一轮构建的外部数据上下文。**交易线唯一碰盘的地方。**
+
+## 解决什么问题
+
+重复计算不是"某处多读了一次"，而是"任何地方都允许自己去读"。
+谁要用数据谁就读，于是同一份文件一轮里被读 3 次、5 次；每次变慢就加一个
+memo，下次又在别处长回来。用户的原话："你他妈要从根上去治疗它。"
+
+这里把外部世界收成一个对象：**构造时读一次，之后只发数据。**
+组装层（read_model / executor / snapshot_page）只收 ctx——
+拿不到 `store` / `l2_in` / `concepts` 的引用，就不可能在背后再读一遍。
+
+## 为什么这不是缓存
+
+    缓存   调用方照旧调 read_facts(level, sym)，函数内部决定读不读。
+           → 重复调用照样发生，只是变快；新增消费者要重新判断"该不该复用"。
+    上下文 调用方**必须**收下这个对象才有数据。
+           → 重复调用不存在；新增消费者不需要知道任何关于复用的事。
+
+## 生命周期
+
+一次请求 / 一轮构建。请求结束就丢弃。
+跨请求的解析缓存仍在 `store` 里（按 mtime 失效），但**只有这里能调它**——
+这条由 `tests/test_layering.py::TestDataComesFromOnePlace` 守着。
+
+## 读什么、什么时候读
+
+全部**惰性**：没人要就不读。但一旦读过就只读这一次，形状是"事实"，
+在这一轮里不会再变（事实表只追加、事件流只追加）。
+"""
+import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
+
+import bars as bar_io      # noqa: E402
+import concepts            # noqa: E402
+import decide              # noqa: E402
+import events              # noqa: E402
+import l2_in               # noqa: E402
+import l2_out              # noqa: E402
+import store               # noqa: E402
+import timeutil            # noqa: E402
+
+
+class RoundContext(object):
+    """一轮的数据。同一个对象发给所有组装函数，谁都不许自己再读盘。"""
+
+    def __init__(self, date=None):
+        self.date = date
+        self.observed_at = timeutil.now_iso()
+        self.today = date or self.observed_at[:10]
+        # 一轮一个 runId：3 个周期各取一次时钟，就会在同一轮里出 3 个 runId，
+        # 事后分不清哪些事件是同一次运行写的。
+        self.runId = "run-%s-%s" % (
+            self.observed_at[:10].replace("-", ""),
+            self.observed_at[11:19].replace(":", ""))
+
+        self._events = None
+        self._state = None
+        self._params = None
+        self._version = None
+        self._watchlist_raw = None
+        self._build = None
+
+        self._facts = {}        # {(level, symbol): [row, ...]}
+        self._bars = {}         # {(level, symbol): (bars, gap)}
+        self._names = {}        # {(level, symbol): 名称}
+        self._fact_levels = None
+        self._capable = None
+        self._index = None
+        self._by_concept = None
+        self._by_sub = None
+
+    # ------------------------------------------------------------------
+    # 事件流 / 账户状态
+    # ------------------------------------------------------------------
+
+    @property
+    def events(self):
+        """全部事件，按日期升序。读一次。"""
+        if self._events is None:
+            self._events = events.load_events()
+        return self._events
+
+    def events_until(self, date):
+        """截到某天（含）为止的事件。**从已经读进来的那份里筛，不再读盘。**"""
+        return [e for e in self.events if (e.get("date") or "") <= date]
+
+    @property
+    def state(self):
+        """观察池 / 持仓 / 账本。从事件推导，**一轮只推一次**。"""
+        if self._state is None:
+            self._state = events.derive(self.events)
+        return self._state
+
+    def derive(self, evs, as_of=None):
+        """从**给定**的事件推导状态（历史分支用截断后的那一份）。
+
+        这和 `state` 是两件事：`state` 是"现在"，这个函数是"某一天"。
+        但读盘都不该发生在调用方手里，所以入口仍然收在这里。
+        """
+        return events.derive(evs, as_of=as_of)
+
+    # ------------------------------------------------------------------
+    # 配置
+    # ------------------------------------------------------------------
+
+    @property
+    def params(self):
+        if self._params is None:
+            self._params, self._version = decide.load_params()
+        return self._params
+
+    @property
+    def version(self):
+        if self._params is None:
+            self.params
+        return self._version
+
+    # ------------------------------------------------------------------
+    # 清单（概念表）
+    # ------------------------------------------------------------------
+
+    @property
+    def watchlist_raw(self):
+        """清单正文。读一次，下面的派生全部复用它。"""
+        if self._watchlist_raw is None:
+            self._watchlist_raw = concepts.load_raw()
+        return self._watchlist_raw
+
+    def symbol_index(self):
+        """symbol → [概念]。派生一次就记住，别在每只票上重建一遍。"""
+        if self._index is None:
+            self._index = concepts.symbol_index(raw=self.watchlist_raw)
+        return self._index
+
+    def concept_of(self, symbol):
+        """这只票属于哪些概念。"""
+        return self.symbol_index().get(symbol, [])
+
+    def members_by_concept(self):
+        if self._by_concept is None:
+            self._by_concept = concepts.members_by_concept(raw=self.watchlist_raw)
+        return self._by_concept
+
+    def by_subconcept(self):
+        if self._by_sub is None:
+            self._by_sub = concepts.by_subconcept(raw=self.watchlist_raw)
+        return self._by_sub
+
+    def members(self, concept):
+        return concepts.members(concept, raw=self.watchlist_raw)
+
+    @property
+    def watch_symbols(self):
+        """要扫的全部标的。清单只有一个 owner，去重逻辑也在那里。"""
+        return concepts.all_members(raw=self.watchlist_raw)
+
+    # ------------------------------------------------------------------
+    # 周期能力 / 事实表
+    # ------------------------------------------------------------------
+
+    @property
+    def capable_levels(self):
+        """L1 实际有哪些周期（探测事实，不是配置）。"""
+        if self._capable is None:
+            self._capable = l2_in.kline_levels()
+        return self._capable
+
+    def has_kline(self, symbol, level):
+        """L1 有没有这只票这个周期。"""
+        return l2_in.kline_exists(symbol, level)
+
+    @property
+    def fact_levels(self):
+        """事实表里有数据的周期。"""
+        if self._fact_levels is None:
+            self._fact_levels = l2_out.fact_levels()
+        return self._fact_levels
+
+    def facts(self, level, symbol):
+        """某只票某个周期的全部事实，按 asOf 升序。
+
+        **返回的是缓存里的列表本身，调用方不许原地改它。**
+        没有就是 []（"还没算"由调用方判断，这里不编）。
+        """
+        key = (level, symbol)
+        got = self._facts.get(key)
+        if got is None:
+            got = store.read_facts(level, symbol)
+            self._facts[key] = got
+        return got
+
+    def has_facts(self, level, symbol):
+        return bool(self.facts(level, symbol))
+
+    # ------------------------------------------------------------------
+    # K 线
+    # ------------------------------------------------------------------
+
+    def symbol_name(self, level, symbol):
+        """标的名（K 线文件里的元数据）。同一只票只读一次。"""
+        key = (level, symbol)
+        if key not in self._names:
+            self._names[key] = bar_io.symbol_name(symbol, level)
+        return self._names[key]
+
+    def bars(self, level, symbol):
+        """(bars, gap_reason)。
+
+        周线是**从日线派生的**：日线这一轮已经读过，就在这里派生，
+        不再让 `_aggregate_weekly()` 去读第二遍盘（85 只 × 一次解析）。
+        """
+        key = (level, symbol)
+        if key in self._bars:
+            return self._bars[key]
+
+        if level == "weekly" and not self.has_kline(symbol, level):
+            daily, gap = self.bars("daily", symbol)
+            out = ([], "aggregate_failed") if gap else bar_io.aggregate_weekly(daily)
+        else:
+            out = bar_io.load_bars(symbol, level)
+
+        self._bars[key] = out
+        return out
+
+    # ------------------------------------------------------------------
+    # 一轮判定（结果也只算一次）
+    # ------------------------------------------------------------------
+
+    def build(self, levels=None):
+        """跑一轮判定。同一份 ctx 上只跑一次——这就是"页面各块共用一份判断"。"""
+        if self._build is None:
+            import executor     # 延迟 import：executor 也要 import 本模块
+            self._build = executor.build_levels(ctx=self, levels=levels)
+        return self._build

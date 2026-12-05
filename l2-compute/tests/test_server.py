@@ -66,9 +66,20 @@ class TestScanScope(unittest.TestCase):
 @unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
                      "本机没有 K 线数据")
 class TestReadModelShape(unittest.TestCase):
+    """读模型的结构契约。
+
+    **整个类共用一份 payload**：daily() 是 (事实表, 事件流, 清单) 的纯函数输出，
+    同一份数据下每条断言看到的都是同一个结果。原来 6 条用例各算一遍，
+    光这一项就是 10 秒——重复的是执行，不是覆盖。
+    需要**独立状态**的用例（换 EVENTS_PATH 的）自己算，不受这里影响。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = read_model.daily()
 
     def test_daily_required_keys(self):
-        d = read_model.daily()
+        d = self.d
         for k in ("date", "asOf", "market", "watchlist", "anomalies",
                   "quotaPct", "brief", "positions", "ledger",
                   "g3Passed", "eventsCount", "scope"):
@@ -107,9 +118,11 @@ class TestReadModelShape(unittest.TestCase):
         契约是「事实表空 + 日线在 = not_ingested」。条件自己造，证明的是分支。
         """
         from unittest import mock
+        import data_ctx
         sym = l2_in.kline_symbols("daily")[0]
-        with mock.patch.object(read_model.store, "read_facts", return_value=[]), \
-                mock.patch.object(read_model.l2_in, "kline_exists", return_value=True):
+        # 打**数据源**：read_model 已经没有读盘能力了，它只能从 ctx 取。
+        with mock.patch.object(store, "read_facts", return_value=[]), \
+                mock.patch.object(data_ctx.l2_in, "kline_exists", return_value=True):
             s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
         self.assertEqual(s["reason"], "not_ingested")
@@ -124,7 +137,7 @@ class TestReadModelShape(unittest.TestCase):
 
         要守的是**结构**：一个概念有几个子类，就出几行，且 sub 不为 None。
         """
-        d = read_model.daily()
+        d = self.d
         raw = concepts.load_raw()
         for cname, body in raw.items():
             want = len((body.get("subs") or {}))
@@ -136,7 +149,7 @@ class TestReadModelShape(unittest.TestCase):
 
     def test_concepts_have_data_is_honest(self):
         """成员不在扫描范围时 haveData 必须是 0，页面据此说"没数据"。"""
-        d = read_model.daily()
+        d = self.d
         scope = {x["symbol"] for x in d["brief"]}
         for c in d["concepts"]:
             if c["haveData"] == 0:
@@ -198,7 +211,7 @@ class TestReadModelShape(unittest.TestCase):
         self.assertFalse(read_model.g3_passed())
 
     def test_scope_is_watchlist(self):
-        d = read_model.daily()
+        d = self.d
         self.assertEqual(d["scope"], "watchlist")
         # 只看 out_of_scope 这一条的 detail：清单外旧文件汇总成一条，不该逐只刷 stale。
         # 清单内真正落后的票产生 stale_data 是正常的，不在这条断言范围内。

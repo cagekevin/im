@@ -141,17 +141,30 @@ def scope_info(level, codes):
 def _aggregate_weekly(symbol, drop_unclosed=True):
     """从日线聚合周线（L2 的加工，不是 L1 的元数据）。
 
-    按自然周（ISO week）分组：O=周一那根的开，H/L=周内极值，C=周五那根的收。
-    `asOf` 取该周最后一根日线的收盘时刻——**不是日历周末**，
-    否则周五收盘会被标成周日的时刻，那是在编时间。
-
     两条都断（日线也没有）→ 返回 ( [], "aggregate_failed" )，
     异常清单里能看见，共振级显示"算不出"，不许假装 1 级。
     """
-    import datetime
-
     daily, gap = load_bars(symbol, "daily", drop_unclosed)
     if gap or not daily:
+        return [], "aggregate_failed"
+    return aggregate_weekly(daily)
+
+
+def aggregate_weekly(daily):
+    """日线 bars → 周线 bars。**纯函数，不读盘。**
+
+    为什么单独抽出来（2026-12-05）：
+    周线是从日线派生的事实，而日线在本轮里已经被读过一遍了。
+    原来的写法让 `_aggregate_weekly()` 再去 `load_bars(symbol,"daily")` 一次——
+    同一份 K 线文件一轮解析两遍（85 只 × 1 次，约 0.5 秒）。
+
+    按自然周（ISO week）分组：O=周一那根的开，H/L=周内极值，C=周五那根的收。
+    `asOf` 取该周最后一根日线的收盘时刻——**不是日历周末**，
+    否则周五收盘会被标成周日的时刻，那是在编时间。
+    """
+    import datetime
+
+    if not daily:
         return [], "aggregate_failed"
 
     groups = {}

@@ -431,6 +431,7 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "notify.py",              # 通知文件
         "paths_l3.py",            # 路径
         "_boot_trading.py",       # 依赖路径
+        "data_ctx.py",            # **数据上下文本身**：全系统唯一按需读盘的地方
     }
 
     # 模块 → 方法。出现了就是"一次读盘"。
@@ -438,7 +439,7 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "store": ("read_facts", "facts_in_window", "has_facts"),
         "l2_in": ("kline_doc", "kline_levels", "kline_symbols", "kline_exists"),
         "concepts": ("load_raw", "members", "members_by_concept",
-                     "by_subconcept", "symbol_index"),
+                     "by_subconcept", "symbol_index", "all_members"),
         "events": ("load_events", "derive"),
         "l2_out": ("fact_levels", "last_fact", "last_asof"),
         "bar_io": ("load_bars",),
@@ -446,43 +447,14 @@ class TestDataComesFromOnePlace(unittest.TestCase):
 
     # 迁移清单：现状还在自己读盘的地方。**只许删**。
     PENDING = {
+        # decide：清单成员与对账。第 3 步收进 ctx。
         "decide.py:_events_in_key: events.load_events",
         "decide.py:check_coverage: l2_in.kline_exists",
         "decide.py:check_coverage: l2_in.kline_levels",
         "decide.py:watch_symbols: concepts.members_by_concept",
-        "executor.py:_fill_facts: concepts.members_by_concept",
-        "executor.py:_fill_facts: l2_in.kline_levels",
-        "executor.py:build: concepts.symbol_index",
-        "executor.py:build: events.derive",
-        "executor.py:build_levels: concepts.symbol_index",
-        "executor.py:build_levels: events.derive",
-        "executor.py:build_levels: l2_out.fact_levels",
-        "executor.py:build_levels: store.read_facts",
-        "executor.py:closed_range: bar_io.load_bars",
-        "executor.py:indices: concepts.members",
-        "executor.py:new_cd_signals: store.read_facts",
+        # 呈现层的清单编辑接口：它本来就是"改清单"的入口。
         "server/app.py:_watchlist_symbols: concepts.members_by_concept",
         "server/app.py:api_watchlist: l2_in.kline_exists",
-        "server/read_model.py:_brief_impl: concepts.members_by_concept",
-        "server/read_model.py:_brief_impl: l2_out.fact_levels",
-        "server/read_model.py:_concept_of: concepts.members_by_concept",
-        "server/read_model.py:_concepts: concepts.by_subconcept",
-        "server/read_model.py:_events_until: events.load_events",
-        "server/read_model.py:_fact_at: store.read_facts",
-        "server/read_model.py:_facts: store.read_facts",
-        "server/read_model.py:_lag_vs_daily: bar_io.load_bars",
-        "server/read_model.py:_payload: events.load_events",
-        "server/read_model.py:_payload_from_archive: events.derive",
-        "server/read_model.py:_payload_from_archive: store.read_facts",
-        "server/read_model.py:_series_source: l2_in.kline_exists",
-        "server/read_model.py:concept_detail: concepts.load_raw",
-        "server/read_model.py:concept_detail: concepts.members",
-        "server/read_model.py:levels_view: l2_in.kline_levels",
-        "server/read_model.py:levels_view: l2_out.fact_levels",
-        "server/read_model.py:recent_dates: store.read_facts",
-        "server/read_model.py:stock: l2_in.kline_exists",
-        "server/read_model.py:stock: store.read_facts",
-        "server/read_model.py:stock_facts: store.read_facts",
     }
 
     def scan(self):
