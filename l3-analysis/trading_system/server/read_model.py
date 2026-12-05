@@ -227,50 +227,59 @@ def _watchlist(ctx, b):
 
 
 def _concepts(ctx=None):
-    """按**子类**分行统计窗口内的 CD 命中。
+    """按**子类**分行统计每个周期窗口内的 CD 命中。
 
-    口径（2026-12-05，PRD 5.6）：
+    口径（2026-12-05 PRD 5.6 + 2026-12-06 全周期）：
     1. 不跨子类合并。"比特币·挖矿"和"比特币·交易/持有"不是一件事。
     2. **窗口 = 5 个交易日**，不是"今天这一根"。
        CD 平均 65 根才出现一次，只看今天会漏掉 92%。
-    3. 分母是**有数据的成员**，不是全部成员。
+    3. **每个周期独立统计**：共振早就按事实表里的全部周期数了，
+       概念卡原来只看 daily 一个周期，其它周期明明有 CD 却看不见。
+    4. 分母是**有数据的成员**，不是全部成员。
        缺数据会压低比例导致永不触发，所以分母要诚实。
 
     **数据从事实表数，不从 signals 反推。**
     signals 只含"今天这一根"的 CD，用它算窗口必然错。
-
-    事实从 ctx 取：概念成员和清单标的在 daily 上大面积重叠，
-    各读一遍就是各 stat 一遍。
+    窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
     """
+    import periods
+
     ctx = ctx or _ctx()
-    level = "daily"
+    levels = periods.order(periods.KNOWN)
     out = []
     for cname, sub, syms in ctx.by_subconcept():
+        # cdByLevel: {level: {"buy": n, "sell": n}} —— 只有有命中的周期才有值
+        hits = {}
+        for sym in syms:
+            for lv in levels:
+                has_buy, has_sell = ctx.window_hits(lv, sym)
+                if not (has_buy or has_sell):
+                    continue
+                cell = hits.setdefault(lv, {"buy": 0, "sell": 0})
+                if has_buy:
+                    cell["buy"] += 1
+                if has_sell:
+                    cell["sell"] += 1
+
+        # 涨跌幅仍是日线口径（成员当日涨跌等权平均）
         have = 0
-        buy = sell = 0
         chg_sum = 0.0
         chg_n = 0
         for sym in syms:
-            rows = _facts(ctx, level, sym)
+            rows = _facts(ctx, "daily", sym)
             if not rows:
                 continue
             have += 1
-            # 窗口口径只有一份实现：ctx.window_hits()
-            has_buy, has_sell = ctx.window_hits(level, sym)
-            if has_buy:
-                buy += 1
-            if has_sell:
-                sell += 1
             chg = rows[-1].get("chg")
             if chg is not None:
                 chg_sum += float(chg)
                 chg_n += 1
+
         out.append({
-            "concept": cname, "sub": sub, "level": level,
+            "concept": cname, "sub": sub,
             "members": len(syms),
             "haveData": have,
-            "buyHits": buy,
-            "sellHits": sell,
+            "cdByLevel": hits,
             "chg": round(chg_sum / chg_n, 2) if chg_n else None,
         })
     return out

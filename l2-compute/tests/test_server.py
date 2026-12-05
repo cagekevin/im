@@ -150,14 +150,18 @@ class TestReadModelShape(unittest.TestCase):
             if want > 1 or list((body.get("subs") or {}).keys()) != [""]:
                 self.assertNotIn(None, got, "%s 的子类不能塌成一个空值" % cname)
 
-    def test_concepts_have_data_is_honest(self):
-        """成员不在扫描范围时 haveData 必须是 0，页面据此说"没数据"。"""
+    def test_concepts_cd_is_per_level(self):
+        """概念卡的 CD 命中按周期给，不再是日线单周期两个数。"""
         d = self.d
-        scope = {x["symbol"] for x in d["brief"]}
         for c in d["concepts"]:
-            if c["haveData"] == 0:
-                self.assertEqual(c["buyHits"], 0)
-                self.assertEqual(c["sellHits"], 0)
+            self.assertIn("cdByLevel", c)
+            self.assertNotIn("buyHits", c)
+            self.assertNotIn("sellHits", c)
+            for lv, hit in c["cdByLevel"].items():
+                self.assertIn(lv, ("weekly", "daily", "4h", "2h", "60m", "30m"))
+                self.assertGreater(hit["buy"] + hit["sell"], 0,
+                                   "只有有命中的周期才写进来")
+        scope = {x["symbol"] for x in d["brief"]}
         self.assertIsInstance(scope, set)
 
     def test_account_adds_up(self):
