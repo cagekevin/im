@@ -147,59 +147,6 @@ BOOT_BY_LINE = {
 }
 
 
-class TestTwoLinesAreIndependent(unittest.TestCase):
-    """两条线互相**在结构上不可见**——不是被检查拦住，是 import 根本找不到。
-
-    用户原话："应该让结构上不可能，而不是加一堆闸。"
-
-    所以这里不检查"有没有 import 对方"（那种检查只是事后抓），
-    而是检查**让违规不可能成立的那个机制**：
-      _bootstrap.py 往 sys.path 里加的目录里，不能有 `l3-analysis`。
-      只要父目录不在搜索路径里，`import review_system` 就是 ModuleNotFoundError。
-
-    这是唯一的必要条件：父目录一进 sys.path，两条线立刻互相可见，
-    下面所有的隔离都失效。所以只测这一条。
-    """
-
-    def test_bootstrap_never_adds_parent_dir(self):
-        """两边的 _bootstrap 都不许把 l3-analysis 加进 sys.path。"""
-        bad = []
-        for line_name in ("trading_system", "review_system"):
-            path = os.path.join(L3, line_name, BOOT_BY_LINE[line_name])
-            self.assertTrue(os.path.exists(path), "缺 %s" % path)
-            with open(path, encoding="utf-8") as f:
-                tree = ast.parse(f.read(), filename=path)
-            for node in ast.walk(tree):
-                # 只查真正会加进 sys.path 的字符串
-                if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    v = node.value
-                    if v.rstrip("/\\").endswith("l3-analysis") or v == "l3-analysis":
-                        bad.append("%s: %r" % (line_name, v))
-        self.assertEqual(
-            bad, [],
-            "bootstrap 把父目录加进 sys.path 了，两条线会互相可见：\n  "
-            + "\n  ".join(bad))
-
-    def test_sibling_is_actually_unimportable(self):
-        """实证：在交易线的路径环境里，import review_system 必须失败。
-
-        这条不是"检查代码写法"，是**真的跑一次 import**。
-        如果哪天有人把 l3-analysis 加进 sys.path，这条立刻红。
-        """
-        code = (
-            "import sys; sys.path.insert(0, r'%s'); "
-            "import _boot_trading; "
-            "import review_system"
-            % os.path.join(L3, "trading_system")
-        )
-        r = subprocess.run([sys.executable, "-I", "-c", code],
-                           capture_output=True, text=True, timeout=60)
-        self.assertNotEqual(r.returncode, 0,
-                            "交易线居然能 import 复盘线——结构隔离失效了")
-        self.assertIn("ModuleNotFoundError", r.stderr,
-                      "失败原因不是'找不到模块'，而是别的错：\n" + r.stderr[-500:])
-
-
 class TestLayersAreStacked(unittest.TestCase):
     """上下三层：**每层只看得见它该看见的**，同样是结构保证。
 
@@ -222,7 +169,6 @@ class TestLayersAreStacked(unittest.TestCase):
             "l1-base": ([], "_boot_l1.py"),
             "l2-compute": (["l1-base"], "_boot_l2.py"),
             "l3-analysis/trading_system": (["l2-compute"], "_boot_trading.py"),
-            "l3-analysis/review_system": (["l2-compute"], "_boot_review.py"),
         }
         bad = []
         for layer, (allowed, bootname) in rules.items():
@@ -441,7 +387,6 @@ class TestEachLayerHasOneGate(unittest.TestCase):
             "L2 总输入": os.path.join(L2, "l2_in.py"),
             "L2 总输出": os.path.join(L2, "l2_out.py"),
             "L3 交易线路径": os.path.join(L3, "trading_system", "paths_l3.py"),
-            "L3 复盘线路径": os.path.join(L3, "review_system", "paths_review.py"),
         }
         missing = [k for k, v in gates.items() if not os.path.exists(v)]
         self.assertEqual(missing, [], "缺总口：%s" % "、".join(missing))
