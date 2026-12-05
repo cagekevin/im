@@ -45,7 +45,7 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 | `resonance.py` | 多周期结果组合成共振级（数数） | 68 |
 | `periods.py` | 周期名的语法 + "5 个交易日"换算 | 141 |
 | `metrics.py` | 可选指标开关：哪些算进事实表 | 75 |
-| `timeutil.py` | 美东时区 / now_iso / age_days | 90 |
+| `timeutil.py` | 美东时区 / now_iso / today / parse | 90 |
 | `paths.py` | 项目根 + 路径显示口径 | 44 |
 | `l2_in.py` | **总输入口**：读 L1 | 56 |
 | `l2_out.py` | **总输出口**：写事实（不提供数据查询） | 137 |

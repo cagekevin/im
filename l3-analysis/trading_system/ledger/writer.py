@@ -182,14 +182,6 @@ def truncate():
             os.fsync(f.fileno())
 
 
-def append_many(event_list):
-    """批量写。逐条走 append，保证与单条完全同一套规则。"""
-    results = []
-    for e in event_list:
-        results.append(append(e))
-    return results
-
-
 # ---------------------------------------------------------------------------
 # 一行命令行（补录用，与页面共用同一个 append）
 # ---------------------------------------------------------------------------

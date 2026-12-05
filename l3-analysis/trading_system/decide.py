@@ -331,13 +331,6 @@ def market_stale(latest, observed_at, params):
     return (b - a).days > limit
 
 
-def _value_of(p, fact):
-    """一笔持仓当前的市值。没有价格就用成本，不猜。"""
-    qty = p.get("qty") or 0
-    px = fact.close if fact else (p.get("entry") or 0)
-    return qty * px
-
-
 def _resonance_of(w):
     """共振级。**取不到就是 None**，不填 1。"""
     v = (w or {}).get("resonance")
@@ -532,19 +525,6 @@ def decide(date, facts, signals, state, params, breach_count,
             per_concept[c] = per_concept.get(c, 0) + 1
 
     return decisions
-
-
-def summarize(decisions):
-    """给人看的一行统计。"""
-    opens = [d for d in decisions if d.action == "open"]
-    closes = [d for d in decisions if d.action == "close"]
-    skips = [d for d in decisions if d.action == "skip"]
-    return {
-        "open": len(opens),
-        "close": len(closes),
-        "skip": len(skips),
-        "skipByReason": _count_by(skips, "reason"),
-    }
 
 
 def _count_by(items, field):

@@ -73,15 +73,6 @@ def validate_event(event):
             raise ValueError("%s 事件缺字段 %s" % (event["type"], k))
 
 
-def append_event(event):
-    """[兼容旧调用] 转发到唯一写入口 writer.append()。
-
-    延迟 import 是为了避免 writer↔events 循环依赖。
-    """
-    import writer
-    return writer.append(event)
-
-
 def load_events():
     """读全部事件，按日期升序。文件不存在返回空列表。
 

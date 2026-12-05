@@ -136,12 +136,3 @@ def read_facts(level, symbol):
     return rows
 
 
-def facts_in_window(level, symbol, n):
-    """最近 n 根事实。窗口 = 5 个交易日，n 由 periods.bars_per_5_days 换算。"""
-    rows = read_facts(level, symbol)
-    return rows[-n:] if n > 0 else rows
-
-
-def has_facts(level, symbol):
-    """这只票这个周期算过没有。"""
-    return bool(read_facts(level, symbol))

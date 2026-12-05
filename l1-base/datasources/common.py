@@ -69,11 +69,6 @@ def load_required_fields(mode):
     return list(_cfg()["requiredFields"].get(mode) or [])
 
 
-def endpoint(name, **kw):
-    """接口地址模板。{占位符} 用 kw 填。"""
-    return _cfg()["endpoints"][name].format(**kw)
-
-
 # ---------- 记录生成 ----------
 def _number(raw):
     """把源字符串转成数值（int 优先，否则 float）；失败返回原串。朴素的转换，不判断。"""

@@ -35,7 +35,7 @@ node lib/futu-client.mjs selftest
 4. 之后按需跑 `kline.mjs` / `fundamentals.mjs` / `watchlist.mjs`
 
 ## 角色（遵守编码准则）
-这些脚本**只负责抓数据**，不做任何"是不是信号"的判断。判断由 L3 按 `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` 执行。抓回来的数据按 `rules/数据与教训.md` 第一节校验 5 字段契约。
+这些脚本**只负责抓数据**，不做任何"是不是信号"的判断。判断由 L3（`l3-analysis/trading_system/decide.py`）执行，口径见 `蓝黄梯子-PRD.md`。抓回来的数据按 `rules/数据与教训.md` 第一节校验 5 字段契约。
 
 ## 已知硬规则（来自富途文档）
 - `-12006` = 鉴权失败 → 停，去核对 AppKey/公钥，重试无用

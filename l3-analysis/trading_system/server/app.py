@@ -148,10 +148,16 @@ def api_concept(name: str, sub: str = None, days: int = 10):
 
 @app.get("/api/anomalies")
 def api_anomalies():
-    """P4-a 只显示不处理：每条都带 resolved=false，没有"只看未解决"这个开关。
+    """**诊断 / 集成出口，页面不用它。**
 
-    参数收了不实现，比没有参数更糟——调用方会以为自己筛过了。
-    等 P4-c 做 resolve 再把 resolved 加回来。
+    页面上的异常是从 `/api/daily` 的 `anomalies` 拿的——那里已经有，同一次 build。
+    这个端点的价值只有一个：用 curl 单独看异常时，不必拉整个 daily payload。
+
+    所以不要拿它当页面数据源：单独请求会再 build 一轮（同一类数据的第二条路径）。
+    要在一次请求里同时拿观察台和异常，用 `/api/overview?anomalies=true`（复用同一个 ctx）。
+
+    P4-a 只显示不处理：每条都带 resolved=false，不收筛选参数
+    （收了不实现比没有参数更糟——调用方会以为自己筛过了）。
     """
     return {"anomalies": read_model.anomalies()}
 

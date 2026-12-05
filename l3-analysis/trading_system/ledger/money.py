@@ -32,6 +32,3 @@ def sell(params, orders=1):
     return round(per_order(params) * orders, 2)
 
 
-def round_trip(params, orders=2):
-    """一圈买卖的总成本 = 买 + 卖。默认 1 买 1 卖 = 2 元。"""
-    return round(buy(params, orders // 2) + sell(params, orders - orders // 2), 2)

@@ -170,41 +170,6 @@ def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
         })
 
 
-def prune_out_of_scope(ctx, level=None, dry_run=True):
-    """删掉**清单外**的事实表文件。
-
-    为什么归 L3（2026-12-05）：
-    "该保留谁"是 L3 的意图（`watch_symbols()`），L2 不知道。
-    让 L2 提供删除口，等于让"纯计算层"能决定删谁——那是判断权下沉。
-
-    为什么需要它：
-    清单变了（删票/换概念），旧 fact 就永远留在磁盘上，
-    `out_of_scope` 异常天天报"88 只不在清单"。噪音久了，人就无视异常清单了。
-
-    **默认 dry_run=True**：破坏性操作必须显式确认。
-    """
-    levels = [level] if level else list(decide_mod.want_levels())
-    keep = set(ctx.watch_symbols)
-    out = {}
-    for lv in levels:
-        # 磁盘上这个周期有 fact 的票
-        d = os.path.join(os.path.dirname(l2_out.facts_path(lv, "X")), "")
-        if not os.path.isdir(d):
-            continue
-        have = {f[:-6] for f in os.listdir(d) if f.endswith(".jsonl")}
-        extra = sorted(have - keep)
-        if not extra:
-            continue
-        if not dry_run:
-            for sym in extra:
-                try:
-                    os.remove(l2_out.facts_path(lv, sym))
-                except OSError:
-                    pass
-        out[lv] = extra
-    return out
-
-
 def collect_anomalies(facts, state, breach, params, latest, mstale,
                       missing_files=()):
     """把"数据没到"如实收集。只记录，不处理（架构 3.9）。"""

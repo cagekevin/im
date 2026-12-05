@@ -179,23 +179,6 @@ def fact_levels():
     return out
 
 
-def facts_symbols(level):
-    """这个周期的事实表里有哪几只票。
-
-    **只读目录，不读内容。** 这是"我算过谁"的事实，
-    和"清单要谁"（L3 的意图）是两件事，不许混。
-
-    为什么 L2 需要这个（2026-12-05）：
-    回填和日常增量是两条不同的路径。判断走哪条，只能看"这只票有没有历史"——
-    看日期猜（比如"文件是今天建的"）会在文件被 touch 过之后判断错。
-    """
-    d = os.path.join(_HERE, "output", "facts", level)
-    if not os.path.isdir(d):
-        return []
-    return sorted(f[:-6] for f in os.listdir(d)
-                  if f.endswith(".jsonl") and not f.startswith("_"))
-
-
 def last_asof(level, symbol):
     """某只票事实表里**最大的** asOf。没有就返回 None。
 
@@ -264,11 +247,6 @@ def facts_state(level, symbol):
             latest = v
         missing |= expected.difference(row)
     return latest, missing
-
-
-def missing_fields(level, symbol):
-    """事实表缺哪些 core 字段。空 frozenset = schema 是最新的。"""
-    return facts_state(level, symbol)[1]
 
 
 def _write_rows(path, rows):

@@ -104,9 +104,3 @@ def watchlist_path():
     return os.path.join(config_dir(), "watchlist.json")
 
 
-def discipline_path():
-    return os.path.join(config_dir(), "discipline.json")
-
-
-def ui_path():
-    return os.path.join(config_dir(), "ui.json")

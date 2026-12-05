@@ -331,7 +331,6 @@ class TestCommission(BaseCase):
     def test_one_each_side(self):
         self.assertEqual(money.buy(self.PARAMS), 1.0)
         self.assertEqual(money.sell(self.PARAMS), 1.0)
-        self.assertEqual(money.round_trip(self.PARAMS), 2.0)
 
     def test_missing_config_falls_back_to_one(self):
         self.assertEqual(money.buy({}), 1.0)

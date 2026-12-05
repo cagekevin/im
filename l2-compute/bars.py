@@ -28,18 +28,6 @@ import timeutil
 # 少于这么多根就算不了：梯子需要 EMA(90)，CD 需要更长的预热。
 MIN_BARS = 90
 
-def level_coverage():
-    """每个周期**实际**有多少只标的有 K 线。
-
-    配置只回答"允许哪些周期"，**不回答"有没有数据"**。
-    这两件事混在一起，前端就会渲染五个按钮、点进去四个是空的——
-    等于向 L1 要一个它没给的东西。有就是有，没有就是 0，别拿配置当成事实。
-
-    数据来自 L1 的探测（`l2_in.kline_levels()`），不读配置、不看常量。
-    """
-    probe = l2_in.kline_levels()
-    return {level: (probe.get(level) or {}).get("symbols", 0) for level in LEVELS}
-
 
 def _parse_ts(text):
     """ISO8601 → 带时区 datetime。解析不了返回 None，不猜。
@@ -85,9 +73,6 @@ def bar_as_of(bar, level):
         et = et.replace(hour=16, minute=0, second=0, microsecond=0)
 
     return et.isoformat()
-
-
-
 
 
 # ---------------------------------------------------------------------------

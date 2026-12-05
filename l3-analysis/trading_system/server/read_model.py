@@ -491,29 +491,6 @@ def _events_until(ctx, date):
     return ctx.events_until(date)
 
 
-def _watchlist_history(st, by_sym):
-    """历史观察池：状态由事件流还原，判定（action/reason）当时没落盘就留空。"""
-    out = []
-    for w in st["watchlist"]:
-        r = by_sym.get((w["symbol"], w["level"]))
-        out.append({
-            "symbol": w["symbol"], "level": w["level"],
-            "concepts": _concept_of(ctx, w["symbol"]),
-            "cdDate": w.get("cdDate"),
-            "days": w.get("days"),
-            "lifecycleUsed": bool(w.get("lifecycleUsed")),
-            "close": r["close"] if r else None,
-            "blueUpper": r["blueUpper"] if r else None,
-            "blueLower": r["blueLower"] if r else None,
-            "distBlueUpper": r["distBlueUpper"] if r else None,
-            "asOf": r["asOf"] if r else None,
-            "action": "none",
-            "reason": None,
-            "reasonText": "该日判定未落盘",
-        })
-    return out
-
-
 def _payload_from_archive(ctx, date):
     """历史读模型：**全部由事件流还原**，不依赖任何"按日期归档"的产物。
 

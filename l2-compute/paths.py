@@ -7,8 +7,8 @@
     L1 抓到什么、在哪   →  l1-base/l1_out.py
     L2 读到什么         →  l2-compute/l2_in.py
     L2 产物放哪、怎么读 →  l2-compute/l2_out.py
-    交易线 L3 的路径    →  l3-analysis/trading-system/paths_l3.py
-    复盘线 L3 的路径    →  l3-analysis/review-system/paths_review.py
+    交易线 L3 的路径    →  l3-analysis/trading_system/paths_l3.py
+    （复盘线已于 2026-12-05 删除，公式存档在 docs/archive/复盘线公式存档.md）
 
 本文件只剩两样**与层无关**的东西：
 

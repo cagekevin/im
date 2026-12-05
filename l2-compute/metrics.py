@@ -79,10 +79,3 @@ def enabled():
     return set(ENABLED)
 
 
-def needs_full_history():
-    """开启的指标里，有没有需要全历史的。
-
-    需要全历史 → 回填时必须读全部 Bar；否则可以只读窗口。
-    目前全是 False（都是窗口类指标）。
-    """
-    return any(ALL[m][1] for m in enabled())

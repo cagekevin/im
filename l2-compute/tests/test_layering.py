@@ -128,22 +128,13 @@ class TestL3DoesNotWriteL2Products(unittest.TestCase):
 
     def test_no_l2_output_paths(self):
         bad = []
-        for base in (os.path.join(L3, "trading_system"),
-                     os.path.join(L3, "review_system")):
+        for base in (os.path.join(L3, "trading_system"),):
             for rel, full in py_files(base):
                 for lit in string_literals(full):
                     if "output/trading" in lit or "output/review" in lit:
                         bad.append("%s/%s: %r"
                                    % (os.path.basename(base), rel, lit))
         self.assertEqual(bad, [], "L3 写 L2 产物必须经 l2_out：\n  " + "\n  ".join(bad))
-
-
-# 各层 bootstrap 的唯一文件名。名字必须唯一：三个文件都叫 _bootstrap 的话，
-# sys.modules 里会撞名——先 import 的那个赢，后一个拿到的其实是别人的 sys.path。
-BOOT_BY_LINE = {
-    "trading_system": "_boot_trading.py",
-    "review_system": "_boot_review.py",
-}
 
 
 class TestLayersAreStacked(unittest.TestCase):
@@ -156,7 +147,7 @@ class TestLayersAreStacked(unittest.TestCase):
         L1  l1-base          →  只看得见自己（不认识任何上层）
         L2  l2-compute    →  看得见 L1（经 l1_out）；看不见 L3
         L3  trading_system   →  看得见 L2；**看不见 L1**（数据必须经 L2）
-            review_system    →  同上
+        （复盘线已于 2026-12-05 删除，只剩交易线一条）
 
     "L3 看不见 L1" 是关键：如果 L3 能直接读 L1 的原始 K 线，
     它就可以绕过 L2 自己算指标——判断权和算法又混在一起了。
@@ -350,7 +341,7 @@ class TestCommonIsLeaf(unittest.TestCase):
                 root = mod.split(".")[0]
                 if root in ("scan", "bars", "indicators", "decide", "executor",
                             "events", "writer", "l2_out", "l2_in", "l1_out",
-                            "paths_l3", "paths_review", "concepts", "notify"):
+                            "paths_l3", "concepts", "notify", "data_ctx"):
                     bad.append("%s: import %s" % (rel, mod))
         self.assertEqual(bad, [], "common 是叶子，不许 import 层：\n  " + "\n  ".join(bad))
 
@@ -433,12 +424,12 @@ class TestDataComesFromOnePlace(unittest.TestCase):
 
     # 模块 → 方法。出现了就是"一次读盘"。
     READERS = {
-        "store": ("read_facts", "facts_in_window", "has_facts"),
+        "store": ("read_facts",),
         "l2_in": ("kline_doc", "kline_levels", "kline_symbols", "kline_exists"),
         "concepts": ("load_raw", "members", "members_by_concept",
                      "by_subconcept", "symbol_index", "all_members"),
         "events": ("load_events", "derive"),
-        "l2_out": ("fact_levels", "last_fact", "last_asof"),
+        "l2_out": ("fact_levels", "last_asof"),
         "bar_io": ("load_bars",),
     }
 

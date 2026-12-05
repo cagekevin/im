@@ -5,9 +5,9 @@
 # 不许在这上面引第三方库——算数必须能被单独跑起来、单独测。
 # 服务层需要的是：路由 + 请求校验 + 长任务 jobId。这两个够了。
 #
-# 装：python3 -m pip install -r l2-processing/requirements.txt
-# 启：python3 l2-processing/server/app.py            （默认 127.0.0.1:8765）
-#     PORT=9000 python3 l2-processing/server/app.py
+# 装：python3 -m pip install -r l2-compute/requirements.txt
+# 启：python3 l3-analysis/trading_system/server/app.py   （默认 127.0.0.1:8765）
+#     PORT=9000 python3 l3-analysis/trading_system/server/app.py
 
 fastapi>=0.110,<1.0
 uvicorn>=0.27,<1.0

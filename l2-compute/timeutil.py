@@ -2,7 +2,7 @@
 
 为什么必须只有一份（2026-12-04 审计第 6 条）：
 `scan.py`、`events.py`、`executor.py` 原来各写一份美东偏移（按月粗判 DST），
-`events._days_between` / `executor._days` / `scan.age_days` 是三个"差几天"。
+`events._days_between` / `executor._days` 原来是两份"差几天"。
 改夏令时边界要改三处，漏一处就得到一个错的时间戳——而且不报错。
 
 规矩：
@@ -55,17 +55,6 @@ def _diff_seconds(a, b):
         return (b - a).total_seconds()
     except TypeError:
         return None
-
-
-def age_days(ts, observed_at):
-    """ts 距 observed_at 的自然日数（向下取整）。算不出返回 None。
-
-    这是"事实"：多旧是数出来的。多旧算过期由 L3 按参数决定。
-    """
-    sec = _diff_seconds(parse(ts), parse(observed_at))
-    if sec is None:
-        return None
-    return int(sec // 86400)
 
 
 def days_between(d1, d2):

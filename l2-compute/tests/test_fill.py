@@ -125,7 +125,7 @@ class TestSchemaAutoRebuild(unittest.TestCase):
                 continue          # asOf 是主键，删了就没有"最新"这回事
             with self.subTest(field=field):
                 self._write_old("2026-12-04T16:00:00-05:00", drop=(field,))
-                self.assertIn(field, l2_out.missing_fields("daily", "US.X"))
+                self.assertIn(field, l2_out.facts_state("daily", "US.X")[1])
 
     def test_old_schema_forces_rebuild_even_if_asof_is_latest(self):
         """asOf 已最新但 schema 旧 → 仍要重建，否则新字段永远补不上。"""
@@ -159,7 +159,7 @@ class TestSchemaAutoRebuild(unittest.TestCase):
                          ["2026-12-04T16:00:00-05:00",
                           "2026-12-05T16:00:00-05:00"])
         self.assertEqual([x["chg"] for x in rows], [1.5, 2.5])
-        self.assertEqual(l2_out.missing_fields("daily", "US.X"), frozenset())
+        self.assertEqual(l2_out.facts_state("daily", "US.X")[1], frozenset())
 
     def test_latest_schema_is_not_rebuilt(self):
         """完整 schema + 已是最新 → skip。不能每次点扫描都重建整张表。"""
