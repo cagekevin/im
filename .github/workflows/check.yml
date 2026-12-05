@@ -1,0 +1,46 @@
+# 唯一的自动化闸门。**规则活在这里，不活在文档里。**
+#
+# 为什么要有（2026-12-05）：
+# `rules/` 下有 17 份规则文档、约 500KB 文字。文字不会在写错时变红。
+# 消融实验（见 docs/instruction-audit.md）证明：
+#   真正被智能体读进去并遵守的，只有能被机器检查的那几条。
+# 所以把能机械化的全部搬进这里，文档里只留"这条由 X 检查"。
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 装依赖
+        run: pip install -r l2-processing/requirements.txt
+
+      # 结构红线：分层 / 两线独立 / 单一 owner / 总口存在
+      - name: 分层与所有权（test_layering）
+        working-directory: l2-processing
+        run: python -m unittest tests.test_layering -v
+
+      # 编码准则的机器化版本：零正则 / 不硬编码 / 公式唯一 / 不造假 / 空头承诺
+      - name: 编码准则（test_rules_enforced）
+        working-directory: l2-processing
+        run: python -m unittest tests.test_rules_enforced -v
+
+      # 业务行为：事件账本 / 通知 / 快照 / 读模型
+      - name: 业务测试
+        working-directory: l2-processing
+        run: python -m unittest discover -s tests -v
+
+      # 变异检查：把实现改坏，测试必须红。**不红就是摆设。**
+      - name: 变异检查
+        working-directory: l2-processing
+        run: python tests/mutation_check.py

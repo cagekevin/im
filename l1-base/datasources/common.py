@@ -18,7 +18,9 @@ def _find_root():
 
 ROOT = _find_root()
 CONFIG = os.path.join(ROOT, "rules", "config", "数据源符号配置.md")
-DATA_ROOT = os.path.join(ROOT, "l1-base", "data", "基础数据")
+# 路径从 L1 的总输出口取，不在这里拼目录名。
+import l1_out  # noqa: E402
+DATA_ROOT = l1_out.legacy_data_dir()
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
 
 

@@ -120,7 +120,7 @@ def resolve_symbol_set(name):
             "try:\n"
             "    ret,d=ctx.get_user_security('%s')\n"
             "    print('\\n'.join([r['code'] for _,r in d.iterrows() if str(r['code']).startswith('US.')]))\n"
-            "finally: ctx.close()\n" % (os.path.join(ROOT, "l1-base", "futu-opend"), group)
+            "finally: ctx.close()\n" % (l2_in.adapter_dir("futu-opend"), group)
         )
         out = subprocess.run([PY, "-c", code], capture_output=True, text=True, timeout=60)
         syms = [x for x in out.stdout.strip().split("\n") if x.startswith("US.")]
@@ -190,7 +190,7 @@ def ensure_kline(symbols, days):
                          "name": truth.get(s, {}).get("name", ""),
                          "type": truth.get(s, {}).get("stock_type", "")} for s in missing]}
 
-    script = os.path.join(ROOT, "l1-base", "futu-rest", "kline.mjs")
+    script = os.path.join(l2_in.adapter_dir("futu-rest"), "kline.mjs")
     tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False,
                                       encoding="utf-8")
     try:
@@ -198,7 +198,7 @@ def ensure_kline(symbols, days):
         tmp.close()
         r = subprocess.run(
             ["node", script, "--period", "daily", "--list", tmp.name],
-            cwd=os.path.join(ROOT, "l1-base", "futu-rest"),
+            cwd=l2_in.adapter_dir("futu-rest"),
             capture_output=True, text=True, timeout=600)
     finally:
         # 临时文件用完就删。它不是任何一方的清单，只是这次调用的参数。

@@ -27,6 +27,16 @@ def data_root():
     return os.path.join(HERE, "data")
 
 
+def legacy_data_dir():
+    """旧版 8 字段 JSONL 的落盘目录（datasources/ 还在用）。"""
+    return os.path.join(data_root(), "基础数据")
+
+
+def adapter_dir(name):
+    """某个 L1 数据源适配器的目录（futu-opend / futu-rest / sec-edgar ...）。"""
+    return os.path.join(HERE, name)
+
+
 def kline_dir(level):
     """某个周期的全部 K 线目录。"""
     return os.path.join(data_root(), "kline", level)
