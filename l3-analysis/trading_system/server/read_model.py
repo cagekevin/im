@@ -471,42 +471,32 @@ def stock(symbol, level="daily"):
     if level not in scan.LEVELS:
         raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(scan.LEVELS)))
 
-    bars, gap = bar_io.load_bars(symbol, level)
-    if gap == "no_file":
-        # 完全没有这个标的 → 404；只是这个周期没接 → 200 + not_ingested
+    # **读 L2 的事实表，不重算。**
+    # 事实表里每根 Bar 的梯子和 CD 都已经算好了（L2 算一次存永久）。
+    # 这里再调 indicators 就是第五个数据源——同一个公式五处实现，必然分叉。
+    facts = store.read_facts(level, symbol)
+    if not facts:
+        # 完全没有这个标的 → 404；只是这个周期没算 → 200 + not_ingested
         if not l2_in.kline_exists(symbol, "daily"):
             raise KeyError(symbol)
         return {"symbol": symbol, "level": level, "bars": [],
                 "reason": "not_ingested", "asOf": None, "lastBarAt": None,
                 "lagging": False, "dailyAsOf": None}
-    if gap:
-        return {"symbol": symbol, "level": level, "bars": [],
-                "reason": gap, "asOf": None, "lastBarAt": None,
-                "lagging": False, "dailyAsOf": None}
 
-    closes = [b["close"] for b in bars]
-    lad = indicators.ladder([b["high"] for b in bars],
-                            [b["low"] for b in bars])
-    cd = indicators.cd_signals(closes, [b["high"] for b in bars],
-                               [b["low"] for b in bars])
-
-    def hits(flags):
-        return [bars[i]["ts"] for i, v in enumerate(flags) if v]
-
-    lag = _lag_vs_daily(symbol, level, bars[-1]["ts"])
+    lag = _lag_vs_daily(symbol, level, facts[-1]["asOf"])
 
     return {
         "symbol": symbol, "level": level,
-        "bars": [{"ts": b["ts"], "o": b["open"], "h": b["high"],
-                  "l": b["low"], "c": b["close"]} for b in bars],
-        "blueUpper": lad["blue_upper"],
-        "blueLower": lad["blue_lower"],
-        "yellowUpper": lad["yellow_upper"],
-        "yellowLower": lad["yellow_lower"],
-        "cdBuy": hits(cd["buy"]),
-        "cdSell": hits(cd["sell"]),
-        "asOf": bars[-1]["ts"],
-        "lastBarAt": bars[-1]["ts"],
+        "bars": [{"ts": f["asOf"], "o": f["open"], "h": f["high"],
+                  "l": f["low"], "c": f["close"]} for f in facts],
+        "blueUpper": [f["blueUpper"] for f in facts],
+        "blueLower": [f["blueLower"] for f in facts],
+        "yellowUpper": [f["yellowUpper"] for f in facts],
+        "yellowLower": [f["yellowLower"] for f in facts],
+        "cdBuy": [f["asOf"] for f in facts if f.get("cdBuy")],
+        "cdSell": [f["asOf"] for f in facts if f.get("cdSell")],
+        "asOf": facts[-1]["asOf"],
+        "lastBarAt": facts[-1]["asOf"],
         "lagging": lag["lagging"],
         "dailyAsOf": lag["dailyAsOf"],
         # 周线若 L1 没给，就是 L2 从日线聚合出来的——来源必须说清，

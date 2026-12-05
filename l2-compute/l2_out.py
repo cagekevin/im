@@ -72,17 +72,43 @@ def facts_path(level, symbol):
 # 写
 # ---------------------------------------------------------------------------
 
+# 这些字段即使值是 None 也要写进事实表——它们是 Fact 的主体，不是可选指标。
+CORE_FIELDS = (
+    "asOf", "close", "open", "high", "low",
+    "blueUpper", "blueLower", "blueMid",
+    "yellowUpper", "yellowLower", "yellowMid",
+    "position", "blueOverYellow", "bars",
+    "cdBuy", "cdSell",
+)
+
+
 def _row(f):
     """Fact → 事实表的一行。
 
-    直接用 dataclass 的字段，不手工列举——加字段时不用改这里。
+    **可选指标关掉时不写进这一行**（不是写 null）。
+
+    区别很重要：
+      字段不存在 = 指标关着，本来就没算
+      字段是 null = 算了但算不出（数据不够）
+
+    如果全写进去，读的人分不清"没算"和"算不出"——
+    而这两件事的处理方式完全不同（前者打开开关重算，后者要补数据）。
+
     `symbol` / `level` 不写进行里（它们在文件名里），省空间。
     """
     from dataclasses import asdict
     d = asdict(f)
+    # symbol / level 在文件名里，不写进每一行
     d.pop("symbol", None)
     d.pop("level", None)
-    return d
+    out = {k: v for k, v in d.items() if k in CORE_FIELDS}
+    # 可选指标：只有真算过（不是默认 None）才写
+    for k, v in d.items():
+        if k in CORE_FIELDS:
+            continue
+        if v is not None:
+            out[k] = v
+    return out
 
 
 def _existing_asofs(path):

@@ -70,40 +70,58 @@ def load_ohlc_rows(symbol, days):
 
 # ---------- 梯子与 CD：通达信公式（实现唯一来源 indicators.py） ----------
 
-def ladder_values(bars):
-    """一次算出四条梯子线的最新值，供多个加工项复用。
+def ladder_values(symbol, level="daily"):
+    """读 L2 事实表里的梯子最新值。
 
-    bars = [(ts, o, h, l, c), ...]，返回 dict。
-    ADR-0004：梯子只算一份，7 个加工项共用这次计算的结果。
+    **不重算**（2026-12-05）：梯子是 L2 算一次存永久的事实，
+    复盘线再调一次 indicators.ladder 就是第二个数据源。
+    同一个公式两处实现，改一处漏一处那天必然出现两个答案。
+
+    L2 的事实表在 `l2-compute/output/facts/{level}/{symbol}.jsonl`，
+    每根 Bar 一行，梯子值已经在里面。
     """
-    highs = [r[2] for r in bars]
-    lows = [r[3] for r in bars]
-    L = indicators.ladder(highs, lows)
+    facts = _read_facts(level, symbol)
+    if not facts:
+        return None
+    f = facts[-1]
     return {
-        "blue_upper": L["blue_upper"][-1],
-        "blue_lower": L["blue_lower"][-1],
-        "yellow_upper": L["yellow_upper"][-1],
-        "yellow_lower": L["yellow_lower"][-1],
-        # 中值由 indicators.ladder 给出，和 scan.Fact.blueMid 同一个来源
-        "blue_center": L["blue_mid"][-1],
-        "yellow_center": L["yellow_mid"][-1],
-        "close": bars[-1][4],
+        "blue_upper": f["blueUpper"],
+        "blue_lower": f["blueLower"],
+        "yellow_upper": f["yellowUpper"],
+        "yellow_lower": f["yellowLower"],
+        "blue_center": f["blueMid"],
+        "yellow_center": f["yellowMid"],
+        "close": f["close"],
     }
 
 
-def cd_values(bars):
-    """一次算出 CD 抄底/卖出信号的最新状态，供两个加工项复用。
-
-    ADR-0004：CD 只算一份。
-    """
-    closes = [r[4] for r in bars]
-    highs = [r[2] for r in bars]
-    lows = [r[3] for r in bars]
-    r = indicators.cd_signals(closes, highs, lows)
+def cd_values(symbol, level="daily"):
+    """读 L2 事实表里的 CD 最新状态。**不重算。**"""
+    facts = _read_facts(level, symbol)
+    if not facts:
+        return None
+    f = facts[-1]
     return {
-        "buy": 1.0 if r["buy"][-1] else 0.0,
-        "sell": 1.0 if r["sell"][-1] else 0.0,
+        "buy": 1.0 if f.get("cdBuy") else 0.0,
+        "sell": 1.0 if f.get("cdSell") else 0.0,
     }
+
+
+def _read_facts(level, symbol):
+    """读 L2 的事实表。不存在返回 []。
+
+    路径从 `l2_out.facts_path()` 取——那是 L2 的总输出口，
+    它决定事实表放哪。L3 不自己拼 `l2-compute/...`，
+    否则改目录就要改 N 处，漏一处就静默读到空。
+    """
+    import json as _json
+    import l2_out
+    p = l2_out.facts_path(level, symbol)
+    if not os.path.exists(p):
+        return []
+    rows = [_json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+    rows.sort(key=lambda r: r.get("asOf") or "")
+    return rows
 
 
 # ---------- 逐标的指标：名字就是算法 ----------
@@ -624,9 +642,9 @@ def main():
                 group, out_field, key = SHARED_REGISTRY[item]
                 if group not in cache:
                     if group == "ladder":
-                        cache[group] = ladder_values(bars)
+                        cache[group] = ladder_values(sym)
                     elif group == "cd":
-                        cache[group] = cd_values(bars)
+                        cache[group] = cd_values(sym)
                 val = cache[group].get(key)
                 if val is None:
                     print("[L2缺口] %s %s 算不出（数据不足）" % (sym, out_field), file=sys.stderr)

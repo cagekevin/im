@@ -27,6 +27,7 @@ import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 import bars as bar_io
 import indicators
 import l2_in
+import metrics
 import paths
 import periods
 import timeutil
@@ -145,12 +146,35 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
         # CD 是这根 Bar 的事实，和梯子一起算出来、一起存下来
         cdBuy=bool(cd["buy"][-1]),
         cdSell=bool(cd["sell"][-1]),
-        chg20=_round(indicators.return_over_n(closes, 20)),
-        chg60=_round(indicators.return_over_n(closes, 60)),
-        distHigh=_round(indicators.distance_from_high(closes, 250)),
-        pct250=_round(indicators.price_percentile(closes, 250), 1),
-        distBlueUpper=_round((close - blue_upper) / blue_upper * 100) if blue_upper else None,
+        **optional_metrics(closes, close, blue_upper),
     )
+
+
+def optional_metrics(closes, close, blue_upper):
+    """按 `metrics.enabled()` 算可选指标。
+
+    **关掉的指标不写进 Fact 的字段里**——不是写 None。
+    区别：
+      字段不存在 = 本来就没算（指标关着）
+      字段是 None = 算了但算不出（数据不够）
+    两者语义不同，不能混。
+
+    所以这里用 **kwargs 的方式只传开启的字段。
+    """
+    on = metrics.enabled()
+    out = {}
+    if "chg20" in on:
+        out["chg20"] = _round(indicators.return_over_n(closes, 20))
+    if "chg60" in on:
+        out["chg60"] = _round(indicators.return_over_n(closes, 60))
+    if "distHigh" in on:
+        out["distHigh"] = _round(indicators.distance_from_high(closes, 250))
+    if "pct250" in on:
+        out["pct250"] = _round(indicators.price_percentile(closes, 250), 1)
+    if "distBlueUpper" in on:
+        out["distBlueUpper"] = (_round((close - blue_upper) / blue_upper * 100)
+                                if blue_upper else None)
+    return out
 
 
 def _round(v, n=2):

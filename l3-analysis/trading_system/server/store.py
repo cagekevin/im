@@ -13,6 +13,7 @@
 """
 import sys
 import os
+import json
 
 # 直接运行本文件时 sys.path[0] 是 server/，找不到上一级的 _boot_trading。
 # 只加这一行（父目录），加完立刻交给 _boot_trading——路径规则仍只有一处。
@@ -57,3 +58,49 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ---------------------------------------------------------------------------
+# 读事实表（L3 的读取层）
+#
+# L2 只写不读（l2_out 只提供 append_facts + facts_path）。
+# 读是读者的事——L3 需要什么形状，就在这里组装。
+#
+# 事实表是"一根 Bar 一行"的 jsonl，按 asOf 升序。
+# 这里不重算任何东西，只读文件、排序、切片。
+# ---------------------------------------------------------------------------
+
+def read_facts(level, symbol):
+    """读某只票某个周期的全部事实，按 asOf 升序。
+
+    文件不存在返回 []（"还没算"由调用方判断，不是这里编一个空）。
+    """
+    path = l2_out.facts_path(level, symbol)
+    if not os.path.exists(path):
+        return []
+    rows, bad = [], 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                bad += 1
+    if bad:
+        print("[store] 警告：%s 有 %d 行无法解析，已跳过" % (path, bad),
+              file=sys.stderr)
+    rows.sort(key=lambda r: r.get("asOf") or "")
+    return rows
+
+
+def facts_in_window(level, symbol, n):
+    """最近 n 根事实。窗口 = 5 个交易日，n 由 periods.bars_per_5_days 换算。"""
+    rows = read_facts(level, symbol)
+    return rows[-n:] if n > 0 else rows
+
+
+def has_facts(level, symbol):
+    """这只票这个周期算过没有。"""
+    return bool(read_facts(level, symbol))
