@@ -19,6 +19,7 @@ cd l2-compute && python -m unittest discover -s tests
 | **加一个指标/加工项** | `l2-compute/indicators.py`（公式唯一 owner）→ `l2-compute/metrics.py`（开关，未实现的会抛 ValueError）→ 跑测试 |
 | **改交易规则**（开仓/平仓/额度） | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` → `l3-analysis/trading_system/decide.py` |
 | **改前端** | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` 第三章（页面结构）→ `server/web/app.js` |
+| **改定时 / 补数据** | `docs/PLAN-定时与补齐.md`（tick 的判据、时刻表从哪来、断了怎么补） |
 | **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `config/watchlist.json` |
 | **查某个数归谁** | `AGENTS.md` 的「所有权」表 |
 | **查路径该放哪** | `AGENTS.md` 的「目录约定」 |
