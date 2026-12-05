@@ -14,7 +14,10 @@
 import sys
 import os
 
-import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
+# 直接运行本文件时 sys.path[0] 是 server/，找不到上一级的 _boot_trading。
+# 只加这一行（父目录），加完立刻交给 _boot_trading——路径规则仍只有一处。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 import executor
 import l2_out

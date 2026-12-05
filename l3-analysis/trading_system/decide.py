@@ -21,7 +21,7 @@ from dataclasses import dataclass, asdict
 
 # sys.path 只由 _bootstrap 设一次：它加本线目录 + L1 + L2，**不加父目录**。
 # 于是 `import review_system` 会 ModuleNotFoundError——这是结构保证，不是检查。
-import _bootstrap  # noqa: E402,F401
+import _boot_trading  # noqa: E402,F401
 
 import money
 import l2_in

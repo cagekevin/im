@@ -20,9 +20,9 @@
 import os
 import sys
 
-import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
+import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
-import l1_out
+import l2_in
 import l2_out
 import paths_l3 as paths
 
@@ -57,10 +57,11 @@ def main():
 
     print("\n保留（数据产物）：")
     # 路径从各自的 owner 取，不在这里硬编码——L3 不该知道 L2 的目录长什么样。
+    # L1 的路径也不直接问：L3 只看得见 L2，L1 是 L2 的事。
     print("  %-40s Fact 是算术，不含判断"
           % l2_out.rel(l2_out.facts_path("YYYY-MM-DD")))
-    print("  %-40s L1 原始 K 线"
-          % (l1_out.data_root() + "/kline/**"))
+    print("  %-40s L1 原始 K 线（不归本脚本管）"
+          % l2_in.kline_path("US.XXX", "daily").rsplit("/", 2)[0] + "/**")
 
     if not force:
         print("\n这是破坏性操作。确认要删就加 --yes：")

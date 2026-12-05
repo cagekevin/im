@@ -14,6 +14,9 @@
 """
 import json
 import os
+import sys
+
+import _boot_l1  # noqa: E402,F401  sys.path 只在这里设一次
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))

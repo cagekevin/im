@@ -96,7 +96,7 @@ class TestL2DoesNotKnowL3(unittest.TestCase):
 
     def test_no_l3_strings(self):
         bad = []
-        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py", "_bootstrap.py"}):
+        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py", "_boot_l2.py"}):
             for lit in string_literals(full):
                 for token in self.FORBIDDEN:
                     if token in lit:
@@ -117,7 +117,7 @@ class TestL2ReadsOnlyThroughL2In(unittest.TestCase):
 
     def test_no_l1_path_literals(self):
         bad = []
-        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py", "_bootstrap.py"}):
+        for rel, full in py_files(L2, skip={"l2_in.py", "l2_out.py", "_boot_l2.py"}):
             for lit in string_literals(full):
                 if "l1-base" in lit or "kline/" in lit or "data/kline" in lit:
                     bad.append("%s: %r" % (rel, lit))
@@ -139,6 +139,14 @@ class TestL3DoesNotWriteL2Products(unittest.TestCase):
         self.assertEqual(bad, [], "L3 写 L2 产物必须经 l2_out：\n  " + "\n  ".join(bad))
 
 
+# 各层 bootstrap 的唯一文件名。名字必须唯一：三个文件都叫 _bootstrap 的话，
+# sys.modules 里会撞名——先 import 的那个赢，后一个拿到的其实是别人的 sys.path。
+BOOT_BY_LINE = {
+    "trading_system": "_boot_trading.py",
+    "review_system": "_boot_review.py",
+}
+
+
 class TestTwoLinesAreIndependent(unittest.TestCase):
     """两条线互相**在结构上不可见**——不是被检查拦住，是 import 根本找不到。
 
@@ -157,7 +165,7 @@ class TestTwoLinesAreIndependent(unittest.TestCase):
         """两边的 _bootstrap 都不许把 l3-analysis 加进 sys.path。"""
         bad = []
         for line_name in ("trading_system", "review_system"):
-            path = os.path.join(L3, line_name, "_bootstrap.py")
+            path = os.path.join(L3, line_name, BOOT_BY_LINE[line_name])
             self.assertTrue(os.path.exists(path), "缺 %s" % path)
             with open(path, encoding="utf-8") as f:
                 tree = ast.parse(f.read(), filename=path)
@@ -180,16 +188,89 @@ class TestTwoLinesAreIndependent(unittest.TestCase):
         """
         code = (
             "import sys; sys.path.insert(0, r'%s'); "
-            "import _bootstrap; "
+            "import _boot_trading; "
             "import review_system"
             % os.path.join(L3, "trading_system")
         )
-        r = subprocess.run([sys.executable, "-c", code],
+        r = subprocess.run([sys.executable, "-I", "-c", code],
                            capture_output=True, text=True, timeout=60)
         self.assertNotEqual(r.returncode, 0,
                             "交易线居然能 import 复盘线——结构隔离失效了")
         self.assertIn("ModuleNotFoundError", r.stderr,
                       "失败原因不是'找不到模块'，而是别的错：\n" + r.stderr[-500:])
+
+
+class TestLayersAreStacked(unittest.TestCase):
+    """上下三层：**每层只看得见它该看见的**，同样是结构保证。
+
+    用户问："那 L123 呢？"
+
+    三层的可见性：
+
+        L1  l1-base          →  只看得见自己（不认识任何上层）
+        L2  l2-processing    →  看得见 L1（经 l1_out）；看不见 L3
+        L3  trading_system   →  看得见 L2；**看不见 L1**（数据必须经 L2）
+            review_system    →  同上
+
+    "L3 看不见 L1" 是关键：如果 L3 能直接读 L1 的原始 K 线，
+    它就可以绕过 L2 自己算指标——判断权和算法又混在一起了。
+    """
+
+    def test_each_bootstrap_only_adds_downward(self):
+        """每层的 bootstrap 只许往下加，不许往上、不许加兄弟。"""
+        rules = {
+            "l1-base": ([], "_boot_l1.py"),
+            "l2-processing": (["l1-base"], "_boot_l2.py"),
+            "l3-analysis/trading_system": (["l2-processing"], "_boot_trading.py"),
+            "l3-analysis/review_system": (["l2-processing"], "_boot_review.py"),
+        }
+        bad = []
+        for layer, (allowed, bootname) in rules.items():
+            path = os.path.join(ROOT, layer, bootname)
+            self.assertTrue(os.path.exists(path), "缺 %s" % path)
+            for v in string_literals(path):
+                # 只看像目录名的字符串
+                for token in ("l1-base", "l2-processing", "l3-analysis",
+                              "trading_system", "review_system"):
+                    if token not in v:
+                        continue
+                    # 允许：自己这层、或明确允许的下层
+                    if token in layer or token in allowed:
+                        continue
+                    bad.append("%s 的 bootstrap 提到了 %r" % (layer, v))
+        self.assertEqual(bad, [], "层次方向错了：\n  " + "\n  ".join(bad))
+
+    def test_l3_cannot_reach_l1(self):
+        """实证：交易线里 import l1_out 必须失败。
+
+        这条比"检查代码"强：它真的跑一次 import。
+        L3 一旦能拿到 L1，就能绕过 L2 自己算指标。
+        """
+        code = (
+            "import sys; sys.path.insert(0, r'%s'); "
+            "import _boot_trading; "
+            "import l1_out"
+            % os.path.join(L3, "trading_system")
+        )
+        r = subprocess.run([sys.executable, "-I", "-c", code],
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0, "L3 居然能直连 L1，数据流不再是单向的")
+        self.assertIn("ModuleNotFoundError", r.stderr,
+                      "失败原因不是'找不到模块'：\n" + r.stderr[-500:])
+
+    def test_l1_cannot_reach_l2(self):
+        """实证：L1 里 import scan 必须失败。L1 不认识任何上层。"""
+        code = (
+            "import sys; sys.path.insert(0, r'%s'); "
+            "import _boot_l1; "
+            "import scan"
+            % os.path.join(ROOT, "l1-base")
+        )
+        r = subprocess.run([sys.executable, "-I", "-c", code],
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0, "L1 居然能 import L2，依赖方向反了")
+        self.assertIn("ModuleNotFoundError", r.stderr,
+                      "失败原因不是'找不到模块'：\n" + r.stderr[-500:])
 
 
 class TestNoDuplicatedUtilities(unittest.TestCase):

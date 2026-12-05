@@ -31,7 +31,6 @@ def setup():
         os.path.join(_HERE, "ledger"),           # 账本：events / writer / money / concepts
         os.path.join(_HERE, "server"),           # 呈现：app / read_model / snapshot_page
         os.path.join(_ROOT, "l2-processing"),    # L2：l1_out / l2_in / l2_out / scan / indicators
-        os.path.join(_ROOT, "l1-base"),          # L1：l1_out
     ]
     for d in dirs:
         if d not in sys.path:

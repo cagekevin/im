@@ -18,7 +18,7 @@ import os
 import json
 import argparse
 
-import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
+import _boot_review  # noqa: E402,F401  sys.path 只在这里设一次
 
 import constants
 import paths

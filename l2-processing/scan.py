@@ -22,7 +22,7 @@ import os
 import sys
 from dataclasses import dataclass, asdict
 
-import _bootstrap  # noqa: E402,F401  sys.path 只在这里设一次
+import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
 import indicators
 import l2_in
