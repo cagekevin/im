@@ -27,6 +27,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
+import data_ctx    # noqa: E402
 import decide      # noqa: E402
 import events      # noqa: E402
 import executor    # noqa: E402
@@ -290,15 +291,11 @@ def _job_done(jid, status, summary=""):
 
 
 def _watchlist_symbols():
-    """交易清单里的全部成员（去重）。抓数据抓的就是这些。"""
-    import concepts
-    out, seen = [], set()
-    for _c, members in concepts.members_by_concept().items():
-        for sym in members:
-            if sym not in seen:
-                seen.add(sym)
-                out.append(sym)
-    return out
+    """交易清单里的全部成员（去重）。抓数据抓的就是这些。
+
+    去重逻辑的 owner 是 `concepts.all_members()`，这里只拿结果。
+    """
+    return data_ctx.RoundContext().watch_symbols
 
 
 def _run_kline(periods, months, years, jid):
@@ -434,7 +431,6 @@ async def api_watchlist(request: Request):
       - 加成员时票必须在 L1 有 K 线，否则加进去也是个永远没数据的空壳
     """
     import json as _json
-    import l2_in
 
     try:
         body = await request.json()
@@ -475,7 +471,7 @@ async def api_watchlist(request: Request):
         if symbol in members:
             return {"ok": True, "deduped": True, "concept": concept, "symbol": symbol}
         # 加之前必须确认这只票 L1 有数据——否则加进去永远是空壳
-        if not l2_in.kline_exists(symbol, "daily"):
+        if not data_ctx.RoundContext().has_kline(symbol, "daily"):
             return _err(422, "no_kline",
                         "%s 没有日线 K 线，先跑 kline.mjs --list 抓数据再添加" % symbol,
                         {"symbol": symbol})
@@ -541,18 +537,18 @@ async def api_events(request: Request):
         return _err(422, "schema_invalid", "未知级别 %r" % level,
                     {"levels": list(scan.LEVELS)})
 
-    # ---- 一次 build：Decision 和观察池都从这里拿 ----
-    b = executor.build(level)
-    today = b["today"]
-
     # ---- 判断一律问 L3（Plan7 P7-e）----
     # app.py 不许自己找 Decision、自己查池、自己决定"能不能开"。
     # 它只做：校验请求字段 → 调 verdict → 按结果写事件或回 422。
-    b = executor.build(level)
+    #
+    # 一次 ctx 一次 build：Decision、观察池、事件流都从同一轮里拿。
+    # 原来这里 build 了两遍（复制粘贴留下的），且 verdict 各自再读一遍事件流。
+    ctx = data_ctx.RoundContext()
+    b = executor.build(level, ctx=ctx)
     today = b["today"]
 
-    verdict = (decide.open_verdict(b, symbol, level) if t == "open"
-               else decide.remove_verdict(b, symbol, level))
+    verdict = (decide.open_verdict(b, symbol, level, ctx.events) if t == "open"
+               else decide.remove_verdict(b, symbol, level, ctx.events))
 
     if not verdict["ok"]:
         return _err(422, verdict["code"], verdict["message"],

@@ -414,11 +414,8 @@ class TestDataComesFromOnePlace(unittest.TestCase):
     谁要用数据谁就读，于是同一份文件一轮里被读 3 次、5 次；
     每次有人问"为什么慢"，答案都只是"再加个 memo"——然后长回来。
 
-    可执行的红线：**只有数据的 owner 能读盘**，其余一律经 `RoundContext`。
-    PENDING 是迁移清单：现状里还在自己读的地方逐条列着。
-
-    这张表**只许删，不许加**。加一项 = 又多了一个"自己决定读几次"的地方，
-    加的那一刻不会有任何报错，要到某天变慢才发现——所以必须在这里卡住。
+    可执行的判据：**只有数据的 owner 和 `data_ctx.py` 能读盘**，
+    其余地方一律从 `RoundContext` 取。新增一处读盘立刻红。
     """
 
     # 数据的 owner：各自那份文件的唯一出口。它们读盘是对的。
@@ -431,7 +428,7 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "notify.py",              # 通知文件
         "paths_l3.py",            # 路径
         "_boot_trading.py",       # 依赖路径
-        "data_ctx.py",            # **数据上下文本身**：全系统唯一按需读盘的地方
+        "data_ctx.py",            # **数据上下文本身**：唯一按需读盘的地方
     }
 
     # 模块 → 方法。出现了就是"一次读盘"。
@@ -443,18 +440,6 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "events": ("load_events", "derive"),
         "l2_out": ("fact_levels", "last_fact", "last_asof"),
         "bar_io": ("load_bars",),
-    }
-
-    # 迁移清单：现状还在自己读盘的地方。**只许删**。
-    PENDING = {
-        # decide：清单成员与对账。第 3 步收进 ctx。
-        "decide.py:_events_in_key: events.load_events",
-        "decide.py:check_coverage: l2_in.kline_exists",
-        "decide.py:check_coverage: l2_in.kline_levels",
-        "decide.py:watch_symbols: concepts.members_by_concept",
-        # 呈现层的清单编辑接口：它本来就是"改清单"的入口。
-        "server/app.py:_watchlist_symbols: concepts.members_by_concept",
-        "server/app.py:api_watchlist: l2_in.kline_exists",
     }
 
     def scan(self):
@@ -487,21 +472,13 @@ class TestDataComesFromOnePlace(unittest.TestCase):
                             out.add("%s:%s: %s.%s" % (rel, node.name, mod, attr))
         return out
 
-    def test_no_new_read_points(self):
-        """新增一个读盘点必须失败——否则"自己读一次"会一直长回来。"""
-        bad = sorted(self.scan() - self.PENDING)
+    def test_nobody_reads_disk_outside_the_context(self):
+        """组装层和判断层都不许自己读盘——数据从 RoundContext 取。"""
+        bad = sorted(self.scan())
         self.assertEqual(
             bad, [],
-            "这些地方又开始自己读盘了。数据要从 RoundContext 取：\n  "
+            "这些地方在自己读盘。数据要从 RoundContext 取：\n  "
             + "\n  ".join(bad))
-
-    def test_pending_is_not_stale(self):
-        """清单里的每一项都必须真的还在。删代码不删清单，清单就成了假账。"""
-        stale = sorted(self.PENDING - self.scan())
-        self.assertEqual(
-            stale, [],
-            "迁移清单过时了，这些读盘点已经不存在，删掉对应行：\n  "
-            + "\n  ".join(stale))
 
 
 class TestNoMarkdownAsData(unittest.TestCase):

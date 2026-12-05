@@ -24,7 +24,6 @@ from dataclasses import dataclass, asdict
 import _boot_trading  # noqa: E402,F401
 
 import money
-import l2_in
 import paths_l3 as paths
 
 # 七种原因码，只有这些
@@ -138,29 +137,7 @@ def ui_text():
             "position": doc.get("position") or {}}
 
 
-def watch_symbols():
-    """L3 要交易/观察的标的 = **概念名单里的全部成员**。
-
-    为什么不另有一份 symbols.json（2026-12-05）：
-    清单只有一处——概念名单是手写的、唯一的事实。
-    再维护一份 symbols.json 必然分叉：
-    以前 symbols.json 是从富途分组同步的 81 只 ETF/板块/期货，
-    和概念成员（80 只个股）**交集为 0**，等于系统拿 ETF 当交易对象，
-    真正的个股从没被扫过。
-
-    概念成员是"我要交易什么"，这就是清单本身。
-    """
-    import concepts
-    out, seen = [], set()
-    for concept, members in concepts.members_by_concept().items():
-        for sym in members:
-            if sym not in seen:
-                seen.add(sym)
-                out.append(sym)
-    return out
-
-
-def check_coverage(want=None, capable=None, symbols=None):
+def check_coverage(ctx, want):
     """**L3 的对账**：我要的周期 vs L1 实际有什么。
 
     为什么放在 L3： "够不够"是判断，不是事实。
@@ -171,9 +148,8 @@ def check_coverage(want=None, capable=None, symbols=None):
     """
     import periods
 
-    want = want or want_levels()
-    capable = capable if capable is not None else l2_in.kline_levels()
-    syms = symbols if symbols is not None else watch_symbols()
+    capable = ctx.capable_levels
+    syms = ctx.watch_symbols
 
     out = []
     for lv in want:
@@ -202,7 +178,8 @@ def check_coverage(want=None, capable=None, symbols=None):
             continue
 
         if syms:
-            missing = [s for s in syms if not l2_in.kline_exists(s, lv)]
+            have = ctx.kline_symbols(lv)
+            missing = [s for s in syms if s not in have]
             if missing:
                 out.append({
                     "kind": "level_partial", "level": lv,
@@ -220,16 +197,19 @@ def check_coverage(want=None, capable=None, symbols=None):
 # 这样 L3 才是唯一的判断出口，"判断权只在 L3"在代码里看得见。
 # ---------------------------------------------------------------------------
 
-def _events_in_key(symbol, level):
-    """该 (symbol, level) 的全部事件，按写入顺序。这是查事实，不是判断。"""
-    import events
-    return [e for e in events.load_events()
+def _events_in_key(symbol, level, evs):
+    """该 (symbol, level) 的全部事件，按写入顺序。这是查事实，不是判断。
+
+    `evs` 由调用方传（一次请求一份，见 data_ctx.RoundContext）。
+    这里不读盘：判断层不需要知道事件存在哪个文件里。
+    """
+    return [e for e in evs
             if e.get("symbol") == symbol and e.get("level") == level]
 
 
-def _open_by_signal(symbol, level, signal_at):
+def _open_by_signal(symbol, level, signal_at, evs):
     """同一信号是否已经写过 open。命中 = 重复提交，不是新决策。"""
-    for e in _events_in_key(symbol, level):
+    for e in _events_in_key(symbol, level, evs):
         if e.get("type") != "open":
             continue
         if (e.get("signalAt") or e.get("date")) == signal_at:
@@ -237,7 +217,7 @@ def _open_by_signal(symbol, level, signal_at):
     return None
 
 
-def open_verdict(b, symbol, level):
+def open_verdict(b, symbol, level, evs):
     """页面点"模拟开仓"时，**由 L3 回答**这笔能不能开。
 
     返回：
@@ -261,7 +241,7 @@ def open_verdict(b, symbol, level):
         return {"ok": True, "decision": d}
 
     if d.reason == "already_open":
-        dup = _open_by_signal(symbol, level, d.signalAt or d.date)
+        dup = _open_by_signal(symbol, level, d.signalAt or d.date, evs)
         if dup:
             return {"ok": True, "deduped": True, "event": dup}
         return {"ok": False, "code": "already_open",
@@ -275,7 +255,7 @@ def open_verdict(b, symbol, level):
             "detail": {"quotaRemain": d.quotaRemain, "rank": d.rank}}
 
 
-def remove_verdict(b, symbol, level):
+def remove_verdict(b, symbol, level, evs):
     """页面点"人工移出"时，**由 L3 回答**这笔能不能移。
 
     原来 app.py 自己查 in_pool，于是"移出不在池的票"会写一条
@@ -286,7 +266,7 @@ def remove_verdict(b, symbol, level):
     if in_pool:
         return {"ok": True}
 
-    hist = _events_in_key(symbol, level)
+    hist = _events_in_key(symbol, level, evs)
     if hist and hist[-1].get("type") == "watch_remove":
         return {"ok": True, "deduped": True, "event": hist[-1]}
     return {"ok": False, "code": "not_in_pool",

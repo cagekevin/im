@@ -170,7 +170,7 @@ def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
         })
 
 
-def prune_out_of_scope(level=None, dry_run=True):
+def prune_out_of_scope(ctx, level=None, dry_run=True):
     """删掉**清单外**的事实表文件。
 
     为什么归 L3（2026-12-05）：
@@ -184,7 +184,7 @@ def prune_out_of_scope(level=None, dry_run=True):
     **默认 dry_run=True**：破坏性操作必须显式确认。
     """
     levels = [level] if level else list(decide_mod.want_levels())
-    keep = set(decide_mod.watch_symbols())
+    keep = set(ctx.watch_symbols)
     out = {}
     for lv in levels:
         # 磁盘上这个周期有 fact 的票
@@ -415,7 +415,8 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         # 的 kline_exists 探测，一次都不留。
         "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
                                        missing_files)
-                     + (decide_mod.check_coverage() if coverage else []),
+                     + (decide_mod.check_coverage(ctx, decide_mod.want_levels())
+                        if coverage else []),
     }
 
 
@@ -492,7 +493,7 @@ def build_levels(levels=None, date=None, ctx=None):
             anomalies.append({
                 "kind": "level_not_scanned", "level": lv,
                 "detail": "意图要求 %s，本轮扫出 0 条 Fact" % lv})
-    anomalies.extend(decide_mod.check_coverage(want=levels))
+    anomalies.extend(decide_mod.check_coverage(ctx, levels))
 
     # ---- 多周期共振（并列计数，2026-12-05 用户定的口径）----
     # **从事实表数，不重算 CD。**

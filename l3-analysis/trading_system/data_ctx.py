@@ -65,6 +65,7 @@ class RoundContext(object):
         self._names = {}        # {(level, symbol): 名称}
         self._fact_levels = None
         self._capable = None
+        self._kline_syms = {}
         self._index = None
         self._by_concept = None
         self._by_sub = None
@@ -168,6 +169,17 @@ class RoundContext(object):
     def has_kline(self, symbol, level):
         """L1 有没有这只票这个周期。"""
         return l2_in.kline_exists(symbol, level)
+
+    def kline_symbols(self, level):
+        """L1 在这个周期磁盘上有哪些标的（集合）。**一次目录扫描，不是逐只探测。**
+
+        对账要对 80+ 只票逐只问 `kline_exists`，那是 80+ 次 stat；
+        目录里本来就有名单，扫一次就够。
+        """
+        key = level
+        if key not in self._kline_syms:
+            self._kline_syms[key] = set(l2_in.kline_symbols(level))
+        return self._kline_syms[key]
 
     @property
     def fact_levels(self):

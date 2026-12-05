@@ -60,8 +60,8 @@ CASES = [
 
     ("所有 already_open 都当 deduped（分不清同 Bar 与推进 Bar）",
      "decide.py",
-     '        dup = _open_by_signal(symbol, level, d.signalAt or d.date)\n        if dup:',
-     '        dup = _open_by_signal(symbol, level, d.signalAt or d.date)\n        if True:',
+     '        dup = _open_by_signal(symbol, level, d.signalAt or d.date, evs)\n        if dup:',
+     '        dup = _open_by_signal(symbol, level, d.signalAt or d.date, evs)\n        if True:',
      "tests.test_events_api.TestDuplicateSubmit.test_new_bar_after_advance_is_already_open"),
 
     ("移出不检查原因（空原因也写）",

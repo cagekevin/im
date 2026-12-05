@@ -50,7 +50,7 @@ class TestScanScope(unittest.TestCase):
                 mock.patch.object(executor.bar_io, "scope_info",
                                   return_value=([], ["US.GONE"], [])), \
                 mock.patch.object(executor.scan, "scan_all", side_effect=fake_scan_all), \
-                mock.patch.object(executor.decide_mod, "watch_symbols",
+                mock.patch.object(executor.concepts, "all_members",
                                   return_value=["US.X"]), \
                 mock.patch.object(executor.decide_mod, "load_params",
                                   return_value=(PARAMS, "t")), \
