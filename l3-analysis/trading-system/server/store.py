@@ -17,7 +17,6 @@
 主键里的 `calcRev` 来自 Fact.rev（当前恒 1）。**改公式必须 +1**，
 否则新旧算法的行会被当成同一份，只按"后写胜出"选。
 """
-import fcntl
 import json
 import os
 import sys
@@ -32,6 +31,7 @@ sys.path.insert(0, _L2)                       # L2 根（scan / paths）
 sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线（events / writer）
 
 import executor
+import filelock
 import paths
 import scan
 import timeutil
@@ -47,16 +47,12 @@ def _lock_path(path):
 def _append(path, rows):
     """追加若干行并 fsync。同一文件的并发写靠 fcntl 排他锁。"""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(_lock_path(path), "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            with open(path, "a", encoding="utf-8") as f:
-                for row in rows:
-                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
-        finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    with filelock.exclusive(_lock_path(path)):
+        with open(path, "a", encoding="utf-8") as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def _line(obj, run_id, observed_at):
@@ -79,7 +75,7 @@ def append_run(b, date=None):
     _append(paths.l2_signals(date), signals)
     return {"date": date, "runId": run_id,
             "facts": len(facts), "signals": len(signals),
-            "path": os.path.relpath(paths.l2_facts(date), paths.ROOT)}
+            "path": paths.rel(paths.l2_facts(date))}
 
 
 def load_facts(date):

@@ -94,7 +94,7 @@ h2{font-size:13px;color:#6b7280;font-weight:600;margin:20px 0 8px}
 margin-bottom:8px}
 .row{display:flex;align-items:center;gap:8px}
 .sym{font-weight:650}
-.pos{margin-left:auto;font-size:11.5px;padding:1px 7px;border-radius:999px}
+.pos{margin-left:auto;font-size:12px;padding:1px 7px;border-radius:999px}
 .p2{background:#ecfdf5;color:#047857}.p1{background:#f3f4f6;color:#4b5563}
 .p0{background:#fef2f2;color:#b91c1c}
 .nums{display:flex;gap:12px;font-size:12px;color:#6b7280;margin-top:6px;flex-wrap:wrap}
@@ -111,9 +111,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .up{color:#16a34a}.down{color:#dc2626}.mut{color:#6b7280}.faint{color:#9ca3af}
 .nav{display:flex;justify-content:space-between;margin-top:24px;font-size:13px}
 .nav a{color:#2563eb;text-decoration:none}
-.foot{margin-top:22px;color:#9ca3af;font-size:11.5px;line-height:1.7;
-border-top:1px solid #e5e7eb;padding-top:10px;word-break:break-all}
-.legend{display:flex;gap:12px;font-size:11.5px;color:#6b7280;margin:6px 0 0}
+.foot{margin-top:22px;color:#6b7280;font-size:12px;line-height:1.7;
+border-top:1px solid #e5e7eb;padding-top:10px;
+/* 数据来源是一长串路径：break-all 会把 l1-base/data 从中间劈开，
+   读起来像乱码。改成按斜杠断行 + 限宽，一行不超过 90 字。 */
+overflow-wrap:anywhere;max-width:64em}
+.legend{display:flex;gap:12px;font-size:12px;color:#6b7280;margin:6px 0 0}
 .legend i{display:inline-block;width:12px;height:2px;margin-right:4px;vertical-align:middle}
 """
 
@@ -291,7 +294,11 @@ def render(payload, prev_date=None, next_date=None):
 
     sources = sorted({m.get("source") for m in (payload.get("market") or [])
                       if m.get("source")})
-    src_line = "、".join(sources) if sources else "（无行情数据）"
+    # 一行一个来源。原来是顿号连成一行，1280 宽下一行 126 字、手机上要折 5 行，
+    # 而且路径从中间劈开（l1-base/data/kline/daily/US.DIA.json 断成两截）。
+    # 路径本来就是一条一条的，摆成列表最省眼。
+    src_line = ("<br>".join(esc(x) for x in sources) if sources
+                else "（无行情数据）")
 
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -354,7 +361,7 @@ def render(payload, prev_date=None, next_date=None):
         "nav_next": nav_next,
         "gen": esc(timeutil.now_iso()),
         "run": esc(payload.get("runId") or "—"),
-        "src": esc(src_line),
+        "src": src_line,   # 已在上面逐条 esc 过
     }
 
 
@@ -402,7 +409,7 @@ def generate(date=None):
     if os.path.exists(path) and target < today:
         return {"date": target, "skipped": True,
                 "reason": "历史日已存在，不覆盖（改历史请手工删文件）",
-                "path": os.path.relpath(path, paths.ROOT), "kb": 0}
+                "path": paths.rel(path), "kb": 0}
 
     payload = read_model.daily(target)
     if "error" in payload:
@@ -420,15 +427,17 @@ def generate(date=None):
                 "reason": "体积 %.0f KB 超过预算 %d KB" % (size / 1024, MAX_KB),
                 "path": None, "kb": size / 1024}
 
-    with open(path, "w", encoding="utf-8") as f:
+    # newline="" 关掉平台换行转换。产物要跨平台字节一致——
+    # 否则 Windows 跑一次就整文件变 CRLF，diff 里看不出真改动。
+    with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(html_text)
 
     dates = existing_dates()
-    with open(paths.snapshot_index(), "w", encoding="utf-8") as f:
+    with open(paths.snapshot_index(), "w", encoding="utf-8", newline="") as f:
         f.write(render_index(dates))
 
     return {"date": target, "skipped": False, "reason": "",
-            "path": os.path.relpath(path, paths.ROOT), "kb": round(size / 1024, 1)}
+            "path": paths.rel(path), "kb": round(size / 1024, 1)}
 
 
 def main():

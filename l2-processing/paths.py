@@ -27,6 +27,26 @@ L3_REVIEW_CONFIG = os.path.join(L3_REVIEW, "config") # 复盘线意图/注册表
 L3_TRADING = os.path.join(L3_ROOT, "trading-system") # 交易线
 
 
+def rel(path):
+    """项目内相对路径，统一正斜杠；跨盘（隔离目录）时返回绝对路径。
+
+    为什么单独一个函数（2026-12-05）：
+    `os.path.relpath` 在 Windows 上跨盘符直接抛 ValueError——
+    测试把 EVENTS_PATH 指到 C: 临时目录、项目在 D: 时，快照生成就崩了。
+    路径是给人看/给前端用的标识，不是文件句柄，所以：
+      ① 跨盘时退回绝对路径（总比崩掉好，而且绝对路径本身也是有信息量的）
+      ② 分隔符统一成 "/"（否则同一份代码在两个平台产出不同的 JSON）
+
+    不许在别处再写裸 os.path.relpath(..., ROOT)。
+    """
+    try:
+        out = os.path.relpath(path, ROOT)
+    except ValueError:
+        # Windows 跨盘：没有共同前缀，相对路径不存在。给绝对路径。
+        out = os.path.abspath(path)
+    return out.replace(os.sep, "/")
+
+
 def month_of(date):
     """'2026-11-25' → '2026-11'。只接受 ISO 日期，不猜。"""
     if len(date) < 7 or date[4] != "-":

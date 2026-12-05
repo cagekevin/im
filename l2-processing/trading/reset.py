@@ -51,7 +51,7 @@ def main():
         if os.path.exists(p):
             size = os.path.getsize(p)
             total += size
-            print("  %-52s %8d B" % (os.path.relpath(p, paths.ROOT), size))
+            print("  %-52s %8d B" % (paths.rel(p), size))
     if not total:
         print("  （已经是干净的）")
 

@@ -106,6 +106,27 @@ def level_coverage():
     return out
 
 
+def _parse_ts(text):
+    """ISO8601 → 带时区 datetime。解析不了返回 None，不猜。
+
+    为什么必须有它（2026-12-05）：
+    L1 的 `fetched_at` 是 `2026-12-04T06:41:18.383Z`（UTC），
+    `bar_as_of` 产出的是 `2026-12-04T16:00:00-05:00`（美东）。
+    **两种偏移的字符串直接比大小是错的**——"T16" > "T06" 只是碰巧
+    这次结论对，换个时区/换个小时就反了。时间比较必须比时间。
+    """
+    import datetime
+    if not text:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        return None
+    return dt
+
+
 def bar_as_of(bar, level):
     """把 Futu 的 time_key（UTC 毫秒）转成"美东 ISO8601 带偏移"。
 
@@ -260,13 +281,30 @@ def load_bars(symbol, level, drop_unclosed=True):
 
     # 统一成只有我们需要的小字段，避免把 pe_ratio 之类的噪音带进 L2
     now = timeutil.now_iso()
+    # 抓取时刻。判断"这根 Bar 抓的时候收没收盘"必须用它，不能用当前时刻——
+    # 见下面 drop_unclosed 的注释。
+    fetched_at = _parse_ts(raw.get("fetched_at"))
+    now_dt = _parse_ts(now)
     out = []
     for b in bars:
         ts = bar_as_of(b, level)
         if ts is None:
             continue
-        # 丢掉未收盘的最后一根（PRD 6.3.1）。ISO8601 同偏移下字符串序=时间序
-        if drop_unclosed and ts > now:
+        ts_dt = _parse_ts(ts)
+        # 丢掉未收盘的最后一根（PRD 6.3.1）。ISO8601 同偏移下字符串序=时间序。
+        #
+        # 为什么用 fetched_at 而不是 now（2026-12-05 修，真实事故）：
+        # 铜/铂/银三只期货 12-04 凌晨 01:41 ET 抓过一次，当时 12-04 这个交易日
+        # 才刚开始，抓到的是残缺 Bar。晚上 20:24 再跑，`ts > now` 早就不成立了
+        # （16:00 < 20:24），那根残缺 Bar 被当成已收盘收下，asOf 顶到 12-04。
+        # 于是全市场最新时刻被三只期货抬到 12-04，78 只美股全被判"落后"，
+        # 9 条穿出信号全判过期——**整个交易系统当天一笔不开**。
+        #
+        # 正确的问法不是"现在收盘了吗"，而是"抓它的时候收盘了吗"：
+        # 数据是那个时刻的快照，之后没重抓，它就永远是那个时刻的样子。
+        if drop_unclosed and fetched_at and ts_dt and ts_dt > fetched_at:
+            continue
+        if drop_unclosed and ts_dt and now_dt and ts_dt > now_dt:
             continue
         out.append({
             "ts": ts,

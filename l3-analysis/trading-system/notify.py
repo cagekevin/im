@@ -20,7 +20,6 @@
 4. **只支持今天**。`executor.build(date)` 的 date 只是标签，扫的仍是今天的数据，
    传一个昨天会生成"昨天的消息 + 今天的行情"——后见之明，而且发出去了收不回。
 """
-import fcntl
 import json
 import os
 import sys
@@ -34,6 +33,7 @@ sys.path.insert(0, os.path.join(_L2, "trading"))  # L2 交易线：events / writ
 
 import events
 import executor
+import filelock
 import paths
 import periods
 import timeutil
@@ -166,36 +166,32 @@ def append(messages, now=None):
 
     prefix = "msg-%s-%s-" % (day, hhmmss)
 
-    with open(path + ".lock", "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            seen, seq = _existing(path, prefix)
-            fresh = []
-            for m in messages:
-                if m["dedupKey"] in seen:
-                    continue
-                seen.add(m["dedupKey"])
-                fresh.append(m)
+    with filelock.exclusive(path + ".lock"):
+        seen, seq = _existing(path, prefix)
+        fresh = []
+        for m in messages:
+            if m["dedupKey"] in seen:
+                continue
+            seen.add(m["dedupKey"])
+            fresh.append(m)
 
-            rows = []
-            for i, m in enumerate(fresh, 1):
-                row = dict(m)
-                row["id"] = "%s%02d" % (prefix, seq + i)
-                row["createdAt"] = stamp
-                rows.append(row)
+        rows = []
+        for i, m in enumerate(fresh, 1):
+            row = dict(m)
+            row["id"] = "%s%02d" % (prefix, seq + i)
+            row["createdAt"] = stamp
+            rows.append(row)
 
-            if rows:
-                with open(path, "a", encoding="utf-8") as f:
-                    for row in rows:
-                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    f.flush()
-                    os.fsync(f.fileno())
+        if rows:
+            with open(path, "a", encoding="utf-8") as f:
+                for row in rows:
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
 
-            return {"appended": len(rows),
-                    "deduped": len(messages) - len(rows),
-                    "total": len(messages)}
-        finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        return {"appended": len(rows),
+                "deduped": len(messages) - len(rows),
+                "total": len(messages)}
 
 
 def _summary(b, info):

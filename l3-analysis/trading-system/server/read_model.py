@@ -50,8 +50,14 @@ def _name(symbol, level):
 
 
 def _source(symbol, level):
-    """这个数字从哪个文件来。验收 8 要的就是这一列。路径从 owner 取，不硬编码。"""
-    return os.path.relpath(paths.l1_kline(symbol, level), paths.ROOT)
+    """这个数字从哪个文件来。验收 8 要的就是这一列。路径从 owner 取，不硬编码。
+
+    统一成正斜杠：路径是**给人看/给前端用**的标识，不是本地文件句柄。
+    Windows 上 os.path.relpath 给反斜杠，页面源码列会变成
+    `l1-base\\data\\kline\\...`，同一份代码在两个平台产出不同的 JSON，
+    前端拼 URL、日志比对、测试断言全得跟着平台变。
+    """
+    return paths.rel(paths.l1_kline(symbol, level))
 
 
 def g3_passed():
@@ -432,7 +438,7 @@ def daily(date=None):
             return {"date": date, "error": {
                 "code": "not_archived",
                 "message": "该日没有落盘 Fact，不重算历史（PRD 3.5.1）",
-                "detail": {"path": os.path.relpath(paths.l2_facts(date), paths.ROOT)},
+                "detail": {"path": paths.rel(paths.l2_facts(date))},
             }}
         return _payload_from_archive(date, rows)
 

@@ -113,7 +113,7 @@ def inline_into_page(data):
         return
     payload = json.dumps(data, ensure_ascii=False)
     html = html[:i + len(MARK)] + payload + html[j:]
-    with open(PAGE, "w", encoding="utf-8") as f:
+    with open(PAGE, "w", encoding="utf-8", newline="") as f:
         f.write(html)
     print("[内联] %s（%.0f KB）" % (PAGE, len(html) / 1024))
 
@@ -186,7 +186,7 @@ def main():
 
     out_path = paths.trading_mockup_data()
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as fh:
+    with open(out_path, "w", encoding="utf-8", newline="") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=1)
     print("[生成] %s" % out_path)
     inline_into_page(data)

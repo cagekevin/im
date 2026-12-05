@@ -18,7 +18,7 @@ h2{font-size:13px;color:#6b7280;font-weight:600;margin:20px 0 8px}
 margin-bottom:8px}
 .row{display:flex;align-items:center;gap:8px}
 .sym{font-weight:650}
-.pos{margin-left:auto;font-size:11.5px;padding:1px 7px;border-radius:999px}
+.pos{margin-left:auto;font-size:12px;padding:1px 7px;border-radius:999px}
 .p2{background:#ecfdf5;color:#047857}.p1{background:#f3f4f6;color:#4b5563}
 .p0{background:#fef2f2;color:#b91c1c}
 .nums{display:flex;gap:12px;font-size:12px;color:#6b7280;margin-top:6px;flex-wrap:wrap}
@@ -35,9 +35,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .up{color:#16a34a}.down{color:#dc2626}.mut{color:#6b7280}.faint{color:#9ca3af}
 .nav{display:flex;justify-content:space-between;margin-top:24px;font-size:13px}
 .nav a{color:#2563eb;text-decoration:none}
-.foot{margin-top:22px;color:#9ca3af;font-size:11.5px;line-height:1.7;
-border-top:1px solid #e5e7eb;padding-top:10px;word-break:break-all}
-.legend{display:flex;gap:12px;font-size:11.5px;color:#6b7280;margin:6px 0 0}
+.foot{margin-top:22px;color:#6b7280;font-size:12px;line-height:1.7;
+border-top:1px solid #e5e7eb;padding-top:10px;
+/* 数据来源是一长串路径：break-all 会把 l1-base/data 从中间劈开，
+   读起来像乱码。改成按斜杠断行 + 限宽，一行不超过 90 字。 */
+overflow-wrap:anywhere;max-width:64em}
+.legend{display:flex;gap:12px;font-size:12px;color:#6b7280;margin:6px 0 0}
 .legend i{display:inline-block;width:12px;height:2px;margin-right:4px;vertical-align:middle}
 </style></head><body><div class="wrap">
 
@@ -49,7 +52,7 @@ border-top:1px solid #e5e7eb;padding-top:10px;word-break:break-all}
     <div>额度<b>100%</b></div>
     <div>可开<b>0</b></div>
     <div>持仓<b>0</b></div>
-    <div>异常<b>1</b></div>
+    <div>异常<b>3</b></div>
   </div>
 </div>
 
@@ -66,13 +69,13 @@ border-top:1px solid #e5e7eb;padding-top:10px;word-break:break-all}
 <div class="empty"><b>这些成员都不在行情范围内</b>24 个概念成员，没有一个在本次扫描范围里，命中数必然是 0。<br>不是“今天没共振”，是“没数据”。</div>
 
 <h2>异常（只显示，不处理）</h2>
-<table><thead><tr><th>类型</th><th>说明</th></tr></thead><tbody><tr><td class="mut">out_of_scope</td><td> 41 只磁盘有 K 线但不在标的清单，未参与扫描（US.APLD、US.ARBK、US.ARQQ 等）</td></tr></tbody></table>
+<table><thead><tr><th>类型</th><th>说明</th></tr></thead><tbody><tr><td class="mut">out_of_scope</td><td> 41 只磁盘有 K 线但不在标的清单，未参与扫描（US.APLD、US.ARBK、US.ARQQ 等）</td></tr><tr><td class="mut">level_partial</td><td> 30m 覆盖 4/81（缺 US.XLP、US.LIST23925、US.LIST23700 等 77 只）</td></tr><tr><td class="mut">level_derived</td><td> L1 未提供 weekly，L2 从日线聚合（可用）</td></tr></tbody></table>
 
 <div class="nav"><span></span><span></span></div>
 
 <div class="foot">
-  生成时间 2026-12-04T11:34:55.148458-05:00 · 运行 run-20261204-113454<br>
-  数据来源 data/kline/daily/US.DIA.json、data/kline/daily/US.IWM.json、data/kline/daily/US.QQQ.json、data/kline/daily/US.SPY.json<br>
+  生成时间 2026-12-04T20:27:44.247269-05:00 · 运行 run-20261204-202743<br>
+  数据来源 l1-base/data/kline/daily/US.DIA.json<br>l1-base/data/kline/daily/US.IWM.json<br>l1-base/data/kline/daily/US.QQQ.json<br>l1-base/data/kline/daily/US.SPY.json<br>
   本页冻结于生成时刻。历史页永不覆盖——用今天的代码重画昨天，就是用后见之明伪造当时。
 </div>
 

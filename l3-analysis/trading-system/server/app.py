@@ -62,7 +62,7 @@ def _display_path(path):
     用 relpath 硬套会打成 ../../../../../tmp/xxx —— 那种路径没人看得懂，
     而它恰恰是"账本到底写到哪了"这个最需要一眼看清的信息。
     """
-    rel = os.path.relpath(path, paths.ROOT)
+    rel = paths.rel(path)
     return path if rel.startswith("..") else rel
 
 
@@ -236,7 +236,7 @@ def main():
     print("=" * 60)
     print("蓝黄梯子 · 读模型  http://127.0.0.1:%d" % port)
     print("  事件流  %s（%d 字节）"
-          % (os.path.relpath(events.EVENTS_PATH, paths.ROOT),
+          % (paths.rel(events.EVENTS_PATH),
              os.path.getsize(events.EVENTS_PATH)
              if os.path.exists(events.EVENTS_PATH) else 0))
     print("  隔离    %s"

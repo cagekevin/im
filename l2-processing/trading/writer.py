@@ -10,7 +10,6 @@
 - 这个模块不推导状态（那是 events.derive 的事）
 - 这个模块不下判断（那是 L3 的事）
 """
-import fcntl
 import json
 import os
 import sys
@@ -22,6 +21,7 @@ sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.dirname(_HERE))
 
 import events
+import filelock
 import paths
 import timeutil
 
@@ -133,44 +133,40 @@ def append(event):
     os.makedirs(os.path.dirname(events.EVENTS_PATH), exist_ok=True)
     os.makedirs(os.path.dirname(_lock_path()), exist_ok=True)
 
-    with open(_lock_path(), "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            event = dict(event)  # 不改调用方的对象
+    with filelock.exclusive(_lock_path()):
+        event = dict(event)  # 不改调用方的对象
 
-            # 一遍扫描拿到全部上下文（查重 + 生成 tradeId）
-            keys, open_by_sig, count_by_day = _scan_ledger()
+        # 一遍扫描拿到全部上下文（查重 + 生成 tradeId）
+        keys, open_by_sig, count_by_day = _scan_ledger()
 
-            # 先生成 tradeId，再算幂等键。
-            # 顺序反了会让不带 tradeId 的 open 的键一直是 ("open", None)，
-            # 写进去之后键变成带 tradeId 的，第二次查不到 → 同一笔开两次（审计第 1 条）
-            if event["type"] == "open" and not event.get("tradeId"):
-                event["tradeId"] = _next_trade_id(event, open_by_sig, count_by_day)
+        # 先生成 tradeId，再算幂等键。
+        # 顺序反了会让不带 tradeId 的 open 的键一直是 ("open", None)，
+        # 写进去之后键变成带 tradeId 的，第二次查不到 → 同一笔开两次（审计第 1 条）
+        if event["type"] == "open" and not event.get("tradeId"):
+            event["tradeId"] = _next_trade_id(event, open_by_sig, count_by_day)
 
-            key = idempotent_key(event)
-            if key in keys:
-                return {"appended": 0, "deduped": True,
-                        "eventId": event.get("eventId", ""),
-                        # tradeId 让回显能说出"记到了哪一笔"。
-                        # 不返回它，调用方只能再读一遍文件去猜。
-                        "tradeId": event.get("tradeId")}
-
-            if not event.get("eventId"):
-                event["eventId"] = "evt-%s-%s" % (
-                    time.strftime("%Y%m%d%H%M%S"), uuid.uuid4().hex[:6])
-            if not event.get("recordedAt"):
-                event["recordedAt"] = timeutil.now_iso()
-
-            with open(events.EVENTS_PATH, "a", encoding="utf-8") as f:
-                f.write(json.dumps(event, ensure_ascii=False) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
-
-            return {"appended": 1, "deduped": False,
-                    "eventId": event["eventId"],
+        key = idempotent_key(event)
+        if key in keys:
+            return {"appended": 0, "deduped": True,
+                    "eventId": event.get("eventId", ""),
+                    # tradeId 让回显能说出"记到了哪一笔"。
+                    # 不返回它，调用方只能再读一遍文件去猜。
                     "tradeId": event.get("tradeId")}
-        finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+        if not event.get("eventId"):
+            event["eventId"] = "evt-%s-%s" % (
+                time.strftime("%Y%m%d%H%M%S"), uuid.uuid4().hex[:6])
+        if not event.get("recordedAt"):
+            event["recordedAt"] = timeutil.now_iso()
+
+        with open(events.EVENTS_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(event, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+        return {"appended": 1, "deduped": False,
+                "eventId": event["eventId"],
+                "tradeId": event.get("tradeId")}
 
 
 def append_many(event_list):
