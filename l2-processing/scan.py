@@ -429,6 +429,49 @@ def detect_signals(symbol, level, bars, observed_at=None, lad=None):
     return out
 
 
+def cd_in_window(symbol, level, direction="buy", bars=None):
+    """该标的该周期，**最近 bars_per_5_days(level) 根**里出过同方向 CD 吗。
+
+    为什么需要"窗口"而不是"最后一根"（2026-12-05）：
+    多周期共振要问"这个周期最近有没有在抄底"。只看最后一根太苛刻——
+    30m 一天 13 根，日线一天 1 根，要求它们在同一时刻同时出 CD 几乎不可能。
+    PRD 5.6 定死了窗口口径：该级别"5 个交易日"的根数（周1/日5/4h10/2h20/30m65）。
+
+    返回 (hit, detail)
+      hit     bool
+      detail  {"window": N, "hits": 最近 N 根里 CD 出现的根数, "lastAt": 最近一次 CD 的 ts}
+    """
+    if bars is None:
+        bars, gap = load_bars(symbol, level)
+        if gap:
+            return False, {"window": 0, "hits": 0, "lastAt": None, "gap": gap}
+
+    n = periods.bars_per_5_days(level)
+    if len(bars) < 2:
+        return False, {"window": 0, "hits": 0, "lastAt": None, "gap": "low_bars"}
+
+    # ⚠️ **必须用全历史算 CD，然后取最后 N 根的结果**（2026-12-05 修）。
+    # CD 是 MACD 背离类公式，依赖长历史（EMA 需要上百根才稳定）。
+    # 只喂最后 5 根给它，算出来的信号和全历史完全不同——
+    # 实测 PLmain 全历史有 19 次 CD，只喂最后 5 根算出来是 0 次。
+    # 窗口是"从结果里取最近 N 根"，不是"只把 N 根喂给公式"。
+    closes = [b["close"] for b in bars]
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    r = indicators.cd_signals(closes, highs, lows)
+    flags = r["buy"] if direction == "buy" else r["sell"]
+
+    # 取最近 n 根
+    take = max(1, n)
+    recent = flags[-take:]
+    idx = [len(flags) - take + i for i, v in enumerate(recent) if v]
+    return bool(idx), {
+        "window": min(take, len(bars)),
+        "hits": len(idx),
+        "lastAt": bars[idx[-1]]["ts"] if idx else None,
+    }
+
+
 def scan_one(symbol, level, observed_at=None):
     """单标的扫描。返回 (fact, signals, gap)。
 

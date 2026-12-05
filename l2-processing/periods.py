@@ -69,13 +69,33 @@ def order(names):
 def bars_per_5_days(name):
     """该级别 "5 个交易日" 是多少根。
 
-    PRD 2.4：周 1 / 日 5 / 4h 10 / 2h 20 / 30m 65。
-    这是"5 天"这个窗口在各级别上的换算——公式的一部分，属于 L2。
+    PRD 2.4 定死：周 1 / 日 5 / 4h 10 / 2h 20 / 30m 65。
+
+    ⚠️ 不能用"6.5 小时 ÷ 周期分钟数"去推（2026-12-05 修）：
+    按分钟推，4h 一天只有 1.6 根 → 5 天 8 根；但**实测 Futu 每天给 2 根**
+    （4h 的切分不严格对齐 9:30–16:00，盘前盘后和跨日边界都算）。
+    2h 同理：分钟推 3.25 根/天 → 16 根，实测每天 4 根 → 5 天 20 根。
+
+    实测（2026-12-05，l1-base/data/kline 真实数据）：
+        30m 每天 13 根 · 2h 每天 4 根 · 4h 每天 2 根 · 60m 每天 7 根
+
+    所以这里用**实测根数 × 5**，不用分钟数推。分钟数只用来认名字
+    （`minutes()` 仍然是"这个名字是几分钟"的唯一来源）。
     """
-    m = minutes(name)
-    trading_day_minutes = 6.5 * 60      # 常规时段 9:30–16:00
+    # 实测每个交易日几根（Futu REST 实际返回的根数）
+    per_day = {
+        "weekly": None,      # 周线不按天
+        "daily": 1,
+        "4h": 2,
+        "2h": 4,
+        "60m": 7,
+        "30m": 13,
+    }
     if name == "weekly":
         return 1
-    if name == "daily":
-        return 5
-    return max(1, int(5 * trading_day_minutes // m))
+    n = per_day.get(name)
+    if n is None:
+        # 未知周期：退回按分钟估算，但要能被看见（不静默给个看似合理的数）
+        m = minutes(name)
+        return max(1, int(5 * 6.5 * 60 // m))
+    return n * 5

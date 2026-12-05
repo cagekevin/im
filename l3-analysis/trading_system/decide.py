@@ -482,8 +482,12 @@ def decide(date, facts, signals, state, params, breach_count,
     def sort_key(s):
         w = in_pool.get((s.symbol, s.level), {})
         r = _resonance_of(w)
-        # 共振级高的排前面；**算不出的排最后**，不许伪装成 1 级混在中间
-        return (0 if r is None else 1, -(r or 0),
+        # 共振级高的排前面；**算不出的排最后**，不许伪装成 1 级混在中间。
+        # ⚠️ 2026-12-05 修：这里原来写反了 —— `0 if r is None else 1`
+        # 让"算不出"变成第一组，排在了所有算得出的前面。
+        # 之前看不出问题，是因为 resonance 一直是 None，所有票都在同一组。
+        # 现在真的能算出共振级了，反了就会把"最没把握的"排到最前面。
+        return (1 if r is None else 0, -(r or 0),
                 w.get("cdDate") or "", s.symbol)
 
     candidates.sort(key=sort_key)

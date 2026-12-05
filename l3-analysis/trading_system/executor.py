@@ -90,17 +90,25 @@ def new_cd_signals(signals, state, latest):
     return out
 
 
-def merge_into_watchlist(state, cd_signals, observed_at):
+def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
     """把新 CD 合进内存里的观察池。
 
     dry-run 也要合并，否则判定结果会和真实运行不一致
     （dry-run 看到"全是 not_in_pool"，实盘看到"有几只可开"）。
     """
     for s in cd_signals:
+        # 共振级：数有几个周期在各自窗口内也出过 CD（并列计数，2026-12-05 口径）。
+        # 算不出就是 None，不填 1——"没算"和"1 级"是两回事。
+        r = None
+        if resonance_map is not None:
+            hit_levels = resonance_map.get((s.symbol, "buy"))
+            if hit_levels is not None:
+                r = len(hit_levels)
         state["watchlist"].append({
             "symbol": s.symbol, "level": s.level,
             "cdDate": s.asOf[:10], "direction": "buy",
             "source": "cd",
+            "resonance": r,
             # 入池天数当场算，别写死 0 —— 否则当天显示"入池 0 天"，重放才对（审计第 10 条）
             "days": _days(s.asOf[:10], observed_at[:10]),
             "lifecycleUsed": False,
@@ -264,7 +272,7 @@ def build(level="daily", date=None):
 
     # 0. CD 先入池（只 buy；由 cd 触发，source=cd）
     fresh_cd = new_cd_signals(signals, state, latest)
-    merge_into_watchlist(state, fresh_cd, observed_at)
+    merge_into_watchlist(state, fresh_cd, observed_at, None)
 
     decisions = decide_mod.decide(
         date=today, facts=facts, signals=signals, state=state,
@@ -354,6 +362,36 @@ def build_levels(levels=None, date=None):
                 "detail": "意图要求 %s，本轮扫出 0 条 Fact" % lv})
     anomalies.extend(decide_mod.check_coverage(want=levels))
 
+    # ---- 多周期共振（并列计数，2026-12-05 用户定的口径）----
+    # 对每只票、每个方向，数"有几个周期在各自窗口内出过 CD"。
+    # 只用本轮扫到的周期，没扫的周期不算"没命中"（那是"没看"，不是"没有"）。
+    resonance_map = {}
+    scan_levels = [lv for lv in levels if per_level[lv]["facts"]]
+    all_syms = sorted({f.symbol for b in per_level.values() for f in b["facts"]})
+    for sym in all_syms:
+        for direction in ("buy", "sell"):
+            hit_levels = []
+            for lv in scan_levels:
+                hit, _ = scan.cd_in_window(sym, lv, direction)
+                if hit:
+                    hit_levels.append(lv)
+            resonance_map[(sym, direction)] = hit_levels
+
+    # 回填共振级到观察池和 fresh_cd。
+    # 为什么在这里回填而不是在 build() 里算：单周期 build() 看不到别的周期，
+    # 只有 build_levels() 汇总后才知道"有几个周期在共振"。
+    # 注意这是**内存里的 state**，落盘靠 watch_add 事件里的 resonance 字段。
+    for w in main["state"]["watchlist"]:
+        if w.get("direction") != "buy":
+            continue
+        hit = resonance_map.get((w["symbol"], "buy"))
+        if hit is not None:
+            w["resonance"] = len(hit)
+    for s_ in [x for b in per_level.values() for x in b["fresh_cd"]]:
+        hit = resonance_map.get((s_.symbol, "buy"))
+        if hit is not None:
+            s_.resonance = len(hit)
+
     return {
         "params": main["params"], "version": main["version"],
         "concepts": main["concepts"],
@@ -368,6 +406,7 @@ def build_levels(levels=None, date=None):
         "runId": main["runId"],
         "scope": "+".join(sorted({b["scope"] for b in per_level.values()})),
         "levels": levels,
+        "resonance": resonance_map,   # {(symbol, direction): [命中的周期]}
         # gaps 按周期合并：{symbol: reason}，跨周期同名会覆盖，
         # 所以键里带 level 前缀，避免 daily 的缺口把 weekly 的盖掉。
         "gaps": {"%s:%s" % (lv, sym): why
@@ -485,6 +524,10 @@ def run(level="daily", write=False, date=None, limit=40):
         r = writer.append({
             "date": today, "type": "watch_add", "symbol": s.symbol, "level": s.level,
             "cdDate": s.asOf[:10], "direction": "buy", "source": "cd",
+            # 共振级随事件落盘：它是"当时算出来的强度"，事后要能追溯。
+            # 算不出就不写这个字段，不填 1。
+            **({"resonance": w.get("resonance")}
+               if w.get("resonance") is not None else {}),
         })
         written["watch_add"] += r["appended"]
         written["deduped"] += 1 if r["deduped"] else 0
@@ -561,8 +604,10 @@ def main():
             "positions": b["state"]["positions"],
             "decisions": decide_mod.to_dicts(b["decisions"]),
             "anomalies": b["anomalies"],
-            "gaps": {"multi_level_resonance": "not_implemented",
-                     "symbols": b["gaps"]},
+            "gaps": {"symbols": b["gaps"]},
+            "levels": b.get("levels"),
+            "resonance": {"%s|%s" % k: v for k, v in (b.get("resonance") or {}).items()
+                          if v},
         }, ensure_ascii=False, indent=2))
         return 0
 
