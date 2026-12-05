@@ -4,7 +4,7 @@
   python adapter.py              # 各标的最近 filing（默认过滤噪音类型）
   python adapter.py --detail US.GOOG 8-K   # 抓某份 8-K 正文（stdout 输出原文文本，非JSONL）
 
-数据源：SEC EDGAR 官方 API（一手·官方级）。配置在 rules/config/SEC数据源配置.md。
+数据源：SEC EDGAR 官方 API（一手·官方级）。配置在本目录 SEC数据源配置.md。
 """
 import sys
 import os
@@ -12,30 +12,24 @@ import json
 import urllib.request
 import html
 
-CONFIG = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "rules", "config", "SEC数据源配置.md"))
-UA = {"User-Agent": "Research Assistant research@example.com"}
+# **数据在 JSON，说明在 Markdown。**
+# 2026-12-05 之前这里拿 Markdown 表格当数据库：靠 "## 标的 → CIK" 定位、
+# 按 | 切单元格。标题改一个字就静默返回空 dict，然后全链路拿空配置跑。
+CONFIG = os.path.abspath(os.path.join(os.path.dirname(__file__), "config.json"))
+
+
+def _cfg():
+    with open(CONFIG, encoding="utf-8") as f:
+        return json.load(f)
+# UA 和噪音类型也从配置读，不写在代码里（SEC 要求 UA 带联系方式，换了要能改）
+UA = {"User-Agent": _cfg()["userAgent"]}
 FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
-SKIP_FORMS = ["144", "CERT", "8-A12B"]  # 噪音类型（配置里说明）
+SKIP_FORMS = list(_cfg()["skipForms"])  # 噪音类型（配置里说明）
 
 
 def load_cik_map():
-    """读标的→CIK 映射。不用正则。"""
-    out = {}
-    in_table = False
-    with open(CONFIG, encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("## 标的 → CIK"):
-                in_table = True
-                continue
-            if s.startswith("## ") and "标的" not in s:
-                in_table = False
-                continue
-            if in_table and s.startswith("|") and "---" not in s and "统一符号" not in s:
-                cells = [c.strip() for c in s.strip("|").split("|")]
-                if len(cells) >= 3 and cells[0].startswith(("US.", "HK.")):
-                    out[cells[0]] = {"name": cells[1], "cik": cells[2]}
-    return out
+    """标的 → CIK：{统一符号: {name, cik}}。"""
+    return {k: dict(v) for k, v in _cfg()["cik"].items()}
 
 
 def _fetch_json(url):

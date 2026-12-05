@@ -91,19 +91,17 @@ def intent_path():
     return os.path.join(config_dir(), "intent.json")
 
 
-def watchlist_snapshot():
-    """标的清单（L3 的意图：我要看这些）。"""
-    return os.path.join(config_dir(), "symbols.json")
+def watchlist_path():
+    """交易清单：**我要交易哪些票，以及它们属于什么概念。**
 
+    一份数据两个用途：
+      ① 交易候选——decide 从这里取标的
+      ② 概念分组——同概念最多持有 2 笔（限仓）
 
-def symbol_types():
-    """标的类型注册表。是元数据（ETF / 股票 / 期货），跟着清单一起留在 L3 侧。"""
-    return os.path.join(config_dir(), "symbol_types.json")
-
-
-def concepts_path():
-    """概念注册表（交易线的意图：哪些票属于同一个题材，用于同概念限仓）。"""
-    return os.path.join(config_dir(), "concepts.json")
+    两件事用同一份数据，因为"一只票属于哪个概念"本来就是分组信息。
+    手写维护，不从别处同步。
+    """
+    return os.path.join(config_dir(), "watchlist.json")
 
 
 def discipline_path():

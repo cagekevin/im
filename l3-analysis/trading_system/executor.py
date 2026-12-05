@@ -16,18 +16,24 @@ import sys
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 import concepts
-import constants
 import decide as decide_mod
 import money
 import events
 import bars as bar_io
+import l2_out
 import periods
 import scan
 import store
 import timeutil
 import writer
 
-INDICES = constants.INDICES
+# 「大盘」是一个普通概念，成员从清单来，不给它特殊通道。
+MARKET_CONCEPT = "大盘"
+
+
+def indices():
+    """大盘成员。清单里没有「大盘」概念 → 空列表（破位数算不出，异常会报）。"""
+    return concepts.members(MARKET_CONCEPT)
 
 # 只有"候选被放弃"才写 skipped（PRD 5.4）。
 # not_in_pool / already_open / lifecycle_used 都是"本来就没资格"，不是排序后被放弃；
@@ -52,12 +58,14 @@ def breach_state(facts):
     缺的那只正好是跌破的那只，4/4 会被算成 3/4，额度从 0 变成 25%（审计第 7 条）。
     宁可少开，不可多开。
     """
-    seen = {f.symbol: f.position for f in facts if f.symbol in INDICES}
-    missing = [s for s in INDICES if s not in seen]
+    idx = indices()
+    seen = {f.symbol: f.position for f in facts if f.symbol in idx}
+    missing = [s for s in idx if s not in seen]
     return {
-        "actual": sum(1 for s in INDICES if seen.get(s) == 0),
-        "effective": sum(1 for s in INDICES if seen.get(s) == 0) + len(missing),
+        "actual": sum(1 for s in idx if seen.get(s) == 0),
+        "effective": sum(1 for s in idx if seen.get(s) == 0) + len(missing),
         "found": len(seen),
+        "total": len(idx),
         "missing": missing,
     }
 
@@ -74,22 +82,63 @@ def closed_range(symbol, level, since_date):
     return max(highs), min(lows)
 
 
-def new_cd_signals(signals, state, latest):
-    """本轮新出现的 cd_buy（用来入池）。cd_sell 不入池——它只属于做空链。
+class _Row(object):
+    """事实表的一行 dict，包成能属性访问（`lagging` 只读 `.asOf`）。"""
 
-    落后的 CD 不入池：数据停在 11-27 的票，那个 CD 不是"今天的新信号"（审计第 3 条）。
+    def __init__(self, row):
+        self._row = row
+        self.asOf = row.get("asOf")
+
+    def get(self, k, default=None):
+        return self._row.get(k, default)
+
+
+def new_cd_signals(state, latest, levels=None):
+    """本轮该入池的票：**该周期的 5 个交易日窗口内出过 cd_buy**。
+
+    为什么看窗口不是看今天（2026-12-05 用户定）：
+    CD 平均 65 根才出现一次。只看"今天这一根有没有 CD"，
+    等于要求信号恰好落在今天——实测 82 只票一天只有 0-5 只满足，
+    而 5 日窗口内有 10-20 只。**92% 的信号会被漏掉。**
+
+    这也是共振的口径（同样 5 个交易日窗口）。
+    入池和共振用两个不同的时间口径，会出现"共振 3 级的票进不了池"。
+
+    **仍然排除滞后的票**：数据停在 11-27 的票，那个 CD 不是"这几天的信号"。
+    但判断从"最后一根的时间"改成"窗口最后一根的时间"——
+    只要窗口覆盖到最新 Bar，就算有效。
+
+    cd_sell 不入池——它只属于做空链。
+
+    返回 Signal 列表（每个 (symbol, level) 最多一个）。
     """
     existing = {(w["symbol"], w["level"]) for w in state["watchlist"]}
     out = []
-    for s in signals:
-        if s.kind != "cd_buy":
-            continue
-        if decide_mod.lagging(s, latest):
-            continue
-        if (s.symbol, s.level) in existing:
-            continue
-        out.append(s)
-        existing.add((s.symbol, s.level))
+    seen = set()
+    for lv in (levels or [decide_mod.default_level()]):
+        n = periods.bars_per_5_days(lv)
+        for sym in decide_mod.watch_symbols():
+            key = (sym, lv)
+            if key in existing or key in seen:
+                continue
+            rows = store.read_facts(lv, sym)
+            if not rows:
+                continue
+            window = rows[-n:]
+            # 窗口最后一根必须跟得上全市场，否则这个窗口是"旧数据里的窗口"
+            last = _Row(window[-1])
+            if decide_mod.lagging(last, latest):
+                continue
+            hit = next((f for f in reversed(window) if f.get("cdBuy")), None)
+            if not hit:
+                continue
+            seen.add(key)
+            out.append(scan.Signal(
+                symbol=sym, level=lv, asOf=hit["asOf"], kind="cd_buy",
+                prevClose=hit.get("close"), curClose=hit.get("close"),
+                prevLevelValue=hit.get("blueUpper"),
+                curLevelValue=hit.get("blueUpper"),
+                observedAt=timeutil.now_iso()))
     return out
 
 
@@ -118,21 +167,54 @@ def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
         })
 
 
+def prune_out_of_scope(level=None, dry_run=True):
+    """删掉**清单外**的事实表文件。
+
+    为什么归 L3（2026-12-05）：
+    "该保留谁"是 L3 的意图（`watch_symbols()`），L2 不知道。
+    让 L2 提供删除口，等于让"纯计算层"能决定删谁——那是判断权下沉。
+
+    为什么需要它：
+    清单变了（删票/换概念），旧 fact 就永远留在磁盘上，
+    `out_of_scope` 异常天天报"88 只不在清单"。噪音久了，人就无视异常清单了。
+
+    **默认 dry_run=True**：破坏性操作必须显式确认。
+    """
+    levels = [level] if level else list(decide_mod.want_levels())
+    keep = set(decide_mod.watch_symbols())
+    out = {}
+    for lv in levels:
+        # 磁盘上这个周期有 fact 的票
+        d = os.path.join(os.path.dirname(l2_out.facts_path(lv, "X")), "")
+        if not os.path.isdir(d):
+            continue
+        have = {f[:-6] for f in os.listdir(d) if f.endswith(".jsonl")}
+        extra = sorted(have - keep)
+        if not extra:
+            continue
+        if not dry_run:
+            for sym in extra:
+                try:
+                    os.remove(l2_out.facts_path(lv, sym))
+                except OSError:
+                    pass
+        out[lv] = extra
+    return out
+
+
 def collect_anomalies(facts, state, breach, params, latest, mstale,
-                      out_of_scope=(), missing_files=()):
+                      missing_files=()):
     """把"数据没到"如实收集。只记录，不处理（架构 3.9）。"""
     out = list(state.get("anomalies") or [])
 
-    # 清单外文件：磁盘上有、但 L1 不再抓的旧文件。汇总成一条，不逐只刷屏——
-    # 十几条"常态异常"会让人三天后开始无视异常清单，那这个出口就废了。
-    if out_of_scope:
-        sample = "、".join(sorted(out_of_scope)[:3])
-        more = " 等" if len(out_of_scope) > 3 else ""
-        out.append({
-            "kind": "out_of_scope", "symbol": None, "level": "daily",
-            "detail": "%d 只磁盘有 K 线但不在标的清单，未参与扫描（%s%s）"
-                      % (len(out_of_scope), sample, more),
-        })
+    # **不报"清单外 K 线"。**（2026-12-05 删）
+    #
+    # 原来报"88 只磁盘有 K 线但不在清单"——那不是异常，是正常状态：
+    # L1 的磁盘是**素材库**（富途自选 434 只都在里面），清单是**意图**（84 只）。
+    # 素材比意图多，本来就该如此。
+    #
+    # 把它当异常报的后果：天天 88 条，人三天后就开始无视异常清单，
+    # 那这个出口就废了。真正该报的是**反方向**——清单里有、磁盘上没有（missing_data）。
 
     if missing_files:
         out.append({
@@ -168,11 +250,20 @@ def collect_anomalies(facts, state, breach, params, latest, mstale,
                          "，持仓不平" if held else ""),
         })
 
-    # 有持仓、但这一轮根本没算出 Fact（文件丢了 / 清单调走了）。
+    # 有持仓、但**该持仓的级别**这一轮根本没算出 Fact（文件丢了 / 清单调走了）。
     # 平仓循环对这种情况是 skip，如果这里也不报，那笔仓位就静默卡死——
     # 这是"缺口不留痕"，比算错更严重。
+    #
+    # ⚠️ 只查**本周期**的持仓（2026-12-05 修）：
+    # `facts` 是单个周期的（build() 一次只算一个周期）。
+    # 原来不分级别地遍历全部持仓，于是 weekly 那一轮会拿 daily 的持仓去比，
+    # 报出"持仓 US.ARQQ 没有 weekly 的 Bar"——而它明明是 weekly 的持仓，
+    # weekly 的 fact 就在 `facts` 里。跨周期误报会让人去查一个不存在的问题。
     have = {(f.symbol, f.level) for f in facts}
+    level = facts[0].level if facts else None
     for p in state["positions"]:
+        if level and p["level"] != level:
+            continue
         if (p["symbol"], p["level"]) in have:
             continue
         out.append({
@@ -181,6 +272,18 @@ def collect_anomalies(facts, state, breach, params, latest, mstale,
                       % (p.get("tradeId") or ""),
         })
     return out
+
+
+def _resonance_for(b, symbol, level, fallback=None):
+    """这笔开仓的共振级。优先从 b["resonance"] 现算，取不到再用 Decision 的。
+
+    **None 就是 None，不填 1。** "算不出"和"1 级"是两件事。
+    """
+    rm = b.get("resonance") or {}
+    hit = rm.get((symbol, "buy"))
+    if hit is not None:
+        return len(hit)
+    return fallback
 
 
 def open_event(b, d, source="auto"):
@@ -226,7 +329,11 @@ def open_event(b, d, source="auto"):
         "filledAt": b["observed_at"],
         "signalAt": signal_at,
         "lagMin": _lag_min(signal_at, b["observed_at"]),
-        "resonance": d.resonance, "concept": d.concept,
+        # 共振级优先用 b["resonance"] 里现算的（build_levels 已经算好），
+        # 因为 d.resonance 是 decide() 那一刻的值——而 decide 跑在共振回填**之前**，
+        # 那时观察池里的 resonance 还是 None。事后补比写 null 诚实。
+        "resonance": _resonance_for(b, d.symbol, d.level, d.resonance),
+        "concept": d.concept,
         # 哪一次运行写进来的（run-YYYYMMDD-HHMMSS）。没有它，事后分不清
         # 这笔是机器人 16:05 那轮开的，还是人在页面上点的。
         "runId": b["runId"],
@@ -253,8 +360,9 @@ def build(level="daily", date=None):
     # 而且不会报错（"缺口不留痕"）。持仓必须在扫描范围内，这是硬约束。
     state = events.derive()
     # 清单是 L3 的意图，由 L3 自己读；L2 的 scan 只做"你点的这些磁盘上有没有"。
+    # 扫描范围 = 清单。大盘是清单里的一个概念，成员照样在里面，没有特殊通道。
     want_codes = decide_mod.watch_symbols()
-    symbols, out_of_scope, missing_files = bar_io.scope_info(level, want_codes)
+    symbols, _unused, missing_files = bar_io.scope_info(level, want_codes)
     scope_source = "watchlist" if want_codes else "empty_watchlist"
     held = {p["symbol"] for p in state["positions"] if p["level"] == level}
     watched = {w["symbol"] for w in state["watchlist"] if w["level"] == level}
@@ -266,16 +374,13 @@ def build(level="daily", date=None):
     facts, signals, gaps = scan.scan_all(level, symbols=scan_list)
     breach = breach_state(facts)
 
-    # 补扫进来的票不算"清单外"——它们确实参与了扫描
-    scanned = set(scan_list)
-    out_of_scope = [s for s in out_of_scope if s not in scanned]
-
     latest = decide_mod.market_latest(facts)
     mstale = decide_mod.market_stale(latest, observed_at, params)
 
-    # 0. CD 先入池（只 buy；由 cd 触发，source=cd）
-    fresh_cd = new_cd_signals(signals, state, latest)
-    merge_into_watchlist(state, fresh_cd, observed_at, None)
+    # 0. CD 入池**不在这里做**（2026-12-05 改）。
+    # 入池要看"该周期 5 个交易日窗口内有没有 CD"，而 build() 只算一个周期、
+    # 看不到别的周期。入池统一由 build_levels() 在所有周期算完之后做一次。
+    fresh_cd = []
 
     decisions = decide_mod.decide(
         date=today, facts=facts, signals=signals, state=state,
@@ -293,7 +398,7 @@ def build(level="daily", date=None):
         # L3 的对账结果也要进异常清单：L1 没有这个周期 / 只覆盖了一部分。
         # 不合并的话，"30m 只有 4 只"这件事在系统里没有任何一个地方知道。
         "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
-                                       out_of_scope, missing_files)
+                                       missing_files)
                      + decide_mod.check_coverage(),
     }
 
@@ -375,33 +480,83 @@ def build_levels(levels=None, date=None):
     # 数据来源：事实表里每根 Bar 都有 cdBuy / cdSell。
     # 这里只做一件事：对每个周期，看最近 N 根里有没有 true。
     # 不读 K 线、不跑公式、不另存"窗口命中"字段。
+    # 共振统计的周期 = **事实表里有数据的全部周期**，不是意图里要判定的那几个。
+    #
+    # 为什么（2026-12-05 修）：
+    # 原来用 `levels`（意图里的 daily/30m/weekly），于是 4h/2h 明明有 82 只
+    # 的历史事实，却不参与共振——BTBT 在 daily 和 4h 都出 CD，只能算出 1 级。
+    # 共振问的是"几个周期在说同一件事"，事实表里有几个周期就该数几个；
+    # 意图只决定"哪些周期要做开平仓判定"，两件事不一样。
     resonance_map = {}
-    scan_levels = [lv for lv in levels if per_level[lv]["facts"]]
-    all_syms = sorted({f.symbol for b in per_level.values() for f in b["facts"]})
+    have_facts = l2_out.fact_levels()          # L2 回答"我算过哪些周期"
+    scan_levels = [lv for lv in periods.order(periods.KNOWN) if lv in have_facts]
+    all_syms = sorted(decide_mod.watch_symbols())
+
+    # **每个 (symbol, level) 只读一次文件。**（2026-12-05 修，原来慢 6 倍）
+    #
+    # 原写法在 direction 和 level 两层循环里各读一遍：
+    #   82 只 × 5 周期 × 2 方向 = 820 次 read_facts
+    # 而 read_facts 每次都 `json.loads` 整个文件（30m 一只 1000+ 行）。
+    # 实测 4.3 秒全花在这里，且解析出的内容是重复的。
+    #
+    # 现在先按 (sym, lv) 读一次、算出"这个周期窗口内有没有买/卖"，
+    # 再组装共振。读取次数降到 82 × 5 = 410 次，且每次只算一遍。
     for sym in all_syms:
-        for direction, field in (("buy", "cdBuy"), ("sell", "cdSell")):
-            hit_levels = []
-            for lv in scan_levels:
-                n = periods.bars_per_5_days(lv)
-                window = store.read_facts(lv, sym)[-n:]
-                if any(f.get(field) for f in window):
-                    hit_levels.append(lv)
-            resonance_map[(sym, direction)] = hit_levels
+        hits = {}          # {level: (hasBuy, hasSell)}
+        for lv in scan_levels:
+            n = periods.bars_per_5_days(lv)
+            window = store.read_facts(lv, sym)[-n:]
+            if not window:
+                continue
+            hits[lv] = (any(f.get("cdBuy") for f in window),
+                        any(f.get("cdSell") for f in window))
+        resonance_map[(sym, "buy")] = [lv for lv in scan_levels
+                                       if hits.get(lv, (False, False))[0]]
+        resonance_map[(sym, "sell")] = [lv for lv in scan_levels
+                                        if hits.get(lv, (False, False))[1]]
 
     # 回填共振级到观察池和 fresh_cd。
     # 为什么在这里回填而不是在 build() 里算：单周期 build() 看不到别的周期，
     # 只有 build_levels() 汇总后才知道"有几个周期在共振"。
     # 注意这是**内存里的 state**，落盘靠 watch_add 事件里的 resonance 字段。
-    for w in main["state"]["watchlist"]:
-        if w.get("direction") != "buy":
-            continue
-        hit = resonance_map.get((w["symbol"], "buy"))
-        if hit is not None:
-            w["resonance"] = len(hit)
+    # **每个周期的观察池都要回填，不只 main（默认周期）。**
+    # 原来只填 main["state"]["watchlist"]，而 CD 入池常常发生在 weekly/30m，
+    # 那些项永远拿不到共振级 → 账本里写成 null → 页面显示"算不出"。
+    # 而共振明明算得出来（resonance_map 有 60 条非空）。
+    for lv, pb in per_level.items():
+        for w in pb["state"]["watchlist"]:
+            if w.get("direction") != "buy":
+                continue
+            hit = resonance_map.get((w["symbol"], "buy"))
+            if hit is not None:
+                w["resonance"] = len(hit)
     for s_ in [x for b in per_level.values() for x in b["fresh_cd"]]:
         hit = resonance_map.get((s_.symbol, "buy"))
         if hit is not None:
             s_.resonance = len(hit)
+
+    # ---- CD 入池（**所有周期算完、共振也算完之后**）----
+    #
+    # 顺序很关键（2026-12-05 修）：
+    #   ① 先算共振（它只看事实表，不依赖观察池）
+    #   ② 再入池，入池时**顺手把共振级写进 Signal**
+    # 原来入池在共振之前，于是新入池的票 resonance 全是 None，
+    # 账本里写 null，页面显示"算不出"——而共振明明算得出来。
+    #
+    # 入池看的是**每个周期自己的 5 日窗口**，不是"今天这一根"：
+    # CD 平均 65 根才出现一次，只看最后一根会漏掉 92% 的信号。
+    main_state = main["state"]
+    latest_all = max((b["as_of"] for b in per_level.values() if b["as_of"]), default=None)
+    fresh_cd = new_cd_signals(main_state, latest_all, levels=levels)
+    for s_ in fresh_cd:
+        hit = resonance_map.get((s_.symbol, "buy"))
+        if hit is not None:
+            s_.resonance = len(hit)
+    merge_into_watchlist(main_state, fresh_cd, timeutil.now_iso(), resonance_map)
+    # 同步给每个周期（各自的 state 是同一份事件流推导出来的副本）
+    for lv, pb in per_level.items():
+        if pb is not main:
+            pb["state"]["watchlist"] = main_state["watchlist"]
 
     return {
         "params": main["params"], "version": main["version"],
@@ -410,7 +565,7 @@ def build_levels(levels=None, date=None):
         "state": main["state"],
         "breach": main["breach"],
         "observed_at": main["observed_at"], "today": main["today"],
-        "fresh_cd": [s for b in per_level.values() for s in b["fresh_cd"]],
+        "fresh_cd": fresh_cd,
         "fact_index": {(f.symbol, f.level): f for f in facts},
         "as_of": latest_all, "latest": latest_all,
         "marketStale": any(b["marketStale"] for b in per_level.values()),
@@ -453,7 +608,7 @@ def run(level="daily", write=False, date=None, limit=40):
     head = "=== %s 判定（%s）===" % (today, "写入" if write else "dry-run，未写事件")
     print(head)
     print("数据截止 %s · 参数 %s · 破位 %d/%d%s · 额度比例 %.0f%%"
-          % (as_of, b["version"], breach["effective"], len(INDICES),
+          % (as_of, b["version"], breach["effective"], breach["total"],
              ("（缺 %s，按最坏计）" % "、".join(breach["missing"])) if breach["missing"] else "",
              decide_mod.quota_ratio(breach["effective"], params) * 100))
     print("观察池 %d 只（本轮新增 CD %d 只）" % (len(state["watchlist"]), len(b["fresh_cd"])))
@@ -509,18 +664,33 @@ def run(level="daily", write=False, date=None, limit=40):
         if len(b["anomalies"]) > limit:
             print("  …… 另 %d 项" % (len(b["anomalies"]) - limit))
 
-    # 缺口如实说
+    # 缺口如实说。**只报真的缺口，不报"已实现的功能"**——
+    # 文案过时比没文案更糟：它会让人以为系统还没做，去重写一遍。
     print()
     print("缺口：")
-    # 共振级：多周期数据已经有了（--level all 会扫），缺的是**算法**。
-    # 文案要如实说"算法没写"，不能说"数据没有"——那是两回事。
-    if b.get("levels") and len(b["levels"]) > 1:
-        print("  · 共振级算法未实现：已扫 %d 个周期（%s），但跨周期联算函数不存在；"
-              "账本显示「算不出」而非 1 级" % (len(b["levels"]), "/".join(b["levels"])))
+    none = True
+    if b.get("resonance") is not None:
+        hit = sum(1 for v in b["resonance"].values() if v)
+        lvls = sorted({lv for v in b["resonance"].values() for lv in v})
+        if hit:
+            print("  · 共振已算：%d 条命中，涉及周期 %s"
+                  % (hit, "/".join(lvls) or "无"))
+            none = False
+        else:
+            print("  · 共振已算：本轮无任何周期命中 CD")
+            none = False
+    elif b.get("levels") and len(b["levels"]) > 1:
+        print("  · 共振算不出：扫了 %d 个周期（%s），但事实表里没有任何 CD 记录"
+              % (len(b["levels"]), "/".join(b["levels"])))
+        none = False
     else:
-        print("  · 共振级算不出：本轮只扫了单周期，跨周期联算函数也不存在")
+        print("  · 共振算不出：本轮只扫了单周期（要 --level all 才能数跨周期）")
+        none = False
     if gaps:
         print("  · %d 只标的本轮没算出（%s）" % (len(gaps), next(iter(gaps.values()))))
+        none = False
+    if none:
+        print("  · 无")
 
     # ---------- 写入 ----------
     if not write:
@@ -531,13 +701,17 @@ def run(level="daily", write=False, date=None, limit=40):
     written = {"open": 0, "close": 0, "skip": 0, "watch_add": 0, "deduped": 0}
 
     # 先把新 CD 落成 watch_add（入池），再执行判定
+    # 共振级已经在 build_levels 里回填到 **Signal 自己身上**（`s.resonance`）。
+    # 不要去 state.watchlist 里找——那是**默认周期**的池子，
+    # CD 入池常常发生在 weekly/30m，查不到就会写成 null，页面显示"算不出"。
     for s in b["fresh_cd"]:
+        w = {"resonance": getattr(s, "resonance", None)}
         r = writer.append({
             "date": today, "type": "watch_add", "symbol": s.symbol, "level": s.level,
             "cdDate": s.asOf[:10], "direction": "buy", "source": "cd",
             # 共振级随事件落盘：它是"当时算出来的强度"，事后要能追溯。
             # 算不出就不写这个字段，不填 1。
-            **({"resonance": w.get("resonance")}
+            **({"resonance": w["resonance"]}
                if w.get("resonance") is not None else {}),
         })
         written["watch_add"] += r["appended"]

@@ -15,6 +15,7 @@
 """
 import os
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))   # server/：web 静态资源在这
 # 直接 `python app.py` 时 sys.path[0] 是 server/，找不到上一级的 _boot_trading。
@@ -26,12 +27,12 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-import constants   # noqa: E402
 import decide      # noqa: E402
 import events      # noqa: E402
 import executor    # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
+import store       # noqa: E402
 import scan        # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
@@ -115,6 +116,19 @@ def api_stock(symbol: str, levels: str = "daily"):
                     {"levels": list(read_model.scan.LEVELS)})
 
 
+@app.get("/api/concept/{name}")
+def api_concept(name: str, sub: str = None, days: int = 10):
+    """概念详情：最近 N 日 CD 信号 + 黄蓝梯子位置。
+
+    `sub` 是子类（可为空）。子类不合并——挖矿和交易所不是一件事。
+    """
+    try:
+        return read_model.concept_detail(name, sub, days)
+    except KeyError:
+        return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
+                    {"concept": name, "sub": sub})
+
+
 @app.get("/api/anomalies")
 def api_anomalies():
     """P4-a 只显示不处理：每条都带 resolved=false，没有"只看未解决"这个开关。
@@ -131,6 +145,320 @@ def api_anomalies():
 
 # 本阶段只收这两个动作。review 不做（只写不读，写进黑洞）。
 WRITE_TYPES = ("open", "watch_remove")
+
+
+@app.post("/api/run")
+async def api_run(request: Request):
+    """**手动跑一轮账本**（前端「更新数据」按钮）。
+
+    这就是定时任务要干的事，只是由人按按钮触发。
+
+    为什么放在服务里而不是前端自己调：
+    拉数据要凭据（REST 签名）、跑 L2 要几十秒、写事件要加锁。
+    前端只能发一条命令，等结果。
+
+    请求体：
+        {"write": true, "levels": ["daily","30m","weekly"]}   # 可选
+    返回：
+        {"ok": true, "log": "...", "written": {...}, "elapsed": 12.3}
+
+    **幂等由 writer 保证**：同一个 CD 跑两次不会写两条 watch_add。
+    所以按几次按钮都不会造出假交易。
+    """
+    import asyncio
+    import io
+    import contextlib
+    import time
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    write = bool(body.get("write", True))
+    level = body.get("level") or "all"
+
+    def _do():
+        buf = io.StringIO()
+        t0 = time.time()
+        with contextlib.redirect_stdout(buf):
+            rc = executor.run(level, write=write)
+        return rc, buf.getvalue(), round(time.time() - t0, 1)
+
+    # executor.run 是同步的（读文件 + 算 + 写），丢到线程里，
+    # 否则会卡住整个事件循环，页面其他请求全部排队。
+    rc, log, elapsed = await asyncio.to_thread(_do)
+    # 写完必须让**两个**缓存都失效，否则页面还是旧的：
+    #   read_model 缓存的是 build 结果（判断）
+    #   store 缓存的是事实表内容（数据）
+    read_model.invalidate_cache()
+    store.clear_cache()
+    return {"ok": rc == 0, "exit": rc, "log": log, "elapsed": elapsed,
+            "write": write, "level": level}
+
+
+# ---------------------------------------------------------------------------
+# 抓数据（kline.mjs）—— 后台任务 + 轮询
+#
+# 为什么必须做成后台任务（2026-12-05）：
+# 84 只 × 6 个周期 = 504 次请求，每次间隔 700ms，**十几分钟**。
+# 同步等待会让 HTTP 超时、浏览器断开、页面卡死。
+# 而关掉页面任务就没了——所以任务状态必须存在**服务端**，不存前端。
+#
+# 为什么前端不能自己抓：
+# REST 要 Ed25519 签名，私钥在 ~/.config/futu/，放前端等于公开。
+# ---------------------------------------------------------------------------
+
+_RUN_JOBS = {}       # {jobId: {"status": ..., "log": [...], "started": ts}}
+_JOB_LOCK = threading.Lock()
+
+
+def _new_job(kind):
+    import time as _t
+    jid = "%s-%d" % (kind, int(_t.time() * 1000))
+    with _JOB_LOCK:
+        # 只留最近 20 个任务，避免内存无限涨
+        if len(_RUN_JOBS) > 20:
+            for k in sorted(_RUN_JOBS, key=lambda x: _RUN_JOBS[x]["started"])[:10]:
+                _RUN_JOBS.pop(k, None)
+        _RUN_JOBS[jid] = {"status": "running", "log": [], "started": _t.time(),
+                          "kind": kind, "progress": {"done": 0, "total": 0}}
+    return jid
+
+
+def _job_log(jid, line):
+    with _JOB_LOCK:
+        j = _RUN_JOBS.get(jid)
+        if j is not None:
+            j["log"].append(line)
+            if len(j["log"]) > 400:
+                del j["log"][:200]
+
+
+def _job_done(jid, status, summary=""):
+    import time as _t
+    with _JOB_LOCK:
+        j = _RUN_JOBS.get(jid)
+        if j is not None:
+            j["status"] = status
+            j["summary"] = summary
+            j["elapsed"] = round(_t.time() - j["started"], 1)
+
+
+def _watchlist_symbols():
+    """交易清单里的全部成员（去重）。抓数据抓的就是这些。"""
+    import concepts
+    out, seen = [], set()
+    for _c, members in concepts.members_by_concept().items():
+        for sym in members:
+            if sym not in seen:
+                seen.add(sym)
+                out.append(sym)
+    return out
+
+
+def _run_kline(periods, months, years, jid):
+    """真的去跑 kline.mjs。跑在后台线程里，日志写进 job。"""
+    import json as _json
+    import subprocess
+    import tempfile
+
+    syms = _watchlist_symbols()
+    if not syms:
+        _job_done(jid, "failed", "交易清单是空的，没有可抓的标的")
+        return
+
+    # 清单文件：从交易清单现生成，**不落库**（它是 L3 意图的一次性投影）。
+    # 用临时文件，跑完就删——留一份静态清单在仓库里必然和 watchlist.json 分叉。
+    tmpdir = tempfile.mkdtemp(prefix="kline-list-")
+    list_path = os.path.join(tmpdir, "list.json")
+    with open(list_path, "w", encoding="utf-8") as f:
+        _json.dump({"symbols": [{"code": s} for s in syms]}, f)
+
+    # 路径从 L1 的 owner 取（`l2_in.adapter_dir` → `l1_out.adapter_dir`），
+    # 不在这里拼 'l1-base/futu-rest'——那是 L1 的目录结构，L3 不该知道。
+    import l2_in
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    script = os.path.join(l2_in.adapter_dir("futu-rest"), "kline.mjs")
+
+    with _JOB_LOCK:
+        if jid in _RUN_JOBS:
+            _RUN_JOBS[jid]["progress"]["total"] = len(syms) * len(periods)
+
+    try:
+        for period in periods:
+            _job_log(jid, "=== %s ===" % period)
+            cmd = ["node", script, "--list", list_path, "--period", period]
+            if period in ("daily", "weekly"):
+                cmd += ["--years", str(years)]
+            else:
+                cmd += ["--months", str(months)]
+            proc = subprocess.Popen(
+                cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1)
+            for line in proc.stdout:
+                line = line.rstrip()
+                if not line:
+                    continue
+                _job_log(jid, line)
+                # 进度：从 "[ 12/86]" 里抠
+                if line.startswith("[") and "/" in line[:12]:
+                    try:
+                        done = int(line[1:line.index("/")].strip())
+                        with _JOB_LOCK:
+                            if jid in _RUN_JOBS:
+                                base = periods.index(period) * len(syms)
+                                _RUN_JOBS[jid]["progress"]["done"] = base + done
+                    except (ValueError, IndexError):
+                        pass
+            proc.wait()
+            if proc.returncode != 0:
+                _job_log(jid, "!! %s 失败，退出码 %d" % (period, proc.returncode))
+        # 抓完 K 线，事实表还没重算，但缓存里的"事实表指纹"要作废——
+        # 否则下一次跑一轮可能读到旧指纹，误判成"没有新数据"。
+        store.clear_cache()
+        read_model.invalidate_cache()
+        _job_done(jid, "done", "抓完了 %d 个周期 × %d 只" % (len(periods), len(syms)))
+    except Exception as exc:                      # noqa: BLE001
+        _job_log(jid, "!! 异常：%s" % exc)
+        _job_done(jid, "failed", str(exc))
+    finally:
+        try:
+            import shutil
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        except OSError:
+            pass
+
+
+@app.post("/api/fetch")
+async def api_fetch(request: Request):
+    """**抓 K 线数据**（前端「抓数据」按钮）。立即返回 jobId，进度靠轮询。
+
+    请求体（全部可选）：
+        {"periods": ["daily","4h","2h","60m","30m"], "months": 3, "years": 2}
+
+    抓谁：**交易清单里的全部成员**，不是富途自选的 434 只。
+    清单是意图，抓数是执行意图——抓一堆不交易的票只是浪费额度和磁盘。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    periods = body.get("periods") or ["daily", "4h", "2h", "60m", "30m"]
+    periods = [p for p in periods if p in ("weekly", "daily", "4h", "2h", "60m", "30m")]
+    if not periods:
+        return _err(422, "no_periods", "没有合法的周期")
+    months = int(body.get("months") or 3)
+    years = int(body.get("years") or 2)
+
+    jid = _new_job("fetch")
+    threading.Thread(target=_run_kline, args=(periods, months, years, jid),
+                     daemon=True).start()
+    return {"ok": True, "jobId": jid, "periods": periods,
+            "symbols": len(_watchlist_symbols())}
+
+
+@app.get("/api/job/{job_id}")
+def api_job(job_id: str):
+    """查后台任务进度。前端每 1-2 秒轮询一次。"""
+    with _JOB_LOCK:
+        j = _RUN_JOBS.get(job_id)
+        if j is None:
+            return _err(404, "unknown_job", "没有这个任务（可能服务重启过）")
+        return {
+            "jobId": job_id, "kind": j["kind"], "status": j["status"],
+            "elapsed": j.get("elapsed"),
+            "summary": j.get("summary"),
+            "progress": dict(j["progress"]),
+            # 只回最后 40 行，整段日志没必要传
+            "log": j["log"][-40:],
+        }
+
+
+@app.post("/api/watchlist")
+async def api_watchlist(request: Request):
+    """**改交易清单**：把一只票加进/移出某个概念。
+
+    请求体：
+        {"action": "add",    "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
+        {"action": "remove", "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
+        {"action": "addconcept", "concept": "新概念"}
+
+    为什么这个接口能写文件而其他 GET 不能：
+    清单是**人的意图**，改它本来就是人的动作。GET 仍然只读。
+
+    写之前先校验，**不猜、不兜底**：
+      - 概念必须存在（addconcept 除外）
+      - 加成员时票必须在 L1 有 K 线，否则加进去也是个永远没数据的空壳
+    """
+    import json as _json
+    import l2_in
+
+    try:
+        body = await request.json()
+    except Exception:
+        return _err(400, "bad_json", "请求体不是 JSON")
+    action = body.get("action")
+    concept = (body.get("concept") or "").strip()
+    symbol = (body.get("symbol") or "").strip().upper()
+    sub = body.get("sub") or ""
+
+    path = paths.watchlist_path()
+    with open(path, encoding="utf-8") as f:
+        doc = _json.load(f)
+
+    concepts = {k: v for k, v in doc.items() if not k.startswith("_")}
+
+    if action == "addconcept":
+        if not concept:
+            return _err(422, "no_name", "概念名不能为空")
+        if concept in concepts:
+            return _err(409, "exists", "概念已存在：%s" % concept)
+        doc[concept] = {"subs": {sub: []}}
+        _save_watchlist(path, doc)
+        read_model.invalidate_cache()
+        return {"ok": True, "concept": concept}
+
+    if action not in ("add", "remove"):
+        return _err(422, "bad_action", "action 只能是 add / remove / addconcept")
+
+    if concept not in concepts:
+        return _err(404, "unknown_concept", "清单里没有这个概念：%s" % concept)
+    if not symbol:
+        return _err(422, "no_symbol", "symbol 不能为空")
+
+    subs = doc[concept].setdefault("subs", {})
+    members = subs.setdefault(sub, [])
+
+    if action == "add":
+        if symbol in members:
+            return {"ok": True, "deduped": True, "concept": concept, "symbol": symbol}
+        # 加之前必须确认这只票 L1 有数据——否则加进去永远是空壳
+        if not l2_in.kline_exists(symbol, "daily"):
+            return _err(422, "no_kline",
+                        "%s 没有日线 K 线，先跑 kline.mjs --list 抓数据再添加" % symbol,
+                        {"symbol": symbol})
+        members.append(symbol)
+    else:
+        if symbol not in members:
+            return _err(404, "not_member", "%s 不在 %s 里" % (symbol, concept))
+        members.remove(symbol)
+
+    # 子类空了就删掉，不留空数组（空数组会让"成员数"算成 0 但概念还在）
+    if not members:
+        del subs[sub]
+    _save_watchlist(path, doc)
+    read_model.invalidate_cache()
+    return {"ok": True, "action": action, "concept": concept,
+            "symbol": symbol, "members": len(members)}
+
+
+def _save_watchlist(path, doc):
+    """原子写：先写 .tmp 再 os.replace，避免读到半个文件。"""
+    import json as _json
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        _json.dump(doc, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
 
 
 @app.post("/api/events")

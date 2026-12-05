@@ -134,12 +134,18 @@ async function pull(symbol, sinceISO) {
 
 function save(s, bars, volumePrecision = 0) {
   const sorted = [...bars.values()].sort((a, b) => barKey(a) - barKey(b));
+  // 名字从 **bar 里取**，不是从清单取。
+  // 清单只给 code（"我要抓谁"是调用方的决定），名字是富途返回的元数据。
+  // 富途每根 bar 都带 name（英文）/ sc_name（简体）/ tc_name（繁体），
+  // 顶层原来写的是 s.name —— 清单没给就是 undefined，JSON 直接丢掉，
+  // 于是下游页面名称列全是"—"。
+  const nm = s.name || sorted.at(-1)?.sc_name || sorted.at(-1)?.name || null;
   writeFileSync(
     join(OUT_DIR, `${s.code}.json`),
     JSON.stringify(
       {
         symbol: s.code,
-        name: s.name,
+        name: nm,
         stock_type: s.type,
         period: PERIOD,
         fetched_at: new Date().toISOString(),

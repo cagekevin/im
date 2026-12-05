@@ -84,8 +84,7 @@ class TestL2DoesNotKnowL3(unittest.TestCase):
 
     # L2 的字符串里出现这些 = 越界。都是 L3 的地盘。
     FORBIDDEN = (
-        "symbols.json",       # L3 的标的清单（意图）
-        "symbol_types.json",  # L3 的类型注册表（意图）
+        "watchlist.json",     # L3 的交易清单（意图）
         "intent.json",        # L3 的周期意图
         "events.jsonl",       # L3 的账本
         "messages.jsonl",     # L3 的通知
@@ -302,13 +301,25 @@ class TestIntentMatchesExecution(unittest.TestCase):
                 % len(daily_in))
 
     def test_no_duplicate_anomalies(self):
-        """同一只票同一类异常只能出现一次（不按 level 重复报）。"""
+        """同一条异常只能出现一次。
+
+        判重键分两种，因为两类异常的"同一件事"不同：
+        - **有 symbol 的**（stale_data / position_no_bar / missing_index）：
+          按 (kind, symbol) 判重。同一只票在 daily 和 30m 都落后，是同一个缺口，
+          列两遍只会让人以为有两个问题——这是原意"不按 level 重复报"。
+        - **没有 symbol 的**（level_partial / out_of_scope）：本身就是按周期说的。
+          daily 覆盖 30/80 和 30m 覆盖 0/80 是两件不同的事，必须各报一条；
+          真重复是同一周期报两遍，所以键里要带 level。
+        """
         import executor
         b = executor.build_levels()
         seen = {}
         dup = []
         for a in b["anomalies"]:
-            key = (a.get("kind"), a.get("symbol"))
+            if a.get("symbol"):
+                key = (a.get("kind"), a.get("symbol"))
+            else:
+                key = (a.get("kind"), a.get("level"))
             if key in seen:
                 dup.append(key)
             seen[key] = True
@@ -394,3 +405,43 @@ class TestEachLayerHasOneGate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestNoMarkdownAsData(unittest.TestCase):
+    """**代码不许把 Markdown 当数据库读。**
+
+    为什么需要这条（2026-12-05）：
+    三个 L1 适配器原来各有一段"解析 Markdown 表格"的代码：
+    靠 `## 标的映射` 定位、按 `|` 切单元格、靠 `cells[0].startswith("US.")` 认行。
+    问题是这类解析**失败时返回空 dict，不抛异常**——
+    改个标题、加一列、换个说法，整条链就拿空配置跑，一个错都不报。
+
+    文档是给人看的，改它是常事；配置是给代码读的，格式必须稳定。
+    两者混在一起，等于让"改文档"变成"改程序行为"，而且静默。
+
+    判据：`.py` 里不许出现以 `.md` 结尾的**数据路径常量**。
+    唯一例外是找仓库根的探针（`AGENTS.md` 存在 = 这里是根）——
+    它读的是"文件在不在"，不是内容。
+    """
+
+    # 读"在不在"而不是读内容的探针，允许
+    ALLOW = {"AGENTS.md", "README.md"}
+
+    def test_no_python_reads_markdown(self):
+        bad = []
+        for base in ("l1-base", "l2-compute", "l3-analysis", "common"):
+            for rel, full in py_files(os.path.join(ROOT, base)):
+                try:
+                    tree = ast.parse(open(full, encoding="utf-8").read(), filename=full)
+                except SyntaxError:
+                    continue
+                for node in ast.walk(tree):
+                    if not (isinstance(node, ast.Constant)
+                            and isinstance(node.value, str)
+                            and node.value.endswith(".md")):
+                        continue
+                    if os.path.basename(node.value) in self.ALLOW:
+                        continue
+                    bad.append("%s: %r" % (rel, node.value))
+        self.assertEqual(
+            bad, [],
+            "代码在读 Markdown——数据放 JSON，说明放 Markdown：\n  " + "\n  ".join(bad))

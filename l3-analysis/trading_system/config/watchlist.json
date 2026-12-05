@@ -1,0 +1,157 @@
+{
+  "_说明": "概念分组：概念 → 子类 → 成员。子类为空字符串表示无子类。**只放个股，不放 ETF、不放板块指数**（交易不看 ETF）。成员用统一符号（US.XXX）。",
+  "_更新": "2026-12-05",
+  "大盘": {
+    "subs": {
+      "": [
+        "US.SPY",
+        "US.QQQ",
+        "US.DIA",
+        "US.IWM"
+      ]
+    }
+  },
+  "量子计算": {
+    "subs": {
+      "": [
+        "US.RGTI",
+        "US.IONQ",
+        "US.QBTS",
+        "US.QUBT",
+        "US.ARQQ"
+      ]
+    }
+  },
+  "比特币": {
+    "subs": {
+      "自挖矿": [
+        "US.MARA",
+        "US.RIOT",
+        "US.CLSK",
+        "US.HUT",
+        "US.CORZ",
+        "US.CIFR",
+        "US.BTBT",
+        "US.IREN",
+        "US.WULF",
+        "US.APLD",
+        "US.BTDR"
+      ],
+      "交易/持有": [
+        "US.COIN",
+        "US.HOOD",
+        "US.MSTR"
+      ]
+    }
+  },
+  "网络安全": {
+    "subs": {
+      "纯安全厂商": [
+        "US.CRWD",
+        "US.PANW",
+        "US.ZS",
+        "US.FTNT",
+        "US.S",
+        "US.OKTA",
+        "US.TENB",
+        "US.QLYS",
+        "US.VRNS",
+        "US.CHKP",
+        "US.GEN"
+      ]
+    }
+  },
+  "光通信": {
+    "subs": {
+      "光模块": [
+        "US.COHR",
+        "US.LITE",
+        "US.AAOI",
+        "US.POET",
+        "US.MRVL",
+        "US.AVGO"
+      ],
+      "光纤光缆": [
+        "US.GLW"
+      ],
+      "网络设备": [
+        "US.CIEN",
+        "US.ANET",
+        "US.CRDO",
+        "US.ALAB"
+      ]
+    }
+  },
+  "半导体": {
+    "subs": {
+      "存储": [
+        "US.MU",
+        "US.WDC",
+        "US.SNDK",
+        "US.STX",
+        "US.RMBS",
+        "US.SIMO"
+      ],
+      "设备材料": [
+        "US.AMAT",
+        "US.LRCX",
+        "US.KLAC",
+        "US.ASML",
+        "US.TER"
+      ],
+      "设计制造": [
+        "US.NVDA",
+        "US.AMD",
+        "US.INTC",
+        "US.TSM",
+        "US.AVGO",
+        "US.QCOM",
+        "US.TXN",
+        "US.ADI",
+        "US.NXPI",
+        "US.ON",
+        "US.MCHP",
+        "US.MPWR",
+        "US.SWKS",
+        "US.ARM"
+      ]
+    }
+  },
+  "七巨头": {
+    "subs": {
+      "": [
+        "US.AAPL",
+        "US.MSFT",
+        "US.GOOGL",
+        "US.AMZN",
+        "US.NVDA",
+        "US.META",
+        "US.TSLA"
+      ]
+    }
+  },
+  "无人机": {
+    "subs": {
+      "": [
+        "US.AVAV",
+        "US.KTOS",
+        "US.ACHR",
+        "US.JOBY"
+      ]
+    }
+  },
+  "黄金矿": {
+    "subs": {
+      "": [
+        "US.AEM",
+        "US.AGI",
+        "US.B",
+        "US.CDE",
+        "US.HL",
+        "US.KGC",
+        "US.NEM"
+      ]
+    }
+  },
+  "_流动性门槛": "成员昨日成交额（turnover）必须 ≥ 2000 万美元。太薄的票滑点吃光利润，且 CD 信号容易被一两笔单子造出来。"
+}

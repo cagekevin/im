@@ -1,0 +1,150 @@
+{
+  "_说明": "数据源符号配置。数据在 JSON，说明在 数据源符号配置.md。改标的只改这里。",
+  "symbols": {
+    "US.AAPL": {
+      "name": "苹果",
+      "tencent": "usAAPL",
+      "yahoo": "AAPL"
+    },
+    "US.SPY": {
+      "name": "标普ETF",
+      "tencent": "usSPY",
+      "yahoo": "SPY"
+    },
+    "US.QQQ": {
+      "name": "纳指ETF",
+      "tencent": "usQQQ",
+      "yahoo": "QQQ"
+    },
+    "US.SOXX": {
+      "name": "半导体ETF",
+      "tencent": "usSOXX",
+      "yahoo": "SOXX"
+    },
+    "US.XLE": {
+      "name": "能源ETF",
+      "tencent": "usXLE",
+      "yahoo": "XLE"
+    },
+    "US.XLF": {
+      "name": "金融ETF",
+      "tencent": "usXLF",
+      "yahoo": "XLF"
+    },
+    "US.GLD": {
+      "name": "黄金ETF",
+      "tencent": "usGLD",
+      "yahoo": "GLD"
+    },
+    "US.HYG": {
+      "name": "高收益债ETF",
+      "tencent": "usHYG",
+      "yahoo": "HYG"
+    },
+    "US.TLT": {
+      "name": "长久期国债ETF",
+      "tencent": "usTLT",
+      "yahoo": "TLT"
+    }
+  },
+  "tencentFields": {
+    "name": [
+      1,
+      "—"
+    ],
+    "last_price": [
+      3,
+      "USD"
+    ],
+    "prev_close": [
+      4,
+      "USD"
+    ],
+    "open": [
+      5,
+      "USD"
+    ],
+    "volume": [
+      6,
+      "股"
+    ],
+    "ts": [
+      30,
+      "—"
+    ],
+    "change": [
+      31,
+      "USD"
+    ],
+    "change_pct": [
+      32,
+      "百分比"
+    ],
+    "high": [
+      33,
+      "USD"
+    ],
+    "low": [
+      34,
+      "USD"
+    ],
+    "unit": [
+      35,
+      "—"
+    ]
+  },
+  "endpoints": {
+    "tencent_quote": "https://qt.gtimg.cn/q={腾讯符号}",
+    "tencent_kline": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={腾讯符号},{period},,,{num},{adjust}",
+    "yahoo_chart": "https://query1.finance.yahoo.com/v8/finance/chart/{Yahoo符号}?interval=1d&range={range}"
+  },
+  "fallback": {
+    "quote": [
+      "futu_opend",
+      "yahoo",
+      "tencent"
+    ],
+    "realtime": [
+      "futu_opend",
+      "yahoo",
+      "tencent"
+    ],
+    "kline": [
+      "futu_rest",
+      "yahoo",
+      "tencent"
+    ]
+  },
+  "requiredFields": {
+    "quote": [
+      "symbol",
+      "name",
+      "value",
+      "unit",
+      "ts",
+      "source",
+      "field",
+      "raw"
+    ],
+    "realtime": [
+      "symbol",
+      "name",
+      "value",
+      "unit",
+      "ts",
+      "source",
+      "field",
+      "raw"
+    ],
+    "kline": [
+      "symbol",
+      "name",
+      "value",
+      "unit",
+      "ts",
+      "source",
+      "field",
+      "raw"
+    ]
+  }
+}

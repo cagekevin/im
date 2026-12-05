@@ -111,6 +111,80 @@ def _row(f):
     return out
 
 
+def fact_levels():
+    """事实表里有数据的周期。**只读目录，不读内容。**
+
+    为什么归 L2：这是"我算过哪些周期"的事实，和"我要算哪些周期"（L3 意图）不同。
+    共振要数"几个周期在说同一件事"——事实表里有几个周期就该数几个，
+    意图管的是"哪些周期要做开平仓判定"，两件事。
+
+    返回 {level: 标的数}，按周期从长到短由调用方排（L2 不认识周期顺序的语义）。
+    """
+    base = os.path.join(_HERE, "output", "facts")
+    out = {}
+    if not os.path.isdir(base):
+        return out
+    for name in sorted(os.listdir(base)):
+        d = os.path.join(base, name)
+        if not os.path.isdir(d):
+            continue
+        n = sum(1 for f in os.listdir(d)
+                if f.endswith(".jsonl") and not f.startswith("_"))
+        if n:
+            out[name] = n
+    return out
+
+
+def facts_symbols(level):
+    """这个周期的事实表里有哪几只票。
+
+    **只读目录，不读内容。** 这是"我算过谁"的事实，
+    和"清单要谁"（L3 的意图）是两件事，不许混。
+
+    为什么 L2 需要这个（2026-12-05）：
+    回填和日常增量是两条不同的路径。判断走哪条，只能看"这只票有没有历史"——
+    看日期猜（比如"文件是今天建的"）会在文件被 touch 过之后判断错。
+    """
+    d = os.path.join(_HERE, "output", "facts", level)
+    if not os.path.isdir(d):
+        return []
+    return sorted(f[:-6] for f in os.listdir(d)
+                  if f.endswith(".jsonl") and not f.startswith("_"))
+
+
+def last_asof(level, symbol):
+    """某只票事实表里**最大的** asOf。没有就返回 None。
+
+    ⚠️ 必须是 max，不是"文件最后一行"（2026-12-05 修）。
+    追加顺序不保证时间顺序：先回填旧数据、后来又补了新数据，
+    最后一行可能比中间某一行更早。取"最后一行"会让增量判断永远认为有缺口，
+    于是每天把整段历史重算一遍（白烧 CPU），而且看起来"数据一直在更新"。
+
+    代价：要读整个文件。日线 658 行、30m 1000+ 行，读一次约几毫秒，
+    比"判断错了重算整段"便宜得多。
+
+    另一条路是写的时候保证有序（`append_facts` 按 asOf 排序），
+    但那样"最后一行"才可靠——而现在历史数据已经写进去了，
+    改写入规则不会修好已存在的文件。读的时候取 max 对两种情况都对。
+    """
+    path = facts_path(level, symbol)
+    if not os.path.exists(path):
+        return None
+    latest = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                v = json.loads(line).get("asOf")
+            except json.JSONDecodeError:
+                continue
+            if v and (latest is None or v > latest):
+                latest = v
+    return latest
+
+
 def _existing_asofs(path):
     """这个文件里已经有哪些 asOf。
 
@@ -157,3 +231,4 @@ def append_facts(facts):
             continue
         n += appendlog.append_lines(path, [_row(f) for f in fresh])
     return n
+

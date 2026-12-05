@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(L3, "ledger"))           # 交易线 L3：events
 sys.path.insert(0, os.path.join(L3, "server"))
 sys.path.insert(0, L3)
 
+import concepts    # noqa: E402
 import events      # noqa: E402
 import executor    # noqa: E402
 import l2_in       # noqa: E402
@@ -104,11 +105,23 @@ class TestReadModelShape(unittest.TestCase):
         self.assertEqual(s["reason"], "not_ingested")
 
     def test_concepts_split_by_sub(self):
-        """"比特币"三个子类必须分行，合成一行会得出一个不存在的"共振"。"""
+        """有子类的概念必须**按子类分行**，不能合成一行。
+
+        ⚠️ 不写死"比特币有 3 个子类"（2026-12-05 修）：
+        子类数量取决于清单内容（矿机那 3 只被流动性门槛筛掉了，从 3 变 2），
+        写死数量等于把测试绑在数据上，改清单就红，而代码没错。
+
+        要守的是**结构**：一个概念有几个子类，就出几行，且 sub 不为 None。
+        """
         d = read_model.daily()
-        subs = [c["sub"] for c in d["concepts"] if c["concept"] == "比特币"]
-        self.assertEqual(len(subs), 3)
-        self.assertNotIn(None, subs, "子类不能塌成一个空值")
+        raw = concepts.load_raw()
+        for cname, body in raw.items():
+            want = len((body.get("subs") or {}))
+            got = [c["sub"] for c in d["concepts"] if c["concept"] == cname]
+            self.assertEqual(len(got), want,
+                             "%s 有 %d 个子类，却出了 %d 行" % (cname, want, len(got)))
+            if want > 1 or list((body.get("subs") or {}).keys()) != [""]:
+                self.assertNotIn(None, got, "%s 的子类不能塌成一个空值" % cname)
 
     def test_concepts_have_data_is_honest(self):
         """成员不在扫描范围时 haveData 必须是 0，页面据此说"没数据"。"""
@@ -148,10 +161,26 @@ class TestReadModelShape(unittest.TestCase):
                          a["capital"])
 
     def test_account_empty(self):
-        a = read_model.daily()["account"]
-        self.assertEqual(a["openCost"], 0)
-        self.assertEqual(a["realized"], 0)
-        self.assertEqual(a["cash"], a["capital"])
+        """账本为空时，四个数必须对得上。
+
+        ⚠️ 用**临时账本**，不读生产 events.jsonl（2026-12-05 修）。
+        原来直接读真实账本，等于假设"生产账本永远是空的"——
+        真开了一笔仓之后这个测试就红了，而代码没错。
+        测试不能依赖生产状态，否则它测的是"今天有没有交易"，不是"加法对不对"。
+        """
+        import tempfile
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        old = events.EVENTS_PATH
+        events.EVENTS_PATH = os.path.join(tmp, "events.jsonl")
+        open(events.EVENTS_PATH, "w").close()
+        try:
+            a = read_model.daily()["account"]
+            self.assertEqual(a["openCost"], 0)
+            self.assertEqual(a["realized"], 0)
+            self.assertEqual(a["cash"], a["capital"])
+        finally:
+            events.EVENTS_PATH = old
 
     def test_g3_defaults_to_false(self):
         """没通过 G-3 就不能带灰条——横幅是"别拿它做决定"的最后一道闸。"""

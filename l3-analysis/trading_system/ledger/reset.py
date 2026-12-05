@@ -20,6 +20,11 @@
 import os
 import sys
 
+# 直接运行本文件时 sys.path[0] 是 ledger/，找不到上级的 _boot_trading。
+# 只加这一行（父目录），加完立刻交给 _boot_trading——路径规则仍只有一处。
+# 和 server/read_model.py 同样的写法：**每个可执行入口都要能自己启动**，
+# 否则"这个脚本要能跑"就变成"你得知道从哪跑"。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 import l2_in
@@ -60,7 +65,7 @@ def main():
     # 路径从各自的 owner 取，不在这里硬编码——L3 不该知道 L2 的目录长什么样。
     # L1 的路径也不直接问：L3 只看得见 L2，L1 是 L2 的事。
     print("  %-40s Fact 是算术，不含判断"
-          % l2_out.rel(l2_out.facts_path("YYYY-MM-DD")))
+          % l2_out.rel(l2_out.facts_path("daily", "US.XXX")).rsplit("/", 1)[0] + "/")
     print("  %-40s L1 原始 K 线（不归本脚本管）"
           % l2_in.kline_path("US.XXX", "daily").rsplit("/", 2)[0] + "/**")
 

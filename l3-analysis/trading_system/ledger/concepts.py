@@ -24,7 +24,7 @@ import paths_l3 as paths
 # 概念注册表是**交易线自己的意图**（2026-12-05 从复盘线搬来）。
 # 它决定"同概念最多持有 2 笔"这个限仓规则，而限仓是交易规则，不是复盘题材。
 # 复盘线不读它、不需要它——两条线各自独立，不共享配置。
-DEFAULT_PATH = paths.concepts_path()
+DEFAULT_PATH = paths.watchlist_path()
 
 
 def load_raw(path=None):
@@ -68,6 +68,23 @@ def by_subconcept(path=None):
         for sub, members in (body.get("subs") or {}).items():
             out.append((concept, sub or None, list(members)))
     out.sort(key=lambda x: (x[0], x[1] or ""))
+    return out
+
+
+def members(concept, path=None):
+    """某个概念的全体成员（合并子类）。概念不存在 → 空列表，不抛。
+
+    为什么要有这个（2026-12-05）：
+    "大盘是哪几只"原来是 `constants.INDICES` 里写死的 4 个 ETF——
+    等于给大盘开了一条绕过清单的特殊通道。大盘本来就是一个概念，
+    成员就该从清单来，和其他概念走同一条路。
+    """
+    body = load_raw(path).get(concept) or {}
+    out = []
+    for part in (body.get("subs") or {}).values():
+        for sym in part:
+            if sym not in out:
+                out.append(sym)
     return out
 
 

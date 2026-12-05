@@ -23,6 +23,7 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apiGet, syncTime } from './lib/futu-client.mjs';
+import { DATA_ROOT } from '../paths.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -60,7 +61,8 @@ for (const w of WHAT) if (!TARGETS[w]) throw new Error(`未知拉取项 ${w}，�
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- 标的清单
-const symbolsFile = join(ROOT, 'data', 'watchlist', 'symbols.json');
+// 富途同步清单是 L1 的产物，位置从 L1 路径 owner 取。
+const symbolsFile = join(DATA_ROOT, 'futu-watchlist', 'symbols.json');
 if (!existsSync(symbolsFile)) throw new Error(`缺少 ${symbolsFile}，先跑 node src/fetch-watchlist.mjs`);
 let symbols = JSON.parse(readFileSync(symbolsFile, 'utf8')).symbols;
 if (ONLY) symbols = symbols.filter((s) => ONLY.includes(s.code));

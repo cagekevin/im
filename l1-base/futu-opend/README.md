@@ -14,7 +14,7 @@
 
 ## 环境（已备好）
 - 本地 venv：`d:\.dsh\im\.venv`，已装 futu-api 10.12.7208 + pandas 3.1.1 + numpy 2.5.5
-- 标的配置：`rules/config/富途标的配置.md`（11 个标的，脚本读取，不硬编码）
+- 标的配置：`futu-opend/富途标的配置.md`（11 个标的，脚本读取，不硬编码）
 - 零正则（编码准则第三条），语法检查全过
 
 ## 一个环境坑（已解决）
@@ -32,7 +32,7 @@ OpenD 未启动时 `check.py` 报 `WSAECONNREFUSED`——先启动 GUI 版 OpenD
 4. 拉快照：`../.venv/Scripts/python.exe snapshot.py`
 
 ## 配置 / 规则
-- 改标的：只改 `rules/config/富途标的配置.md`，不动代码
+- 改标的：只改 `futu-opend/富途标的配置.md`，不动代码
 - 主机/端口：环境变量 `FUTU_OPEND_HOST` / `FUTU_OPEND_PORT`（默认 127.0.0.1:11111）
 - SDK 只连本机的你自己的 OpenD 账号；账号/权限绑定用户，不能共享
 

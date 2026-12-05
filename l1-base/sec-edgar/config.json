@@ -1,0 +1,51 @@
+{
+  "_说明": "SEC EDGAR 配置。数据在 JSON，说明在 SEC数据源配置.md。",
+  "userAgent": "Research Assistant research@example.com",
+  "endpoints": {
+    "submissions": "https://data.sec.gov/submissions/CIK{cik10}.json",
+    "archive": "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{doc}"
+  },
+  "cik": {
+    "US.GOOG": {
+      "name": "Alphabet Inc.",
+      "cik": "0001652044"
+    },
+    "US.GOOGL": {
+      "name": "Alphabet Inc.",
+      "cik": "0001652044"
+    },
+    "US.T": {
+      "name": "AT&T Inc.",
+      "cik": "0000732717"
+    },
+    "US.VZ": {
+      "name": "Verizon Communications Inc.",
+      "cik": "0000732712"
+    },
+    "US.TMUS": {
+      "name": "T-Mobile US, Inc.",
+      "cik": "0001283699"
+    },
+    "US.MU": {
+      "name": "Micron Technology, Inc.",
+      "cik": "0000723125"
+    },
+    "US.SNDK": {
+      "name": "Sandisk Corporation",
+      "cik": "0002023554"
+    },
+    "US.NVDA": {
+      "name": "NVIDIA Corporation",
+      "cik": "0001045810"
+    },
+    "US.DELL": {
+      "name": "Dell Technologies Inc.",
+      "cik": "0001571996"
+    }
+  },
+  "skipForms": [
+    "144",
+    "CERT",
+    "8-A12B"
+  ]
+}

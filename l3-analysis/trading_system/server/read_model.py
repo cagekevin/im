@@ -1,6 +1,13 @@
 """读模型：页面/API 的唯一组装点。
 
-**这里只调一次 `executor.build()`。**
+**这里只调一次 `executor.build_levels()`。**
+
+为什么是 build_levels 而不是 build（2026-12-05 改）：
+`build("daily")` 只跑一个周期，**看不到别的周期**，所以共振级永远是 None
+（页面显示"算不出"）。而共振是"几个周期在说同一件事"，
+必须跨周期汇总——那是 `build_levels()` 的活。
+
+单周期 `build()` 仍然保留，它是"跑一个周期"的原语，但**页面不许用它**。
 服务里再拼一遍 `scan + derive + decide` 就是第三条链路——两个页面拿到的"能不能开"
 可能不同，而错误不会报出来。
 
@@ -20,7 +27,6 @@ import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 import store  # noqa: E402
 import concepts
-import constants
 import decide
 import events
 import executor
@@ -35,6 +41,70 @@ import timeutil
 
 # 标的名是元数据，不常变。只缓存它，不缓存 bar 序列（架构 4.3 约束 3）
 _NAME_CACHE = {}
+
+# build_levels 的结果缓存。
+#
+# 为什么必须缓存（2026-12-05）：
+# 一次 build_levels 要扫 5 个周期 × 82 只票、读 37 万行 JSON，实测 3-7 秒。
+# 而页面一次加载会调 daily() 一次、anomalies() 一次、概念页再一次——
+# 每次都全量重算，页面就要等十几秒。测试里更明显：123 个测试 94 秒。
+#
+# **缓存键里必须带事实表的修改时间**：事实表是只追加的，
+# 新增一行 → mtime 变 → 缓存失效。这样"有新数据就重算，没新数据就用缓存"，
+# 不会出现"页面显示的是昨天的判断"。
+#
+# 不缓存历史日（`_payload_from_archive`）：它读的是事件流截断，
+# 本来就快，而且历史不会变，缓存它只是多一份要维护的东西。
+_BUILD_CACHE = {"key": None, "value": None}
+
+
+def _facts_stamp():
+    """事实表的"最新修改时间"指纹。
+
+    取所有周期目录的 mtime 最大值——不用遍历每个文件（那是 400+ 次 stat）。
+    目录 mtime 在增删文件时会变；追加内容时文件 mtime 变但目录不变，
+    所以再加一个"总行数"的粗略信号：文件数 + 总大小。
+    """
+    base = os.path.join(os.path.dirname(l2_out.facts_path("daily", "X")), "..")
+    base = os.path.abspath(base)
+    if not os.path.isdir(base):
+        return None
+    parts = []
+    for lv in sorted(os.listdir(base)):
+        d = os.path.join(base, lv)
+        if not os.path.isdir(d):
+            continue
+        n = size = 0
+        for f in os.listdir(d):
+            if f.endswith(".jsonl"):
+                n += 1
+                try:
+                    size += os.path.getsize(os.path.join(d, f))
+                except OSError:
+                    pass
+        parts.append("%s:%d:%d" % (lv, n, size))
+    return "|".join(parts)
+
+
+def invalidate_cache():
+    """让缓存失效。**任何写操作之后必须调这个。**
+
+    否则页面还会显示写之前的判断——而人会以为"我点了按钮但没生效"。
+    这是缓存唯一的接口，不要在别处直接改 _BUILD_CACHE。
+    """
+    _BUILD_CACHE["key"] = None
+    _BUILD_CACHE["value"] = None
+
+
+def build_cached(date=None):
+    """带缓存地跑一轮。同一份事实表不重复算。"""
+    key = (date, _facts_stamp())
+    if _BUILD_CACHE["key"] == key:
+        return _BUILD_CACHE["value"]
+    b = executor.build_levels(None, date)
+    _BUILD_CACHE["key"] = key
+    _BUILD_CACHE["value"] = b
+    return b
 
 # "被放弃的"三个原因码：钱不够 / 概念满 / 现金不足。
 # 与 executor 的 SKIP_WRITE_REASONS 同一口径——那边是"要落盘留痕的放弃"，
@@ -103,8 +173,9 @@ def levels_view():
 # ---------------------------------------------------------------------------
 
 def _market(b):
+    """大盘成员的当日状态。成员来自清单的「大盘」概念，不是写死的四只。"""
     out = []
-    for sym in constants.INDICES:
+    for sym in executor.indices():
         f = b["fact_index"].get((sym, "daily"))
         if not f:
             continue
@@ -131,6 +202,9 @@ def _watchlist(b):
             "cdDate": w.get("cdDate"),
             "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
+            # 周期共振：有几个周期在各自 5 日窗口内出过同方向 CD。
+            # None = 算不出（不许填 1）。前端显示"算不出"，不显示"1 级"。
+            "resonance": w.get("resonance"),
             "close": f.close if f else None,
             "blueUpper": f.blueUpper if f else None,
             "blueLower": f.blueLower if f else None,
@@ -253,24 +327,97 @@ def _actions(b):
     }
 
 
+class _LastFact(object):
+    """把事实表的一行 dict 包成能用属性访问的对象。
+
+    为什么需要：`_brief` 原来直接拿 `Fact` 数据类（`f.close`）。
+    现在数据来源换成事实表的 dict（`f["close"]`）。
+    加这层包装，下游代码一行都不用改——**改数据来源不改调用方**。
+    """
+
+    def __init__(self, row):
+        self._row = row
+        for k, v in row.items():
+            setattr(self, k, v)
+
+    def get(self, k, default=None):
+        return self._row.get(k, default)
+
+
 def _brief(b):
-    """全量简表：前端搜索、跳详情页用。只放展示字段。"""
-    cd_buy = {s.symbol for s in b["signals"] if s.kind == "cd_buy"}
-    cd_sell = {s.symbol for s in b["signals"] if s.kind == "cd_sell"}
+    """全量简表：**一只票一行，5 个周期横向铺开**。
+
+    为什么这样组织（2026-12-05 用户定）：
+    "一行列显示所有周期的信息"——扫盘时要一眼看出
+    "这只票周线站上、日线带内、30m 刚跌破"，而不是点 5 次。
+    一行一个周期会让同一只票重复 5 遍，人得自己对齐。
+
+    每个周期给 4 个数（只给最关键的，不是全部字段）：
+      pos   位置：2 站上 / 1 带内 / 0 跌破
+      dist  距蓝梯上沿 %（离突破还有多远）
+      cd    窗口内有没有 CD：buy / sell / null
+      asOf  那根 Bar 的时间
+
+    **CD 是"窗口内有没有"（5 个交易日），不是"今天这一根"。**
+    CD 平均 65 根才出现一次，只看最后一根会漏掉 92%。
+    """
+    # **每个 (symbol, level) 只读一次文件**，同时算出 CD 命中和最后一根。
+    #
+    # 原来分两趟读：先算 CD 命中读一遍、再按标的聚合又读一遍，
+    # 82 只 × 6 周期 × 2 趟 = 984 次 read_facts，测试从 28 秒涨到 57 秒。
+    cd_by = {}
+    by_sym = {}
+    all_levels = [lv for lv in periods.order(periods.KNOWN)
+                  if lv in l2_out.fact_levels()]
+    watch = decide.watch_symbols()
+    for lv in all_levels:
+        n = periods.bars_per_5_days(lv)
+        for sym in watch:
+            rows = store.read_facts(lv, sym)
+            if not rows:
+                continue
+            window = rows[-n:]
+            has_buy = any(f.get("cdBuy") for f in window)
+            has_sell = any(f.get("cdSell") for f in window)
+            if has_buy or has_sell:
+                cd_by[(sym, lv)] = "buy" if has_buy else "sell"
+            row = dict(rows[-1])
+            row["level"] = lv
+            row["symbol"] = sym
+            by_sym.setdefault(sym, {})[lv] = _LastFact(row)
+
+    main_level = decide.default_level()
     rows = []
-    for f in sorted(b["facts"], key=lambda x: x.symbol):
-        rows.append({
-            "symbol": f.symbol, "name": _name(f.symbol, f.level),
-            "close": f.close,
-            "blueUp": f.blueUpper, "blueDn": f.blueLower,
-            "position": f.position,
-            "distBlueUpper": f.distBlueUpper,
-            "chg20": f.chg20, "chg60": f.chg60,
-            "distHigh": f.distHigh, "pct250": f.pct250,
-            "cdBuy": 1 if f.symbol in cd_buy else 0,
-            "cdSell": 1 if f.symbol in cd_sell else 0,
-            "asOf": f.asOf, "source": _source(f.symbol, f.level),
-        })
+    for sym in sorted(by_sym):
+        levels = by_sym[sym]
+        main = levels.get(main_level) or next(iter(levels.values()))
+        row = {
+            "symbol": sym,
+            "name": _name(sym, main.level),
+            "level": main.level,
+            # 主级别的详情（点进详情页用）
+            "close": main.close,
+            "blueUp": main.blueUpper, "blueDn": main.blueLower,
+            "position": main.position,
+            "distBlueUpper": main.distBlueUpper,
+            "chg20": main.chg20, "chg60": main.chg60,
+            "distHigh": main.distHigh, "pct250": main.pct250,
+            "asOf": main.asOf,
+            # 各周期横向：按周期从长到短
+            "periods": {},
+        }
+        for lv in periods.order(periods.KNOWN):
+            f = levels.get(lv)
+            if not f:
+                row["periods"][lv] = None
+                continue
+            row["periods"][lv] = {
+                "pos": f.position,
+                "dist": f.distBlueUpper,
+                "cd": cd_by.get((sym, lv)),
+                "asOf": f.asOf,
+            }
+        rows.append(row)
     return rows
 
 
@@ -314,6 +461,9 @@ def _payload(b):
         "anomalies": _anomalies(b["anomalies"]),
         "brief": _brief(b),
         "gaps": _gaps(b),
+        # 日期条：最近 10 个交易日（最新在前）。前端据此渲染"回看"按钮。
+        "recentDates": recent_dates(10),
+        "isToday": True,
     }
 
 
@@ -377,35 +527,79 @@ def _watchlist_history(st, by_sym):
     return out
 
 
-def _payload_from_archive(date, rows):
-    """历史读模型：持仓/账本/观察池由事件流还原到该日。
+def _payload_from_archive(date):
+    """历史读模型：**全部由事件流还原**，不依赖任何"按日期归档"的产物。
 
-    ⚠️ 不许返回空数组。事件是 0 条时返回空是"真的没有"，
-    有持仓时返回空就是假话——页面会显示"无持仓、无账本"，而人信了。
-    只有**判定**（action/reason）可以留空：那东西当时没落盘，补就是编。
+    为什么这样改（2026-12-05）：
+    原来这里调 `store.load_facts(date)`——那个函数**从来不存在**，
+    历史分支从没跑通过，点任何历史日期都会 AttributeError。
+
+    而且"按日期归档 facts"这个设计本身是多余的：
+    **信号池的状态就是事件**（watch_add / watch_remove / open / close）。
+    事件流已经按 `date` 记了每条，截断到某一天就能还原那天的状态，
+    不需要再存一份快照。
+
+    这里只做两件事：
+      1. `events.derive(截断后的事件, as_of=date)` → 那天的观察池/持仓/账本
+      2. 行情数字从**今天的事实表**里取（历史 Bar 不会变，见下）
+
+    **行情数字可以取今天的**：事实表是"一根 Bar 一行、永不修改"，
+    2026-12-01 那根日线的梯子今天算、明天算都一样。
+    所以历史页不需要"当天的快照文件"，直接读事实表里 asOf <= date 的最后一行。
+
+    **判定（action/reason）留空**：那是当时的判断，当时没落盘，补就是编。
     """
-    by_sym = {(r["symbol"], r["level"]): r for r in rows}
     st = events.derive(_events_until(date), as_of=date)
+
+    # 每只票在 date 当天（或之前最近一根）的事实
+    def _fact_at(symbol, level):
+        rows = [r for r in store.read_facts(level, symbol)
+                if (r.get("asOf") or "")[:10] <= date]
+        return rows[-1] if rows else None
+
+    # 大盘：成员来自清单的「大盘」概念
     market = []
-    for sym in constants.INDICES:
-        r = by_sym.get((sym, "daily"))
-        if not r:
+    for sym in executor.indices():
+        f = _fact_at(sym, "daily")
+        if not f:
             continue
         market.append({
             "symbol": sym, "level": "daily",
-            "close": r["close"],
-            "blueUp": r["blueUpper"], "blueDn": r["blueLower"],
-            "yellowUp": r["yellowUpper"], "yellowDn": r["yellowLower"],
-            "position": r["position"],
-            "blueOverYellow": bool(r["blueOverYellow"]),
-            "asOf": r["asOf"], "source": _source(sym, "daily"), "bars": r["bars"],
+            "close": f["close"],
+            "blueUp": f["blueUpper"], "blueDn": f["blueLower"],
+            "yellowUp": f["yellowUpper"], "yellowDn": f["yellowLower"],
+            "position": f["position"],
+            "blueOverYellow": bool(f["blueOverYellow"]),
+            "asOf": f["asOf"], "source": _source(sym, "daily"),
+            "bars": f.get("bars"),
+        })
+
+    watchlist = []
+    for w in st["watchlist"]:
+        f = _fact_at(w["symbol"], w["level"])
+        watchlist.append({
+            "symbol": w["symbol"], "level": w["level"],
+            "cdDate": w.get("cdDate"),
+            "days": w.get("days"),
+            "lifecycleUsed": bool(w.get("lifecycleUsed")),
+            "resonance": w.get("resonance"),
+            "close": f["close"] if f else None,
+            "blueUpper": f["blueUpper"] if f else None,
+            "blueLower": f["blueLower"] if f else None,
+            "distBlueUpper": f.get("distBlueUpper") if f else None,
+            "asOf": f["asOf"] if f else None,
+            # 判定当时没落盘 → 留空，不补
+            "action": "none",
+            "reason": None,
+            "reasonText": "该日判定未落盘",
+            "canOpen": False,
         })
 
     return {
         "date": date,
-        "asOf": max((r["asOf"] for r in rows), default=None),
+        "asOf": max((m["asOf"] for m in market), default=None),
         "paramsVersion": None,
-        "runId": rows[0].get("runId") if rows else None,
+        "runId": None,
         "scope": "archive",
         "archived": True,
         "g3Passed": g3_passed(),
@@ -413,9 +607,9 @@ def _payload_from_archive(date, rows):
         "market": market,
         "breachCount": sum(1 for m in market if m["position"] == 0),
         "breachEffective": sum(1 for m in market if m["position"] == 0),
-        "breachMissing": [s for s in constants.INDICES if (s, "daily") not in by_sym],
+        "breachMissing": [s for s in executor.indices() if not _fact_at(s, "daily")],
         "quotaPct": None,
-        "watchlist": _watchlist_history(st, by_sym),
+        "watchlist": watchlist,
         "positions": [_with_text(p) for p in st["positions"]],
         "ledger": [_with_text(x) for x in st["ledger"]],
         "account": {
@@ -425,7 +619,7 @@ def _payload_from_archive(date, rows):
             "openFee": round(sum(p.get("fee") or 0 for p in st["positions"]), 2),
             "realized": round(sum((r.get("pnl") or 0) for r in st["ledger"]), 2),
             "fees": round(sum((r.get("fee") or 0) for r in st["ledger"]), 2),
-            "cash": None,      # 历史日没有当时的参数版本，不推算现金
+            "cash": None,
             "openCount": len(st["positions"]),
             "closedCount": len(st["ledger"]),
         },
@@ -433,9 +627,147 @@ def _payload_from_archive(date, rows):
         "actions": {"open": [], "close": [], "skipped": []},
         "anomalies": st.get("anomalies") or [],
         "brief": [],
-        "gaps": ["历史读模型 = 当日落盘 Fact + 截断到当日的事件流",
+        "gaps": ["历史页 = 截断到该日的事件流 + 事实表里 asOf ≤ 该日的最后一根",
                  "action/reason 当时未落盘，历史页留空，不补判"],
+        "recentDates": recent_dates(10),
+        "isToday": False,
     }
+
+
+def concept_detail(name, sub=None, days=10):
+    """概念详情页：**该概念最近 10 个交易日的 CD 信号 + 黄蓝梯子情况**。
+
+    为什么要这个页面（2026-12-05 用户定）：
+    首页的概念卡片只显示"现在有多少成员出 CD"——那是**一个数**。
+    点进去要看的是"这个板块最近十天在干什么"，那是**一条时间线**。
+
+    三块内容，各回答一个问题：
+
+    | 块 | 回答 | 数据 |
+    |---|---|---|
+    | 成员 × 日期 的 CD 矩阵 | 哪天有几只出信号 | 事实表 cdBuy/cdSell |
+    | 每只成员当前的梯子位置 | 站上 / 带内 / 跌破 | 事实表 position |
+    | 板块整体状态 | 今天几只站上、几只跌破 | 上一条的汇总 |
+
+    **口径**：
+    - 只看 daily 级别。概念是"板块级资金在动"，用日线看趋势；
+      30m 看的是盘中噪音，不适合判断"板块在不在动"。
+    - 子类不合并（挖矿和交易所不是一件事）。
+    - 分母是**有数据的成员**，不是全部成员。
+    """
+    level = "daily"
+    all_members = concepts.members(name)
+    if sub:
+        # 只取该子类的成员
+        raw = concepts.load_raw().get(name) or {}
+        all_members = list((raw.get("subs") or {}).get(sub) or [])
+
+    if not all_members:
+        raise KeyError(name)
+
+    # 交易日轴：用第一只有数据的成员的最近 N 根 asOf
+    axis = []
+    for sym in all_members:
+        rows = store.read_facts(level, sym)
+        if rows:
+            axis = [r["asOf"][:10] for r in rows[-days:]]
+            break
+
+    # 观察池状态：和信号池同一口径（action / reasonText / canOpen）。
+    # 概念页的成员表和信号池长得一样，人才能对着看——
+    # 两个页面用两套词，等于要人脑里再翻译一次。
+    b = build_cached()
+    dec = {(d.symbol, d.level): d for d in b["decisions"]}
+    pool = {(w["symbol"], w["level"]): w for w in b["state"]["watchlist"]}
+
+    rows_out = []
+    for sym in all_members:
+        facts = store.read_facts(level, sym)
+        w = pool.get((sym, level)) or {}
+        d = dec.get((sym, level))
+        state = {
+            "inPool": bool(w),
+            "cdDate": w.get("cdDate"),
+            "days": w.get("days"),
+            "resonance": w.get("resonance"),
+            "action": d.action if d else "none",
+            "reason": d.reason if d else None,
+            "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
+            "canOpen": bool(d and d.action == "open"),
+        }
+        if not facts:
+            rows_out.append(dict({
+                "symbol": sym, "name": _name(sym, level),
+                "haveData": False,
+                "cdBuy": [], "cdSell": [],
+                "position": None, "close": None,
+                "blueUpper": None, "blueLower": None,
+                "yellowUpper": None, "yellowLower": None,
+                "distBlueUpper": None, "asOf": None,
+            }, **state))
+            continue
+        last = facts[-1]
+        by_date = {f["asOf"][:10]: f for f in facts}
+        rows_out.append(dict({
+            "symbol": sym, "name": _name(sym, level),
+            "haveData": True,
+            # 每个交易日是否出 CD（只给日期轴上的日子）
+            "cdBuy": [d for d in axis if (by_date.get(d) or {}).get("cdBuy")],
+            "cdSell": [d for d in axis if (by_date.get(d) or {}).get("cdSell")],
+            "position": last.get("position"),
+            "close": last.get("close"),
+            "blueUpper": last.get("blueUpper"),
+            "blueLower": last.get("blueLower"),
+            "yellowUpper": last.get("yellowUpper"),
+            "yellowLower": last.get("yellowLower"),
+            "distBlueUpper": last.get("distBlueUpper"),
+            "asOf": last.get("asOf"),
+        }, **state))
+
+    have = [r for r in rows_out if r["haveData"]]
+    # 板块整体：只数有数据的成员，分母诚实
+    summary = {
+        "members": len(all_members),
+        "haveData": len(have),
+        "above": sum(1 for r in have if r["position"] == 2),
+        "inside": sum(1 for r in have if r["position"] == 1),
+        "below": sum(1 for r in have if r["position"] == 0),
+        "buyHits": sum(1 for r in have if r["cdBuy"]),
+        "sellHits": sum(1 for r in have if r["cdSell"]),
+    }
+
+    return {
+        "concept": name, "sub": sub, "level": level,
+        "dates": axis,
+        "summary": summary,
+        "members": rows_out,
+        "isToday": True,
+    }
+
+
+def recent_dates(n=10):
+    """最近 n 个**交易日**，最新在前。
+
+    为什么由事实表驱动、不是由事件驱动：
+    交易日是"行情有没有"的事实，事件是"那天有没有交易"的事实。
+    两者不同：一年 250 个交易日，但可能只有 20 天有事件。
+    用事件驱动日期条，会出现"昨天没有交易 → 昨天这个按钮不存在"，
+    人就没法回看昨天的行情。
+
+    **为什么不是"最近 10 个自然日"**：周末和节假日没有 Bar，
+    给一堆点了是空的日期只会让人以为系统坏了。
+    从事实表取真实存在的 asOf，每个都点得开。
+
+    数据来源：拿一只**必然有数据**的标的（大盘第一只）的日线 asOf。
+    不扫全表——那要读 82 个文件，而日期轴只需要一条序列。
+    """
+    idx = executor.indices()
+    if not idx:
+        return []
+    rows = store.read_facts("daily", idx[0])
+    ds = sorted({(r.get("asOf") or "")[:10] for r in rows if r.get("asOf")},
+                reverse=True)
+    return ds[:n]
 
 
 # ---------------------------------------------------------------------------
@@ -446,16 +778,9 @@ def daily(date=None):
     """今日读模型。date 早于今天 → 读落盘，缺就 not_archived。"""
     today = timeutil.today()
     if date and date < today:
-        rows = store.load_facts(date)
-        if rows is None:
-            return {"date": date, "error": {
-                "code": "not_archived",
-                "message": "该日没有落盘 Fact，不重算历史（PRD 3.5.1）",
-                "detail": {"path": l2_out.rel(l2_out.facts_path(date))},
-            }}
-        return _payload_from_archive(date, rows)
+        return _payload_from_archive(date)
 
-    return _payload(executor.build("daily", date))
+    return _payload(build_cached(date))
 
 
 def _lag_vs_daily(symbol, level, as_of):
@@ -522,4 +847,4 @@ def stock(symbol, level="daily"):
 
 
 def anomalies():
-    return _payload(executor.build("daily"))["anomalies"]
+    return _payload(build_cached())["anomalies"]

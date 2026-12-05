@@ -299,3 +299,261 @@ td.why-cell {
   .anomaly { flex-direction: column; gap: 2px; }
   .anomaly .kind { min-width: 0; }
 }
+
+/* ---------- 日期条：最近 10 个交易日回看 ---------- */
+/* 为什么单独一块：它是"看哪天"的导航，不是内容。
+   放在摘要卡上面、单独一行，视觉上要和内容分开。 */
+.datebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.datebar-title {
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+.datebar-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.datebtn {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.datebtn:hover { border-color: var(--blue); color: var(--blue); }
+.datebtn.on {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.datebtn-today { margin-left: auto; border-style: dashed; }
+
+@media (max-width: 640px) {
+  .datebar { padding: 8px 10px; }
+  .datebtn { padding: 5px 8px; font-size: 12px; }
+  .datebtn-today { margin-left: 0; }
+}
+
+/* ---------- 概念详情页 ---------- */
+.concept-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.concept-head h2 { margin: 0; }
+
+/* CD 矩阵：日期列要窄、要能横向滚（10 列 + 标的名会超宽） */
+.concept-tbl { border-collapse: collapse; }
+.concept-tbl th.cd-day,
+.concept-tbl td.cd-day {
+  padding: 4px 6px;
+  text-align: center;
+  min-width: 38px;
+  font-variant-numeric: tabular-nums;
+}
+.concept-tbl th.cd-day { font-size: 11px; color: var(--muted); }
+
+@media (max-width: 640px) {
+  /* 手机上 CD 矩阵保持表格形态横向滚，不翻成卡片——
+     翻成卡片后 10 个日期会变成 10 行，完全看不出"哪几天连续出信号"。 */
+  .concept-tbl { min-width: 480px; }
+}
+
+/* ---------- 多周期表（全部标的）---------- */
+/* 一只票一行，各周期横向铺开。周期多，所以列要窄、要能横滚。 */
+.multi-level { border-collapse: collapse; white-space: nowrap; }
+.multi-level th.grp {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  padding: 4px 8px;
+}
+.multi-level th.sub { font-size: 11px; font-weight: normal; padding: 2px 6px; }
+.multi-level td { padding: 4px 6px; }
+/* 周期之间的竖向分隔：让人一眼看出"这 2 列属于同一个周期" */
+.multi-level th.grp + th.grp,
+.multi-level td:nth-child(2n) { border-left: 1px solid var(--line); }
+.multi-level tbody tr:hover { background: #f9fafb; }
+
+/* ---------- 概念卡片 ---------- */
+/* 概念是一个个独立板块，用卡片而不是表格：
+   人扫一眼颜色就知道哪个板块在动，不用从左往右读 6 列。 */
+.grid.concepts {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.concept-card {
+  display: block;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color .12s, box-shadow .12s;
+}
+.concept-card:hover {
+  border-color: var(--blue);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, .08);
+}
+
+.cc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.cc-name { font-weight: 600; font-size: 14px; }
+.cc-sub { font-size: 12px; color: var(--muted); }
+
+.cc-nums { display: flex; gap: 16px; }
+.cc-num { display: flex; align-items: baseline; gap: 4px; }
+.cc-num b {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);      /* 0 命中就灰色，不抢注意力 */
+}
+.cc-num span { font-size: 11px; color: var(--muted); }
+/* 有命中才上色：绿=抄底，红=卖出 */
+.cc-num.buy b { color: var(--up); }
+.cc-num.sell b { color: var(--down); }
+
+.cc-foot {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 跑一轮 ---------- */
+.runbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.btn-run {
+  background: var(--blue);
+  color: #fff;
+  border: 1px solid var(--blue);
+  padding: 6px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-run:hover:not(:disabled) { background: #1d4ed8; }
+.btn-run:disabled, .btn-run.busy {
+  opacity: .6;
+  cursor: default;
+}
+.runbar-hint { font-size: 12px; color: var(--muted); }
+
+/* ---------- 弹窗 ---------- */
+.modal-mask {
+  position: fixed; inset: 0;
+  background: rgba(17, 24, 39, .38);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 100;
+  padding: 20px;
+}
+.modal {
+  background: var(--card);
+  border-radius: 12px;
+  width: 100%; max-width: 420px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .18);
+  overflow: hidden;
+}
+.modal-head {
+  padding: 14px 18px;
+  font-weight: 600;
+  font-size: 15px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-body { padding: 16px 18px; }
+.modal-label { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.modal-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 14px;
+  font-family: inherit;
+}
+.modal-input:focus { outline: none; border-color: var(--blue); }
+.modal-note { margin-top: 10px; font-size: 12px; color: var(--faint); line-height: 1.6; }
+.modal-err {
+  margin: 0 18px 12px;
+  padding: 8px 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #b91c1c;
+  font-size: 12.5px;
+}
+.modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  display: flex; justify-content: flex-end; gap: 8px;
+}
+.btn-sm { padding: 3px 10px; font-size: 12px; margin-left: auto; }
+.btn-xs {
+  padding: 1px 7px; font-size: 11px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--card); color: var(--muted);
+  cursor: pointer; margin-left: auto;
+}
+.btn-xs:hover { border-color: var(--blue); color: var(--blue); }
+.btn-primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+.cc-foot { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- 抓数据按钮 + 进度 ---------- */
+.btn-fetch {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-fetch:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+.btn-fetch:disabled, .btn-fetch.busy { opacity: .6; cursor: default; }
+
+.progress { flex: 1; min-width: 180px; }
+.progress-bar {
+  height: 4px;
+  background: var(--blue);
+  border-radius: 2px;
+  width: 0;
+  transition: width .3s;
+}
+.progress-txt {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

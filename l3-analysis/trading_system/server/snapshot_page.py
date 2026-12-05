@@ -27,7 +27,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
-import constants  # noqa: E402
 import decide     # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402

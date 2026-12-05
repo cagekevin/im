@@ -70,14 +70,51 @@ if __name__ == "__main__":
 # 这里不重算任何东西，只读文件、排序、切片。
 # ---------------------------------------------------------------------------
 
+# 事实表读取缓存：{(level, symbol): (stamp, rows)}
+#
+# 为什么必须有（2026-12-05）：
+# 一次页面加载要调 read_facts 约 600 次（86 只 × 6 周期 + 窗口查询），
+# 每次都 `json.loads` 整个文件——30 万行，实测 3.6 秒，**每次刷新都重来**。
+# 这就是"同一个页面第二次进入还是很慢"的原因：build 有缓存，读没有。
+#
+# 为什么用 (mtime, size) 当指纹：
+# 事实表是**只追加**的，加了一行 size 就变；文件被替换 mtime 就变。
+# 两者任一变化都重读，不会出现"显示旧数据"。
+#
+# 为什么缓存整个文件而不是窗口：
+# 窗口查询（`[-n:]`）只是切片，缓存整份才让 6 个周期共用一次解析。
+# 30m 一只 1000 行 × 86 只 ≈ 8.6 万行，全部驻留内存约 30MB，可以接受。
+_FACTS_CACHE = {}
+_FACTS_CACHE_MAX = 1200       # 6 周期 × 200 只，够了
+
+
+def clear_cache():
+    """清空事实表缓存。写事实表之后必须调。"""
+    _FACTS_CACHE.clear()
+
+
 def read_facts(level, symbol):
     """读某只票某个周期的全部事实，按 asOf 升序。
 
     文件不存在返回 []（"还没算"由调用方判断，不是这里编一个空）。
+
+    **返回的是缓存里的列表本身，调用方不许原地改它。** 只读才是对的：
+    事实是已经发生过的东西，谁都不该在读取时改。
     """
     path = l2_out.facts_path(level, symbol)
     if not os.path.exists(path):
         return []
+
+    try:
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return []
+
+    hit = _FACTS_CACHE.get((level, symbol))
+    if hit and hit[0] == stamp:
+        return hit[1]
+
     rows, bad = [], 0
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -92,6 +129,10 @@ def read_facts(level, symbol):
         print("[store] 警告：%s 有 %d 行无法解析，已跳过" % (path, bad),
               file=sys.stderr)
     rows.sort(key=lambda r: r.get("asOf") or "")
+
+    if len(_FACTS_CACHE) >= _FACTS_CACHE_MAX:
+        _FACTS_CACHE.clear()      # 简单粗暴：满了就清，比 LRU 少一堆代码
+    _FACTS_CACHE[(level, symbol)] = (stamp, rows)
     return rows
 
 

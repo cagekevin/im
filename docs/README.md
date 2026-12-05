@@ -16,34 +16,38 @@ cd l2-compute && python -m unittest discover -s tests
 | 我要做什么 | 读这些（按顺序） |
 |---|---|
 | **改代码**（加功能、修 bug） | `AGENTS.md` → `rules/三层架构.md` → 跑测试 |
-| **加一个指标/加工项** | `l3-analysis/review_system/process.py` 的 `ITEM_REGISTRY`（每项必须写 `needsFullHistory`，漏写会 TypeError） |
+| **加一个指标/加工项** | `l2-compute/indicators.py`（公式唯一 owner）→ `l2-compute/metrics.py`（开关，未实现的会抛 ValueError）→ 跑测试 |
 | **改交易规则**（开仓/平仓/额度） | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` → `l3-analysis/trading_system/decide.py` |
-| **改复盘判断口径** | `l3-analysis/review_system/docs/分析框架.md` |
+| **改前端** | `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` 第三章（页面结构）→ `server/web/app.js` |
+| **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `config/watchlist.json` |
 | **查某个数归谁** | `rules/所有权.md` |
 | **查路径该放哪** | `rules/目录约定.md` |
-| **加数据源** | `rules/config/数据源符号配置.md` → `l1-base/l1_out.py` → `rules/统一数据格式.md` |
-| **接富途** | `rules/富途数据源接入说明.md` → `rules/config/富途数据通道说明.md` |
+| **加数据源** | `l1-base/datasources/sources.json`（数据）+ 同目录 `.md`（为什么）→ `l1-base/l1_out.py` |
+| **接富途** | `rules/富途数据源接入说明.md` → `l1-base/futu-rest/README.md` |
 | **理解为什么这么设计** | `l3-analysis/trading_system/docs/蓝黄梯子-思想体系.md` → `governance/adr/` |
 | **查历史错误** | `rules/犯错清单.md` 的**开头那张表**（已被测试守着的不用读） |
-| **做复盘分析**（不是改代码） | `l3-analysis/review_system/docs/分析框架.md` → `l3-analysis/review_system/docs/skill/shepherd-perspective/SKILL.md` |
-| **查 Shepherd 原话** | `l3-analysis/review_system/docs/skill/shepherd-perspective/references/research/verbatim/verbatim-log.md`（250KB，**只按关键词搜**） |
+
+## 两条硬规矩（改代码前必须知道）
+
+| 规矩 | 守它的测试 | 为什么 |
+|---|---|---|
+| **代码不许读 Markdown** | `TestNoMarkdownAsData` | Markdown 解析失败时返回空、不抛异常。改个标题程序就静默拿空配置跑。数据放 JSON，说明放 Markdown |
+| **清单只有两份** | `TestL2DoesNotKnowL3` | 富途同步清单在 `l1-base/data/futu-watchlist/`（L1 的事实），交易清单在 `trading_system/config/watchlist.json`（L3 的意图）。中间（L2 / common）不放 |
 
 ## 按大小排：哪些是"档案"，不该进上下文
 
 | 文档 | 大小 | 性质 |
 |---|---|---|
-| `l3-analysis/review_system/docs/skill/shepherd-perspective/references/research/`（19 份） | **约 460 KB** | **原始语料档案**。只在需要引用原话时按需查 |
 | `l3-analysis/trading_system/docs/蓝黄梯子-架构设计.md` | 52 KB | 一半已被代码表达。**改代码时不需要读** |
-| `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` | 48 KB | 交易口径。**只在改交易规则时读** |
+| `l3-analysis/trading_system/docs/蓝黄梯子-PRD.md` | 49 KB | 交易口径。**只在改交易规则/前端时读** |
 | `l3-analysis/trading_system/docs/蓝黄梯子-执行手册.md` | 29 KB | 操作口径。**只在手工操作时读** |
 | `rules/犯错清单.md` | 29 KB | 历史。**只读开头那张映射表** |
-| `l3-analysis/review_system/docs/skill/shepherd-perspective/SKILL.md` | 23 KB | 方法论。**只在做分析时读** |
 | `l3-analysis/trading_system/docs/蓝黄梯子-思想体系.md` | 16 KB | 为什么。**只在质疑设计时读** |
-| `l3-analysis/review_system/docs/分析框架.md` | 13 KB | 复盘判断口径。**只在做复盘时读** |
+| `docs/archive/复盘线公式存档.md` | 17 KB | 复盘线已删，公式留档。**只在查历史公式时读** |
 
 ## 已归档（`docs/archive/`，不要读）
 
-已完成的历史计划、代码已实现的交接文档、已过时的目录索引。
+已完成的历史计划、代码已实现的交接文档、已过时的目录索引、复盘线留档。
 需要查历史时再进，**不要预先读**。
 
 ## 实验依据

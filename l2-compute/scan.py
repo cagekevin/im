@@ -27,6 +27,7 @@ import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 import bars as bar_io
 import indicators
 import l2_in
+import l2_out
 import metrics
 import paths
 import periods
@@ -294,6 +295,51 @@ def scan_history(symbol, level):
     return out, None
 
 
+def scan_fill(symbol, level):
+    """**回填/增量二选一，自己判断。** 返回 (facts, mode, gap)。
+
+    为什么需要它（2026-12-05 用户定）：
+    没数据时要全量回填，日常只补新增的那几根。这个判断不能靠人记、
+    也不能靠临时脚本——否则第一次部署忘了回填，系统就永远是空的；
+    或者每天全量重算，白烧 CPU。
+
+    判据只有一条：**这只票在这个周期的事实表有没有历史**。
+
+    | 事实表状态 | 走哪条 | 为什么 |
+    |---|---|---|
+    | 不存在 / 空 | 全量 `scan_history` | 没历史就只能整段算 |
+    | 有历史，最后一根 < 最新 Bar | 增量 `scan_one` | 只算最新那根 |
+    | 有历史，最后一根 == 最新 Bar | 什么都不做 | 已经算过，重算是浪费 |
+
+    **不按日期猜**（"文件是今天建的就当新"）：文件被 touch 过就判断错。
+    看事实表里真实存在的最后一根 Bar，这是唯一可靠的信号。
+
+    为什么增量只算最后一根就够：
+    `scan_history` 是按"截至第 i 根"切片算的，所以第 i 根的 CD 只依赖
+    它自己及之前的数据。新增一根 Bar 时，之前那些根的结果不会变——
+    这就是"已经发生过的事情怎么算都不会改变"。
+    """
+    bars, gap = bar_io.load_bars(symbol, level)
+    if gap:
+        return [], "none", gap
+    if not bars:
+        return [], "none", "no_bars"
+    if len(bars) < MIN_BARS:
+        return [], "none", "low_bars:%d" % len(bars)
+
+    newest = bars[-1]["ts"]
+    have = l2_out.last_asof(level, symbol)
+    if have is None:
+        facts, gap = scan_history(symbol, level)
+        return (facts or []), "full", gap
+    if have >= newest:
+        return [], "skip", None
+    fact, _sigs, gap = scan_one(symbol, level)
+    if gap:
+        return [], "incr", gap
+    return [fact], "incr", None
+
+
 def scan_all(level, symbols, observed_at=None):
     """全量扫描。返回 (facts, signals, gaps)。
 
@@ -322,17 +368,58 @@ KIND_LABEL = {
 }
 
 
+def fill(level, symbols):
+    """把一批标的补进事实表。**自己判断全量还是增量。**
+
+    这是**唯一**该被日常调用的入口。`scan_all` 只算最新一根，
+    `scan_history` 只算全历史——两个都是原语，选哪个是这里的事。
+
+    返回 {"full": [...], "incr": [...], "skip": [...], "gap": {...}, "written": n}
+    """
+    out = {"full": [], "incr": [], "skip": [], "gap": {}, "written": 0}
+    for sym in symbols:
+        facts, mode, gap = scan_fill(sym, level)
+        if gap:
+            out["gap"][sym] = gap
+            continue
+        if mode == "skip":
+            out["skip"].append(sym)
+            continue
+        out[mode].append(sym)
+        if facts:
+            out["written"] += l2_out.append_facts(facts)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="L2 扫描：Bar → Fact/Signal（只算数，不写盘）")
     ap.add_argument("--level", default="daily", choices=LEVELS)
     ap.add_argument("--symbols", default=None, help="逗号分隔；不给则扫该周期全部")
     ap.add_argument("--json", action="store_true", help="输出 JSON 而不是统计")
     ap.add_argument("--limit", type=int, default=5, help="每个信号最多列几个例子")
+    ap.add_argument("--fill", action="store_true",
+                    help="回填事实表（自动判断全量/增量）。不给则只算不写。")
     args = ap.parse_args()
 
     symbols = None
     if args.symbols:
         symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
+
+    if args.fill:
+        syms = symbols or l2_in.kline_symbols(args.level)
+        if not syms:
+            print("%s 磁盘上没有 K 线。先跑 kline.mjs --list <清单> --period %s"
+                  % (args.level, args.level))
+            return 2
+        r = fill(args.level, syms)
+        print("=== %s 回填 ===" % args.level)
+        print("全量 %d 只 · 增量 %d 只 · 已最新 %d 只 · 缺口 %d 只 · 写入 %d 行"
+              % (len(r["full"]), len(r["incr"]), len(r["skip"]),
+                 len(r["gap"]), r["written"]))
+        if r["gap"]:
+            for sym, why in list(r["gap"].items())[:10]:
+                print("  缺口 %-12s %s" % (sym, why))
+        return 0
 
     facts, signals, gaps = scan_all(args.level, symbols)
 

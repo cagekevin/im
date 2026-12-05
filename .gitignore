@@ -40,3 +40,21 @@ l1-base/data/基础数据/futu_rest_kline.jsonl
 
 # L2 事实表：可重算的产物，不进 git（23MB 且每天增长）
 l2-compute/output/facts/
+
+# L1 原始 K 线：**可重建，不进 git**（2026-12-05 用户定）
+# 现在 192MB（daily 74M / 60m 34M / 30m 50M / 4h 18M / 2h 18M），
+# 而它完全可以用前端「抓数据」按钮重建（kline.mjs --list）。
+# 把可重建的数据放进 git，代价是每次克隆都要等、每次抓数都产生 diff，
+# 而收益为零——没有哪段代码依赖"历史上某个时刻的 K 线快照"。
+# 真正需要留档的是**事实表算出来的结论**（events.jsonl），不是原料。
+l1-base/data/kline/
+
+# 富途自选同步产物：每次同步都变，且能重拉
+l1-base/data/futu-watchlist/
+
+# 交易账本是本地状态，不进 git（TRADING_STATE_DIR 可覆盖到别处）
+l3-analysis/trading_system/state/events.jsonl
+l3-analysis/trading_system/state/messages.jsonl
+
+# 每日快照页：由读模型生成，可重建
+l3-analysis/trading_system/snapshots/

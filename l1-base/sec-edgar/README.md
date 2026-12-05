@@ -30,11 +30,11 @@ cd l1-base/sec-edgar
 ```
 - `field` = 表格类型（8-K/10-Q/4/13F-HR…）
 - `value` = 序号（数值，保持契约）；`raw` = accession + 标题
-- 默认过滤噪音类型（144/CERT/8-A12B），配置在 `rules/config/SEC数据源配置.md`
+- 默认过滤噪音类型（144/CERT/8-A12B），配置在 `sec-edgar/SEC数据源配置.md`
 
 ## 判断价值（不是实施）
 8-K=重大事件（最高）、10-Q/K=财报、4=内部人交易、13F=机构持仓——都是一手硬证据。
 单条 = Normal News（一个公司的披露），需多方印证才升级 Big News。
 
 ## 配置
-标的→CIK 映射、表格类型说明、User-Agent、过滤规则都在 `rules/config/SEC数据源配置.md`。新增标的先查 CIK 登记。
+标的→CIK 映射、表格类型说明、User-Agent、过滤规则都在 `sec-edgar/SEC数据源配置.md`。新增标的先查 CIK 登记。

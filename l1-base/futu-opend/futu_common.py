@@ -3,6 +3,7 @@
 注意：futu SDK 导入时固定往 appdata/com.futunn.FutuOpenD 写日志，
 本机该路径无权限。因此在 import futu 之前，先把 appdata 指向工作区可写目录。
 """
+import json
 import os
 
 # ★ 必须在 import futu 之前：重定向 SDK 日志目录，绕开系统权限问题
@@ -14,33 +15,20 @@ os.environ["appdata"] = _FUTU_APPDATA
 
 HOST = os.environ.get("FUTU_OPEND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("FUTU_OPEND_PORT", "11111"))
-CONFIG = os.path.join(_WORKSPACE, "rules", "config", "富途标的配置.md")
+# **数据在 JSON，说明在 Markdown。**
+# 2026-12-05 之前这里拿 Markdown 当数据库：靠 "## 实时快照标的" 定位、
+# 按 "、" 切、靠 startswith("US.") 认标的。标题改一个字就静默返回空列表。
+CONFIG = os.path.join(_HERE, "config.json")
 
 
 def load_symbols(section="实时快照标的"):
-    """从配置 Markdown 读该节下的富途标的，返回列表。不用正则。
+    """某个节下的富途标的。节不存在 → 空列表，不抛。
 
     读配置不需要 futu，放在最前面定义，导入 futu 失败时仍可单独用。
     """
-    symbols = []
-    in_section = False
     with open(CONFIG, encoding="utf-8") as f:
-        for line in f:
-            stripped = line.strip()
-            if stripped.startswith("## "):
-                in_section = section in stripped
-                continue
-            if in_section and stripped.startswith("- "):
-                for token in stripped[2:].split("、"):
-                    code = token.strip().split("（")[0].split("(")[0].strip()
-                    # 标签后的第一个标的形如 "大盘ETF：US.SPY"，取冒号后半段
-                    if "：" in code:
-                        code = code.split("：", 1)[1].strip()
-                    if ":" in code:
-                        code = code.split(":", 1)[1].strip()
-                    if code.startswith("US.") or code.startswith("HK."):
-                        symbols.append(code)
-    return symbols
+        doc = json.load(f)
+    return list((doc.get("symbols") or {}).get(section) or [])
 
 
 # futu 导入放在配置函数之后；失败时给出清晰缺口信息

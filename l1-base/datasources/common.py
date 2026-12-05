@@ -17,7 +17,6 @@ def _find_root():
     return os.path.dirname(os.path.abspath(__file__))
 
 ROOT = _find_root()
-CONFIG = os.path.join(ROOT, "rules", "config", "数据源符号配置.md")
 # 路径从 L1 的总输出口取，不在这里拼目录名。
 import l1_out  # noqa: E402
 DATA_ROOT = l1_out.legacy_data_dir()
@@ -25,86 +24,54 @@ FIELDS = ["symbol", "name", "value", "unit", "ts", "source", "field", "raw"]
 
 
 # ---------- 配置读取 ----------
+#
+# **数据在 JSON，说明在 Markdown。**
+# 2026-12-05 之前这三个适配器拿 Markdown 表格当数据库用：靠 "## 标题"
+# 定位、按 | 切单元格、靠 cells[0].startswith("US.") 认行。改个标题、加一列、
+# 换个说法，解析就静默返回空 dict——然后整条链拿空配置跑，一个错都不报。
+# 文档是给人看的，改它是常事；配置是给代码读的，格式必须稳定。两者不能混。
+
+CONFIG_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources.json")
+
+
+def _cfg():
+    """读配置。缓存按 mtime，改完立刻生效，不用重启。"""
+    mtime = os.path.getmtime(CONFIG_JSON)
+    hit = _CFG_CACHE.get(CONFIG_JSON)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    with open(CONFIG_JSON, encoding="utf-8") as f:
+        doc = json.load(f)
+    _CFG_CACHE[CONFIG_JSON] = (mtime, doc)
+    return doc
+
+
+_CFG_CACHE = {}
+
+
 def load_mapping():
-    """读标的映射表，返回 {统一符号: {name, tencent, yahoo}}。不用正则。"""
-    out = {}
-    in_table = False
-    with open(CONFIG, encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("## 标的映射"):
-                in_table = True
-                continue
-            if s.startswith("## ") and "标的映射" not in s:
-                in_table = False
-                continue
-            if in_table and s.startswith("|") and "---" not in s and "统一符号" not in s:
-                cells = [c.strip() for c in s.strip("|").split("|")]
-                if len(cells) >= 4 and cells[0].startswith(("US.", "HK.")):
-                    out[cells[0]] = {"name": cells[1], "tencent": cells[2], "yahoo": cells[3]}
-    return out
+    """标的映射：{统一符号: {name, tencent, yahoo}}。"""
+    return {k: dict(v) for k, v in _cfg()["symbols"].items()}
 
 
 def load_tencent_fields():
-    """读腾讯字段索引表，返回 {field名: (索引, unit)}。"""
-    out = {}
-    in_table = False
-    with open(CONFIG, encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("## 腾讯实时行情字段索引"):
-                in_table = True
-                continue
-            if s.startswith("## ") and "腾讯实时行情字段索引" not in s:
-                in_table = False
-                continue
-            if in_table and s.startswith("|") and "---" not in s and "索引" not in s:
-                cells = [c.strip() for c in s.strip("|").split("|")]
-                if len(cells) >= 3 and cells[0].isdigit():
-                    out[cells[1].split(" ")[0]] = (int(cells[0]), cells[2])
-    return out
+    """腾讯字段索引：{字段名: (索引, unit)}。"""
+    return {k: (v[0], v[1]) for k, v in _cfg()["tencentFields"].items()}
 
 
 def load_fallback_chain(mode):
-    """读某模式的降级链，返回适配器函数名列表。从配置文档的顺序解析，不硬编码。"""
-    chains = {"quote": "实时行情", "realtime": "实时行情", "kline": "历史K线"}
-    header = chains.get(mode, "实时行情")
-    mapping = {"腾讯": "tencent", "Yahoo": "yahoo", "富途 OpenD": "futu_opend", "富途 REST": "futu_rest"}
-    out = []
-    in_section = False
-    with open(CONFIG, encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("### " + header):
-                in_section = True
-                continue
-            if s.startswith("### ") and in_section:
-                break
-            if in_section and s and s[0].isdigit() and "." in s[:3]:
-                for name, key in mapping.items():
-                    if name in s:
-                        out.append(key)
-                        break
-    return out
+    """某模式的降级链（适配器函数名列表）。"""
+    return list(_cfg()["fallback"].get(mode) or [])
 
 
 def load_required_fields(mode):
-    """读某模式的标准字段集，从配置解析，不硬编码。"""
-    key = "quote / realtime" if mode in ("quote", "realtime") else "kline"
-    out = []
-    in_section = False
-    with open(CONFIG, encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("### " + key):
-                in_section = True
-                continue
-            if s.startswith("### ") and in_section:
-                break
-            if in_section and s.startswith("- "):
-                out.append(s[2:].split("（")[0].strip())
-    return out
+    """某模式的标准字段集。"""
+    return list(_cfg()["requiredFields"].get(mode) or [])
 
+
+def endpoint(name, **kw):
+    """接口地址模板。{占位符} 用 kw 填。"""
+    return _cfg()["endpoints"][name].format(**kw)
 
 
 # ---------- 记录生成 ----------

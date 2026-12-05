@@ -1,0 +1,22 @@
+{
+  "_说明": "富途 OpenD 标的配置。数据在 JSON，说明在 富途标的配置.md。",
+  "symbols": {
+    "实时快照标的": [
+      "US.SPY",
+      "US.QQQ",
+      "US.DIA",
+      "US.SOXX",
+      "US.SMH",
+      "US.XLE",
+      "US.XLF",
+      "US.GLD",
+      "US.HYG",
+      "US.TLT",
+      "US.VXX"
+    ],
+    "日内K线标的": [
+      "US.SPY",
+      "US.SOXX"
+    ]
+  }
+}

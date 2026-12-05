@@ -67,7 +67,7 @@ class Decision:
 
 def load_params(path=None):
     """读 params.json。这是唯一的参数来源，代码里不许硬编码数字。"""
-    path = path or os.path.join(paths.ROOT, "rules", "config", "params.json")
+    path = path or os.path.join(paths.config_dir(), "params.json")
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     return doc["params"], doc.get("version", "unknown")
@@ -139,13 +139,25 @@ def ui_text():
 
 
 def watch_symbols():
-    """L3 要看的标的（意图）。读不到就空列表，由调用方决定怎么报。"""
-    path = paths.watchlist_snapshot()
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-    return [s["code"] for s in (doc.get("symbols") or []) if s.get("code")]
+    """L3 要交易/观察的标的 = **概念名单里的全部成员**。
+
+    为什么不另有一份 symbols.json（2026-12-05）：
+    清单只有一处——概念名单是手写的、唯一的事实。
+    再维护一份 symbols.json 必然分叉：
+    以前 symbols.json 是从富途分组同步的 81 只 ETF/板块/期货，
+    和概念成员（80 只个股）**交集为 0**，等于系统拿 ETF 当交易对象，
+    真正的个股从没被扫过。
+
+    概念成员是"我要交易什么"，这就是清单本身。
+    """
+    import concepts
+    out, seen = [], set()
+    for concept, members in concepts.members_by_concept().items():
+        for sym in members:
+            if sym not in seen:
+                seen.add(sym)
+                out.append(sym)
+    return out
 
 
 def check_coverage(want=None, capable=None, symbols=None):
@@ -361,7 +373,9 @@ def _resonance_text(w):
     """给人看的共振级。算不出就说算不出，不写"1 级"。"""
     r = _resonance_of(w)
     if r is None:
-        return "共振级算不出（周线等周期 L1 未提供，见异常清单）"
+        # 别写死原因。原来写"周线等周期 L1 未提供"——数据齐了之后这句话是假的，
+        # 会让人去查一个不存在的问题。只说事实：没算出来。
+        return "共振级算不出"
     return "共振 %d 级" % r
 
 
