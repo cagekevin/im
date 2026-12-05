@@ -148,27 +148,40 @@ def _watchlist(b):
 
 
 def _concepts(b):
-    """按**子类**分行统计"今天这一根"的 CD 命中。
+    """按**子类**分行统计窗口内的 CD 命中。
 
-    两个刻意的口径：
-    1. 不跨子类合并（PRD 5.6）。"比特币·挖矿"和"比特币·交易/持有"不是一件事。
-    2. 命中数只代表**今天这一根 Bar**，不是 5 个交易日窗口。所以前端表头写"今日 CD"，
-       不写"共振"——叫共振而算的是单根，就是撒谎。
+    口径（2026-12-05，PRD 5.6）：
+    1. 不跨子类合并。"比特币·挖矿"和"比特币·交易/持有"不是一件事。
+    2. **窗口 = 5 个交易日**，不是"今天这一根"。
+       CD 平均 65 根才出现一次，只看今天会漏掉 92%。
+    3. 分母是**有数据的成员**，不是全部成员。
+       缺数据会压低比例导致永不触发，所以分母要诚实。
 
-    `haveData` 是分母：成员不在扫描范围内时它会是 0，那时命中数必然 0，
-    页面必须把这件事说出来，而不是显示一行 0 让人以为"今天没共振"。
+    **数据从事实表数，不从 signals 反推。**
+    signals 只含"今天这一根"的 CD，用它算窗口必然错。
     """
-    cd_buy = {s.symbol for s in b["signals"] if s.kind == "cd_buy"}
-    cd_sell = {s.symbol for s in b["signals"] if s.kind == "cd_sell"}
-    have = set(b["fact_index"])
+    level = "daily"
+    n = periods.bars_per_5_days(level)
     out = []
     for cname, sub, syms in concepts.by_subconcept():
+        have = 0
+        buy = sell = 0
+        for sym in syms:
+            window = store.read_facts(level, sym)[-n:]
+            if not window:
+                continue
+            have += 1
+            if any(f.get("cdBuy") for f in window):
+                buy += 1
+            if any(f.get("cdSell") for f in window):
+                sell += 1
         out.append({
-            "concept": cname, "sub": sub, "level": "daily",
+            "concept": cname, "sub": sub, "level": level,
             "members": len(syms),
-            "haveData": sum(1 for s in syms if (s, "daily") in have),
-            "buyHits": sum(1 for s in syms if s in cd_buy),
-            "sellHits": sum(1 for s in syms if s in cd_sell),
+            "haveData": have,
+            "buyHits": buy,
+            "sellHits": sell,
+            "windowBars": n,
         })
     return out
 

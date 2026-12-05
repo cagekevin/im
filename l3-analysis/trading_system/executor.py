@@ -21,7 +21,9 @@ import decide as decide_mod
 import money
 import events
 import bars as bar_io
+import periods
 import scan
+import store
 import timeutil
 import writer
 
@@ -364,23 +366,25 @@ def build_levels(levels=None, date=None):
     anomalies.extend(decide_mod.check_coverage(want=levels))
 
     # ---- 多周期共振（并列计数，2026-12-05 用户定的口径）----
-    # **读 Fact 上的窗口命中字段，不重算 CD。**
+    # **从事实表数，不重算 CD。**
     #
     # 口径：窗口 = 5 个交易日（时间跨度固定，根数按周期换算：日5 / 30m65 / 周1）。
     # CD 平均 65 根才出现一次，只看最后一根会漏掉 92% 的情况
     # （实测 122 只日线：最后一根命中 2 只，5 日内命中 14 只，差 7 倍）。
     #
-    # 数据来源：scan.detect_signals() 算 CD 时**同时**算出 cdBuyIn5d / cdSellIn5d，
-    # 挂在 Fact 上。这里只是"数有几个周期的 Fact 说命中"，不读 K 线、不跑公式。
+    # 数据来源：事实表里每根 Bar 都有 cdBuy / cdSell。
+    # 这里只做一件事：对每个周期，看最近 N 根里有没有 true。
+    # 不读 K 线、不跑公式、不另存"窗口命中"字段。
     resonance_map = {}
     scan_levels = [lv for lv in levels if per_level[lv]["facts"]]
     all_syms = sorted({f.symbol for b in per_level.values() for f in b["facts"]})
     for sym in all_syms:
-        for direction, field in (("buy", "cdBuyIn5d"), ("sell", "cdSellIn5d")):
+        for direction, field in (("buy", "cdBuy"), ("sell", "cdSell")):
             hit_levels = []
             for lv in scan_levels:
-                f = per_level[lv]["fact_index"].get((sym, lv))
-                if f is not None and getattr(f, field, False):
+                n = periods.bars_per_5_days(lv)
+                window = store.read_facts(lv, sym)[-n:]
+                if any(f.get(field) for f in window):
                     hit_levels.append(lv)
             resonance_map[(sym, direction)] = hit_levels
 
