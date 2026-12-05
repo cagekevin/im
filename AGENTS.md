@@ -15,10 +15,16 @@ cd l2-compute && python -m unittest discover -s tests
 
 | 规则 | 守着它的测试 |
 |---|---|
-| 分层单向、两线独立、每层一个总口 | `tests/test_layering.py`（12 条） |
+| 分层单向、两线独立、每层一个总口 | `tests/test_layering.py`（18 条） |
+| **外部数据只从 `data_ctx.RoundContext` 进 L3** | `test_layering.py::TestDataComesFromOnePlace` |
 | 零正则 / 不硬编码 / 公式唯一 / 不造假 / 空头承诺 | `tests/test_rules_enforced.py`（6 条） |
 | 事件账本、通知、快照、读模型的行为 | `tests/test_engine.py` 等 |
 | 测试本身是不是摆设 | `tests/mutation_check.py` |
+
+**数据从哪来**：L3 里只有 `trading_system/data_ctx.py` 能读盘（事实表 / K 线 / 事件流 / 清单）。
+其他地方写 `store.read_facts` 或 `events.load_events` 会直接红。
+一次请求造一个 `ctx`，把同一个对象传给所有组装函数；**不要为了"少算一次"再加缓存**——
+重复调用不存在了，缓存就是多余。
 
 ## 只有这四件事机器管不了
 
