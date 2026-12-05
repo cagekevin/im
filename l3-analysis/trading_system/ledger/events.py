@@ -83,7 +83,11 @@ def append_event(event):
 
 
 def load_events():
-    """读全部事件，按日期升序。文件不存在返回空列表。"""
+    """读全部事件，按日期升序。文件不存在返回空列表。
+
+    **不缓存。** 一次 `build_levels()` 只需要读一遍——由调用方负责只读一次，
+    而不是在这里存一份让"读了很多遍"这件事看不出来。
+    """
     if not os.path.exists(EVENTS_PATH):
         return []
     out = []
@@ -148,6 +152,7 @@ def _buy_side(op):
         "resonance": op.get("resonance"),
         "concept": op.get("concept"),
         "cdDate": op.get("cdDate"),
+        "cdLevel": op.get("cdLevel"),
         "watchDays": timeutil.days_between(op.get("cdDate"), op.get("date")),
     }
 
@@ -190,6 +195,7 @@ def _pair(op, cl):
         # 观察天数 = 开仓日 − CD 日（PRD 3.3）。因钱不够拖的几天也算在里面。
         # cdDate 由 open 事件带下来；老事件没有就是 None，不猜。
         "cdDate": op.get("cdDate"),
+        "cdLevel": op.get("cdLevel"),
         "watchDays": timeutil.days_between(op.get("cdDate"), op.get("date")),
         "maxGain": cl.get("maxGain"),
         "maxLoss": cl.get("maxLoss"),

@@ -34,6 +34,7 @@ import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
 import store       # noqa: E402
 import scan        # noqa: E402
+import snapshot_page  # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
 
@@ -137,6 +138,52 @@ def api_anomalies():
     等 P4-c 做 resolve 再把 resolved 加回来。
     """
     return {"anomalies": read_model.anomalies()}
+
+
+# ---------------------------------------------------------------------------
+# 静态快照：单文件 HTML，收盘后生成，手机断网也能开（PRD 3.5）
+# ---------------------------------------------------------------------------
+
+@app.post("/api/snapshot")
+async def api_snapshot(request: Request):
+    """生成某天的静态快照页。默认今天；历史日已存在就跳过（不覆盖）。
+
+    请求体（可选）：{"date": "2026-12-05"}
+    返回：{ok, date, path, url, kb, skipped, reason}
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    date = (body.get("date") or "").strip() or None
+    info = snapshot_page.generate(date)
+    target = info["date"]
+    return {
+        "ok": not info["skipped"],
+        "date": target,
+        "path": paths.rel(info["path"]) if info["path"] else None,
+        "url": "/snapshots/" + target + ".html" if info["path"] else None,
+        "kb": info["kb"],
+        "skipped": info["skipped"],
+        "reason": info["reason"],
+    }
+
+
+@app.get("/snapshots/index.html")
+def snapshot_index_page():
+    """快照索引页：一行一天，扫一眼看趋势。"""
+    return FileResponse(paths.snapshot_index())
+
+
+@app.get("/snapshots/{date}.html")
+def snapshot_html(date: str):
+    """某天的单文件快照。只接受 YYYY-MM-DD，防目录穿越。"""
+    if len(date) != 10 or date[4] != "-" or date[7] != "-":
+        return _err(422, "bad_date", "日期格式应为 YYYY-MM-DD")
+    path = paths.snapshot_page(date)
+    if not os.path.exists(path):
+        return _err(404, "not_found", "该日期还没有快照")
+    return FileResponse(path)
 
 
 # ---------------------------------------------------------------------------

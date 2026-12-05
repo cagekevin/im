@@ -7,6 +7,7 @@
 
 所以判据必须只有一条、且能被测：**看事实表里有没有这只票的历史**。
 """
+import json
 import os
 import sys
 import tempfile
@@ -32,10 +33,13 @@ class TestScanFill(unittest.TestCase):
         self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
 
     def _write(self, level, symbol, asofs):
+        """写完整 schema 的行。CORE_FIELDS 从 Fact 派生，加字段后测试自动跟着变。"""
         path = l2_out.facts_path(level, symbol)
         with open(path, "w", encoding="utf-8", newline="") as f:
             for a in asofs:
-                f.write('{"asOf": "%s"}\n' % a)
+                row = {k: None for k in l2_out.CORE_FIELDS}
+                row["asOf"] = a
+                f.write(json.dumps(row) + "\n")
 
     def test_no_history_is_full(self):
         """事实表不存在 → 全量。第一次部署必须走这条，否则永远只有 1 根。"""
@@ -81,6 +85,95 @@ class TestScanFill(unittest.TestCase):
         self.assertEqual(facts, [])
         one.assert_not_called()
         full.assert_not_called()
+
+
+class TestSchemaAutoRebuild(unittest.TestCase):
+    """老事实表缺 core 字段 → 自动重建，不认具体字段名。
+
+    2026-12-05：chg 是后加的 core 字段，老表全是 None。
+    当时的临时做法是写 patch_missing_chg()——以后每加一个字段就得再写一遍补丁，
+    而且忘了写就静默显示空值。这里钉住通用机制：**任何** core 字段缺了
+    都走同一条路，加字段不需要改这段代码。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old = l2_out.facts_path
+        l2_out.facts_path = lambda lv, sym: os.path.join(
+            self.tmp, "%s-%s.jsonl" % (lv, sym))
+        self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
+
+    def _write_old(self, asof, drop=()):
+        row = {k: None for k in l2_out.CORE_FIELDS}
+        row["asOf"] = asof
+        for k in drop:
+            row.pop(k, None)
+        with open(l2_out.facts_path("daily", "US.X"), "w",
+                  encoding="utf-8", newline="") as f:
+            f.write(json.dumps(row) + "\n")
+
+    def _fact(self, asof, chg):
+        kw = {k: 0 for k in l2_out.CORE_FIELDS}
+        kw.update(symbol="US.X", level="daily", asOf=asof,
+                  chg=chg, blueOverYellow=True)
+        return l2_out.Fact(**kw)
+
+    def test_every_core_field_is_checked(self):
+        """CORE_FIELDS 里少哪个都能查出来——以后加字段不用改测试。"""
+        for field in l2_out.CORE_FIELDS:
+            if field == "asOf":
+                continue          # asOf 是主键，删了就没有"最新"这回事
+            with self.subTest(field=field):
+                self._write_old("2026-12-04T16:00:00-05:00", drop=(field,))
+                self.assertIn(field, l2_out.missing_fields("daily", "US.X"))
+
+    def test_old_schema_forces_rebuild_even_if_asof_is_latest(self):
+        """asOf 已最新但 schema 旧 → 仍要重建，否则新字段永远补不上。"""
+        self._write_old("2026-12-05T16:00:00-05:00", drop=("chg",))
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=([{"ts": "2026-12-05T16:00:00-05:00"}]
+                                             * 200, None)), \
+             mock.patch.object(scan, "scan_history",
+                               return_value=([1, 2, 3], None)) as full, \
+             mock.patch.object(scan, "scan_one") as one:
+            facts, mode, gap = scan.scan_fill("US.X", "daily")
+        self.assertEqual(mode, "rebuild")
+        self.assertEqual(facts, [1, 2, 3])
+        full.assert_called_once()
+        one.assert_not_called()
+
+    def test_rebuild_replaces_whole_file(self):
+        """重建 = 整表替换：老行被换掉，新行带全部 core 字段，按 asOf 有序。"""
+        self._write_old("2026-12-04T16:00:00-05:00", drop=("chg",))
+        facts = [self._fact("2026-12-05T16:00:00-05:00", 2.5),
+                 self._fact("2026-12-04T16:00:00-05:00", 1.5)]
+        with mock.patch.object(scan, "scan_fill",
+                               return_value=(facts, "rebuild", None)):
+            r = scan.fill("daily", ["US.X"])
+
+        self.assertEqual(r["rebuild"], ["US.X"])
+        self.assertEqual(r["written"], 2)
+        rows = l2_out._rows_of("daily", "US.X")
+        self.assertEqual(len(rows), 2, "整表替换，不能留下旧行")
+        self.assertEqual([x["asOf"] for x in rows],
+                         ["2026-12-04T16:00:00-05:00",
+                          "2026-12-05T16:00:00-05:00"])
+        self.assertEqual([x["chg"] for x in rows], [1.5, 2.5])
+        self.assertEqual(l2_out.missing_fields("daily", "US.X"), frozenset())
+
+    def test_latest_schema_is_not_rebuilt(self):
+        """完整 schema + 已是最新 → skip。不能每次点扫描都重建整张表。"""
+        self._write_old("2026-12-05T16:00:00-05:00")
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=([{"ts": "2026-12-05T16:00:00-05:00"}]
+                                             * 200, None)), \
+             mock.patch.object(scan, "scan_history") as full, \
+             mock.patch.object(scan, "scan_one") as one:
+            facts, mode, gap = scan.scan_fill("US.X", "daily")
+        self.assertEqual(mode, "skip")
+        self.assertEqual(facts, [])
+        full.assert_not_called()
+        one.assert_not_called()
 
 
 class TestLastAsofTakesMax(unittest.TestCase):

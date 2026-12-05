@@ -55,7 +55,7 @@ def symbol_index(path=None):
 
 
 def by_subconcept(path=None):
-    """[(概念, 子类, [成员...])]，按概念名、子类名排序。子类为空时给 None。
+    """[(概念, 子类, [成员...])]，按 watchlist.json 里的书写顺序返回。子类为空时给 None。
 
     PRD 5.6 要求**不跨子类统计**："比特币"下的挖矿、交易/持有、矿机是三件事，
     合成一行 19 个成员会得出一个不存在的"共振"。所以展示层要用这个，不是 symbol_index。
@@ -67,7 +67,6 @@ def by_subconcept(path=None):
     for concept, body in load_raw(path).items():
         for sub, members in (body.get("subs") or {}).items():
             out.append((concept, sub or None, list(members)))
-    out.sort(key=lambda x: (x[0], x[1] or ""))
     return out
 
 

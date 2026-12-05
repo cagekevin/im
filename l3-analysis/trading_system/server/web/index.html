@@ -3,32 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>蓝黄梯子</title>
+<title>美股复盘终端</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 
-<div id="banner" class="banner" hidden></div>
+<header class="topbar">
+  <div class="topbar-inner">
+    <nav class="nav" aria-label="主导航">
+      <a href="/?view=daily" data-nav="daily">观察台</a>
+      <a href="/?view=ledger" data-nav="ledger">账本</a>
+    </nav>
 
-<header class="top">
-  <a class="brand" href="/">蓝黄梯子</a>
-  <nav class="nav">
-    <a href="/" data-nav="daily">观察台</a>
-    <a href="/?view=ledger" data-nav="ledger">账本</a>
-  </nav>
-  <form class="jump" id="jump-form" autocomplete="off">
-    <input id="jump-input" placeholder="输入代码，如 US.QQQ" spellcheck="false">
-  </form>
-  <div class="meta" id="meta"></div>
+    <form class="jump" id="jump-form" autocomplete="off">
+      <input id="jump-input" type="text" placeholder="跳转代码，如 US.QQQ" aria-label="跳转股票代码" spellcheck="false">
+      <button class="btn btn-sm" type="submit">查看</button>
+    </form>
+
+    <div class="meta" id="meta" aria-live="polite"></div>
+    <div id="datepick-slot" class="datepick-slot"></div>
+    <div id="snapshot-slot" class="snapshot-slot"></div>
+  </div>
 </header>
 
 <main id="view" class="view">
-  <div class="loading">加载中…</div>
+  <div class="loading">正在加载终端数据…</div>
 </main>
 
 <footer class="foot">
-  <span>梯子 = EMA(H,24)/EMA(L,23) 蓝 · EMA(H,89)/EMA(L,90) 黄</span>
-  <span>只记账不下单</span>
+  <span>蓝梯 EMA(H,24)/EMA(L,23) · 黄梯 EMA(H,89)/EMA(L,90)</span>
+  <span>模拟记账不下单 · 时间统一美东 ET</span>
+  <span id="foot-status"></span>
   <span id="foot-src"></span>
 </footer>
 

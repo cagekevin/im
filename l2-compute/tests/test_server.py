@@ -98,11 +98,22 @@ class TestReadModelShape(unittest.TestCase):
         self.assertIn("derived:weekly<-daily", s["source"])
 
     def test_missing_level_is_not_ingested(self):
-        """标的在、周期没接且 L2 也无从算起 → 200 + not_ingested，不是 404。"""
-        # 用一只**有日线但没有 30m 文件**的标的：200 + not_ingested
-        s = read_model.stock("US.BOTZ", "30m")
+        """标的在、周期没接 → 200 + not_ingested，不是 404，也不画假图。
+
+        **不绑在磁盘上有没有某只票**（2026-12-05 修）：现在 86 只票五个周期
+        全都有文件，"有日线没 30m"的真实样本根本不存在，原来写死的 US.BOTZ
+        已经不在池里，测试报的是 KeyError——证明的是数据变了，不是代码坏了。
+
+        契约是「事实表空 + 日线在 = not_ingested」。条件自己造，证明的是分支。
+        """
+        from unittest import mock
+        sym = l2_in.kline_symbols("daily")[0]
+        with mock.patch.object(read_model.store, "read_facts", return_value=[]), \
+                mock.patch.object(read_model.l2_in, "kline_exists", return_value=True):
+            s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
         self.assertEqual(s["reason"], "not_ingested")
+        self.assertIsNone(s["asOf"])
 
     def test_concepts_split_by_sub(self):
         """有子类的概念必须**按子类分行**，不能合成一行。

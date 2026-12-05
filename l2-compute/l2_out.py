@@ -27,6 +27,8 @@ L2 只做一件事：**把 Bar 算成事实，存下来。**
 ```
 
 **以后加任何指标，就往这一行加字段。** 不建新表、不改结构。
+字段定义只有一处：`Fact`；`CORE_FIELDS` 从它派生。老表缺字段会被
+`scan.fill()` 自动全量重建——不需要为新字段写补丁，也不会静默显示空值。
 
 ## 为什么按 symbol 分文件
 
@@ -34,12 +36,14 @@ L2 只做一件事：**把 Bar 算成事实，存下来。**
 
 按 level 存一个大文件 → 查一只票要扫全表。
 
-## 为什么 L2 不提供读接口
+## 为什么 L2 不提供数据查询
 
-**L2 只计算。** 读是读者的事——谁要用谁自己读文件。
+**L2 只计算并写入。** 谁要用数据，自己读文件——L2 不提供 `load_*`
+替上层决定"该怎么查"，因为那取决于上层要什么，L2 不知道。
 
-L2 提供 `load_*` 就是在替上层决定"该怎么查"，
-而"该怎么查"取决于上层要什么，L2 不知道。
+写入本身包含读：`_existing_asofs()` 保证同一根 Bar 不写两次，
+`facts_state()` 判断老表缺不缺字段。它们答的是"这张表该怎么写"，
+是写入的一部分，不是给上层的数据查询。
 
 ## 没有版本号
 
@@ -47,16 +51,67 @@ L2 提供 `load_*` 就是在替上层决定"该怎么查"，
 """
 import json
 import os
+from dataclasses import asdict, dataclass, fields
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
 import appendlog
+import metrics
 
 ROOT = os.path.abspath(os.path.join(_HERE, ".."))
 
 # 路径显示口径的唯一实现是 paths.rel（跨盘退回绝对路径 + 分隔符统一 "/"）。
 from paths import rel  # noqa: E402,F401
+
+
+# ---------------------------------------------------------------------------
+# Fact = 事实表的 schema
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Fact:
+    """某一根 Bar 上的客观计算结果。字段对齐架构 3.3。
+
+    **这个类就是事实表 schema 的唯一定义。** 加一个 core 字段只改这里一处：
+    `CORE_FIELDS` 从它派生、缺字段检测拿它比对、写入也用它过滤。
+    不再需要"给某个新字段单独写个补丁函数"——那是每次加字段都要重写一遍的
+    临时做法，而且漏一次就静默显示空值。
+    """
+    symbol: str
+    level: str
+    asOf: str          # 该 Bar 的收盘时刻，ISO8601 带时区
+    close: float
+    open: float
+    high: float
+    low: float
+    blueUpper: float
+    blueLower: float
+    blueMid: float
+    yellowUpper: float
+    yellowLower: float
+    yellowMid: float
+    position: int      # 2 站上 / 1 带内 / 0 跌破
+    blueOverYellow: bool
+    bars: int          # 参与计算的根数
+    # CD：**这根 Bar 上**有没有。它是这根 Bar 的事实，不是"最近几天"的查询结果。
+    # 要问"5 日内有没有"，数最后 N 行的这个字段，不要另存一份。
+    cdBuy: bool = False
+    cdSell: bool = False
+    # 距离类（同一根 Bar 算出来的，也是事实）
+    chg: float = None             # 本根相对前收盘涨跌 %（= return_over_n(closes,1)）
+    chg20: float = None           # 20 日涨跌 %
+    chg60: float = None           # 60 日涨跌 %
+    distHigh: float = None        # 距 250 日高点 %
+    pct250: float = None          # 自身 250 日价格分位 0-100
+    distBlueUpper: float = None   # 收盘距蓝梯上沿 %
+
+
+# 不写进每一行的字段：symbol/level 在文件名里；可选指标由 metrics 开关决定。
+_NOT_IN_ROW = frozenset(("symbol", "level")) | frozenset(metrics.ALL)
+
+# 必须写在每一行的字段（值是 None 也要写）。**从 Fact 派生，不手写第二份。**
+CORE_FIELDS = tuple(f.name for f in fields(Fact) if f.name not in _NOT_IN_ROW)
 
 
 # ---------------------------------------------------------------------------
@@ -72,16 +127,6 @@ def facts_path(level, symbol):
 # 写
 # ---------------------------------------------------------------------------
 
-# 这些字段即使值是 None 也要写进事实表——它们是 Fact 的主体，不是可选指标。
-CORE_FIELDS = (
-    "asOf", "close", "open", "high", "low",
-    "blueUpper", "blueLower", "blueMid",
-    "yellowUpper", "yellowLower", "yellowMid",
-    "position", "blueOverYellow", "bars",
-    "cdBuy", "cdSell",
-)
-
-
 def _row(f):
     """Fact → 事实表的一行。
 
@@ -96,7 +141,6 @@ def _row(f):
 
     `symbol` / `level` 不写进行里（它们在文件名里），省空间。
     """
-    from dataclasses import asdict
     d = asdict(f)
     # symbol / level 在文件名里，不写进每一行
     d.pop("symbol", None)
@@ -185,6 +229,59 @@ def last_asof(level, symbol):
     return latest
 
 
+def _rows_of(level, symbol):
+    """读事实表全部行（坏行跳过）。路径只从 facts_path 取——测试会 mock 它。"""
+    path = facts_path(level, symbol)
+    if not os.path.exists(path):
+        return []
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return rows
+
+
+def facts_state(level, symbol):
+    """一次读文件，同时给出 (最新 asOf, 缺失的 core 字段)。
+
+    为什么合在一起：scan.fill 要同时问"数据到哪了"和"schema 是不是旧的"。
+    分两次读同一份文件既浪费，又可能在两次之间被写入，得出互相矛盾的结论。
+
+    **不认字段名，只认 CORE_FIELDS。** 以后加任何 core 字段，这里自动认出老表，
+    不需要为新字段写补丁函数。可选指标不算缺——没写 = 指标关着，不是数据坏。
+    """
+    expected = frozenset(CORE_FIELDS)
+    latest, missing = None, frozenset()
+    for row in _rows_of(level, symbol):
+        v = row.get("asOf")
+        if v and (latest is None or v > latest):
+            latest = v
+        missing |= expected.difference(row)
+    return latest, missing
+
+
+def missing_fields(level, symbol):
+    """事实表缺哪些 core 字段。空 frozenset = schema 是最新的。"""
+    return facts_state(level, symbol)[1]
+
+
+def _write_rows(path, rows):
+    """原子替换整张事实表。只在 schema 重建时用；日常写入走 append_facts。"""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 def _existing_asofs(path):
     """这个文件里已经有哪些 asOf。
 
@@ -206,14 +303,18 @@ def _existing_asofs(path):
     return out
 
 
-def append_facts(facts):
-    """把一批 Fact 写进事实表。返回**新写入**的行数。
+def append_facts(facts, replace=False):
+    """把一批 Fact 写进事实表。返回**写入**的行数。
 
     同一根 Bar 只写一次：同一根 Bar 不可能有两个状态。
     没有这个检查，同一天跑两次就会写两行同样的数据——
     那不是"追加历史"，那是把同一件事记了两遍。
 
     按 (level, symbol) 分组，一组一个文件，一次写完。
+
+    `replace=True` 是**整表重建**：传进来的 facts 就是这张表的全部内容，
+    原子替换旧文件（老行的缺字段正是要被换掉的），不按 asOf 去重。
+    只有 schema 升级会走这条路，日常永远走追加。
     """
     if not facts:
         return 0
@@ -225,6 +326,12 @@ def append_facts(facts):
     n = 0
     for (level, symbol), group in by_key.items():
         path = facts_path(level, symbol)
+        if replace:
+            rows = {f.asOf: _row(f) for f in group}
+            ordered = [rows[k] for k in sorted(rows)]
+            _write_rows(path, ordered)
+            n += len(ordered)
+            continue
         have = _existing_asofs(path)
         fresh = [f for f in group if f.asOf not in have]
         if not fresh:

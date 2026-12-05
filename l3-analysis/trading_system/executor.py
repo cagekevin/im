@@ -315,6 +315,9 @@ def open_event(b, d, source="auto"):
         "reason": d.reason, "detail": d.detail or "",
         # 账本要算"观察天数 = 开仓日 − CD日"，不落下来事后就补不出来
         "cdDate": (w or {}).get("cdDate"),
+        # CD 是在哪个周期触发的（= watch_add 的 level），不是开仓周期。
+        # 账本写"CD 后第 N 天"必须带周期，否则不知道是哪个周期的 CD。
+        "cdLevel": (w or {}).get("level"),
         "watchDays": _days((w or {}).get("cdDate"), b["today"]),
         # 排序第几、开仓那一刻还剩多少额度：回答"为什么是它先买"
         # ⚠️ quotaRemain 是**开仓前**的余额（decide 先记再减），不是开完剩下的
@@ -341,27 +344,44 @@ def open_event(b, d, source="auto"):
     }
 
 
-def build(level="daily", date=None):
+def build(level="daily", date=None, env=None):
     """跑完一轮的全部中间结果。
 
     run() 和 --json 共用这一个函数：两条路径各跑一遍的话，
     同一时刻会得到不同结论（审计第 8 条）。
-    """
-    params, version = decide_mod.load_params()
-    concept_index = concepts.symbol_index()
 
-    observed_at = timeutil.now_iso()
+    `env` = 一次多周期构建里**整轮共用**的只读输入（参数 / 清单索引 / 账户状态 /
+    时刻 / runId）。给了就不再重复读；不给就现读，单周期调用照旧。
+
+    为什么必须能共享：`build_levels()` 跑 3 个周期，原来配置读 3 遍、
+    事件流解析并推导 3 遍、时钟取 3 次——**同一轮建出 3 个不同的 runId**。
+    这些不是"每个周期各自的输入"，是整轮共用的。
+    """
+    if env is None:
+        env = {
+            "params": None, "version": None, "concepts": None,
+            "observed_at": None, "state": None, "runId": None,
+        }
+        env["params"], env["version"] = decide_mod.load_params()
+        env["concepts"] = concepts.symbol_index()
+        env["observed_at"] = timeutil.now_iso()
+        env["state"] = events.derive()
+        env["runId"] = "run-%s-%s" % (env["observed_at"][:10].replace("-", ""),
+                                      env["observed_at"][11:19].replace(":", ""))
+
+    params, version = env["params"], env["version"]
+    concept_index = env["concepts"]
+    observed_at = env["observed_at"]
+    state = env["state"]
     today = date or observed_at[:10]
-    run_id = "run-%s-%s" % (observed_at[:10].replace("-", ""),
-                            observed_at[11:19].replace(":", ""))
+    run_id = env["runId"]
 
     # 扫描范围 = 清单 ∪ 持仓 ∪ 观察池。
     # 只按清单扫的话，清单调整后持仓票会拿不到 Fact → 平仓循环 skip → 永远平不掉，
     # 而且不会报错（"缺口不留痕"）。持仓必须在扫描范围内，这是硬约束。
-    state = events.derive()
     # 清单是 L3 的意图，由 L3 自己读；L2 的 scan 只做"你点的这些磁盘上有没有"。
     # 扫描范围 = 清单。大盘是清单里的一个概念，成员照样在里面，没有特殊通道。
-    want_codes = decide_mod.watch_symbols()
+    want_codes = env.get("symbols") or decide_mod.watch_symbols()
     symbols, _unused, missing_files = bar_io.scope_info(level, want_codes)
     scope_source = "watchlist" if want_codes else "empty_watchlist"
     held = {p["symbol"] for p in state["positions"] if p["level"] == level}
@@ -397,9 +417,14 @@ def build(level="daily", date=None):
         "runId": run_id, "scope": scope_source,
         # L3 的对账结果也要进异常清单：L1 没有这个周期 / 只覆盖了一部分。
         # 不合并的话，"30m 只有 4 只"这件事在系统里没有任何一个地方知道。
+        #
+        # 多周期构建时由 build_levels() 在合并之后统一跑一次：它逐周期跑的结果
+        # 会被整体丢掉（level_* 三条都被过滤），那是纯白算——3 个周期 × 81 只
+        # 的 kline_exists 探测，一次都不留。
         "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
                                        missing_files)
-                     + decide_mod.check_coverage(),
+                     + (decide_mod.check_coverage() if env.get("coverage", True)
+                        else []),
     }
 
 
@@ -429,9 +454,24 @@ def build_levels(levels=None, date=None):
     if not levels:
         raise ValueError("意图里没有任何周期，拒绝空跑")
 
+    # 整轮共用一份输入：配置读一次、事件流解析并推导一次、时钟取一次。
+    # 每个周期各读一遍不会得到不同答案，只会得到 3 个不同的 runId。
+    observed_at = timeutil.now_iso()
+    env = {
+        "params": None, "version": None, "concepts": None,
+        "observed_at": observed_at, "state": None, "runId": None,
+        # 清单和对账各算一次：逐周期的结果会被合并逻辑丢掉，没必要算。
+        "symbols": decide_mod.watch_symbols(), "coverage": False,
+    }
+    env["params"], env["version"] = decide_mod.load_params()
+    env["concepts"] = concepts.symbol_index()
+    env["state"] = events.derive()
+    env["runId"] = "run-%s-%s" % (observed_at[:10].replace("-", ""),
+                                  observed_at[11:19].replace(":", ""))
+
     per_level = {}
     for lv in levels:
-        per_level[lv] = build(lv, date)
+        per_level[lv] = build(lv, date, env)
 
     # ---- 合并 ----
     facts, signals, decisions, anomalies = [], [], [], []
@@ -553,10 +593,8 @@ def build_levels(levels=None, date=None):
         if hit is not None:
             s_.resonance = len(hit)
     merge_into_watchlist(main_state, fresh_cd, timeutil.now_iso(), resonance_map)
-    # 同步给每个周期（各自的 state 是同一份事件流推导出来的副本）
-    for lv, pb in per_level.items():
-        if pb is not main:
-            pb["state"]["watchlist"] = main_state["watchlist"]
+    # 不需要再"同步给每个周期"：整轮只有一份 state（见上面的 env），
+    # 入池写进 main_state 就等于写进了所有周期看到的那个池子。
 
     return {
         "params": main["params"], "version": main["version"],
@@ -587,12 +625,67 @@ def build_levels(levels=None, date=None):
     }
 
 
+def _fill_facts(levels):
+    """判定前先把事实表补齐——这是「执行扫描」按钮的完整链路。
+
+    为什么必须在这里做（2026-12-05）：
+    以前 run() 只写事件账本，事实表要另跑 CLI（scan.py --fill / store.archive_today）。
+    结果前端点「执行扫描」后，事件写了、事实表还是空的，
+    /api/daily 的 watchlist / brief / recentDates 全依赖事实表 → 页面一片空。
+    用户在页面上点了按钮，就该在页面上看到结果——不该再让他去命令行补一步。
+
+    scan.fill() 自己判断全量/重建/增量/已最新：看事实表有没有历史、
+    有没有缺 core 字段（schema 升级），所以每天点都不会重复烧 CPU，
+    而加了新字段的老表也能自动补齐，不用写专属补丁。
+
+    **扫哪些周期 = L1 实际有数据的全部周期，不是 intent 的 wantLevels。**
+    2026-12-05 教训：wantLevels(daily/30m/weekly) 是"判定要用的"，
+    L1 却抓了 daily/4h/2h/60m/30m 五个周期。用 want 当回填范围，
+    结果 4h/2h/60m 有 K 线却永远不进事实表，详情页切过去是空的。
+    加工是事实层的活——L1 有什么就加工什么；判定才是意图层的活。
+    """
+    import l2_in
+    # L1 实际有 K 线的周期（事实），不是意图。weekly 是 L2 从日线聚合的，
+    # kline_levels() 里没有它——判定要它，所以并进来。
+    capable = l2_in.kline_levels()
+    want = [lv for lv in periods.order(periods.KNOWN)
+            if (capable.get(lv) or {}).get("symbols", 0) > 0]
+    for lv in decide_mod.want_levels():
+        if lv not in want:
+            want.append(lv)
+    written = 0
+    for lv in want:
+        syms = concepts.members_of_all() if hasattr(concepts, "members_of_all") else None
+        if syms is None:
+            # 清单的全部成员（跨概念去重）——和抓数据用的是同一批。
+            syms, seen = [], set()
+            for _c, members in concepts.members_by_concept().items():
+                for sym in members:
+                    if sym not in seen:
+                        seen.add(sym)
+                        syms.append(sym)
+        if not syms:
+            continue
+        r = scan.fill(lv, syms)
+        written += r["written"]
+        if r["full"] or r["rebuild"] or r["incr"]:
+            print("[事实表] %s 全量 %d / 重建 %d / 增量 %d · 写入 %d 行"
+                  % (lv, len(r["full"]), len(r["rebuild"]),
+                     len(r["incr"]), r["written"]))
+    return written
+
+
 def run(level="daily", write=False, date=None, limit=40):
     """跑一轮判定。
 
     level="all" → 按 `intent.json` 的 wantLevels 逐周期跑（build_levels）。
     默认 "daily" 是为了保持"只跑一个周期"的快速验证能力。
     """
+    # 先补齐事实表，再判定——build() 读的就是事实表。
+    # dry-run 也补：不写事件账本，但事实表是"算过的数"，落盘不算判断。
+    levels = decide_mod.want_levels() if level == "all" else [level]
+    _fill_facts(levels)
+
     if level == "all":
         b = build_levels(None, date)
     else:

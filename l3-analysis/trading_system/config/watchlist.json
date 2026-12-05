@@ -11,87 +11,21 @@
       ]
     }
   },
-  "量子计算": {
+  "七巨头": {
     "subs": {
       "": [
-        "US.RGTI",
-        "US.IONQ",
-        "US.QBTS",
-        "US.QUBT",
-        "US.ARQQ"
-      ]
-    }
-  },
-  "比特币": {
-    "subs": {
-      "自挖矿": [
-        "US.MARA",
-        "US.RIOT",
-        "US.CLSK",
-        "US.HUT",
-        "US.CORZ",
-        "US.CIFR",
-        "US.BTBT",
-        "US.IREN",
-        "US.WULF",
-        "US.APLD",
-        "US.BTDR"
-      ],
-      "交易/持有": [
-        "US.COIN",
-        "US.HOOD",
-        "US.MSTR"
-      ]
-    }
-  },
-  "网络安全": {
-    "subs": {
-      "纯安全厂商": [
-        "US.CRWD",
-        "US.PANW",
-        "US.ZS",
-        "US.FTNT",
-        "US.S",
-        "US.OKTA",
-        "US.TENB",
-        "US.QLYS",
-        "US.VRNS",
-        "US.CHKP",
-        "US.GEN"
-      ]
-    }
-  },
-  "光通信": {
-    "subs": {
-      "光模块": [
-        "US.COHR",
-        "US.LITE",
-        "US.AAOI",
-        "US.POET",
-        "US.MRVL",
-        "US.AVGO"
-      ],
-      "光纤光缆": [
-        "US.GLW"
-      ],
-      "网络设备": [
-        "US.CIEN",
-        "US.ANET",
-        "US.CRDO",
-        "US.ALAB"
+        "US.AAPL",
+        "US.MSFT",
+        "US.GOOGL",
+        "US.AMZN",
+        "US.NVDA",
+        "US.META",
+        "US.TSLA"
       ]
     }
   },
   "半导体": {
     "subs": {
-      "存储": [
-        "US.MU",
-        "US.WDC",
-        "US.SNDK",
-        "US.STX",
-        "US.RMBS",
-        "US.SIMO"
-      ],
       "设备材料": [
         "US.AMAT",
         "US.LRCX",
@@ -113,30 +47,221 @@
         "US.MCHP",
         "US.MPWR",
         "US.SWKS",
-        "US.ARM"
+        "US.ARM",
+        "US.MRVL"
       ]
     }
   },
-  "七巨头": {
+  "存储": {
     "subs": {
       "": [
-        "US.AAPL",
-        "US.MSFT",
-        "US.GOOGL",
-        "US.AMZN",
-        "US.NVDA",
-        "US.META",
-        "US.TSLA"
+        "US.MU",
+        "US.SNDK",
+        "US.WDC",
+        "US.STX",
+        "US.PSTG",
+        "US.NTAP",
+        "US.RMBS",
+        "US.SIMO",
+        "US.SKHY"
       ]
     }
   },
-  "无人机": {
+  "AI服务器": {
     "subs": {
       "": [
-        "US.AVAV",
-        "US.KTOS",
+        "US.DELL",
+        "US.SMCI",
+        "US.HPE"
+      ]
+    }
+  },
+  "光通信": {
+    "subs": {
+      "": [
+        "US.COHR",
+        "US.LITE",
+        "US.AAOI",
+        "US.POET",
+        "US.CIEN"
+      ]
+    }
+  },
+  "铜互联": {
+    "subs": {
+      "": [
+        "US.ALAB",
+        "US.CRDO",
+        "US.APH"
+      ]
+    }
+  },
+  "应用软件": {
+    "subs": {
+      "": [
+        "US.PLTR",
+        "US.NOW",
+        "US.CRM",
+        "US.U",
+        "US.ANT",
+        "US.TEAM",
+        "US.WDAY"
+      ]
+    }
+  },
+  "网络安全": {
+    "subs": {
+      "纯安全厂商": [
+        "US.CRWD",
+        "US.PANW",
+        "US.ZS",
+        "US.FTNT",
+        "US.S",
+        "US.OKTA",
+        "US.TENB",
+        "US.QLYS",
+        "US.VRNS",
+        "US.CHKP",
+        "US.GEN"
+      ],
+      "云计算": [
+        "US.NET",
+        "US.FSLY",
+        "US.MDB",
+        "US.SNOW",
+        "US.DDOG",
+        "US.ANET",
+        "US.ORCL"
+      ]
+    }
+  },
+  "数据中心": {
+    "subs": {
+      "": [
+        "US.NBIS",
+        "US.CRWV",
+        "US.CORZ",
+        "US.IREN",
+        "US.WULF",
+        "US.APLD",
+        "US.HUT",
+        "US.CIFR",
+        "US.BTBT",
+        "US.BTDR"
+      ]
+    }
+  },
+  "媒体娱乐": {
+    "subs": {
+      "": [
+        "US.NFLX",
+        "US.DIS",
+        "US.SPOT",
+        "US.ROKU"
+      ]
+    }
+  },
+  "广告营销": {
+    "subs": {
+      "": [
+        "US.TTD",
+        "US.APP",
+        "US.SNAP",
+        "US.CRTO"
+      ]
+    }
+  },
+  "消费零售": {
+    "subs": {
+      "": [
+        "US.WMT",
+        "US.COST",
+        "US.HD",
+        "US.LOW",
+        "US.TGT"
+      ]
+    }
+  },
+  "机器人": {
+    "subs": {
+      "": [
+        "US.TSLA",
+        "US.ISRG",
+        "US.ROK",
+        "US.ABB",
+        "US.TER",
+        "US.SYM"
+      ]
+    }
+  },
+  "商业航天": {
+    "subs": {
+      "": [
+        "US.RKLB",
+        "US.ASTS",
+        "US.LUNR",
+        "US.RDW",
+        "US.SPIR",
+        "US.PL",
+        "US.VSAT",
+        "US.GSAT"
+      ]
+    }
+  },
+  "eVTOL": {
+    "subs": {
+      "": [
         "US.ACHR",
-        "US.JOBY"
+        "US.JOBY",
+        "US.EVEX",
+        "US.BLDE"
+      ]
+    }
+  },
+  "军工国防": {
+    "subs": {
+      "": [
+        "US.LMT",
+        "US.RTX",
+        "US.NOC",
+        "US.GD",
+        "US.BA",
+        "US.AVAV",
+        "US.KTOS"
+      ]
+    }
+  },
+  "电力设备": {
+    "subs": {
+      "": [
+        "US.VRT",
+        "US.ETN",
+        "US.PWR",
+        "US.GEV"
+      ]
+    }
+  },
+  "金融科技": {
+    "subs": {
+      "": [
+        "US.PYPL",
+        "US.XYZ",
+        "US.AFRM",
+        "US.SOFI",
+        "US.NU",
+        "US.BILL",
+        "US.TOST",
+        "US.UPST"
+      ]
+    }
+  },
+  "减肥药": {
+    "subs": {
+      "": [
+        "US.LLY",
+        "US.NVO",
+        "US.AMGN",
+        "US.PFE"
       ]
     }
   },
@@ -150,6 +275,53 @@
         "US.HL",
         "US.KGC",
         "US.NEM"
+      ]
+    }
+  },
+  "稀土": {
+    "subs": {
+      "": [
+        "US.MP",
+        "US.USAR",
+        "US.UAMY",
+        "US.CRML"
+      ]
+    }
+  },
+  "电力核电": {
+    "subs": {
+      "": [
+        "US.CEG",
+        "US.VST",
+        "US.TLN",
+        "US.OKLO",
+        "US.SMR"
+      ]
+    }
+  },
+  "比特币": {
+    "subs": {
+      "自挖矿": [
+        "US.MARA",
+        "US.RIOT",
+        "US.CLSK"
+      ],
+      "交易/持有": [
+        "US.COIN",
+        "US.HOOD",
+        "US.MSTR",
+        "US.GLXY"
+      ]
+    }
+  },
+  "量子计算": {
+    "subs": {
+      "": [
+        "US.RGTI",
+        "US.IONQ",
+        "US.QBTS",
+        "US.QUBT",
+        "US.ARQQ"
       ]
     }
   },

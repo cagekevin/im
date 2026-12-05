@@ -1,61 +1,367 @@
-/* 蓝黄梯子 · 前端。
- *
- * 五条红线（Plan4 §七）：
- *   1 不直连行情源   2 不算 EMA/CD/额度   3 不判断"能不能开"
- *   4 不直接写文件   5 不用示例数据兜底
- *
- * 所以这里只有：fetch、拼 DOM、点链接。任何数字都来自 API 原样。
+/* 蓝黄梯子 · 前端表现层（L3）。
+ * 严格遵循：不计算、不判断、不硬编码文案、无数据不画假图、时间标 ET、只记账不下单。
  */
 (function () {
   "use strict";
 
-  var view = document.getElementById("view");
-  var meta = document.getElementById("meta");
-  var banner = document.getElementById("banner");
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
-  // 周期表**不写在这里**：由 /api/health 的 levels 下发（owner 是后端 /api/health）。
-  // 原来这里硬编码一份，加一个周期要改 constants.py + app.js 两处并重启——
-  // 架构 2.6 说"周期是数据频道，不是算法变体"，那就不能写进代码。
+  var viewEl = document.getElementById("view");
+  var metaEl = document.getElementById("meta");
+  var footSrcEl = document.getElementById("foot-src");
+  var footStatusEl = document.getElementById("foot-status");
+
   var LEVELS = [];
-  // 状态文案、六条纪律、周期表**全部来自后端**（owner：trading_system/config/*.json）。
-  // 前端硬编码一份 = 同一套规则在文档、后端、前端各一份，改一处漏两处。
+  var LEVEL_MAP = Object.create(null);
   var UI = { decisionAction: {}, position: {} };
   var DISCIPLINE = [];
 
-  // ---------- 小工具 ----------
+  var STATIC = !!document.getElementById("snapshot-data");
+  var SNAPSHOT = null;
+  var activeCleanups = [];
+
+  function registerCleanup(fn) {
+    if (typeof fn === "function") activeCleanups.push(fn);
+  }
+
+  function runCleanups(root) {
+    while (activeCleanups.length) {
+      var fn = activeCleanups.pop();
+      try { fn(); } catch (e) {}
+    }
+    if (!root) return;
+    var hosts = root.querySelectorAll(".chart-box > div, .chart-box");
+    for (var i = 0; i < hosts.length; i++) {
+      if (typeof hosts[i]._ladderCleanup === "function") {
+        hosts[i]._ladderCleanup();
+        hosts[i]._ladderCleanup = null;
+      }
+    }
+  }
+
+  function rebuildLevelMap() {
+    LEVEL_MAP = Object.create(null);
+    for (var i = 0; i < LEVELS.length; i++) {
+      var lv = LEVELS[i];
+      if (lv && lv.key) LEVEL_MAP[lv.key] = lv.cn || lv.key;
+    }
+  }
+
+  function levelName(key) {
+    return LEVEL_MAP[key] || key;
+  }
+
+  // ---------- 快照与路由 ----------
+  function readSnapshot() {
+    var el = document.getElementById("snapshot-data");
+    if (!el) return null;
+    try { return JSON.parse(el.textContent || "null"); } catch (e) { return null; }
+  }
+
+  function routeInfo() {
+    if (STATIC) {
+      var raw = (location.hash || "#/daily").slice(1);
+      var qidx = raw.indexOf("?");
+      var path = qidx >= 0 ? raw.slice(0, qidx) : raw;
+      var query = qidx >= 0 ? raw.slice(qidx + 1) : "";
+      var parts = path.split("/").filter(function (x) { return !!x; });
+      var params = {};
+      if (query) {
+        new URLSearchParams(query).forEach(function (v, k) { params[k] = v; });
+      }
+      return {
+        view: parts[0] || "daily",
+        value: parts.slice(1).map(function (x) { return decodeURIComponent(x); }).join("/"),
+        params: params
+      };
+    }
+
+    var qs = new URLSearchParams(location.search);
+    var view = qs.get("view") || "daily";
+    var value = "";
+    if (qs.get("symbol")) {
+      view = "symbol";
+      value = qs.get("symbol");
+    } else if (view === "concept") {
+      value = qs.get("name") || "";
+    }
+    return {
+      view: view,
+      value: value,
+      params: {
+        sub: qs.get("sub"),
+        levels: qs.get("levels") || qs.get("level"),
+        date: qs.get("date")
+      }
+    };
+  }
+
+  function linkTo(view, params) {
+    params = params || {};
+    if (!STATIC) {
+      if (view === "daily") {
+        return "/?view=daily" + (params.date ? "&date=" + encodeURIComponent(params.date) : "");
+      }
+      if (view === "ledger") return "/?view=ledger";
+      if (view === "concept") {
+        return "/?view=concept&name=" + encodeURIComponent(params.name || "") +
+          (params.sub ? "&sub=" + encodeURIComponent(params.sub) : "");
+      }
+      if (view === "symbol") {
+        return "/?symbol=" + encodeURIComponent(params.symbol || "") +
+          (params.levels ? "&levels=" + encodeURIComponent(params.levels) : "");
+      }
+      return "/";
+    }
+
+    var hash = "#/" + view;
+    if (view === "concept") hash += "/" + encodeURIComponent(params.name || "");
+    if (view === "symbol") hash += "/" + encodeURIComponent(params.symbol || "");
+    var q = [];
+    if (params.sub) q.push("sub=" + encodeURIComponent(params.sub));
+    if (params.levels) q.push("levels=" + encodeURIComponent(params.levels));
+    return hash + (q.length ? "?" + q.join("&") : "");
+  }
+
+  // ---------- 基础 DOM 与格式化工具 ----------
   function h(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined && text !== null) n.textContent = String(text);
-    return n;
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
   }
-  // 手机上表格翻成卡片时，data-th 就是卡片里的字段名
+
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (attrs[k] !== undefined && attrs[k] !== null) el.setAttribute(k, String(attrs[k]));
+      }
+    }
+    return el;
+  }
+
   function cellOf(label, cls, text) {
-    var c = h("td", cls, text);
-    c.setAttribute("data-th", label);
-    return c;
+    var td = h("td", cls, text);
+    td.setAttribute("data-th", label);
+    return td;
   }
-  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+
+  function clear(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function isMissing(v) {
+    return v === null || v === undefined || v === "" || isNaN(v);
+  }
+
   function num(v, digits) {
-    if (v === null || v === undefined || isNaN(v)) return "—";
+    if (isMissing(v)) return "—";
     return Number(v).toFixed(digits === undefined ? 2 : digits);
   }
+
   function pct(v) {
-    if (v === null || v === undefined || isNaN(v)) return "—";
-    return (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+    if (isMissing(v)) return "—";
+    var n = Number(v);
+    return (n > 0 ? "+" : "") + n.toFixed(2) + "%";
   }
-  function cls4(v) { return v > 0 ? "up" : (v < 0 ? "down" : "muted"); }
-  // 位置文案来自 trading_system/config/ui.json（后端下发），不在这里写死"站上蓝梯"
-  function posText(p) {
-    return (UI.position || {})[String(p)] || "—";
+
+  function money(v) {
+    if (isMissing(v)) return "—";
+    var n = Number(v);
+    var abs = "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
+    return n < 0 ? "−" + abs : abs;
   }
+
+  function cls4(v) {
+    if (isMissing(v)) return "muted";
+    return Number(v) > 0 ? "up" : (Number(v) < 0 ? "down" : "muted");
+  }
+
+  function shortSym(s) {
+    return String(s || "").replace(/^US\./, "");
+  }
+
+  function versionText(v) {
+    if (!v) return "—";
+    var m = String(v).match(/^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?$/);
+    return m ? (m[1] + (m[2] ? " rev." + m[2] : "")) : String(v);
+  }
+
   function fmtTs(ts) {
     if (!ts) return "—";
-    return ts.slice(5, 10) + " " + ts.slice(11, 16) + " ET";
+    return String(ts).slice(5, 10) + " " + String(ts).slice(11, 16);
   }
-  function shortSym(s) { return String(s || "").replace(/^US\./, ""); }
 
+  function posText(p) {
+    if (p === null || p === undefined || p === "") return "—";
+    return (UI.position || {})[String(p)] || "—";
+  }
+
+  function hasPosition(p) {
+    return p === 0 || p === 1 || p === 2;
+  }
+
+  function posGlyph(p) {
+    return h("span", "badge-glyph", p === 2 ? "▲" : (p === 0 ? "▼" : "■"));
+  }
+
+  function posBadge(p, compactText) {
+    if (!hasPosition(p)) return h("span", "faint", "—");
+    var label = compactText || posText(p);
+    var cls = p === 2 ? "badge badge-up" : (p === 0 ? "badge badge-down" : "badge badge-mid");
+    var b = h("span", cls);
+    b.appendChild(posGlyph(p));
+    b.appendChild(document.createTextNode(label));
+    return b;
+  }
+
+  function miniLadder(close, upper, lower) {
+    if (isMissing(close) || isMissing(upper) || isMissing(lower)) return null;
+
+    var lo = Math.min(lower, close);
+    var hi = Math.max(upper, close);
+    var span = (hi - lo) || 1;
+    var y = function (v) { return 24 - (v - lo) / span * 18 - 3; };
+    var dotColor = close > upper ? "#15803d" : (close < lower ? "#b91c1c" : "#475569");
+
+    var svg = svgEl("svg", {
+      class: "mini-ladder",
+      width: 120,
+      height: 30,
+      viewBox: "0 0 120 30",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("rect", {
+      x: 2, y: y(upper), width: 116, height: Math.max(1, y(lower) - y(upper)), fill: "#eff6ff"
+    }));
+    svg.appendChild(svgEl("line", { x1: 2, x2: 118, y1: y(upper), y2: y(upper), stroke: "#bfdbfe" }));
+    svg.appendChild(svgEl("line", {
+      x1: 2, x2: 118, y1: y(lower), y2: y(lower), stroke: "#bfdbfe", opacity: "0.7"
+    }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: y(close), r: 2.8, fill: dotColor }));
+    return svg;
+  }
+
+  function actionBadge(action, reasonText, reasonCode) {
+    var label = (action === "skip" && reasonText)
+      ? reasonText
+      : ((UI.decisionAction && UI.decisionAction[action]) || action || "—");
+    var clsMap = {
+      open: "badge badge-open",
+      close: "badge badge-close",
+      skip: "badge badge-skip",
+      expired: "badge badge-expired",
+      none: "badge badge-none"
+    };
+    var b = h("span", clsMap[action] || "badge badge-none", label);
+    if (reasonCode) b.title = reasonCode;
+    return b;
+  }
+
+  function renderConcepts(conceptsList) {
+    var frag = document.createDocumentFragment();
+    var list = Array.isArray(conceptsList) ? conceptsList : [];
+    if (!list.length) {
+      frag.appendChild(h("span", "faint", "—"));
+      return frag;
+    }
+    var cb = h("span", "concept-tag", list[0]);
+    if (list.length > 1) cb.title = list.join(" · ");
+    frag.appendChild(cb);
+    if (list.length > 1) {
+      frag.appendChild(h("span", "concept-more", "+" + (list.length - 1)));
+    }
+    return frag;
+  }
+
+  function resonanceCell(levelsList) {
+    var c = h("td", "resonance-cell");
+    var list = Array.isArray(levelsList) ? levelsList : [];
+    if (!list.length) {
+      c.appendChild(h("span", "faint", "—"));
+      return c;
+    }
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < list.length; i++) {
+      frag.appendChild(h("span", "res-tag", levelName(list[i])));
+    }
+    c.appendChild(frag);
+    return c;
+  }
+
+  function lagText(min) {
+    if (isMissing(min)) return "滞后未知";
+    var n = Math.round(Number(min));
+    if (n < 60) return "滞后 " + n + " 分钟";
+    if (n < 60 * 48) return "滞后 " + Math.round(n / 60) + " 小时";
+    return "滞后 " + Math.round(n / 1440) + " 天";
+  }
+
+  // ---------- 账本审计文案 ----------
+  function buyText(x) {
+    var parts = [];
+    if (x.buyReasonText) parts.push(String(x.buyReasonText).replace(/^开仓[:：]/, ""));
+    if (x.cdDate) {
+      var lv = x.cdLevel ? ("（" + levelName(x.cdLevel) + "）") : "";
+      var waited = (x.watchDays === null || x.watchDays === undefined)
+        ? "" : "（CD 后第 " + x.watchDays + " 天）";
+      parts.push("CD " + lv + " " + String(x.cdDate).slice(5) + waited);
+    }
+    if (x.concept) parts.push(x.concept);
+    return parts.join(" · ") || "—";
+  }
+
+  function flowText(x) {
+    var a = x.signalAt ? fmtTs(x.signalAt) : "—";
+    var b = x.filledAt ? fmtTs(x.filledAt) : "—";
+    return a + " → " + b + " · " + lagText(x.lagMin);
+  }
+
+  function srcText(x) {
+    var who = x.source === "user" ? "手点"
+      : (x.source === "auto" ? "机器人" : (x.source || "—"));
+    var run = String(x.runId || "");
+    var parts = run.split("-");
+    if (parts.length >= 3 && parts[2].length >= 4) {
+      return who + " · " + parts[2].slice(0, 2) + ":" + parts[2].slice(2, 4);
+    }
+    return who;
+  }
+
+  function costText(x) {
+    var amt = (x.amount === null || x.amount === undefined) ? null : money(x.amount);
+    var fee = x.buyFee;
+    if (amt === null && !fee) return "—";
+    if (!fee) return amt;
+    return (amt || "—") + " + 费 " + money(fee);
+  }
+
+  // ---------- 网络与反馈 ----------
   async function api(path) {
+    if (STATIC) {
+      var text = String(path);
+      var qidx = text.indexOf("?");
+      var p = qidx >= 0 ? text.slice(0, qidx) : text;
+      var query = qidx >= 0 ? text.slice(qidx + 1) : "";
+      var qs = new URLSearchParams(query);
+      if (p === "/api/health") return SNAPSHOT.health;
+      if (p === "/api/daily") return SNAPSHOT.daily;
+      if (p.indexOf("/api/concept/") === 0) {
+        var cname = decodeURIComponent(p.slice("/api/concept/".length));
+        var sub = qs.get("sub") || "";
+        return SNAPSHOT.concepts[cname + "|" + sub] ||
+          { error: { message: "快照里没有这个概念" } };
+      }
+      if (p.indexOf("/api/stock/") === 0) {
+        var sym = decodeURIComponent(p.slice("/api/stock/".length));
+        return SNAPSHOT.stocks[sym] ||
+          { error: { message: "快照里没有这个标的" } };
+      }
+      throw new Error("静态快照不支持 " + path);
+    }
+
     var r = await fetch(path);
     var d = null;
     try { d = await r.json(); } catch (e) { d = null; }
@@ -68,10 +374,8 @@
     return d;
   }
 
-  // 写事件：只发命令，价与判定全由后端给。
-  // 请求体只带 type/symbol/level（移出另带 reason）——带 price 会被 422。
-  // 通用 POST。postEvent 是它的特例（固定打到 /api/events）。
   async function post(path, body) {
+    if (STATIC) throw new Error("静态快照不执行写入操作");
     var r = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -89,185 +393,82 @@
   }
 
   async function postEvent(body) {
-    var r = await fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    var d = null;
-    try { d = await r.json(); } catch (e) { d = null; }
-    if (!r.ok) {
-      var err = new Error((d && d.error && d.error.message) || ("HTTP " + r.status));
-      err.payload = d;
-      err.status = r.status;
-      throw err;
-    }
-    return d;
+    return post("/api/events", body);
   }
 
-  // 一次性的结果提示。不弹 alert：alert 会打断、还不能复制。
+  function copyText(txt) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(txt).catch(function () {
+        fallbackCopy(txt);
+      });
+    }
+    fallbackCopy(txt);
+    return Promise.resolve();
+  }
+
+  function fallbackCopy(txt) {
+    var ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
   function flash(text, ok) {
     var old = document.getElementById("flash");
     if (old && old.parentNode) old.parentNode.removeChild(old);
-    var n = h("div", "flash " + (ok ? "ok" : "bad"), text);
-    n.id = "flash";
-    var main = document.getElementById("view");
-    main.parentNode.insertBefore(n, main);
-    setTimeout(function () {
-      if (n.parentNode) n.parentNode.removeChild(n);
-    }, ok ? 8000 : 12000);
-  }
 
-  // 共振级：算不出就说算不出，**不许用 1 兜底**（P7-f）
-  function resonanceText(v) {
-    if (v === null || v === undefined || v === "" || isNaN(v)) return "算不出";
-    return Number(v) + " 级";
-  }
+    var box = h("div", "flash " + (ok ? "ok" : "bad"));
+    box.id = "flash";
+    box.setAttribute("role", "status");
 
-  // 分钟 → 人话。账本上"滞后 1020"没人有感觉，"滞后 17 小时"才有。
-  function lagText(min) {
-    if (min === null || min === undefined || isNaN(min)) return "滞后未知";
-    if (min < 60) return "滞后 " + Math.round(min) + " 分钟";
-    if (min < 60 * 48) return "滞后 " + Math.round(min / 60) + " 小时";
-    return "滞后 " + Math.round(min / 1440) + " 天";
-  }
+    var msg = h("div", "flash-msg", String(text));
+    var acts = h("div", "flash-actions");
 
-  // ---------- 账本行的三句人话（都只搬后端给的字段，不重算） ----------
-  // 「为什么买」：原因 + CD 日（等了几天）+ 共振 + 概念
-  function buyText(x) {
-    var parts = [];
-    if (x.buyReasonText) parts.push(String(x.buyReasonText).replace(/^开仓[:：]/, ""));
-    if (x.cdDate) {
-      var waited = (x.watchDays === null || x.watchDays === undefined)
-        ? "" : "（CD 后第 " + x.watchDays + " 天）";
-      parts.push("CD " + String(x.cdDate).slice(5) + waited);
-    }
-    if (x.resonance) parts.push("共振 " + x.resonance + " 级");
-    if (x.concept) parts.push(x.concept);
-    return parts.join(" · ") || "—";
-  }
-
-  // 「信号 → 成交」：三个时间缺一不可（PRD 4.4），否则分不清策略差还是数据慢
-  function flowText(x) {
-    var a = x.signalAt ? fmtTs(x.signalAt) : "—";
-    var b = x.filledAt ? fmtTs(x.filledAt) : "—";
-    return a + " → " + b + " · " + lagText(x.lagMin);
-  }
-
-  // 「谁写的」：机器人的哪一轮 tick，还是人在页面上点的
-  function srcText(x) {
-    var who = x.source === "user" ? "手点"
-      : (x.source === "auto" ? "机器人" : (x.source || "—"));
-    var run = String(x.runId || "");
-    var p = run.split("-");            // run-20261204-160500
-    if (p.length >= 3 && p[2].length >= 4) {
-      return who + " · " + p[2].slice(0, 2) + ":" + p[2].slice(2, 4);
-    }
-    return who;
-  }
-
-  // 买入成本：金额 + 佣金分开写，别让人以为 10000 是全部花掉的
-  function costText(x) {
-    var amt = (x.amount === null || x.amount === undefined) ? null : money(x.amount);
-    var fee = x.buyFee;
-    if (amt === null && !fee) return "—";
-    if (!fee) return amt;
-    return (amt || "—") + " + 费 " + money(fee);
-  }
-
-  // ---------- 横幅（G-3 闸门） ----------
-  function setBanner(g3Passed, d) {
-    clear(banner);
-    banner.hidden = false;
-    banner.className = g3Passed ? "banner ok" : "banner";
-
-    var parts = [];
-    if (!g3Passed) parts.push("影子运行中");
-    if (d.paramsVersion) parts.push("参数 " + d.paramsVersion);
-    if (d.asOf) parts.push("数据截止 " + fmtTs(d.asOf));
-    if (!g3Passed) parts.push("不作为交易依据");
-    banner.textContent = parts.join(" · ");
-  }
-
-  // ---------- 每日观察台 ----------
-  // 日期条：最近 10 个交易日，点一下看那天。
-  // 数据来自后端 recentDates（事实表里真实存在的 asOf），不是前端算日历——
-  // 前端算会给出周末/节假日，点了是空的，人以为系统坏了。
-  function dateBar(d) {
-    if (!d.recentDates || !d.recentDates.length) return null;
-    var sec = h("section", "datebar");
-    var t = h("div", "datebar-title", d.isToday ? "回看" : "历史");
-    sec.appendChild(t);
-
-    var bar = h("div", "datebar-btns");
-    d.recentDates.forEach(function (ds) {
-      var on = ds === d.date;
-      var b = h("a", "datebtn" + (on ? " on" : ""), ds.slice(5));
-      // 今天用 /?view=daily，历史用 /?view=daily&date=YYYY-MM-DD
-      var today = d.recentDates[0];
-      b.href = ds === today ? "/?view=daily" : "/?view=daily&date=" + ds;
-      b.title = ds + (on ? "（当前）" : "");
-      bar.appendChild(b);
-    });
-    sec.appendChild(bar);
-
-    if (!d.isToday) {
-      var back = h("a", "datebtn datebtn-today", "回到今天");
-      back.href = "/?view=daily";
-      sec.appendChild(back);
-    }
-    return sec;
-  }
-
-  // 「跑一轮」：拉数据 → 算 L2 → 写事件。跑完自动刷新。
-  //
-  // 三件事必须说清楚，否则人不知道按钮在干什么：
-  //   1 它写**真账本**（不是演练）
-  //   2 幂等，点几次都不会造出重复交易
-  //   3 要几秒，期间按钮禁用
-  function runBar(d) {
-    var sec = h("div", "runbar");
-    var btn = h("button", "btn btn-run", "跑一轮");
-    btn.type = "button";
-    var hint = h("span", "runbar-hint",
-      "拉数据 → 算 L2 → 写账本。幂等，重复点不会造出重复交易。");
-
-    btn.addEventListener("click", function () {
-      btn.disabled = true;
-      btn.classList.add("busy");
-      btn.textContent = "跑中…";
-      hint.textContent = "正在跑，通常 5-15 秒（要扫 6 个周期 × 86 只票）";
-
-      post("/api/run", { write: true, level: "all" }).then(function (r) {
-        var log = r.log || "";
-        // 从日志里抠出"已写入"那一行给人看，不把整段日志糊到页面上
-        var m = log.match(/已写入：(.+)/);
-        flash("跑完（" + r.elapsed + " 秒）· " + (m ? m[1] : "见控制台"),
-              r.ok);
-        return renderDaily();
-      }).catch(function (e) {
-        btn.disabled = false;
-        btn.classList.remove("busy");
-        btn.textContent = "跑一轮";
-        hint.textContent = "";
-        flash("跑失败：" + e.message, false);
+    var copyBtn = h("button", "btn btn-xs", "复制");
+    copyBtn.type = "button";
+    copyBtn.addEventListener("click", function () {
+      copyText(String(text)).then(function () {
+        copyBtn.textContent = "已复制";
+        setTimeout(function () { copyBtn.textContent = "复制"; }, 1500);
       });
     });
 
-    sec.appendChild(btn);
-    sec.appendChild(hint);
-    return sec;
+    var closeBtn = h("button", "btn btn-xs", "关闭");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", function () {
+      if (box.parentNode) box.parentNode.removeChild(box);
+    });
+
+    acts.appendChild(copyBtn);
+    acts.appendChild(closeBtn);
+    box.appendChild(msg);
+    box.appendChild(acts);
+
+    viewEl.parentNode.insertBefore(box, viewEl);
+    setTimeout(function () {
+      if (box.parentNode) box.parentNode.removeChild(box);
+    }, ok ? 9000 : 14000);
   }
 
-  // ---------- 清单编辑弹窗 ----------
-  //
-  // 为什么用自建弹窗不用 prompt()：prompt 不能校验、不能显示错误、
-  // 而且在某些浏览器里被拦截。清单是**人的意图**，改它必须能看清改了什么。
-  function modal(title, bodyNode, onOk, okText) {
+  function renderStatus(g3Passed, info) {
+    if (!footStatusEl) return;
+    info = info || {};
+    var parts = [];
+    if (info.paramsVersion) parts.push("参数 " + versionText(info.paramsVersion));
+    if (info.asOf) parts.push("截止 " + fmtTs(info.asOf));
+    parts.push(g3Passed ? "影子校验已通过" : "影子运行 · 不作为交易依据");
+    footStatusEl.textContent = parts.join(" · ");
+  }
+
+  // ---------- 弹窗 ----------
+  function openModal(title, bodyNode, onOk, okText) {
     var mask = h("div", "modal-mask");
     var box = h("div", "modal");
-    var head = h("div", "modal-head", title);
-    box.appendChild(head);
+    box.appendChild(h("div", "modal-head", title));
 
     var body = h("div", "modal-body");
     body.appendChild(bodyNode);
@@ -278,334 +479,336 @@
     box.appendChild(errBox);
 
     var foot = h("div", "modal-foot");
-    var cancel = h("button", "btn", "取消");
-    cancel.type = "button";
-    var ok = h("button", "btn btn-primary", okText || "确定");
-    ok.type = "button";
-    foot.appendChild(cancel);
-    foot.appendChild(ok);
+    var cancelBtn = h("button", "btn", "取消");
+    cancelBtn.type = "button";
+    var okBtn = h("button", "btn btn-primary", okText || "确定");
+    okBtn.type = "button";
+    foot.appendChild(cancelBtn);
+    foot.appendChild(okBtn);
     box.appendChild(foot);
     mask.appendChild(box);
     document.body.appendChild(mask);
 
-    function close() { if (mask.parentNode) mask.parentNode.removeChild(mask); }
-    cancel.addEventListener("click", close);
-    mask.addEventListener("click", function (e) { if (e.target === mask) close(); });
+    function close() {
+      if (mask.parentNode) mask.parentNode.removeChild(mask);
+    }
 
-    ok.addEventListener("click", function () {
-      ok.disabled = true;
-      onOk().then(function () {
+    cancelBtn.addEventListener("click", close);
+    mask.addEventListener("click", function (ev) {
+      if (ev.target === mask) close();
+    });
+
+    okBtn.addEventListener("click", function () {
+      okBtn.disabled = true;
+      okBtn.classList.add("busy");
+      Promise.resolve().then(onOk).then(function () {
         close();
-      }).catch(function (e) {
-        ok.disabled = false;
+      }).catch(function (err) {
+        okBtn.disabled = false;
+        okBtn.classList.remove("busy");
         errBox.hidden = false;
-        errBox.textContent = e.message || String(e);
+        errBox.textContent = (err && err.message) || String(err);
       });
     });
+
     return close;
   }
 
-  function addMemberDialog(concept, sub) {
+  function removeWatchDialog(sym, level, onDone) {
     var wrap = h("div");
-    var label = h("div", "modal-label",
-      "加到「" + concept + (sub ? " · " + sub : "") + "」");
-    wrap.appendChild(label);
+    wrap.appendChild(h("div", "modal-label",
+      "移出 " + shortSym(sym) + "（" + level + "）的原因（必填）："));
     var input = h("input", "modal-input");
     input.type = "text";
-    input.placeholder = "US.RCAT（富途代码，必须大写）";
+    input.placeholder = "例如：跌破蓝梯下沿 / 盘后财报不确定性";
     wrap.appendChild(input);
-    var note = h("div", "modal-note",
-      "加之前会检查这只票有没有 K 线。没有的话先抓数据再加。");
-    wrap.appendChild(note);
+    wrap.appendChild(h("div", "modal-note",
+      "人工移出只影响后续开仓判定，不影响已有持仓的蓝梯下沿平仓规则。"));
 
-    modal("加成员", wrap, function () {
-      var sym = (input.value || "").trim().toUpperCase();
-      if (!sym) return Promise.reject(new Error("代码不能为空"));
-      return post("/api/watchlist", {
-        action: "add", concept: concept, sub: sub, symbol: sym
+    openModal("人工移出观察池", wrap, function () {
+      var reason = (input.value || "").trim();
+      if (!reason) return Promise.reject(new Error("请填写移出原因"));
+      return postEvent({
+        type: "watch_remove",
+        symbol: sym,
+        level: level,
+        reason: reason
       }).then(function (r) {
-        flash("已加 " + sym + " 到 " + concept, true);
-        return renderDaily();
+        flash(r.deduped
+          ? "该标的已不在观察池（未重复记账）"
+          : "已人工移出 " + shortSym(sym) + "：" + reason, true);
+        return onDone();
       });
-    }, "加进去");
+    }, "确认移出");
 
     input.focus();
   }
 
-  function addConceptDialog() {
+  function addMemberDialog(concept, sub, onDone) {
     var wrap = h("div");
-    wrap.appendChild(h("div", "modal-label", "新概念名"));
+    wrap.appendChild(h("div", "modal-label",
+      "添加成员到「" + concept + (sub ? " · " + sub : "") + "」"));
     var input = h("input", "modal-input");
     input.type = "text";
-    input.placeholder = "例如：军工";
+    input.placeholder = "输入富途代码，如 US.NVDA";
     wrap.appendChild(input);
     wrap.appendChild(h("div", "modal-note",
-      "新建后是空的，再加成员。概念只放个股，不放 ETF / 板块指数。"));
+      "建议先确认标的已有 K 线数据；仅添加个股，不添加 ETF 或指数。"));
 
-    modal("新建概念", wrap, function () {
+    openModal("添加概念成员", wrap, function () {
+      var sym = (input.value || "").trim().toUpperCase();
+      if (!sym) return Promise.reject(new Error("代码不能为空"));
+      return post("/api/watchlist", {
+        action: "add",
+        concept: concept,
+        sub: sub,
+        symbol: sym
+      }).then(function () {
+        flash("已添加 " + sym + " 到 " + concept, true);
+        return onDone();
+      });
+    }, "添加");
+
+    input.focus();
+  }
+
+  function addConceptDialog(onDone) {
+    var wrap = h("div");
+    wrap.appendChild(h("div", "modal-label", "新概念名称"));
+    var input = h("input", "modal-input");
+    input.type = "text";
+    input.placeholder = "例如：光通信";
+    wrap.appendChild(input);
+    wrap.appendChild(h("div", "modal-note",
+      "新建后可在概念卡片点击“+ 成员”添加个股。"));
+
+    openModal("新建概念", wrap, function () {
       var name = (input.value || "").trim();
       if (!name) return Promise.reject(new Error("概念名不能为空"));
       return post("/api/watchlist", {
-        action: "addconcept", concept: name
+        action: "addconcept",
+        concept: name
       }).then(function () {
         flash("已新建概念：" + name, true);
-        return renderDaily();
+        return onDone();
       });
     }, "新建");
 
     input.focus();
   }
 
-  async function renderDaily(date) {
-    var d = await api("/api/daily" + (date ? "?date=" + encodeURIComponent(date) : ""));
-    setBanner(d.g3Passed, d);
-    meta.textContent = "破位 " + d.breachCount + "/4 · 额度 " + num(d.quotaPct, 0) + "%";
-
-    clear(view);
-
-    // 日期条（最近 10 个交易日）
-    var db = dateBar(d);
-    if (db) view.appendChild(db);
-
-    // 两个按钮，**顺序就是真实流程**：先抓数据（L1），再跑一轮（L2+L3）。
-    // 为什么分两个而不是一个「一键全干」：
-    // 抓数可能因为网络/额度失败，而算数是纯本地的。
-    // 合成一个按钮，失败时分不清是哪一步断的。
-    view.appendChild(fetchBar());
-    view.appendChild(runBar(d));
-
-    // 摘要
-    var opens = d.watchlist.filter(function (w) { return w.action === "open"; }).length;
-    var closes = d.positions.length;
-    var cards = h("div", "grid cards");
-    // 展示词只从后端下发的 UI 取。缺配置就不写死一份——那是第二份真相。
-    cards.appendChild(card(UI.decisionAction.open, opens,
-      opens ? "按额度与概念排序后" : "没有满足五步条件的标的"));
-    cards.appendChild(card("持仓", closes, closes ? "逐笔盯下沿" : "无持仓"));
-    cards.appendChild(card("异常", d.anomalies.length, d.anomalies.length ? "只显示，不处理" : "无"));
-    cards.appendChild(card("大盘额度", num(d.quotaPct, 0) + "%", "破位 " + d.breachCount + "/4（有效 " + d.breachEffective + "）"));
-    var s1 = h("section");
-    s1.appendChild(cards);
-    view.appendChild(s1);
-
-    // 大盘
-    view.appendChild(marketSection(d));
-
-    // 观察池
-    var ws = watchSection(d);
-    view.appendChild(ws);
-    bindWatchActions(ws);
-
-    // 概念（今日 CD，不是共振）
-    if (d.concepts.length) {
-      var cs = conceptSection(d);
-      view.appendChild(cs);
-      var ac = cs.querySelector(".btn-addconcept");
-      if (ac) ac.addEventListener("click", addConceptDialog);
+  // ---------- 通用表格骨架 ----------
+  function buildCardTable(cols, rows, rowBuilder) {
+    var wrap = h("div", "tbl-wrap cards-wrap");
+    var tbl = h("table", "cards");
+    var thead = h("thead");
+    var trHead = h("tr");
+    for (var i = 0; i < cols.length; i++) {
+      trHead.appendChild(h("th", cols[i][1], cols[i][0]));
     }
+    thead.appendChild(trHead);
+    tbl.appendChild(thead);
 
-    // 全部标的（brief 一次用上，每只都能点）
-    if (d.brief.length) view.appendChild(allStockSection(d));
-
-    // 异常
-    view.appendChild(anomalySection(d));
-
-    document.getElementById("foot-src").textContent =
-      "数据来源 " + (d.market[0] ? d.market[0].source : "—") + " · " + (d.scope || "");
+    var frag = document.createDocumentFragment();
+    for (var r = 0; r < rows.length; r++) {
+      frag.appendChild(rowBuilder(rows[r]));
+    }
+    var tbody = h("tbody");
+    tbody.appendChild(frag);
+    tbl.appendChild(tbody);
+    wrap.appendChild(tbl);
+    return wrap;
   }
 
-  function card(label, value, hint, cls) {
+  // ---------- 摘要卡与大盘卡 ----------
+  function statCard(label, val, hint, cls) {
     var c = h("div", "card");
-    c.appendChild(h("div", "label", label));
-    c.appendChild(h("div", "num" + (cls ? " " + cls : ""), value));
-    if (hint) c.appendChild(h("div", "hint", hint));
+    c.appendChild(h("div", "card-label", label));
+    c.appendChild(h("div", "card-num" + (cls ? " " + cls : ""), val));
+    if (hint) c.appendChild(h("div", "card-hint", hint));
     return c;
-  }
-
-  function money(v) {
-    if (v === null || v === undefined || isNaN(v)) return "—";
-    var n = Number(v);
-    var s = "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
-    if (n < 0) return "−" + s;
-    return s;
   }
 
   function marketSection(d) {
     var sec = h("section");
-    var t = h("h2", null, "大盘");
-    sec.appendChild(t);
-    var g = h("div", "grid market");
-    d.market.forEach(function (m) {
-      var c = h("div", "card");
-      var head = h("div", "mk-head");
-      var a = h("a", "mk-sym sym", shortSym(m.symbol));
-      a.href = "/?symbol=" + encodeURIComponent(m.symbol);
-      head.appendChild(a);
-      var pos = posText(m.position);
-      head.appendChild(h("span", "mk-pos pos-" + m.position, pos));
-      c.appendChild(head);
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "大盘指数"));
+    head.appendChild(h("span", "sec-count", "4 只基准 · 破位 " + d.breachCount + "/4"));
+    sec.appendChild(head);
 
-      var p = h("div", "mk-prices");
-      p.appendChild(spanB("收 ", num(m.close)));
-      p.appendChild(spanB("上 ", num(m.blueUp)));
-      p.appendChild(spanB("下 ", num(m.blueDn)));
-      c.appendChild(p);
-
-      var f = h("div", "hint", "黄梯 " + num(m.yellowLower) + " ~ " + num(m.yellowUp) +
-        " · 截止 " + fmtTs(m.asOf));
-      c.appendChild(f);
-      g.appendChild(c);
-    });
-    sec.appendChild(g);
-    return sec;
-  }
-
-  function spanB(label, val) {
-    var s = document.createElement("span");
-    s.appendChild(document.createTextNode(label));
-    var b = h("b", null, val);
-    s.appendChild(b);
-    return s;
-  }
-
-  // ---------- 个股表（**信号池和概念页共用这一个**）----------
-  //
-  // 为什么必须共用（2026-12-05 用户指出）：
-  // 两个页面看的是同一批票的同一批字段。抄一份过去叫"看起来一样"，
-  // 不叫复用——改一处漏一处，两个页面就开始显示不同，而没人会发现。
-  //
-  // 调用方只提供数据和两个开关：
-  //   rows    每行一只票（字段口径由后端统一，前端不重算）
-  //   opts.showActions  要不要"模拟开仓/人工移出"按钮（概念页不要）
-  //   opts.emptyText    空态文案
-  //   opts.heading      标题
-  //   opts.countText    标题右侧的小字
-  function stockTable(rows, opts) {
-    opts = opts || {};
-    var sec = h("section");
-    var t = h("h2", null, opts.heading || "标的 ");
-    if (opts.countText) t.appendChild(h("span", "count", opts.countText));
-    sec.appendChild(t);
-
-    if (!rows.length) {
-      var e = h("div", "empty");
-      e.appendChild(h("b", null, opts.emptyTitle || "没有标的"));
-      e.appendChild(document.createTextNode(opts.emptyText || ""));
-      sec.appendChild(e);
+    if (!d.market || !d.market.length) {
+      sec.appendChild(h("div", "empty", "暂无大盘数据"));
       return sec;
     }
 
-    var cols = [["标的", ""], ["级别", ""], ["CD 日", ""], ["入池", "num"],
-                ["现价", "num"], ["上沿", "num"], ["距上沿", "num"],
-                ["位置", ""], ["共振", "num"], ["状态", ""]];
+    var grid = h("div", "grid grid-market");
+    var frag = document.createDocumentFragment();
+
+    d.market.forEach(function (m) {
+      var c = h("div", "card");
+      var top = h("div", "mk-top");
+      var link = h("a", "mk-sym", shortSym(m.symbol));
+      link.href = linkTo("symbol", { symbol: m.symbol });
+      top.appendChild(link);
+      top.appendChild(posBadge(m.position));
+      c.appendChild(top);
+
+      var kvGrid = h("div", "mk-grid");
+      [["收盘", num(m.close)], ["蓝上沿", num(m.blueUp)], ["蓝下沿", num(m.blueDn)]].forEach(function (pair, idx) {
+        var kv = h("div", "mk-kv");
+        kv.appendChild(h("span", null, pair[0]));
+        kv.appendChild(h("b", idx === 0 ? cls4(m.chg) : null, pair[1]));
+        kvGrid.appendChild(kv);
+      });
+      c.appendChild(kvGrid);
+
+      var ladder = miniLadder(m.close, m.blueUp, m.blueDn);
+      if (ladder) c.appendChild(ladder);
+
+      c.appendChild(h("div", "mk-foot",
+        "黄梯 " + num(m.yellowLower) + " ~ " + num(m.yellowUp) + " · 截止 " + fmtTs(m.asOf)));
+
+      var buys = m.cdBuyLevels || [];
+      var sells = m.cdSellLevels || [];
+      if (buys.length || sells.length) {
+        var cdRow = h("div", "mk-cd");
+        if (buys.length) {
+          cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
+        }
+        if (sells.length) {
+          cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
+        }
+        c.appendChild(cdRow);
+      }
+      frag.appendChild(c);
+    });
+
+    grid.appendChild(frag);
+    sec.appendChild(grid);
+    return sec;
+  }
+
+  // ---------- 复用个股表（信号池 + 概念成员） ----------
+  function stockTable(rows, opts) {
+    opts = opts || {};
+    var sec = h("section");
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", opts.heading || "标的清单"));
+    if (opts.countText) head.appendChild(h("span", "sec-count", opts.countText));
+    sec.appendChild(head);
+
+    if (!rows || !rows.length) {
+      var empty = h("div", "empty");
+      empty.appendChild(h("b", null, opts.emptyTitle || "暂无标的"));
+      empty.appendChild(h("div", null, opts.emptyText || ""));
+      if (opts.emptyWhy) empty.appendChild(h("div", "why", opts.emptyWhy));
+      sec.appendChild(empty);
+      return sec;
+    }
+
+    var cols = [
+      ["标的", ""],
+      ["概念", "hide-sm"],
+      ["级别", ""],
+      ["CD 日", ""],
+      ["入池天数", "num hide-sm"],
+      ["现价", "num"],
+      ["蓝上沿", "num"],
+      ["距上沿", "num hide-sm"],
+      ["位置", ""],
+      ["共振周期", ""],
+      ["状态", ""]
+    ];
     if (opts.showActions) cols.push(["操作", "act"]);
 
-    var wrap = h("div", "tbl-wrap cards-wrap");
-    var tbl = h("table", "cards");
-    var thead = h("thead");
-    var tr = h("tr");
-    cols.forEach(function (c) {
-      var cls = c[1];
-      if (c[0] === "入池" || c[0] === "距上沿") cls += " hide-sm";
-      tr.appendChild(h("th", cls, c[0]));
-    });
-    thead.appendChild(tr);
-    tbl.appendChild(thead);
+    var wrap = buildCardTable(cols, rows, function (w) {
+      var tr = h("tr");
+      var symHref = linkTo("symbol", { symbol: w.symbol });
 
-    var tb = h("tbody");
-    rows.forEach(function (w) {
-      var r = h("tr");
-      var c0 = h("td");
-      c0.setAttribute("data-th", "标的");
-      var a = h("a", "sym", shortSym(w.symbol));
-      a.href = "/?symbol=" + encodeURIComponent(w.symbol);
-      if (w.name) a.title = w.name;
-      c0.appendChild(a);
-      r.appendChild(c0);
+      var tdSym = h("td");
+      tdSym.setAttribute("data-th", "标的");
+      var symLink = h("a", "sym", shortSym(w.symbol));
+      symLink.href = symHref;
+      if (w.name) symLink.title = w.name;
+      tdSym.appendChild(symLink);
+      tr.appendChild(tdSym);
 
-      r.appendChild(cellOf("级别", null, w.level));
-      r.appendChild(cellOf("CD 日", null, (w.cdDate || "").slice(5) || "—"));
-      r.appendChild(cellOf("入池", "num hide-sm",
+      var tdConcept = cellOf("概念", "hide-sm");
+      tdConcept.appendChild(renderConcepts(w.concepts));
+      tr.appendChild(tdConcept);
+
+      tr.appendChild(cellOf("级别", null, w.level || "—"));
+      tr.appendChild(cellOf("CD 日", null, w.cdDate ? String(w.cdDate).slice(5) : "—"));
+      tr.appendChild(cellOf("入池天数", "num hide-sm",
         (w.days === null || w.days === undefined) ? "—" : w.days + " 天"));
-      r.appendChild(cellOf("现价", "num", num(w.close)));
-      r.appendChild(cellOf("上沿", "num", num(w.blueUpper)));
-      r.appendChild(cellOf("距上沿", "num hide-sm " + cls4(w.distBlueUpper),
-        pct(w.distBlueUpper)));
+      tr.appendChild(cellOf("现价", "num", num(w.close)));
+      tr.appendChild(cellOf("蓝上沿", "num", num(w.blueUpper)));
+      tr.appendChild(cellOf("距上沿", "num hide-sm " + cls4(w.distBlueUpper), pct(w.distBlueUpper)));
 
-      // 梯子位置：站上 / 带内 / 跌破，颜色区分
-      var posCls = w.position === 2 ? "up" : (w.position === 0 ? "down" : "muted");
-      r.appendChild(cellOf("位置", posCls, posText(w.position)));
+      var tdPos = cellOf("位置", null, "");
+      tdPos.appendChild(posBadge(w.position));
+      tr.appendChild(tdPos);
 
-      r.appendChild(cellOf("共振", "num", resonanceText(w.resonance)));
+      tr.appendChild(resonanceCell(w.resonanceLevels));
 
-      // 状态：skip 直接显示人话，原始原因码放 title
-      var label = (w.action === "skip" && w.reasonText)
-        ? w.reasonText : (UI.decisionAction[w.action] || w.action);
-      var st = cellOf("状态", null, "");
-      var tag = h("span", "tag " + w.action, label);
-      tag.title = w.reason || "";
-      st.appendChild(tag);
-      r.appendChild(st);
+      var tdSt = cellOf("状态", null, "");
+      tdSt.appendChild(actionBadge(w.action, w.reasonText, w.reason));
+      tr.appendChild(tdSt);
 
       if (opts.showActions) {
-        // **不判断能不能开**：只看后端给的 canOpen 布尔值
-        var act = cellOf("操作", "act", "");
-        if (w.canOpen) {
+        var tdAct = cellOf("操作", "act", "");
+        if (w.canOpen === true) {
           var bOpen = h("button", "btn btn-open", "模拟开仓");
           bOpen.type = "button";
           bOpen.setAttribute("data-open-sym", w.symbol);
           bOpen.setAttribute("data-open-level", w.level);
-          act.appendChild(bOpen);
+          tdAct.appendChild(bOpen);
         }
         var bRm = h("button", "btn btn-remove", "人工移出");
         bRm.type = "button";
         bRm.setAttribute("data-remove-sym", w.symbol);
         bRm.setAttribute("data-remove-level", w.level);
-        act.appendChild(bRm);
-        r.appendChild(act);
+        tdAct.appendChild(bRm);
+        tr.appendChild(tdAct);
       }
-      tb.appendChild(r);
+
+      tr.classList.add("row-link");
+      tr.setAttribute("data-href", symHref);
+      tr.addEventListener("click", function (ev) {
+        if (ev.target.closest("button, a")) return;
+        location.href = symHref;
+      });
+
+      return tr;
     });
-    tbl.appendChild(tb);
-    wrap.appendChild(tbl);
+
     sec.appendChild(wrap);
     return sec;
   }
 
-  function watchSection(d) {
-    return stockTable(d.watchlist, {
-      heading: "观察池 ",
-      countText: d.watchlist.length + " 只",
-      emptyTitle: "观察池为空",
-      emptyText: "CD 触发才会入池，现在一条记录都没有。" +
-        "事件流 " + (d.eventsCount || 0) + " 条 —— 这不是故障，是还没有信号。",
-      showActions: true,
-    });
-  }
-
-  // 写入口的两颗按钮。都在这里绑，因为只有这里拿到的是"当前这一份 d"。
-  function bindWatchActions(sec) {
-    function lock(btn) { btn.disabled = true; btn.classList.add("busy"); }
+  function bindWatchActions(sec, onRefresh) {
+    function setBusy(btn, busy) {
+      btn.disabled = busy;
+      btn.classList.toggle("busy", busy);
+    }
 
     sec.querySelectorAll("button[data-open-sym]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var sym = btn.getAttribute("data-open-sym");
         var level = btn.getAttribute("data-open-level");
-        lock(btn);
+        setBusy(btn, true);
         postEvent({ type: "open", symbol: sym, level: level }).then(function (r) {
           if (r.deduped) {
-            flash("已经记过了：" + r.tradeId + "（没有重复记账）", true);
+            flash("已记账（幂等去重）：" + (r.tradeId || shortSym(sym)) + "，未重复开仓", true);
           } else {
-            flash("已记 1 笔 · " + shortSym(sym) + " " + level +
-              " 按 " + fmtTs(r.signalAt) + " 收盘价 " + num(r.price) +
-              " 成交，" + lagText(r.lagMin) +
-              " · 佣金 " + num(r.fee) + " 元", true);
+            flash("已记模拟开仓 · " + shortSym(sym) + "（" + level + "）按 " +
+              fmtTs(r.signalAt) + " 收盘价 " + num(r.price) + " 成交 · " +
+              lagText(r.lagMin) + " · 佣金 " + num(r.fee), true);
           }
-          return renderDaily();
-        }).catch(function (e) {
-          btn.disabled = false;
-          btn.classList.remove("busy");
-          flash("没写成：" + e.message + "（账本一个字节都没变）", false);
+          return onRefresh();
+        }).catch(function (err) {
+          setBusy(btn, false);
+          flash("模拟开仓未写入：" + err.message + "（账本未改动）", false);
         });
       });
     });
@@ -614,710 +817,1298 @@
       btn.addEventListener("click", function () {
         var sym = btn.getAttribute("data-remove-sym");
         var level = btn.getAttribute("data-remove-level");
-        var reason = window.prompt(
-          "移出 " + shortSym(sym) + "（" + level + "）的原因？\n" +
-          "· 移出只影响「能不能开新仓」，不动已有持仓（仍按该级别蓝梯下沿平仓）\n" +
-          "· 这句话是唯一的证据，三个月后只能靠它回忆为什么放弃", "");
-        if (reason === null) return;   // 取消 = 不写
-        if (!reason.trim()) {
-          flash("原因不能为空：写了才知道当时为什么放弃", false);
-          return;
-        }
-        lock(btn);
-        postEvent({ type: "watch_remove", symbol: sym, level: level,
-                    reason: reason.trim() }).then(function (r) {
-          flash(r.deduped ? "它早就不在池里了（没有重复记录）"
-                          : "已移出 " + shortSym(sym) + "：" + r.reason, true);
-          return renderDaily();
-        }).catch(function (e) {
-          btn.disabled = false;
-          btn.classList.remove("busy");
-          flash("没移出：" + e.message, false);
-        });
+        removeWatchDialog(sym, level, onRefresh);
       });
     });
   }
 
-  // 叫"今日 CD"不叫"共振"：这里数的是**今天这一根**的命中，
-  // PRD 5.6 的共振是 5 个交易日窗口且不跨子类。名字叫错比不显示更糟。
-  // 概念区：**卡片，不是表格**。
-  //
-  // 为什么是卡片（2026-12-05 用户定）：
-  // 概念是一个个独立的"板块"，不是一个需要逐行比对的清单。
-  // 表格强迫人从左往右读 6 列，而人真正想看的是"哪个板块在动"——
-  // 那是扫一眼卡片颜色就能得到的，不需要读数字。
-  //
-  // 卡片里只放三个数：成员、抄底、卖出。**不放"有数据"**——
-  // 那是数据质量问题，不是板块状态；放在卡片上会让人以为"有数据"是个指标。
-  // 数据缺失由异常清单统一报。
-  function conceptSection(d) {
+  // ---------- 板块热力图：大小=成员数，颜色=当日涨跌 ----------
+  function conceptHeatmap(rows) {
     var sec = h("section");
-    var total = 0, have = 0;
-    d.concepts.forEach(function (c) { total += c.members; have += c.haveData; });
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "板块热力图"));
+    head.appendChild(h("span", "sec-count", "按成员数定尺寸 · 当日涨跌着色"));
+    sec.appendChild(head);
 
-    var t = h("h2", null, "概念 ");
-    t.appendChild(h("span", "count", d.concepts.length + " 个板块"));
-    var addC = h("button", "btn btn-sm btn-addconcept", "+ 新建概念");
-    addC.type = "button";
-    t.appendChild(addC);
-    sec.appendChild(t);
-
-    if (!d.concepts.length) {
-      var note = h("div", "empty");
-      note.appendChild(h("b", null, "清单里没有概念"));
-      note.appendChild(document.createTextNode("概念定义在 config/watchlist.json。"));
-      sec.appendChild(note);
-      return sec;
+    var groups = Object.create(null);
+    var source = Array.isArray(rows) ? rows : [];
+    for (var i = 0; i < source.length; i++) {
+      var r = source[i];
+      if (!r || !r.concept || r.concept === "大盘") continue;
+      var g = groups[r.concept] || (groups[r.concept] = {
+        concept: r.concept, sub: r.sub || "",
+        members: 0, haveData: 0, buyHits: 0, sellHits: 0,
+        chgSum: 0, chgN: 0
+      });
+      g.members += Number(r.members || 0);
+      g.haveData += Number(r.haveData || 0);
+      g.buyHits += Number(r.buyHits || 0);
+      g.sellHits += Number(r.sellHits || 0);
+      if (r.chg !== null && r.chg !== undefined && !isNaN(r.chg)) {
+        var w = Number(r.haveData || 1);
+        g.chgSum += Number(r.chg) * w;
+        g.chgN += w;
+      }
     }
 
-    var g = h("div", "grid concepts");
-    d.concepts.forEach(function (c) {
-      var card = h("a", "concept-card");
-      card.href = "/?view=concept&name=" + encodeURIComponent(c.concept) +
-        (c.sub ? "&sub=" + encodeURIComponent(c.sub) : "");
+    var items = [];
+    for (var name in groups) {
+      var g2 = groups[name];
+      g2.chg = g2.chgN ? g2.chgSum / g2.chgN : null;
+      if (g2.members > 0) items.push(g2);
+    }
+    if (!items.length) {
+      sec.appendChild(h("div", "empty", "暂无热力图数据"));
+      return sec;
+    }
+    items.sort(function (a, b) { return b.members - a.members; });
 
-      var head = h("div", "cc-head");
-      head.appendChild(h("span", "cc-name", c.concept));
-      if (c.sub) head.appendChild(h("span", "cc-sub", c.sub));
-      card.appendChild(head);
+    var W = 1000, H = 420;
+    function sumSize(list) {
+      var s = 0;
+      for (var i = 0; i < list.length; i++) s += list[i].members;
+      return s;
+    }
+    var rects = [];
+    function split(list, x, y, w, hh) {
+      if (!list.length) return;
+      if (list.length === 1) {
+        rects.push({ item: list[0], x: x, y: y, w: w, h: hh });
+        return;
+      }
+      var total = sumSize(list);
+      var acc = 0, cut = list.length - 1;
+      for (var i = 0; i < list.length - 1; i++) {
+        acc += list[i].members;
+        if (acc >= total / 2) { cut = i + 1; break; }
+      }
+      var a = list.slice(0, cut), b = list.slice(cut);
+      var sa = sumSize(a);
+      if (w >= hh) {
+        var wa = w * sa / total;
+        split(a, x, y, wa, hh);
+        split(b, x + wa, y, w - wa, hh);
+      } else {
+        var ha = hh * sa / total;
+        split(a, x, y, w, ha);
+        split(b, x, y + ha, w, hh - ha);
+      }
+    }
+    split(items, 0, 0, W, H);
 
-      // 两个数并排：抄底 / 卖出。有命中才上色，没有就灰色。
-      var nums = h("div", "cc-nums");
-      var buy = h("div", "cc-num" + (c.buyHits ? " buy" : ""));
-      buy.appendChild(h("b", null, c.buyHits));
-      buy.appendChild(h("span", null, "抄底"));
-      nums.appendChild(buy);
+    function heatFill(chg) {
+      if (chg === null || chg === undefined || isNaN(chg)) return "#475569";
+      var n = Number(chg);
+      var alpha = Math.min(0.95, 0.55 + Math.abs(n) / 5 * 0.4);
+      return (n >= 0 ? "rgba(22,163,74," : "rgba(220,38,38,") + alpha.toFixed(2) + ")";
+    }
 
-      var sell = h("div", "cc-num" + (c.sellHits ? " sell" : ""));
-      sell.appendChild(h("b", null, c.sellHits));
-      sell.appendChild(h("span", null, "卖出"));
-      nums.appendChild(sell);
-      card.appendChild(nums);
-
-      // 成员数放脚注，弱化——它是分母，不是结论
-      var foot = h("div", "cc-foot");
-      foot.appendChild(h("span", null, c.members + " 个成员"));
-      // 「+ 加成员」：卡片本身是链接，按钮必须阻止冒泡，否则会跳走
-      var addM = h("button", "btn btn-xs btn-addmember", "+ 成员");
-      addM.type = "button";
-      addM.setAttribute("data-concept", c.concept);
-      addM.setAttribute("data-sub", c.sub || "");
-      addM.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        addMemberDialog(c.concept, c.sub || "");
-      });
-      foot.appendChild(addM);
-      card.appendChild(foot);
-
-      g.appendChild(card);
+    var svg = svgEl("svg", {
+      class: "heatmap-svg",
+      viewBox: "0 0 " + W + " " + H,
+      preserveAspectRatio: "none",
+      role: "img"
     });
-    sec.appendChild(g);
+    var overlay = h("div", "heatmap-overlay");
+    for (var ri = 0; ri < rects.length; ri++) {
+      var t = rects[ri];
+      svg.appendChild(svgEl("rect", {
+        x: t.x + 3, y: t.y + 3,
+        width: Math.max(0, t.w - 6), height: Math.max(0, t.h - 6),
+        rx: 7, fill: heatFill(t.item.chg), stroke: "rgba(255,255,255,.10)"
+      }));
+      if (t.w > 72 && t.h > 46) {
+        var tile = h("a", "heat-tile");
+        tile.href = linkTo("concept", { name: t.item.concept, sub: t.item.sub });
+        tile.style.left = (t.x / W * 100) + "%";
+        tile.style.top = (t.y / H * 100) + "%";
+        tile.style.width = (t.w / W * 100) + "%";
+        tile.style.height = (t.h / H * 100) + "%";
+        tile.appendChild(h("span", "heat-tile-name", t.item.concept));
+        tile.appendChild(h("span", "heat-tile-chg",
+          (t.item.chg === null || t.item.chg === undefined) ? "—" : pct(t.item.chg)));
+        if (t.w > 92 && t.h > 70 && (t.item.buyHits > 0 || t.item.sellHits > 0)) {
+          var cdWrap = h("span", "heat-tile-cd-wrap");
+          if (t.item.buyHits > 0) {
+            cdWrap.appendChild(h("span", "heat-cd-tag buy", "买 " + t.item.buyHits));
+          }
+          if (t.item.sellHits > 0) {
+            cdWrap.appendChild(h("span", "heat-cd-tag sell", "卖 " + t.item.sellHits));
+          }
+          tile.appendChild(cdWrap);
+        }
+        if (t.w > 110 && t.h > 92) {
+          tile.appendChild(h("span", "heat-tile-mem", "成员 " + t.item.members));
+        }
+        overlay.appendChild(tile);
+      }
+    }
+    var canvas = h("div", "heatmap-canvas");
+    canvas.appendChild(svg);
+    canvas.appendChild(overlay);
+    var box = h("div", "heatmap-box");
+    box.appendChild(canvas);
+    sec.appendChild(box);
     return sec;
   }
 
-
-  function allStockSection(d) {
+  // ---------- 概念卡片网格 ----------
+  function conceptSection(d, onRefresh) {
     var sec = h("section");
-    var t = h("h2", null, "全部标的 ");
-    t.appendChild(h("span", "count", d.brief.length + " 只 · 各周期"));
-    sec.appendChild(t);
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "概念板块"));
+    head.appendChild(h("span", "sec-count", (d.concepts ? d.concepts.length : 0) + " 个"));
 
-    // 周期列：从后端下发（health.levels），不在这里写死
-    var levels = LEVELS.filter(function (x) { return x.symbols > 0; })
-      .map(function (x) { return x.key; });
-    // 按从长到短（后端 order 过，这里保持顺序）
+    var addConceptBtn = h("button", "btn btn-sm", "+ 新建概念");
+    addConceptBtn.type = "button";
+    addConceptBtn.addEventListener("click", function () {
+      addConceptDialog(onRefresh);
+    });
+    head.appendChild(addConceptBtn);
+    sec.appendChild(head);
+
+    if (!d.concepts || !d.concepts.length) {
+      var empty = h("div", "empty");
+      empty.appendChild(h("b", null, "暂无概念板块"));
+      empty.appendChild(h("div", null, "可点击上方“+ 新建概念”或检查概念配置。"));
+      sec.appendChild(empty);
+      return sec;
+    }
+
+    var grid = h("div", "grid grid-concepts");
+    var frag = document.createDocumentFragment();
+
+    d.concepts.forEach(function (c) {
+      var card = h("a", "concept-card");
+      card.href = linkTo("concept", { name: c.concept, sub: c.sub || "" });
+
+      var top = h("div");
+      top.appendChild(h("span", "cc-title", c.concept));
+      if (c.sub) top.appendChild(h("span", "cc-sub", c.sub));
+      card.appendChild(top);
+
+      var metrics = h("div", "cc-metrics");
+      var buyHits = Number(c.buyHits || 0);
+      var sellHits = Number(c.sellHits || 0);
+
+      var buyBox = h("div", "cc-hit" + (buyHits > 0 ? " buy" : ""));
+      buyBox.title = "近 5 日 CD 命中";
+      buyBox.appendChild(h("b", null, buyHits));
+      buyBox.appendChild(h("span", null, "CD"));
+      metrics.appendChild(buyBox);
+
+      var sellBox = h("div", "cc-hit" + (sellHits > 0 ? " sell" : ""));
+      sellBox.title = "近 5 日 CD 命中";
+      sellBox.appendChild(h("b", null, sellHits));
+      sellBox.appendChild(h("span", null, "CD"));
+      metrics.appendChild(sellBox);
+      card.appendChild(metrics);
+
+      var haveData = Number(c.haveData || 0);
+      if (haveData > 0) {
+        var bar = h("div", "cc-bar");
+        var buyW = Math.min(100, buyHits / haveData * 100);
+        var sellW = Math.min(100 - buyW, sellHits / haveData * 100);
+        var fillBuy = h("i", "cc-bar-buy");
+        fillBuy.style.width = buyW + "%";
+        var fillSell = h("i", "cc-bar-sell");
+        fillSell.style.width = sellW + "%";
+        bar.appendChild(fillBuy);
+        bar.appendChild(fillSell);
+        bar.title = "CD 命中 " + buyHits + " / " + sellHits + " · 有数据成员 " + haveData;
+        card.appendChild(bar);
+      }
+
+      var foot = h("div", "cc-foot");
+      foot.appendChild(h("span", null, "成员 " + (c.members || 0)));
+
+      var addMemBtn = h("button", "btn btn-xs", "+ 成员");
+      addMemBtn.type = "button";
+      addMemBtn.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        addMemberDialog(c.concept, c.sub || "", onRefresh);
+      });
+      foot.appendChild(addMemBtn);
+      card.appendChild(foot);
+
+      frag.appendChild(card);
+    });
+
+    grid.appendChild(frag);
+    sec.appendChild(grid);
+    return sec;
+  }
+
+  // ---------- 多周期表（观察台 + 概念页共用） ----------
+  function multiPeriodTable(rows, heading, countText, emptyText) {
+    var sec = h("section");
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", heading));
+    head.appendChild(h("span", "sec-count", countText));
+    sec.appendChild(head);
+
+    if (!rows || !rows.length) {
+      sec.appendChild(h("div", "empty", emptyText || "暂无多周期数据"));
+      return sec;
+    }
+
+    var activeLevels = LEVELS.filter(function (lv) {
+      return Number(lv.symbols || 0) > 0;
+    });
 
     var wrap = h("div", "tbl-wrap");
     var scroll = h("div", "tbl-scroll");
-    var tbl = h("table", "multi-level");
+    var tbl = h("table", "multi-tbl");
     var thead = h("thead");
 
-    // 两行表头：第一行分组（基本信息 / 各周期），第二行具体列
-    var tr1 = h("tr");
+    var tr1 = h("tr", "freeze-head");
     var thBase = h("th", "grp", "标的");
     thBase.colSpan = 2;
     tr1.appendChild(thBase);
-    levels.forEach(function (lv) {
-      var th = h("th", "grp", lv);
-      th.colSpan = 3;   // 每个周期三列：位置 / 距上 / CD
+    var thClose = h("th", "grp", "收盘");
+    thClose.colSpan = 2;
+    tr1.appendChild(thClose);
+
+    for (var l = 0; l < activeLevels.length; l++) {
+      var th = h("th", "grp", activeLevels[l].cn || activeLevels[l].key);
+      th.colSpan = 3;
       tr1.appendChild(th);
-    });
-    tr1.appendChild(h("th", "grp", "收盘"));
+    }
     thead.appendChild(tr1);
 
-    var tr2 = h("tr");
-    tr2.appendChild(h("th", "", ""));
-    tr2.appendChild(h("th", "hide-sm", "名称"));
-    levels.forEach(function (lv) {
-      tr2.appendChild(h("th", "num sub", "位"));
-      tr2.appendChild(h("th", "num sub", "距上"));
-      tr2.appendChild(h("th", "sub cd-col", "CD"));
-    });
-    tr2.appendChild(h("th", "num sub", "价"));
+    var tr2 = h("tr", "sub-head");
+    tr2.appendChild(h("th", null, "代码"));
+    tr2.appendChild(h("th", "hide-sm", "概念"));
+    tr2.appendChild(h("th", "num sub lv-start", "最新价"));
+    tr2.appendChild(h("th", "num sub", "今日涨跌"));
+    for (var l2 = 0; l2 < activeLevels.length; l2++) {
+      tr2.appendChild(h("th", "sub lv-start", "位置"));
+      tr2.appendChild(h("th", "num sub", "距上沿"));
+      tr2.appendChild(h("th", "sub", "CD"));
+    }
     thead.appendChild(tr2);
     tbl.appendChild(thead);
 
-    var tb = h("tbody");
-    d.brief.forEach(function (x) {
-      var r = h("tr");
-      var td = h("td");
+    var frag = document.createDocumentFragment();
+    var lastConcept = null;
+    var groupIndex = 0;
+
+    for (var i = 0; i < rows.length; i++) {
+      var x = rows[i];
+      var concept = (x.concepts && x.concepts[0]) || "";
+      var isStart = concept !== lastConcept;
+      if (isStart) {
+        groupIndex++;
+        lastConcept = concept;
+      }
+
+      var tr = h("tr", "group-" + (groupIndex % 2 ? "a" : "b") + (isStart ? " group-start" : ""));
+      var tdCode = h("td");
       var a = h("a", "sym", shortSym(x.symbol));
-      a.href = "/?symbol=" + encodeURIComponent(x.symbol);
-      td.appendChild(a);
-      r.appendChild(td);
-      r.appendChild(h("td", "muted hide-sm", x.name || "—"));
+      a.href = linkTo("symbol", { symbol: x.symbol });
+      tdCode.appendChild(a);
+      tr.appendChild(tdCode);
 
-      levels.forEach(function (lv) {
-        var p = (x.periods || {})[lv];
+      var tdC = h("td", "hide-sm");
+      tdC.appendChild(renderConcepts(x.concepts));
+      tr.appendChild(tdC);
+
+      tr.appendChild(h("td", "num lv-start", num(x.close)));
+      tr.appendChild(h("td", "num " + cls4(x.chg), pct(x.chg)));
+
+      var periods = x.periods || {};
+      for (var k = 0; k < activeLevels.length; k++) {
+        var lv = activeLevels[k];
+        var p = periods[lv.key] || null;
         if (!p) {
-          r.appendChild(h("td", "num faint", "—"));
-          r.appendChild(h("td", "num faint", "—"));
-          r.appendChild(h("td", "num faint", "—"));
-          return;
+          tr.appendChild(h("td", "faint lv-start", "—"));
+          tr.appendChild(h("td", "num faint", "—"));
+          tr.appendChild(h("td", "faint", "—"));
+          continue;
         }
-        // 位置：上 / 带 / 下，颜色区分
-        var posTxt = p.pos === 2 ? "上" : (p.pos === 0 ? "下" : "带");
-        var posCls = p.pos === 2 ? "up" : (p.pos === 0 ? "down" : "muted");
-        r.appendChild(h("td", "num " + posCls, posTxt));
-        r.appendChild(h("td", "num " + cls4(p.dist), pct(p.dist)));
 
-        // CD 单独一列：**买和卖都要能看见**。
-        // 原来挤在"位置"格里，一个字"上"后面跟个"抄"，人扫不出来。
-        // CD 用**徽章**（.tag，和状态列同一个样式），不用自定义小方块。
-        // 同一张页面上"标记"只有一个视觉语言，人才不用每次重新认。
-        var cdCell = h("td", "num cd-col");
+        var shortPos = p.pos === 2 ? "上" : (p.pos === 0 ? "下" : "带");
+        var tdPos = h("td", "lv-start");
+        tdPos.appendChild(posBadge(p.pos, shortPos));
+        tr.appendChild(tdPos);
+
+        tr.appendChild(h("td", "num " + cls4(p.dist), pct(p.dist)));
+
+        var tdCd = h("td");
+        var lvLabel = lv.cn || lv.key;
         if (p.cd === "buy") {
-          cdCell.appendChild(h("span", "tag open", "买"));
+          var bBuy = h("span", "badge sig-buy", lvLabel);
+          bBuy.title = lvLabel + " 近 5 日 CD · " + (p.asOf || "");
+          tdCd.appendChild(bBuy);
         } else if (p.cd === "sell") {
-          cdCell.appendChild(h("span", "tag close", "卖"));
+          var bSell = h("span", "badge sig-sell", lvLabel);
+          bSell.title = lvLabel + " 近 5 日 CD · " + (p.asOf || "");
+          tdCd.appendChild(bSell);
         } else {
-          cdCell.appendChild(h("span", "faint", "—"));
+          tdCd.appendChild(h("span", "faint", "—"));
         }
-        if (p.cd) cdCell.title = lv + " 最近 5 个交易日 CD " +
-          (p.cd === "buy" ? "抄底" : "卖出") + " · " + (p.asOf || "");
-        r.appendChild(cdCell);
-      });
+        tr.appendChild(tdCd);
+      }
 
-      r.appendChild(h("td", "num", num(x.close)));
-      tb.appendChild(r);
-    });
-    tbl.appendChild(tb);
+      frag.appendChild(tr);
+    }
+
+    var tbody = h("tbody");
+    tbody.appendChild(frag);
+    tbl.appendChild(tbody);
     scroll.appendChild(tbl);
     wrap.appendChild(scroll);
     sec.appendChild(wrap);
-
-    var note = h("div", "empty");
-    note.appendChild(h("b", null, "怎么读"));
-    note.appendChild(document.createTextNode(
-      "每只票一行，各周期横向铺开。位 = 站上/带内/跌破蓝梯（上/带/下），距上 = 距蓝梯上沿的百分比。" +
-      "「抄」「卖」= 该周期最近 5 个交易日内出过 CD。"));
-    sec.appendChild(note);
     return sec;
   }
 
+  function allStockSection(d) {
+    return multiPeriodTable(d.brief, "全部标的多周期",
+      (d.brief ? d.brief.length : 0) + " 只 · 周期由长到短",
+      "暂无多周期摘要数据");
+  }
 
+  // ---------- 异常清单 ----------
   function anomalySection(d) {
     var sec = h("section");
-    var t = h("h2", null, "异常 ");
-    t.appendChild(h("span", "count", d.anomalies.length + " 项"));
-    sec.appendChild(t);
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "异常清单"));
+    head.appendChild(h("span", "sec-count", (d.anomalies ? d.anomalies.length : 0) + " 项 · 只读展示"));
+    sec.appendChild(head);
 
-    if (!d.anomalies.length) {
-      sec.appendChild(h("div", "empty", "无异常"));
+    if (!d.anomalies || !d.anomalies.length) {
+      sec.appendChild(h("div", "empty", "无异常记录"));
       return sec;
     }
+
     var wrap = h("div", "tbl-wrap");
-    d.anomalies.forEach(function (a) {
-      var row = h("div", "anomaly");
-      row.appendChild(h("span", "kind", a.kind));
-      row.appendChild(h("span", "detail", (a.symbol ? shortSym(a.symbol) + " · " : "") + (a.detail || "")));
-      wrap.appendChild(row);
-    });
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < d.anomalies.length; i++) {
+      var a = d.anomalies[i];
+      var row = h("div", "anomaly-row");
+      row.appendChild(h("span", "anomaly-kind", a.kind || "ANOMALY"));
+      var desc = (a.symbol ? shortSym(a.symbol) + (a.level ? " · " + a.level : "") + " — " : "") +
+        (a.detail || "");
+      row.appendChild(h("span", "anomaly-detail", desc));
+      frag.appendChild(row);
+    }
+    wrap.appendChild(frag);
     sec.appendChild(wrap);
     return sec;
   }
 
-  // ---------- 账本 ----------
-  // 所有字段都由 /api/daily 的 positions / ledger / account 原样给出，
-  // 前端不重算收益率、不重算浮盈浮亏（口径在 events._pair，只有那一份）。
-  // 六条纪律**不写在这里**：由 /api/health 的 discipline 下发，
-  // owner 是 trading_system/config/discipline.json（来源：执行手册·纪律总表）。
+  // ---------- 维护面板 ----------
+  function opsPanel(d, onFinished) {
+    var n = (d.anomalies || []).length;
+    var box = h("details", "ops-panel");
+    var sum = h("summary", "ops-summary");
+    sum.appendChild(h("span", "ops-icon", "⚙"));
+    sum.appendChild(h("span", "ops-title", "数据维护"));
+    sum.appendChild(h("span", "ops-sub",
+      STATIC ? ("异常 " + n + " 项 · 静态快照不执行操作")
+             : ("行情同步 · 指标扫描 · 异常 " + n + " 项")));
+    box.appendChild(sum);
 
+    var body = h("div", "ops-body");
+    if (!STATIC) {
+      body.appendChild(fetchBar(onFinished));
+      body.appendChild(runBar(onFinished));
+    }
+    body.appendChild(anomalySection(d));
+    box.appendChild(body);
+    return box;
+  }
+
+  function fetchBar(onFinished) {
+    var wrap = h("div", "op-bar");
+    var btn = h("button", "btn", "同步行情");
+    btn.type = "button";
+    var hint = h("span", "op-hint", "拉取交易清单内标的的 L1 原始 K 线");
+
+    var progWrap = h("div", "progress-wrap");
+    progWrap.hidden = true;
+    var track = h("div", "progress-track");
+    var fill = h("div", "progress-fill");
+    track.appendChild(fill);
+    var progMeta = h("div", "progress-meta", "等待任务…");
+    progWrap.appendChild(track);
+    progWrap.appendChild(progMeta);
+
+    var logBox = h("pre", "job-log");
+    logBox.hidden = true;
+
+    var pollTimer = null;
+
+    function stopPoll() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    registerCleanup(stopPoll);
+
+    function setBtnState(state, label) {
+      btn.disabled = state === "busy";
+      btn.classList.toggle("busy", state === "busy");
+      btn.textContent = label;
+    }
+
+    btn.addEventListener("click", function () {
+      stopPoll();
+      setBtnState("busy", "同步中…");
+      hint.textContent = "正在创建同步任务…";
+      progWrap.hidden = false;
+      fill.style.width = "0%";
+      progMeta.textContent = "0 / 0";
+      logBox.hidden = false;
+      logBox.textContent = "";
+
+      post("/api/fetch", {}).then(function (res) {
+        var jobId = res.jobId;
+        if (!jobId) throw new Error("未返回 jobId");
+        hint.textContent = "任务 " + jobId + " 进行中";
+
+        pollTimer = setInterval(function () {
+          api("/api/job/" + encodeURIComponent(jobId)).then(function (job) {
+            var done = (job.progress && job.progress.done) || 0;
+            var total = (job.progress && job.progress.total) || 0;
+            var ratio = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+            fill.style.width = ratio + "%";
+            progMeta.textContent = "进度 " + done + " / " + total + "（" + ratio + "%）";
+
+            var lines = Array.isArray(job.log) ? job.log.slice(-40) : [];
+            logBox.textContent = lines.join("\n");
+            logBox.scrollTop = logBox.scrollHeight;
+
+            if (job.status === "done") {
+              stopPoll();
+              fill.style.width = "100%";
+              setBtnState("idle", "同步行情");
+              hint.textContent = "同步完成";
+              flash("行情同步完成（" + done + "/" + total + "）", true);
+              if (onFinished) onFinished();
+            } else if (job.status === "failed") {
+              stopPoll();
+              setBtnState("idle", "同步行情");
+              hint.textContent = "同步失败";
+              flash("行情同步失败，详见任务日志", false);
+            }
+          }).catch(function (err) {
+            stopPoll();
+            setBtnState("idle", "同步行情");
+            hint.textContent = "状态查询失败";
+            flash("查询任务状态失败：" + err.message, false);
+          });
+        }, 1500);
+      }).catch(function (err) {
+        stopPoll();
+        setBtnState("idle", "同步行情");
+        hint.textContent = "启动失败";
+        flash("启动行情同步失败：" + err.message, false);
+      });
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(hint);
+    wrap.appendChild(progWrap);
+    wrap.appendChild(logBox);
+    return wrap;
+  }
+
+  function runBar(onFinished) {
+    var wrap = h("div", "op-bar");
+    var btn = h("button", "btn btn-primary", "执行扫描");
+    btn.type = "button";
+    var hint = h("span", "op-hint",
+      "计算 L2 指标与 L3 判定并写入账本（幂等，重复执行不会产生重复记录）");
+
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      btn.classList.add("busy");
+      btn.textContent = "扫描中…";
+      hint.textContent = "正在扫描，预计 5–15 秒（6 个周期 × 86 只标的）";
+
+      post("/api/run", { write: true, level: "all" }).then(function (r) {
+        var logText = r.log || "";
+        var match = logText.match(/已写入[:：]\s*(.+)/);
+        var summary = match ? match[1] : "本轮执行完毕";
+        flash("扫描完成（耗时 " + num(r.elapsed, 1) + "s）· " + summary, r.ok !== false);
+        return onFinished();
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.classList.remove("busy");
+        btn.textContent = "执行扫描";
+        hint.textContent = "执行失败，可重试";
+        flash("扫描失败：" + err.message + "（未写入新记录）", false);
+      });
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(hint);
+    return wrap;
+  }
+
+  // ---------- 日历选择与快照按钮 ----------
+  function clearDatePicker() {
+    var slot = document.getElementById("datepick-slot");
+    if (slot) clear(slot);
+  }
+
+  function datePicker(d) {
+    var slot = document.getElementById("datepick-slot");
+    if (!slot || STATIC) return;
+    clear(slot);
+    if (!d.recentDates || !d.recentDates.length) return;
+
+    var wrap = h("div", "calpick");
+    var btn = h("button", "calpick-btn");
+    btn.type = "button";
+    btn.appendChild(h("span", "calpick-icon", "▦"));
+    btn.appendChild(h("span", null, d.date || d.recentDates[0]));
+    btn.appendChild(h("span", "calpick-caret", "▾"));
+    btn.setAttribute("aria-haspopup", "true");
+
+    var pop = h("div", "calpick-pop");
+    pop.hidden = true;
+
+    var available = Object.create(null);
+    var months = Object.create(null);
+    for (var r = 0; r < d.recentDates.length; r++) {
+      var dsItem = d.recentDates[r];
+      available[dsItem] = true;
+      months[dsItem.slice(0, 7)] = true;
+    }
+    var latest = d.recentDates[0];
+    var viewYM = (d.date || latest).slice(0, 7);
+
+    function prevYM(ym, delta) {
+      var p = ym.split("-");
+      var dt = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+      return dt.getFullYear() + "-" + (dt.getMonth() + 1 < 10 ? "0" : "") + (dt.getMonth() + 1);
+    }
+
+    function drawMonth() {
+      clear(pop);
+      var parts = viewYM.split("-");
+      var year = Number(parts[0]);
+      var mon = Number(parts[1]);
+
+      var head = h("div", "cal-head");
+      var prev = h("button", "cal-nav", "‹");
+      prev.type = "button";
+      var next = h("button", "cal-nav", "›");
+      next.type = "button";
+      prev.disabled = !months[prevYM(viewYM, -1)];
+      next.disabled = !months[prevYM(viewYM, 1)];
+      prev.addEventListener("click", function () { viewYM = prevYM(viewYM, -1); drawMonth(); });
+      next.addEventListener("click", function () { viewYM = prevYM(viewYM, 1); drawMonth(); });
+      head.appendChild(prev);
+      head.appendChild(h("span", "cal-title", year + " 年 " + mon + " 月"));
+      head.appendChild(next);
+      pop.appendChild(head);
+
+      var grid = h("div", "cal-grid");
+      for (var w = 0; w < WEEKDAYS.length; w++) {
+        grid.appendChild(h("div", "cal-wd", WEEKDAYS[w]));
+      }
+
+      var firstDow = (new Date(year, mon - 1, 1).getDay() + 6) % 7;
+      var daysInMon = new Date(year, mon, 0).getDate();
+      for (var b = 0; b < firstDow; b++) {
+        grid.appendChild(h("div", "cal-cell cal-blank"));
+      }
+
+      for (var day = 1; day <= daysInMon; day++) {
+        var ds = viewYM + "-" + (day < 10 ? "0" : "") + day;
+        var on = ds === d.date;
+        var can = !!available[ds];
+        var cell = h("a", "cal-cell" + (can ? " can" : " off") + (on ? " on" : ""), String(day));
+        if (can) {
+          cell.href = ds === latest ? "/?view=daily" : "/?view=daily&date=" + encodeURIComponent(ds);
+          if (ds === latest) cell.title = "今天";
+          cell.addEventListener("click", function () { close(); });
+        }
+        grid.appendChild(cell);
+      }
+      pop.appendChild(grid);
+
+      if (!d.isToday) {
+        var back = h("a", "cal-today", "回到今天");
+        back.href = linkTo("daily", {});
+        pop.appendChild(back);
+      }
+    }
+
+    function close() {
+      pop.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("click", onOutside, true);
+      document.removeEventListener("keydown", onKey, true);
+    }
+
+    function onOutside(ev) {
+      if (!wrap.contains(ev.target)) close();
+    }
+
+    function onKey(ev) {
+      if (ev.key === "Escape") close();
+    }
+
+    registerCleanup(close);
+
+    btn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      var opening = pop.hidden;
+      if (opening) drawMonth();
+      pop.hidden = !opening;
+      btn.setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        document.addEventListener("click", onOutside, true);
+        document.addEventListener("keydown", onKey, true);
+      } else {
+        document.removeEventListener("click", onOutside, true);
+        document.removeEventListener("keydown", onKey, true);
+      }
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(pop);
+    slot.appendChild(wrap);
+  }
+
+  function mountSnapshotButton() {
+    var slot = document.getElementById("snapshot-slot");
+    if (!slot || STATIC || slot.childNodes.length) return;
+
+    var btn = h("button", "snap-btn");
+    btn.type = "button";
+    btn.title = "生成静态快照（单文件，可离线查看）";
+    btn.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">' +
+      '<path d="M3 5.5h3l1.2-1.6h5.6L14 5.5h3v10H3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>' +
+      '<circle cx="10" cy="10.5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+      '</svg>';
+
+    btn.addEventListener("click", async function () {
+      btn.disabled = true;
+      try {
+        var r = await post("/api/snapshot", {});
+        if (r.url) {
+          window.open(r.url, "_blank");
+          flash("快照已生成：" + r.date + "（" + num(r.kb, 0) + " KB）", true);
+        } else {
+          flash("快照未生成：" + (r.reason || "未知原因"), false);
+        }
+      } catch (err) {
+        flash("生成快照失败：" + err.message, false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    slot.appendChild(btn);
+  }
+
+  // ---------- 视图 1：每日观察台 / 历史回看 ----------
+  async function renderDaily(date) {
+    var query = date ? "?date=" + encodeURIComponent(date) : "";
+    var d = await api("/api/daily" + query);
+
+    renderStatus(d.g3Passed, d);
+    metaEl.textContent = "破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%";
+    clear(viewEl);
+
+    datePicker(d);
+
+    var refreshFn = function () { return renderDaily(date); };
+    var frag = document.createDocumentFragment();
+    frag.appendChild(opsPanel(d, refreshFn));
+
+    var watchlist = Array.isArray(d.watchlist) ? d.watchlist : [];
+    var positions = Array.isArray(d.positions) ? d.positions : [];
+    var anomalies = Array.isArray(d.anomalies) ? d.anomalies : [];
+
+    var openCount = 0;
+    for (var i = 0; i < watchlist.length; i++) {
+      if (watchlist[i].canOpen === true) openCount++;
+    }
+    var posCount = positions.length;
+    var anomCount = anomalies.length;
+    var openLabel = (UI.decisionAction && UI.decisionAction.open) || "可开仓";
+
+    var sumGrid = h("div", "grid grid-summary");
+    sumGrid.appendChild(statCard(openLabel, openCount,
+      openCount ? "canOpen = true 标的数" : "当前无可开仓标的", openCount > 0 ? "up" : ""));
+    sumGrid.appendChild(statCard("持仓数", posCount,
+      posCount ? "按对应级别蓝梯下沿盯盘" : "当前无持仓"));
+    sumGrid.appendChild(statCard("异常数", anomCount,
+      anomCount ? "见数据维护" : "无异常", anomCount > 0 ? "down" : ""));
+    sumGrid.appendChild(statCard("大盘额度", num(d.quotaPct, 0) + "%",
+      "破位 " + (d.breachCount ?? "—") + "/4 · 有效破位 " + (d.breachEffective ?? "—")));
+    var sumSec = h("section");
+    sumSec.appendChild(sumGrid);
+    frag.appendChild(sumSec);
+
+    frag.appendChild(conceptHeatmap(d.concepts));
+    frag.appendChild(marketSection(d));
+
+    var watchSec = stockTable(watchlist, {
+      heading: "信号池",
+      countText: watchlist.length + " 条 · 日期 " + (d.date || "—"),
+      emptyTitle: d.isToday === false ? "该交易日观察池为空" : "今日观察池为空",
+      emptyText: "CD 触发后进入观察池；当前事件数 " + (d.eventsCount || 0) + "。",
+      emptyWhy: d.archived ? "历史归档视图仅展示已落盘记录，不重算。" : "无信号属于正常状态，并非系统故障。",
+      showActions: true
+    });
+    bindWatchActions(watchSec, refreshFn);
+    frag.appendChild(watchSec);
+
+    frag.appendChild(conceptSection(d, refreshFn));
+    frag.appendChild(allStockSection(d));
+
+    viewEl.appendChild(frag);
+
+    var srcName = (d.market && d.market[0] && d.market[0].source) || "—";
+    footSrcEl.textContent = "数据源 " + srcName + (d.scope ? " · " + d.scope : "");
+  }
+
+  // ---------- 视图 2：模拟账本 ----------
   async function renderLedger() {
     var d = await api("/api/daily");
-    setBanner(d.g3Passed, d);
-    var a = d.account;
-    meta.textContent = "持仓 " + a.openCount + " 笔 · 已平 " + a.closedCount + " 笔";
-    clear(view);
+    renderStatus(d.g3Passed, d);
+    var acc = d.account || {};
+    var positions = Array.isArray(d.positions) ? d.positions : [];
+    var ledger = Array.isArray(d.ledger) ? d.ledger : [];
 
-    var cards = h("div", "grid cards");
-    cards.appendChild(card("本金", money(a.capital), "参数 " + (d.paramsVersion || "—")));
-    cards.appendChild(card("持仓占用", money(a.openCost), a.openCount + " 笔未平（按成本）"));
-    cards.appendChild(card("可用现金", money(a.cash), "本金 − 成本 + 已实现"));
-    cards.appendChild(card("已实现盈亏", money(a.realized),
-      a.closedCount + " 笔已平（已扣佣金）", a.realized > 0 ? "up" : (a.realized < 0 ? "down" : "")));
-    cards.appendChild(card("累计佣金", money(a.fees),
-      "买入 " + money(a.openFee) + " 在持仓 · 单边 $1/笔"));
-    var s1 = h("section");
-    s1.appendChild(cards);
-    view.appendChild(s1);
+    metaEl.textContent = "持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔";
+    clearDatePicker();
+    clear(viewEl);
 
-    // 持仓
-    var s2 = h("section");
-    var t2 = h("h2", null, "持仓 ");
-    t2.appendChild(h("span", "count", d.positions.length + " 笔"));
-    s2.appendChild(t2);
-    if (!d.positions.length) {
-      s2.appendChild(h("div", "empty", "无持仓"));
+    var frag = document.createDocumentFragment();
+
+    var accGrid = h("div", "grid grid-account");
+    accGrid.appendChild(statCard("本金", money(acc.capital), "参数 " + versionText(d.paramsVersion)));
+    accGrid.appendChild(statCard("持仓占用", money(acc.openCost), (acc.openCount ?? 0) + " 笔未平成本"));
+    accGrid.appendChild(statCard("可用现金", money(acc.cash), "本金 − 占用 + 已实现"));
+    accGrid.appendChild(statCard("已实现盈亏", money(acc.realized),
+      (acc.closedCount ?? 0) + " 笔已平（含佣金）", cls4(acc.realized)));
+    accGrid.appendChild(statCard("累计佣金", money(acc.fees),
+      "持仓买入手续费 " + money(acc.openFee)));
+    var sAcc = h("section");
+    sAcc.appendChild(accGrid);
+    frag.appendChild(sAcc);
+
+    // 持仓表
+    var sPos = h("section");
+    var hPos = h("div", "sec-head");
+    hPos.appendChild(h("h2", "sec-title", "当前持仓"));
+    hPos.appendChild(h("span", "sec-count", positions.length + " 笔"));
+    sPos.appendChild(hPos);
+
+    if (!positions.length) {
+      sPos.appendChild(h("div", "empty", "当前无模拟持仓"));
     } else {
-      var wrap2 = h("div", "tbl-wrap cards-wrap");
-      var tbl2 = h("table", "cards");
-      var th2 = h("thead");
-      var tr2 = h("tr");
-      [["标的", ""], ["级别", ""], ["开仓日", ""], ["成本价", "num"], ["数量", "num"],
-       ["共振", "num"], ["买入理由", ""], ["信号 → 成交", ""], ["买入成本", "num"],
-       ["谁写的", ""]].forEach(function (c) {
-        tr2.appendChild(h("th", c[1], c[0]));
-      });
-      th2.appendChild(tr2);
-      tbl2.appendChild(th2);
-      var tb2 = h("tbody");
-      d.positions.forEach(function (p) {
-        var r = h("tr");
-        var td = h("td");
-        td.setAttribute("data-th", "标的");
-        var link = h("a", "sym", shortSym(p.symbol));
-        link.href = "/?symbol=" + encodeURIComponent(p.symbol);
-        td.appendChild(link);
-        r.appendChild(td);
-        r.appendChild(cellOf("级别", null, p.level));
-        r.appendChild(cellOf("开仓日", null, p.openDate || "—"));
-        r.appendChild(cellOf("成本价", "num", num(p.entry)));
-        r.appendChild(cellOf("数量", "num",
-          p.qty === null || p.qty === undefined ? "—" : Number(p.qty).toFixed(2)));
-        r.appendChild(cellOf("共振", "num", resonanceText(p.resonance)));
-        r.appendChild(cellOf("买入理由", "why-cell", buyText(p)));
-        r.appendChild(cellOf("信号 → 成交", "why-cell", flowText(p)));
-        r.appendChild(cellOf("买入成本", "num", costText(p)));
-        r.appendChild(cellOf("谁写的", "why-cell", srcText(p)));
-        tb2.appendChild(r);
-      });
-      tbl2.appendChild(tb2);
-      wrap2.appendChild(tbl2);
-      s2.appendChild(wrap2);
+      sPos.appendChild(buildCardTable([
+        ["标的", ""], ["级别", ""], ["开仓日", ""], ["成本价", "num"],
+        ["数量", "num"], ["买入理由", ""],
+        ["信号 → 成交", ""], ["买入成本", "num"], ["谁写的", ""]
+      ], positions, function (p) {
+        var tr = h("tr");
+        var tdSym = h("td");
+        tdSym.setAttribute("data-th", "标的");
+        var a = h("a", "sym", shortSym(p.symbol));
+        a.href = linkTo("symbol", { symbol: p.symbol });
+        tdSym.appendChild(a);
+        tr.appendChild(tdSym);
+
+        tr.appendChild(cellOf("级别", null, p.level || "—"));
+        tr.appendChild(cellOf("开仓日", null, p.openDate || "—"));
+        tr.appendChild(cellOf("成本价", "num", num(p.entry)));
+        tr.appendChild(cellOf("数量", "num",
+          (p.qty === null || p.qty === undefined) ? "—" : num(p.qty, 2)));
+        tr.appendChild(cellOf("买入理由", "why-cell", buyText(p)));
+        tr.appendChild(cellOf("信号 → 成交", "why-cell", flowText(p)));
+        tr.appendChild(cellOf("买入成本", "num", costText(p)));
+        tr.appendChild(cellOf("谁写的", "why-cell", srcText(p)));
+        return tr;
+      }));
     }
-    view.appendChild(s2);
+    frag.appendChild(sPos);
 
-    // 账本
-    var s3 = h("section");
-    var t3 = h("h2", null, "已平仓 ");
-    t3.appendChild(h("span", "count", d.ledger.length + " 笔"));
-    s3.appendChild(t3);
+    // 已平仓表
+    var sClosed = h("section");
+    var hClosed = h("div", "sec-head");
+    hClosed.appendChild(h("h2", "sec-title", "已平仓账本"));
+    hClosed.appendChild(h("span", "sec-count", ledger.length + " 笔"));
+    sClosed.appendChild(hClosed);
 
-    if (!d.ledger.length) {
-      var e = h("div", "empty");
-      e.appendChild(h("b", null, "还没有平仓记录"));
-      e.appendChild(document.createTextNode(
-        "账本由事件流推导，events.jsonl 现在 " + d.eventsCount + " 条。"));
-      e.appendChild(h("div", "why",
-        "等影子运行真的开出一笔、按纪律平掉，这里才有东西。空着不是故障。"));
-      s3.appendChild(e);
+    if (!ledger.length) {
+      var empL = h("div", "empty");
+      empL.appendChild(h("b", null, "暂无已平仓记录"));
+      empL.appendChild(h("div", null, "当前事件流共 " + (d.eventsCount || 0) + " 条。"));
+      empL.appendChild(h("div", "why", "有完整开平仓闭环事件后，将在此按后端口径展示。"));
+      sClosed.appendChild(empL);
     } else {
-      var wrap3 = h("div", "tbl-wrap cards-wrap");
-      var tbl3 = h("table", "cards");
-      var th3 = h("thead");
-      var tr3 = h("tr");
-      [["标的", ""], ["级别", ""], ["共振", "num"], ["观察天", "num"],
-       ["开仓", "num"], ["平仓", "num"], ["持有天", "num"],
-       ["佣金", "num"], ["净收益率", "num"],
-       ["毛收益", "num hide-sm"], ["最大浮盈", "num hide-sm"], ["最大浮亏", "num hide-sm"],
-       ["买入理由", ""], ["信号 → 成交", ""], ["谁写的", ""], ["平仓原因", ""]]
-        .forEach(function (c) { tr3.appendChild(h("th", c[1], c[0])); });
-      th3.appendChild(tr3);
-      tbl3.appendChild(th3);
+      sClosed.appendChild(buildCardTable([
+        ["标的", ""], ["级别", ""], ["开仓", ""], ["平仓", ""],
+        ["持有天", "num"], ["净收益率", "num"], ["最大浮盈", "num hide-sm"], ["最大浮亏", "num hide-sm"],
+        ["买入理由", ""], ["信号 → 成交", ""], ["谁写的", ""], ["平仓原因", ""]
+      ], ledger, function (x) {
+        var tr = h("tr");
+        var tdSym = h("td");
+        tdSym.setAttribute("data-th", "标的");
+        var a = h("a", "sym", shortSym(x.symbol));
+        a.href = linkTo("symbol", { symbol: x.symbol });
+        tdSym.appendChild(a);
+        tr.appendChild(tdSym);
 
-      var tb3 = h("tbody");
-      d.ledger.forEach(function (x) {
-        var r = h("tr");
-        var td = h("td");
-        td.setAttribute("data-th", "标的");
-        var link = h("a", "sym", shortSym(x.symbol));
-        link.href = "/?symbol=" + encodeURIComponent(x.symbol);
-        td.appendChild(link);
-        r.appendChild(td);
-        r.appendChild(cellOf("级别", null, x.level));
-        r.appendChild(cellOf("共振", "num", resonanceText(x.resonance)));
-        r.appendChild(cellOf("观察天", "num", x.watchDays === null || x.watchDays === undefined ? "—" : x.watchDays));
-        r.appendChild(cellOf("开仓", "num", (x.openDate || "—") + " @ " + num(x.entry)));
-        r.appendChild(cellOf("平仓", "num", (x.closeDate || "—") + " @ " + num(x.exit)));
-        r.appendChild(cellOf("持有天", "num", x.days === null || x.days === undefined ? "—" : x.days));
-        r.appendChild(cellOf("佣金", "num faint", x.fee ? money(x.fee) : "—"));
-        r.appendChild(cellOf("净收益率", "num " + cls4(x.ret), pct(x.ret)));
-        r.appendChild(cellOf("毛收益", "num hide-sm faint", pct(x.grossRet)));
-        r.appendChild(cellOf("最大浮盈", "num hide-sm " + cls4(x.maxGain), pct(x.maxGain)));
-        r.appendChild(cellOf("最大浮亏", "num hide-sm " + cls4(x.maxLoss), pct(x.maxLoss)));
-        r.appendChild(cellOf("买入理由", "why-cell", buyText(x)));
-        r.appendChild(cellOf("信号 → 成交", "why-cell", flowText(x)));
-        r.appendChild(cellOf("谁写的", "why-cell", srcText(x)));
-        r.appendChild(cellOf("平仓原因", "muted",
-          x.closeReasonText || x.closeDetail || "—"));
-        tb3.appendChild(r);
-      });
-      tbl3.appendChild(tb3);
-      wrap3.appendChild(tbl3);
-      s3.appendChild(wrap3);
+        tr.appendChild(cellOf("级别", null, x.level || "—"));
+        tr.appendChild(cellOf("开仓", null, (x.openDate || "—") + " @ " + num(x.entry)));
+        tr.appendChild(cellOf("平仓", null, (x.closeDate || "—") + " @ " + num(x.exit)));
+        tr.appendChild(cellOf("持有天", "num",
+          (x.days === null || x.days === undefined) ? "—" : x.days));
+        tr.appendChild(cellOf("净收益率", "num " + cls4(x.ret), pct(x.ret)));
+        tr.appendChild(cellOf("最大浮盈", "num hide-sm " + cls4(x.maxGain), pct(x.maxGain)));
+        tr.appendChild(cellOf("最大浮亏", "num hide-sm " + cls4(x.maxLoss), pct(x.maxLoss)));
+        tr.appendChild(cellOf("买入理由", "why-cell", buyText(x)));
+        tr.appendChild(cellOf("信号 → 成交", "why-cell", flowText(x)));
+        tr.appendChild(cellOf("谁写的", "why-cell", srcText(x)));
+        tr.appendChild(cellOf("平仓原因", "why-cell", x.closeReasonText || x.closeDetail || "—"));
+        return tr;
+      }));
     }
-    view.appendChild(s3);
+    frag.appendChild(sClosed);
 
-    // 纪律自查
-    var s4 = h("section");
-    s4.appendChild(h("h2", null, "纪律自查"));
-    var wrap4 = h("div", "tbl-wrap");
-    var tbl4 = h("table");
-    var th4 = h("thead");
-    var tr4 = h("tr");
-    ["#", "纪律", "怎么判定", "状态"].forEach(function (x, i) {
-      tr4.appendChild(h("th", i === 0 ? "num" : "", x));
+    // 六条纪律自查表
+    var sDisc = h("section");
+    var hDisc = h("div", "sec-head");
+    hDisc.appendChild(h("h2", "sec-title", "纪律自查清单"));
+    hDisc.appendChild(h("span", "sec-count", "来自 /api/health · 尚未自动判过"));
+    sDisc.appendChild(hDisc);
+
+    var wDisc = h("div", "tbl-wrap");
+    var tDisc = h("table");
+    var thDisc = h("thead");
+    var trDiscH = h("tr");
+    [["#", "num"], ["纪律", ""], ["规则说明", ""], ["自查状态", ""]].forEach(function (c) {
+      trDiscH.appendChild(h("th", c[1], c[0]));
     });
-    th4.appendChild(tr4);
-    tbl4.appendChild(th4);
-    var tb4 = h("tbody");
+    thDisc.appendChild(trDiscH);
+    tDisc.appendChild(thDisc);
+
+    var tbDisc = h("tbody");
     if (!DISCIPLINE.length) {
-      tb4.appendChild(h("tr", null, "")).appendChild(
-        h("td", "faint", "后端没有下发纪律清单（discipline 为空）"));
+      var trEmptyD = h("tr");
+      trEmptyD.appendChild(h("td", "faint", "—"));
+      var tdNoD = h("td", "faint", "后端未下发纪律清单");
+      tdNoD.colSpan = 3;
+      trEmptyD.appendChild(tdNoD);
+      tbDisc.appendChild(trEmptyD);
+    } else {
+      var discFrag = document.createDocumentFragment();
+      for (var di = 0; di < DISCIPLINE.length; di++) {
+        var item = DISCIPLINE[di];
+        var tr = h("tr");
+        tr.appendChild(h("td", "num faint", item.no));
+        tr.appendChild(h("td", null, item.title || "—"));
+        tr.appendChild(h("td", "muted", item.rule || "—"));
+        var stText = item.auto ? "待逐笔判定" : "需人工勾选";
+        var tdSt = h("td", null, "");
+        tdSt.appendChild(h("span", "badge badge-none", stText));
+        tr.appendChild(tdSt);
+        discFrag.appendChild(tr);
+      }
+      tbDisc.appendChild(discFrag);
     }
-    DISCIPLINE.forEach(function (item) {
-      var r = h("tr");
-      r.appendChild(h("td", "num faint", item.no));
-      r.appendChild(h("td", null, item.title));
-      r.appendChild(h("td", "muted", item.rule));
-      // 判定逻辑还没实现（HANDOFF A-3），所以这里只能说"待判定"，
-      // 不许假装已经查过。auto=false 的那条永远要人勾。
-      r.appendChild(h("td", "faint",
-        item.auto
-          ? (d.ledger.length ? "待逐笔判定" : "还没有平仓记录")
-          : "需人工勾选"));
-      tb4.appendChild(r);
-    });
-    tbl4.appendChild(tb4);
-    wrap4.appendChild(tbl4);
-    s4.appendChild(wrap4);
-    view.appendChild(s4);
+    tDisc.appendChild(tbDisc);
+    wDisc.appendChild(tDisc);
+    sDisc.appendChild(wDisc);
+    frag.appendChild(sDisc);
 
-    // 复盘入口
-    var s5 = h("section");
-    s5.appendChild(h("h2", null, "复盘"));
-    var box = h("div", "empty");
-    box.appendChild(h("b", null, "复盘要写事件，现在还不能点"));
-    box.appendChild(document.createTextNode(
-      "写入口（模拟开仓 / 人工移出 / 复盘）属于 P4-d，必须等影子运行满 5 个交易日。"));
-    var btn = h("button", "tab", "保存复盘（未开放）");
-    btn.disabled = true;
-    btn.style.marginTop = "10px";
-    box.appendChild(btn);
-    s5.appendChild(box);
-    view.appendChild(s5);
+    // 复盘入口（未开放，禁用）
+    var sRev = h("section");
+    var hRev = h("div", "sec-head");
+    hRev.appendChild(h("h2", "sec-title", "复盘记录"));
+    hRev.appendChild(h("span", "sec-count", "未开放"));
+    sRev.appendChild(hRev);
+
+    var revBox = h("div", "empty");
+    revBox.appendChild(h("b", null, "复盘写入尚未开放"));
+    revBox.appendChild(h("div", null, "当前阶段暂不开放复盘事件提交。"));
+    var revBtn = h("button", "btn", "复盘未开放");
+    revBtn.type = "button";
+    revBtn.disabled = true;
+    revBtn.style.marginTop = "10px";
+    revBox.appendChild(revBtn);
+    sRev.appendChild(revBox);
+    frag.appendChild(sRev);
+
+    viewEl.appendChild(frag);
+    footSrcEl.textContent = "模拟账本";
   }
 
-  // ---------- 详情页 ----------
-  // ---------- 概念详情页 ----------
-  // 进去看三件事：这个板块最近十天哪天出了 CD、成员现在站在梯子哪、整体几只跌破。
-  // 数据全部来自 /api/concept/{name}，前端不重算。
+  // ---------- 视图 3：概念详情 ----------
   async function renderConcept(name, sub) {
-    var q = "?days=10" + (sub ? "&sub=" + encodeURIComponent(sub) : "");
-    var d = await api("/api/concept/" + encodeURIComponent(name) + q);
-    meta.textContent = name + (sub ? " · " + sub : "");
-    clear(view);
+    var qs = "?days=10" + (sub ? "&sub=" + encodeURIComponent(sub) : "");
+    var pair = await Promise.all([
+      api("/api/concept/" + encodeURIComponent(name) + qs),
+      api("/api/daily")
+    ]);
+    var d = pair[0];
+    var daily = pair[1];
 
-    // 标题 + 返回
-    var head = h("section", "concept-head");
-    var back = h("a", "datebtn", "← 回观察台");
-    back.href = "/?view=daily";
-    head.appendChild(back);
-    var title = h("h2", null, name + (sub ? " · " + sub : ""));
-    title.appendChild(h("span", "count", d.summary.members + " 个成员"));
-    head.appendChild(title);
-    view.appendChild(head);
+    metaEl.textContent = name + (sub ? " · " + sub : "");
+    clearDatePicker();
+    clear(viewEl);
 
-    // 汇总卡：梯子位置分布 + CD 命中
-    var sm = d.summary;
-    var cards = h("div", "grid cards");
-    cards.appendChild(card("站上蓝梯", sm.above, "position = 2"));
-    cards.appendChild(card("带内", sm.inside, "position = 1"));
-    cards.appendChild(card("跌破下沿", sm.below, "position = 0"));
-    cards.appendChild(card("窗口内抄底", sm.buyHits + " / " + sm.haveData,
-      "最近 " + d.dates.length + " 个交易日"));
-    var s1 = h("section");
-    s1.appendChild(cards);
-    view.appendChild(s1);
+    var frag = document.createDocumentFragment();
 
-    if (sm.haveData === 0) {
-      var e = h("div", "empty");
-      e.appendChild(h("b", null, "这个板块没有一只成员有数据"));
-      e.appendChild(document.createTextNode(
-        sm.members + " 个成员，0 个在事实表里。不是「没信号」，是「没数据」。"));
-      view.appendChild(e);
+    var topBar = h("div", "detail-top");
+    var back = h("a", "btn btn-sm", "← 返回观察台");
+    back.href = linkTo("daily", {});
+    topBar.appendChild(back);
+    topBar.appendChild(h("h2", "sec-title", name + (sub ? " · " + sub : "")));
+    topBar.appendChild(h("span", "sec-count", ((d.summary && d.summary.members) ?? 0) + " 只成员"));
+    frag.appendChild(topBar);
+
+    var sm = d.summary || {};
+    var dates = Array.isArray(d.dates) ? d.dates : [];
+    var members = Array.isArray(d.members) ? d.members : [];
+
+    var sumGrid = h("div", "grid grid-summary");
+    sumGrid.appendChild(statCard("站上蓝梯", sm.above ?? 0, "position = 2", "up"));
+    sumGrid.appendChild(statCard("蓝梯带内", sm.inside ?? 0, "position = 1"));
+    sumGrid.appendChild(statCard("跌破下沿", sm.below ?? 0, "position = 0", "down"));
+    sumGrid.appendChild(statCard("CD 命中",
+      (sm.buyHits ?? 0) + " / " + (sm.sellHits ?? 0),
+      "近 5 日 · 按方向着色"));
+    var sSum = h("section");
+    sSum.appendChild(sumGrid);
+    frag.appendChild(sSum);
+
+    if (!sm.haveData) {
+      var emp = h("div", "empty");
+      emp.appendChild(h("b", null, "该概念成员暂无可用 K 线数据"));
+      emp.appendChild(h("div", null, "成员数 " + (sm.members ?? 0) + "，有数据成员 0 只（属数据未就绪，非无信号）。"));
+      frag.appendChild(emp);
+      viewEl.appendChild(frag);
       return;
     }
 
-    // 成员表：**直接复用信号池那张表**，只是不给操作按钮。
-    // 概念页不该有"模拟开仓"——开仓是信号池的事，概念只回答"往哪看"。
-    var memberSec = stockTable(d.members, {
-      heading: "成员 ",
-      countText: d.members.length + " 只 · " + d.dates.length + " 个交易日",
-      showActions: false,
+    var memberMap = Object.create(null);
+    for (var mi = 0; mi < members.length; mi++) {
+      memberMap[members[mi].symbol] = true;
+    }
+    var briefRows = (daily.brief || []).filter(function (x) {
+      return !!memberMap[x.symbol];
     });
-    view.appendChild(memberSec);
+    frag.appendChild(multiPeriodTable(briefRows, "板块成员",
+      briefRows.length + " 只 · 多周期", "暂无成员多周期数据"));
 
-    // 最近 10 日 CD 矩阵：单独一张窄表，只标哪天出了 CD。
-    // 为什么不并进上面那张：上面一行是"这只票现在什么状态"，
-    // 这张一行是"这十天哪天出过信号"——两个时间尺度，并在一起会看花。
-    var sec2 = h("section");
-    var t2 = h("h2", null, "最近 " + d.dates.length + " 日 CD ");
-    t2.appendChild(h("span", "count", "抄底 / 卖出分开"));
-    sec2.appendChild(t2);
+    var sMat = h("section");
+    var hMat = h("div", "sec-head");
+    hMat.appendChild(h("h2", "sec-title", "各周期 CD 命中"));
+    hMat.appendChild(h("span", "sec-count", "近 5 日 · 按方向着色"));
+    sMat.appendChild(hMat);
 
-    var w2 = h("div", "tbl-wrap");
-    var sc2 = h("div", "tbl-scroll");
-    var t2b = h("table", "concept-tbl");
-    var th2 = h("thead");
-    var tr2 = h("tr");
-    tr2.appendChild(h("th", "", "标的"));
-    d.dates.forEach(function (ds) {
-      tr2.appendChild(h("th", "num cd-day", ds.slice(5)));
+    var wMat = h("div", "tbl-wrap");
+    var tMat = h("table");
+    var thMat = h("thead");
+    var trMatH = h("tr");
+    [["标的", ""], ["CD 周期", "sig-buy"], ["CD 周期", "sig-sell"]].forEach(function (c) {
+      trMatH.appendChild(h("th", c[1], c[0]));
     });
-    th2.appendChild(tr2);
-    t2b.appendChild(th2);
+    thMat.appendChild(trMatH);
+    tMat.appendChild(thMat);
 
-    var tb2 = h("tbody");
-    d.members.forEach(function (m) {
-      var r = h("tr");
-      var c0 = h("td");
-      c0.setAttribute("data-th", "标的");
-      var a = h("a", "sym", shortSym(m.symbol));
-      a.href = "/?symbol=" + encodeURIComponent(m.symbol);
-      c0.appendChild(a);
-      r.appendChild(c0);
-      d.dates.forEach(function (ds) {
-        var c = h("td", "num cd-day");
-        c.setAttribute("data-th", ds.slice(5));
-        if (m.cdBuy.indexOf(ds) >= 0) {
-          var b = h("span", "tag open", "买");
-          b.title = "CD 抄底 · " + ds;
-          c.appendChild(b);
-        } else if (m.cdSell.indexOf(ds) >= 0) {
-          var sl = h("span", "tag close", "卖");
-          sl.title = "CD 卖出 · " + ds;
-          c.appendChild(sl);
+    var matFrag = document.createDocumentFragment();
+    for (var m = 0; m < members.length; m++) {
+      var item = members[m];
+      var tr = h("tr");
+      var tdS = h("td");
+      var link = h("a", "sym", shortSym(item.symbol));
+      link.href = linkTo("symbol", { symbol: item.symbol });
+      tdS.appendChild(link);
+      tr.appendChild(tdS);
+
+      [["cdBuyLevels", "badge sig-buy"], ["cdSellLevels", "badge sig-sell"]].forEach(function (col) {
+        var td = h("td");
+        var list = item[col[0]] || [];
+        if (list.length) {
+          for (var k = 0; k < list.length; k++) {
+            td.appendChild(h("span", col[1], levelName(list[k])));
+          }
+        } else {
+          td.appendChild(h("span", "faint", "—"));
         }
-        r.appendChild(c);
+        tr.appendChild(td);
       });
-      tb2.appendChild(r);
-    });
-    t2b.appendChild(tb2);
-    sc2.appendChild(t2b);
-    w2.appendChild(sc2);
-    sec2.appendChild(w2);
-    view.appendChild(sec2);
+      matFrag.appendChild(tr);
+    }
 
-    var note = h("div", "empty");
-    note.appendChild(h("b", null, "位置口径"));
-    note.appendChild(document.createTextNode(
-      "站上 = 收盘在蓝梯上沿之上；带内 = 在蓝梯上下沿之间；跌破 = 在下沿之下。" +
-      "CD 用日线，窗口 " + d.dates.length + " 个交易日。"));
-    view.appendChild(note);
+    var tbMat = h("tbody");
+    tbMat.appendChild(matFrag);
+    tMat.appendChild(tbMat);
+    wMat.appendChild(tMat);
+    sMat.appendChild(wMat);
+    frag.appendChild(sMat);
 
-    document.getElementById("foot-src").textContent =
-      "概念 " + name + (sub ? " · " + sub : "") + " · 日线 · " + d.dates.length + " 个交易日";
+    viewEl.appendChild(frag);
+    footSrcEl.textContent = "概念详情 · " + name + (sub ? " · " + sub : "") + " · " + (dates.length ? dates.length + " 日" : "近 5 日");
   }
 
-  async function renderStock(symbol, level) {
-    var d;
-    try {
-      d = await api("/api/stock/" + encodeURIComponent(symbol) + "?levels=" + encodeURIComponent(level));
-    } catch (e) {
-      clear(view);
-      var box = h("div", "empty");
-      box.appendChild(h("b", null, e.status === 404 ? "不在标的池" : "打不开这张图"));
-      box.appendChild(document.createTextNode(e.message));
-      box.appendChild(h("div", "why", "代码：" + symbol));
-      view.appendChild(box);
-      return;
-    }
+  // ---------- 视图 4：个股详情 ----------
+  function legendItem(color, label) {
+    var span = h("span");
+    var dot = document.createElement("i");
+    dot.style.background = color;
+    span.appendChild(dot);
+    span.appendChild(document.createTextNode(label));
+    return span;
+  }
+
+  function factCard(label, val, cls) {
+    var f = h("div", "fact" + (cls ? " " + cls : ""));
+    f.appendChild(h("div", "k", label));
+    f.appendChild(h("div", "v", val));
+    return f;
+  }
+
+  async function renderStock(symbol, levels) {
+    clearDatePicker();
+    clear(viewEl);
 
     var health = await api("/api/health");
-    // 横幅报的是**市场日线**的截止，不是当前周期的。
-    // 30m 停在 12-02 时，如果横幅写 12-02，读起来像"全市场停在 12-02"。
-    // 周期自己的落后由下面那行 lag-note 说。
-    setBanner(health.g3Passed, { asOf: d.dailyAsOf || d.asOf });
-    meta.textContent = "详情 · " + shortSym(symbol);
-    clear(view);
+    renderStatus(health.g3Passed, {});
+    metaEl.textContent = shortSym(symbol) + " · " + levels.join(" / ");
 
-    var back = h("a", "back", "← 返回观察台");
-    back.href = "/";
-    view.appendChild(back);
+    var frag = document.createDocumentFragment();
 
-    var head = h("div", "stock-head");
-    head.appendChild(h("span", "stock-name", shortSym(symbol)));
-    head.appendChild(h("span", "stock-code", symbol));
-    if (d.asOf) head.appendChild(h("span", "muted", "数据截止 " + fmtTs(d.asOf)));
-    view.appendChild(head);
+    var topBar = h("div", "detail-top");
+    var back = h("a", "btn btn-sm", "← 返回观察台");
+    back.href = linkTo("daily", {});
+    topBar.appendChild(back);
+    topBar.appendChild(h("span", "stock-title", shortSym(symbol)));
+    topBar.appendChild(h("span", "stock-code", symbol));
+    frag.appendChild(topBar);
 
-    if (d.lagging && d.dailyAsOf) {
-      view.appendChild(h("p", "lag-note",
-        "该周期落后：最后一根 " + fmtTs(d.asOf) + "，日线已到 " + fmtTs(d.dailyAsOf)));
-    }
-
-    // 周期切换
     var tabs = h("div", "tabs");
-    LEVELS.forEach(function (lv) {
-      var hasData = Number(lv.symbols || 0) > 0;
-      var label = lv.cn + (hasData ? "" : "（未接入）");
-      var b = h("button", "tab" + (lv.key === level ? " on" : "") + (hasData ? "" : " tab-off"), label);
-      b.title = hasData ? ("L1 有 " + lv.symbols + " 只") : "L1 没有这个周期的数据";
-      if (hasData) {
-        b.addEventListener("click", function () {
-          location.href = "/?symbol=" + encodeURIComponent(symbol) + "&level=" + lv.key;
-        });
-      } else {
-        b.disabled = true;
-      }
-      tabs.appendChild(b);
-    });
-    view.appendChild(tabs);
+    for (var i = 0; i < LEVELS.length; i++) {
+      (function (lv) {
+        var available = Number(lv.symbols || 0) > 0;
+        var on = levels.indexOf(lv.key) >= 0;
+        var text = (lv.cn || lv.key) + (available ? "" : "（无数据）");
+        var btn = h("button",
+          "tab" + (on ? " on" : "") + (available ? "" : " tab-off"), text);
+        btn.type = "button";
+        btn.disabled = !available;
+        btn.title = available ? ("有 " + lv.symbols + " 只标的可看")
+                              : "该周期既无原始 K 线、也无加工后的事实数据";
+        if (available) {
+          btn.addEventListener("click", function () {
+            var next = levels.slice();
+            var at = next.indexOf(lv.key);
+            if (at >= 0) {
+              if (next.length === 1) return;
+              next.splice(at, 1);
+            } else {
+              next.push(lv.key);
+            }
+            location.href = linkTo("symbol", { symbol: symbol, levels: next.join(",") });
+          });
+        }
+        tabs.appendChild(btn);
+      })(LEVELS[i]);
+    }
+    frag.appendChild(tabs);
 
-    if (!d.bars.length) {
-      var e2 = h("div", "empty");
-      e2.appendChild(h("b", null, "未接入"));
-      e2.appendChild(document.createTextNode(
-        (d.source && d.source.indexOf("derived") >= 0) ? "该周期由 L2 从日线聚合，L1 未提供原始周线。" : "该周期没有数据。"));
-      e2.appendChild(h("div", "why", "不画空坐标系——那会被读成“没有信号”。"));
-      view.appendChild(e2);
+    if (STATIC) {
+      var sd = SNAPSHOT.stocks[symbol] || {};
+      var f = sd.facts || {};
+      frag.appendChild(h("div", "chart-empty", "静态快照不含 K 线"));
+      var sFact = h("section");
+      var hFact = h("div", "sec-head");
+      hFact.appendChild(h("h2", "sec-title", "观察事实"));
+      hFact.appendChild(h("span", "sec-count", "数据截止 " + fmtTs(f.ts)));
+      sFact.appendChild(hFact);
+      var facts = h("div", "facts");
+      facts.appendChild(factCard("收盘价", num(f.c)));
+      facts.appendChild(factCard("最高 / 最低", num(f.h) + " / " + num(f.l)));
+      facts.appendChild(factCard("涨跌幅", pct(f.chg)));
+      facts.appendChild(factCard("CD 命中", (f.cdBuyCount || 0) + " 次", "buy"));
+      facts.appendChild(factCard("CD 命中", (f.cdSellCount || 0) + " 次", "sell"));
+      facts.appendChild(factCard("蓝梯", num(f.blueUp) + " / " + num(f.blueDn)));
+      sFact.appendChild(facts);
+      frag.appendChild(sFact);
+
+      var brief = ((SNAPSHOT.daily && SNAPSHOT.daily.brief) || []).filter(function (x) {
+        return x.symbol === symbol;
+      });
+      frag.appendChild(multiPeriodTable(brief, "多周期", "1 只 · 周期由长到短",
+        "该标的没有多周期摘要"));
+      viewEl.appendChild(frag);
+      footSrcEl.textContent = "静态快照 · " + (sd.source || "L1/L2");
       return;
     }
 
-    var box = h("div", "chart-box");
-    var legend = h("div", "chart-legend");
-    legend.appendChild(legendItem("#2563eb", "蓝梯"));
-    legend.appendChild(legendItem("#ca8a04", "黄梯"));
-    legend.appendChild(legendItem("#16a34a", "涨"));
-    legend.appendChild(legendItem("#dc2626", "跌"));
-    box.appendChild(legend);
+    var link = window.LadderChart.createLink();
+    var multiChart = levels.length > 1;
+    var chartMin = multiChart ? 220 : 320;
+    var chartMax = multiChart ? 360 : 560;
+    var chartRatio = multiChart ? 0.42 : 0.62;
+    var grid = h("div", "chart-grid" + (multiChart ? " multi" : ""));
+    var results = await Promise.all(levels.map(function (lv) {
+      return api("/api/stock/" + encodeURIComponent(symbol) + "?levels=" + encodeURIComponent(lv))
+        .catch(function (err) { return { error: err }; });
+    }));
 
-    var chartEl = h("div");
-    box.appendChild(chartEl);
-    view.appendChild(box);
+    var pendingCharts = [];
+    for (var idx = 0; idx < levels.length; idx++) {
+      var lv = levels[idx];
+      var d = results[idx] || {};
+      var panel = h("div", "chart-panel");
+      var ph = h("div", "panel-head");
+      ph.appendChild(h("span", "panel-name", levelName(lv)));
+      if (d.asOf) ph.appendChild(h("span", "sec-count", "截止 " + fmtTs(d.asOf)));
+      panel.appendChild(ph);
 
-    window.LadderChart.render(chartEl, {
-      bars: d.bars, level: level,
-      blueUpper: d.blueUpper, blueLower: d.blueLower,
-      yellowUpper: d.yellowUpper, yellowLower: d.yellowLower,
-      cdBuy: d.cdBuy, cdSell: d.cdSell
-    });
-
-    // 观察事实
-    var last = d.bars[d.bars.length - 1];
-    var facts = h("div", "facts");
-    facts.appendChild(fact("收盘", num(last.c)));
-    facts.appendChild(fact("最高 / 最低", num(last.h) + " / " + num(last.l)));
-    facts.appendChild(fact("CD 抄底", d.cdBuy.length + " 次"));
-    facts.appendChild(fact("CD 卖出", d.cdSell.length + " 次"));
-    facts.appendChild(fact("K 线根数", d.bars.length));
-    var sec = h("section");
-    sec.appendChild(h("h2", null, "观察事实"));
-    sec.appendChild(facts);
-    view.appendChild(sec);
-
-    if (d.cdBuy.length || d.cdSell.length) {
-      var s3 = h("section");
-      s3.appendChild(h("h2", null, "CD 标记"));
-      var wrap = h("div", "tbl-wrap");
-      var tbl = h("table");
-      var tb = h("tbody");
-      d.cdBuy.slice(-10).reverse().forEach(function (ts) {
-        var r = h("tr");
-        r.appendChild(h("td", "muted", "抄底"));
-        r.appendChild(h("td", null, fmtTs(ts)));
-        tb.appendChild(r);
-      });
-      d.cdSell.slice(-10).reverse().forEach(function (ts) {
-        var r = h("tr");
-        r.appendChild(h("td", "muted", "卖出"));
-        r.appendChild(h("td", null, fmtTs(ts)));
-        tb.appendChild(r);
-      });
-      tbl.appendChild(tb);
-      wrap.appendChild(tbl);
-      s3.appendChild(wrap);
-      view.appendChild(s3);
+      var bars = Array.isArray(d.bars) ? d.bars : [];
+      if (!bars.length || d.error) {
+        panel.appendChild(h("div", "chart-empty", "无数据（不画空坐标系）"));
+      } else {
+        var box = h("div", "chart-box");
+        var legend = h("div", "chart-legend");
+        legend.appendChild(legendItem("#2563eb", "蓝梯"));
+        legend.appendChild(legendItem("#ca8a04", "黄梯"));
+        legend.appendChild(legendItem("#15803d", "涨"));
+        legend.appendChild(legendItem("#b91c1c", "跌"));
+        box.appendChild(legend);
+        var host = h("div");
+        box.appendChild(host);
+        panel.appendChild(box);
+        pendingCharts.push({ host: host, bars: bars, level: lv, data: d });
+      }
+      grid.appendChild(panel);
     }
+    frag.appendChild(grid);
+
+    var main = {};
+    for (var mIdx = 0; mIdx < results.length; mIdx++) {
+      var cand = results[mIdx];
+      if (cand && !cand.error && Array.isArray(cand.bars) && cand.bars.length) {
+        main = cand;
+        break;
+      }
+    }
+
+    var mainBars = main.bars || [];
+    if (mainBars.length) {
+      var lastBar = mainBars[mainBars.length - 1];
+      var cdBuys = main.cdBuy || [];
+      var cdSells = main.cdSell || [];
+      var sFacts = h("section");
+      var hFacts = h("div", "sec-head");
+      hFacts.appendChild(h("h2", "sec-title", "观察事实"));
+      hFacts.appendChild(h("span", "sec-count", "最新 Bar " + fmtTs(lastBar.ts)));
+      sFacts.appendChild(hFacts);
+      var factsGrid = h("div", "facts");
+      factsGrid.appendChild(factCard("收盘价", num(lastBar.c)));
+      factsGrid.appendChild(factCard("最高 / 最低", num(lastBar.h) + " / " + num(lastBar.l)));
+      factsGrid.appendChild(factCard("CD 命中", cdBuys.length + " 次", "buy"));
+      factsGrid.appendChild(factCard("CD 命中", cdSells.length + " 次", "sell"));
+      factsGrid.appendChild(factCard("K 线根数", mainBars.length + " 根"));
+      sFacts.appendChild(factsGrid);
+      frag.appendChild(sFacts);
+    }
+
+    viewEl.appendChild(frag);
+
+    for (var cIdx = 0; cIdx < pendingCharts.length; cIdx++) {
+      var itemC = pendingCharts[cIdx];
+      window.LadderChart.render(itemC.host, {
+        bars: itemC.bars,
+        level: itemC.level,
+        link: link,
+        minHeight: chartMin,
+        maxHeight: chartMax,
+        heightRatio: chartRatio,
+        blueUpper: itemC.data.blueUpper,
+        blueLower: itemC.data.blueLower,
+        yellowUpper: itemC.data.yellowUpper,
+        yellowLower: itemC.data.yellowLower,
+        cdBuy: itemC.data.cdBuy,
+        cdSell: itemC.data.cdSell
+      });
+    }
+
+    footSrcEl.textContent = "个股详情 · " + (main.source || "L1/L2") + " · " + levels.join("/");
   }
 
-  function legendItem(color, label) {
-    var s = document.createElement("span");
-    var i = document.createElement("i");
-    i.style.background = color;
-    s.appendChild(i);
-    s.appendChild(document.createTextNode(label));
-    return s;
-  }
-
-  function fact(k, v) {
-    var c = h("div", "fact");
-    c.appendChild(h("div", "k", k));
-    c.appendChild(h("div", "v", v));
-    return c;
-  }
-
-  // ---------- 跳转 ----------
+  // ---------- 顶部代码跳转 ----------
   document.getElementById("jump-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var v = document.getElementById("jump-input").value.trim().toUpperCase();
-    if (!v) return;
-    if (v.indexOf(".") < 0) v = "US." + v;
-    location.href = "/?symbol=" + encodeURIComponent(v);
+    var inp = document.getElementById("jump-input");
+    var sym = (inp.value || "").trim().toUpperCase();
+    if (!sym) return;
+    if (sym.indexOf(".") < 0) sym = "US." + sym;
+    location.href = linkTo("symbol", { symbol: sym });
   });
 
-  // ---------- boot ----------
+  // ---------- 启动入口 ----------
   async function boot() {
-    var qs = new URLSearchParams(location.search);
-    var symbol = qs.get("symbol");
-    var level = qs.get("level");
-    var date = qs.get("date");          // 回看某天（只对观察台有效）
-    var concept = qs.get("name");       // 概念详情
-    var conceptSub = qs.get("sub");
-    var viewName = qs.get("view") || "daily";
+    runCleanups(viewEl);
+    if (STATIC && !SNAPSHOT) SNAPSHOT = readSnapshot();
+    var r = routeInfo();
+    var viewName = r.view;
+    var symbol = viewName === "symbol" ? r.value : "";
+    var name = viewName === "concept" ? r.value : "";
+    var sub = r.params.sub || "";
+    var levelsParam = r.params.levels || "";
+    var date = r.params.date || "";
 
-    // 导航高亮：详情页两边都不亮
-    var active = symbol ? "" : viewName;
-    Array.prototype.forEach.call(document.querySelectorAll("[data-nav]"), function (a) {
-      if (a.getAttribute("data-nav") === active) a.classList.add("on");
+    var activeNav = symbol ? "" : viewName;
+    document.querySelectorAll("[data-nav]").forEach(function (a) {
+      a.classList.toggle("on", a.getAttribute("data-nav") === activeNav);
     });
+    mountSnapshotButton();
 
     try {
-      // 周期表从后端拿。拿不到就明确报错，不退回写死的五个——
-      // 那会让人以为"配置改了没生效"，其实是被前端兜底盖住了。
+      if (STATIC && !SNAPSHOT) throw new Error("静态快照数据缺失");
       var health = await api("/api/health");
-      LEVELS = health.levels || [];   // 保留 symbols 覆盖数：没数据的档要置灰
-      if (!LEVELS.length) throw new Error("后端没有下发周期表（levels 为空）");
-      if (!level) level = health.defaultLevel || (LEVELS.find(function (x) { return x.symbols > 0; }) || {}).key;
+      LEVELS = Array.isArray(health.levels) ? health.levels : [];
+      rebuildLevelMap();
+      if (!LEVELS.length) {
+        throw new Error("后端 /api/health 未下发周期表（levels 为空）");
+      }
+      var sel = (levelsParam || "").split(",").filter(function (x) { return !!x; });
+      if (!sel.length) {
+        var firstAvail = LEVELS.find(function (lv) { return Number(lv.symbols || 0) > 0; });
+        sel = [health.defaultLevel || (firstAvail && firstAvail.key) || LEVELS[0].key];
+      }
       UI = health.ui || UI;
-      DISCIPLINE = health.discipline || [];
+      DISCIPLINE = Array.isArray(health.discipline) ? health.discipline : [];
 
-      if (symbol) await renderStock(symbol, level);
-      else if (viewName === "concept" && concept) await renderConcept(concept, conceptSub);
-      else if (viewName === "ledger") await renderLedger();
-      else await renderDaily(date);
-    } catch (e) {
-      clear(view);
+      if (symbol) {
+        await renderStock(symbol, sel);
+      } else if (viewName === "concept" && name) {
+        await renderConcept(name, sub);
+      } else if (viewName === "ledger") {
+        await renderLedger();
+      } else {
+        await renderDaily(date);
+      }
+    } catch (err) {
+      clearDatePicker();
+      clear(viewEl);
       var box = h("div", "empty");
-      box.appendChild(h("b", null, "加载失败"));
-      box.appendChild(document.createTextNode(e.message || String(e)));
-      view.appendChild(box);
-      banner.hidden = true;
+      box.appendChild(h("b", null, "终端加载失败"));
+      box.appendChild(h("div", null, err.message || String(err)));
+      viewEl.appendChild(box);
+      if (footStatusEl) footStatusEl.textContent = "—";
     }
   }
 
   boot();
+  if (STATIC) window.addEventListener("hashchange", boot);
 })();

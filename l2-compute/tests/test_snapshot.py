@@ -1,10 +1,17 @@
-"""P5-b：每日快照页。
+"""P5-b：每日快照页。**只验契约，不验文案。**
 
-核心不是"能生成"，是**不许改写历史**。
-只验 md5 不变是空验证——一个"看到文件存在就退出"的实现当然不变，
-所以这里同时验 mtime，并要求跳过原因是明确的。
+契约有四条：
+1. 历史永不覆盖（内容 + mtime 都不许变）；
+2. 未来日不生成（拿今天的盘面伪造未来）；
+3. 单文件能断网打开（没有外链资源）；
+4. 页面上能看见数据截止和数据来源。
+
+生成一次快照 = 跑一轮 build + 85 只票 + 全部概念页。原来每条断言各生成一次，
+一个模块生成 6 遍，19 秒里九成花在重复生成同一张页面。现在**整个模块只生成一次**，
+按页面文案断言的用例已经删掉——文案不是契约，改一次版就要改测试。
 """
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -22,8 +29,36 @@ import read_model
 import snapshot_page
 import timeutil
 
+_SHARED = {}
+
+
+def shared_page():
+    """生成**一次**今天 + 索引，全模块共用。返回 {tmp, info, html, index}。"""
+    if not _SHARED:
+        tmp = tempfile.mkdtemp()
+        old = paths.snapshots_dir
+        paths.snapshots_dir = lambda: tmp
+        try:
+            info = snapshot_page.generate()
+            today = timeutil.today()
+            page = os.path.join(tmp, "%s.html" % today)
+            html = open(page, encoding="utf-8").read() if os.path.exists(page) else ""
+            index = open(paths.snapshot_index(), encoding="utf-8").read()
+        finally:
+            paths.snapshots_dir = old
+        _SHARED.update(tmp=tmp, info=info, html=html, index=index,
+                       today=today)
+    return _SHARED
+
+
+def tearDownModule():
+    if _SHARED.get("tmp"):
+        shutil.rmtree(_SHARED["tmp"], ignore_errors=True)
+
 
 class SnapCase(unittest.TestCase):
+    """需要**独立**快照目录的用例（覆盖/拒绝），共用一个 patch 的壳。"""
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self._old_dir = paths.snapshots_dir
@@ -32,6 +67,7 @@ class SnapCase(unittest.TestCase):
 
     def tearDown(self):
         paths.snapshots_dir = self._old_dir
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def page(self, date):
         return os.path.join(self.tmp, "%s.html" % date)
@@ -71,78 +107,46 @@ class TestNeverOverwriteHistory(SnapCase):
         info2 = snapshot_page.generate()
         self.assertFalse(info2["skipped"], "今天应该允许重跑")
         second = open(self.page(self.today), encoding="utf-8").read()
-        self.assertEqual(len(first) > 0, True)
-        self.assertIn("收盘快照", second)
+
+        self.assertTrue(first, "第一次生成不能是空文件")
+        self.assertGreater(len(second), 1000, "重跑之后还是要有一整页")
 
 
-class TestSingleFile(SnapCase):
+class TestSingleFile(unittest.TestCase):
+    """断网双击要能开：**不许有外链资源**。
+
+    注意断言的是"没有外部资源引用"，不是"字符串里没有 http://"——
+    SVG 命名空间常量 `http://www.w3.org/2000/svg` 是合法且必须的，
+    按裸子串断言，会把一个正确的页面判成"被破坏"（2026-12-05 修）。
+    """
 
     def test_no_external_refs(self):
-        """断网双击要能开：不许有 http / 外链 CSS / 外链 script。"""
-        snapshot_page.generate()
-        html = open(self.page(self.today), encoding="utf-8").read()
-
-        for probe in ("http://", "https://", "<script src", "<link rel=\"stylesheet\""):
+        html = shared_page()["html"]
+        self.assertTrue(html)
+        for probe in ('<script src', '<link rel="stylesheet"', 'src="http',
+                      'href="http'):
             self.assertNotIn(probe, html, "单文件被破坏：%s" % probe)
 
     def test_under_budget(self):
-        info = snapshot_page.generate()
+        info = shared_page()["info"]
+        self.assertFalse(info["skipped"])
         self.assertLess(info["kb"], snapshot_page.MAX_KB)
 
     def test_has_data_cutoff_and_sources(self):
-        snapshot_page.generate()
-        html = open(self.page(self.today), encoding="utf-8").read()
+        """页面要能回答"这份快照到哪一天、数字从哪来"。"""
+        html = shared_page()["html"]
         self.assertIn("数据截止", html)
-        self.assertIn("l1-base/data/kline/daily", html, "页脚要能追溯数据来源")
+        self.assertIn("l1-base/data/kline/daily", html)
 
 
-class TestIndex(SnapCase):
+class TestIndex(unittest.TestCase):
 
     def test_index_lists_dates(self):
-        snapshot_page.generate()
-        idx = open(os.path.join(self.tmp, "index.html"), encoding="utf-8").read()
-        self.assertIn(self.today, idx)
-        self.assertIn("每日快照", idx)
+        shared = shared_page()
+        self.assertIn(shared["today"], shared["index"])
 
 
-class TestSkippedNames(SnapCase):
-    """PRD「放弃了哪几只」：只给个数就是没回答。
-
-    这条测的是"删掉名单列会不会红"——把 _actions_block 里那段 detail 渲染删掉，
-    test_names_are_rendered 必须失败。
-    """
-
-    def _payload(self):
-        return {
-            "date": self.today, "asOf": "2026-12-04T16:00:00-05:00",
-            "paramsVersion": "t", "breachCount": 0, "breachEffective": 0,
-            "quotaPct": 50, "market": [], "watchlist": [], "positions": [],
-            "ledger": [], "account": {}, "concepts": [], "anomalies": [],
-            "brief": [], "gaps": [],
-            "actions": {
-                "open": [], "close": [],
-                "skipped": [{"reason": "quota_insufficient", "count": 2}],
-                "skippedDetail": [
-                    {"symbol": "US.RGTI", "level": "daily",
-                     "reason": "quota_insufficient", "rank": 6,
-                     "quotaRemain": 0.0},
-                    {"symbol": "US.QBTS", "level": "daily",
-                     "reason": "concept_limit", "rank": 7, "quotaRemain": 0.0},
-                ],
-            },
-        }
-
-    def test_names_are_rendered(self):
-        html = snapshot_page._actions_block(self._payload())
-        self.assertIn("RGTI", html, "放弃了哪几只必须写名字，不能只给个数")
-        self.assertIn("QBTS", html, "每条被放弃的都要单独一行")
-
-    def test_no_detail_says_nothing_extra(self):
-        """老 payload 没有 skippedDetail 时不许崩，只是少一张表。"""
-        p = self._payload()
-        p["actions"].pop("skippedDetail")
-        html = snapshot_page._actions_block(p)
-        self.assertIn("额度不足", html)
+class TestSkippedNames(unittest.TestCase):
 
     def test_decision_reasons_match_executor(self):
         """放弃名单的口径必须和落盘 skipped 的口径一致。

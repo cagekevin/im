@@ -40,35 +40,9 @@ LEVELS = periods.order(periods.KNOWN)
 MIN_BARS = bar_io.MIN_BARS
 
 
-@dataclass
-class Fact:
-    """某一根 Bar 上的客观计算结果。字段对齐架构 3.3。"""
-    symbol: str
-    level: str
-    asOf: str          # 该 Bar 的收盘时刻，ISO8601 带时区
-    close: float
-    open: float
-    high: float
-    low: float
-    blueUpper: float
-    blueLower: float
-    blueMid: float
-    yellowUpper: float
-    yellowLower: float
-    yellowMid: float
-    position: int      # 2 站上 / 1 带内 / 0 跌破
-    blueOverYellow: bool
-    bars: int          # 参与计算的根数
-    # CD：**这根 Bar 上**有没有。它是这根 Bar 的事实，不是"最近几天"的查询结果。
-    # 要问"5 日内有没有"，数最后 N 行的这个字段，不要另存一份。
-    cdBuy: bool = False
-    cdSell: bool = False
-    # 距离类（同一根 Bar 算出来的，也是事实）
-    chg20: float = None       # 20 日涨跌 %
-    chg60: float = None       # 60 日涨跌 %
-    distHigh: float = None    # 距 250 日高点 %
-    pct250: float = None      # 自身 250 日价格分位 0-100
-    distBlueUpper: float = None  # 收盘距蓝梯上沿 %
+# Fact 定义在 l2_out——它是事实表 schema 的唯一来源（CORE_FIELDS 从它派生）。
+# 这里只做 re-export：scan.Fact 和 l2_out.Fact 是同一个类，不维护第二份字段清单。
+Fact = l2_out.Fact
 
 
 @dataclass
@@ -147,6 +121,7 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None):
         # CD 是这根 Bar 的事实，和梯子一起算出来、一起存下来
         cdBuy=bool(cd["buy"][-1]),
         cdSell=bool(cd["sell"][-1]),
+        chg=_round(indicators.return_over_n(closes, 1)),
         **optional_metrics(closes, close, blue_upper),
     )
 
@@ -296,23 +271,28 @@ def scan_history(symbol, level):
 
 
 def scan_fill(symbol, level):
-    """**回填/增量二选一，自己判断。** 返回 (facts, mode, gap)。
+    """**缺历史 / 缺字段 / 有新 Bar 三条路，自己判断。** 返回 (facts, mode, gap)。
 
     为什么需要它（2026-12-05 用户定）：
     没数据时要全量回填，日常只补新增的那几根。这个判断不能靠人记、
     也不能靠临时脚本——否则第一次部署忘了回填，系统就永远是空的；
     或者每天全量重算，白烧 CPU。
 
-    判据只有一条：**这只票在这个周期的事实表有没有历史**。
+    判据只有一条：**看事实表本身**，不看日期、不看配置。
 
     | 事实表状态 | 走哪条 | 为什么 |
     |---|---|---|
+    | 缺 CORE_FIELDS 里的任何字段 | 全量**重建** `scan_history` | 老表是旧 schema，补一个字段没用，要整表重算 |
     | 不存在 / 空 | 全量 `scan_history` | 没历史就只能整段算 |
-    | 有历史，最后一根 < 最新 Bar | 增量 `scan_one` | 只算最新那根 |
-    | 有历史，最后一根 == 最新 Bar | 什么都不做 | 已经算过，重算是浪费 |
+    | 有历史，最新一根 < 最新 Bar | 增量 `scan_one` | 只算最新那根 |
+    | 有历史，最新一根 == 最新 Bar | 什么都不做 | 已经算过，重算是浪费 |
 
-    **不按日期猜**（"文件是今天建的就当新"）：文件被 touch 过就判断错。
-    看事实表里真实存在的最后一根 Bar，这是唯一可靠的信号。
+    **schema 检测放最前面**：老表即使 asOf 已经是最新，也是旧格式；
+    只看 asOf 会把它判成 skip，新字段永远补不上（2026-12-05 chg 踩过）。
+
+    检测不认具体字段名——`l2_out.facts_state()` 拿 `CORE_FIELDS` 比对。
+    以后往 `l2_out.Fact` 加任何 core 字段，这里自动重建整张表，
+    不需要为那个字段写补丁、也不需要改这段判断。
 
     为什么增量只算最后一根就够：
     `scan_history` 是按"截至第 i 根"切片算的，所以第 i 根的 CD 只依赖
@@ -328,11 +308,14 @@ def scan_fill(symbol, level):
         return [], "none", "low_bars:%d" % len(bars)
 
     newest = bars[-1]["ts"]
-    have = l2_out.last_asof(level, symbol)
-    if have is None:
+    latest, missing = l2_out.facts_state(level, symbol)
+    if missing:
+        facts, gap = scan_history(symbol, level)
+        return (facts or []), "rebuild", gap
+    if latest is None:
         facts, gap = scan_history(symbol, level)
         return (facts or []), "full", gap
-    if have >= newest:
+    if latest >= newest:
         return [], "skip", None
     fact, _sigs, gap = scan_one(symbol, level)
     if gap:
@@ -369,14 +352,19 @@ KIND_LABEL = {
 
 
 def fill(level, symbols):
-    """把一批标的补进事实表。**自己判断全量还是增量。**
+    """把一批标的补进事实表。**自己判断全量/重建/增量。**
 
     这是**唯一**该被日常调用的入口。`scan_all` 只算最新一根，
     `scan_history` 只算全历史——两个都是原语，选哪个是这里的事。
 
-    返回 {"full": [...], "incr": [...], "skip": [...], "gap": {...}, "written": n}
+    rebuild 与 full 的区别只在写入方式：rebuild 整表替换（老行要被换掉），
+    full 追加（还没有表）。两者都调用同一个 `append_facts`。
+
+    返回 {"full": [...], "rebuild": [...], "incr": [...], "skip": [...],
+          "gap": {...}, "written": n}
     """
-    out = {"full": [], "incr": [], "skip": [], "gap": {}, "written": 0}
+    out = {"full": [], "rebuild": [], "incr": [], "skip": [],
+           "gap": {}, "written": 0}
     for sym in symbols:
         facts, mode, gap = scan_fill(sym, level)
         if gap:
@@ -387,7 +375,8 @@ def fill(level, symbols):
             continue
         out[mode].append(sym)
         if facts:
-            out["written"] += l2_out.append_facts(facts)
+            out["written"] += l2_out.append_facts(
+                facts, replace=(mode == "rebuild"))
     return out
 
 
@@ -413,9 +402,9 @@ def main():
             return 2
         r = fill(args.level, syms)
         print("=== %s 回填 ===" % args.level)
-        print("全量 %d 只 · 增量 %d 只 · 已最新 %d 只 · 缺口 %d 只 · 写入 %d 行"
-              % (len(r["full"]), len(r["incr"]), len(r["skip"]),
-                 len(r["gap"]), r["written"]))
+        print("全量 %d 只 · 重建 %d 只 · 增量 %d 只 · 已最新 %d 只 · 缺口 %d 只 · 写入 %d 行"
+              % (len(r["full"]), len(r["rebuild"]), len(r["incr"]),
+                 len(r["skip"]), len(r["gap"]), r["written"]))
         if r["gap"]:
             for sym, why in list(r["gap"].items())[:10]:
                 print("  缺口 %-12s %s" % (sym, why))

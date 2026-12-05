@@ -1,75 +1,148 @@
-/* 自绘 SVG 蜡烛图。不引图表库。
+/* 蓝黄梯子 · K 线图（Canvas 视口渲染 + 多周期联动 · 性能优化版）。
  *
- * 为什么自绘（Plan4 §六）：阶段 5 的每日快照要求"单文件、CSS/JS 全内联、< 2MB"。
- * 用了库，那时要么内联 300KB，要么重写一套；自绘一次，两处复用。
- *
- * 硬约束（PRD 3.2.2）：
- * - 蜡烛，不是收盘价折线（折线抹掉插针，而插针是判假突破的依据）
- * - 时间轴各自独立，一律美东
- * - 无数据写"未接入"，不画空坐标系
- * - CD 标记挂在该根 K 线的收盘时刻上
+ * 优化重点：
+ * 1. rAF 渲染合帧与脏值检测（crossIdx 未变不重绘、不操作 DOM）
+ * 2. 预计算 Float64Array 时间戳与 CD 哈希集合，交互零对象分配
+ * 3. 缓存 getBoundingClientRect，消除高频鼠标/触摸事件中的 Forced Reflow
+ * 4. 涨/跌蜡烛分批合并 Path 绘制，减少 Canvas 状态机切换与 draw call
+ * 5. 自动清理全局事件监听与 ResizeObserver，防止 SPA 切换内存泄漏
  */
 (function () {
   "use strict";
 
-  var NS = "http://www.w3.org/2000/svg";
-  var BAR_W = 7;        // 每根占的横向像素（含间隙）
-  var HEIGHT = 340;
-
-  function el(name, attrs) {
-    var n = document.createElementNS(NS, name);
-    for (var k in attrs) {
-      if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]);
-    }
-    return n;
-  }
-
-  function text(x, y, str, anchor, size, fill) {
-    var t = el("text", {
-      x: x, y: y, "text-anchor": anchor || "middle",
-      "font-size": size || 10, fill: fill || "#9ca3af"
-    });
-    t.textContent = str;
-    return t;
-  }
-
-  function fmt(v) {
-    if (v === null || v === undefined) return "—";
-    if (Math.abs(v) >= 1000) return v.toFixed(0);
-    if (Math.abs(v) >= 10) return v.toFixed(2);
-    return v.toFixed(2);
-  }
-
-  function labelOf(ts, level) {
-    if (!ts) return "";
-    var day = ts.slice(5, 10);
-    if (level === "daily") return day;
-    return day + " " + ts.slice(11, 16);
-  }
-
-  function pathOf(arr, x, y) {
-    var d = "";
-    for (var i = 0; i < arr.length; i++) {
-      if (arr[i] === null || arr[i] === undefined) continue;
-      d += (d ? "L" : "M") + x(i).toFixed(1) + " " + y(arr[i]).toFixed(1);
-    }
-    return d;
-  }
+  var BAR_W_MIN = 0.4, BAR_W_MAX = 20, DEFAULT_BARS = 120;
+  var RIGHT_GAP_RATIO = 0.035;
+  var PAD = { l: 12, r: 58, t: 10, b: 24 };
+  var FONT = '10px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  var CD_FONT = '9px -apple-system, "PingFang SC", sans-serif';
 
   var tip = null;
+  var tipVisible = false;
+  var tipLastIdx = -1;
+  var tipLastHost = null;
+
   function tooltip() {
     if (!tip) {
       tip = document.createElement("div");
       tip.className = "tip";
+      tip.style.whiteSpace = "pre";
       document.body.appendChild(tip);
     }
     return tip;
   }
 
+  function hideTip() {
+    if (!tipVisible) return;
+    tipVisible = false;
+    tipLastIdx = -1;
+    tipLastHost = null;
+    tooltip().classList.remove("on");
+  }
+
+  function fmt(v) {
+    if (v === null || v === undefined) return "—";
+    if (Math.abs(v) >= 1000) return v.toFixed(0);
+    return v.toFixed(2);
+  }
+
+  function fmtPct(v) {
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    var n = Number(v);
+    return (n > 0 ? "+" : "") + n.toFixed(2) + "%";
+  }
+
+  function labelOf(ts, level, full) {
+    if (!ts) return "";
+    var day = full ? ts.slice(0, 10) : ts.slice(5, 10);
+    return level === "daily" ? day : day + " " + ts.slice(11, 16);
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function niceStep(rough) {
+    if (!(rough > 0) || !isFinite(rough)) return 1;
+    var exp = Math.floor(Math.log(rough) / Math.LN10);
+    var mag = Math.pow(10, exp);
+    var f = rough / mag;
+    var nice = f <= 1 ? 1 : (f <= 2 ? 2 : (f <= 2.5 ? 2.5 : (f <= 5 ? 5 : 10)));
+    return nice * mag;
+  }
+
+  function niceRange(lo, hi, targetTicks) {
+    if (!isFinite(lo) || !isFinite(hi)) return { lo: 0, hi: 1, step: 0.25 };
+    if (hi - lo < 1e-9) hi = lo + 1;
+    var step = niceStep((hi - lo) / (targetTicks || 5));
+    return {
+      lo: Math.floor(lo / step) * step,
+      hi: Math.ceil(hi / step) * step,
+      step: step
+    };
+  }
+
+  // 全局共享 ResizeObserver，减少多图实例开销
+  var resizeCallbacks = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  var sharedRO = (typeof ResizeObserver !== "undefined" && resizeCallbacks)
+    ? new ResizeObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          var cb = resizeCallbacks.get(entries[i].target);
+          if (cb) cb();
+        }
+      })
+    : null;
+
+  // ---- 联动总线：多个图共享一个时间窗口 ----
+  function createLink() {
+    return {
+      centerTs: null,
+      spanMs: null,
+      crossTs: null,
+      listeners: [],
+      notifyPending: false,
+      onUpdate: function (fn) {
+        this.listeners.push(fn);
+      },
+      offUpdate: function (fn) {
+        var idx = this.listeners.indexOf(fn);
+        if (idx >= 0) this.listeners.splice(idx, 1);
+      },
+      notify: function (except) {
+        var self = this;
+        if (this.notifyPending) return;
+        this.notifyPending = true;
+        requestAnimationFrame(function () {
+          self.notifyPending = false;
+          var list = self.listeners;
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] !== except) list[i](self);
+          }
+        });
+      }
+    };
+  }
+
   function render(box, opts) {
+    if (typeof box._ladderCleanup === "function") {
+      box._ladderCleanup();
+      box._ladderCleanup = null;
+    }
+
     box.textContent = "";
     var bars = opts.bars || [];
     var level = opts.level || "daily";
+    var HEIGHT = opts.height || 0;
+    var autoHeight = !opts.height;
+    var minHeight = opts.minHeight || 240;
+    var maxHeight = opts.maxHeight || 520;
+    var heightRatio = opts.heightRatio || 0.55;
+    var link = opts.link || createLink();
 
     if (!bars.length) {
       var empty = document.createElement("div");
@@ -79,123 +152,421 @@
       return;
     }
 
-    var padL = 54, padR = 14, padT = 14, padB = 26;
-    var W = Math.max(padL + padR + bars.length * BAR_W, 320);
-    var plotW = W - padL - padR;
-    var plotH = HEIGHT - padT - padB;
+    var canvas = document.createElement("canvas");
+    canvas.className = "ladder-canvas";
+    canvas.style.cursor = "crosshair";
+    box.appendChild(canvas);
 
-    var lo = Infinity, hi = -Infinity;
-    bars.forEach(function (b) {
-      lo = Math.min(lo, b.l); hi = Math.max(hi, b.h);
-    });
-    [opts.blueUpper, opts.blueLower, opts.yellowUpper, opts.yellowLower].forEach(function (arr) {
-      if (!arr) return;
-      arr.forEach(function (v) { if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-    });
-    if (!isFinite(lo) || !isFinite(hi)) lo = 0, hi = 1;
-    var pad = (hi - lo) * 0.06 || 1;
-    lo -= pad; hi += pad;
+    var ctx = canvas.getContext("2d", { alpha: true });
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    function x(i) { return padL + i * BAR_W + BAR_W / 2; }
-    function y(v) { return padT + (hi - v) / (hi - lo) * plotH; }
-
-    var svg = el("svg", { width: W, height: HEIGHT, viewBox: "0 0 " + W + " " + HEIGHT });
-    var g = el("g", {});
-    svg.appendChild(g);
-
-    // 横向网格 + 价格刻度
-    for (var k = 0; k <= 4; k++) {
-      var v = lo + (hi - lo) * k / 4;
-      var yy = y(v);
-      g.appendChild(el("line", { x1: padL, x2: W - padR, y1: yy, y2: yy, stroke: "#f1f2f4" }));
-      g.appendChild(text(padL - 6, yy + 3.5, fmt(v), "end", 10, "#9ca3af"));
+    // 预计算时间戳与 CD 集合，避免渲染循环与高频交互重复计算
+    var len = bars.length;
+    var times = new Float64Array(len);
+    for (var ti = 0; ti < len; ti++) {
+      var parsed = Date.parse(bars[ti].ts);
+      times[ti] = isNaN(parsed) ? 0 : parsed;
     }
 
-    // 黄梯（在下，视觉上像背景）
-    g.appendChild(el("path", { d: pathOf(opts.yellowUpper || [], x, y), fill: "none", stroke: "#ca8a04", "stroke-width": 1.1, opacity: 0.75 }));
-    g.appendChild(el("path", { d: pathOf(opts.yellowLower || [], x, y), fill: "none", stroke: "#ca8a04", "stroke-width": 1.1, opacity: 0.45 }));
+    var buySet = Object.create(null);
+    var sellSet = Object.create(null);
+    var hasBuyMarks = false;
+    var hasSellMarks = false;
+    if (opts.cdBuy && opts.cdBuy.length) {
+      hasBuyMarks = true;
+      for (var bi = 0; bi < opts.cdBuy.length; bi++) buySet[opts.cdBuy[bi]] = true;
+    }
+    if (opts.cdSell && opts.cdSell.length) {
+      hasSellMarks = true;
+      for (var si = 0; si < opts.cdSell.length; si++) sellSet[opts.cdSell[si]] = true;
+    }
 
-    // 蜡烛
-    bars.forEach(function (b, i) {
-      var up = b.c >= b.o;
-      var color = up ? "#16a34a" : "#dc2626";
-      var cx = x(i);
-      g.appendChild(el("line", { x1: cx, x2: cx, y1: y(b.h), y2: y(b.l), stroke: color, "stroke-width": 1 }));
-      var top = y(Math.max(b.o, b.c));
-      var bot = y(Math.min(b.o, b.c));
-      g.appendChild(el("rect", {
-        x: cx - 2.5, y: top, width: 5,
-        height: Math.max(1, bot - top), fill: color
-      }));
-    });
+    var W = 0;
+    var start = Math.max(0, len - DEFAULT_BARS);
+    var followLatest = true;
+    var barW = 6;
+    var userZoomed = false;
+    var crossIdx = null;
+    var drag = null;
+    var pinch = null;
+    var touchStart = null;
+    var paintPending = false;
+    var cachedLeft = 0;
+    var rectDirty = true;
 
-    // 蓝梯（在上，压住蜡烛）
-    g.appendChild(el("path", { d: pathOf(opts.blueUpper || [], x, y), fill: "none", stroke: "#2563eb", "stroke-width": 1.4 }));
-    g.appendChild(el("path", { d: pathOf(opts.blueLower || [], x, y), fill: "none", stroke: "#2563eb", "stroke-width": 1.1, opacity: 0.65 }));
+    function refreshRect() {
+      cachedLeft = canvas.getBoundingClientRect().left;
+      rectDirty = false;
+    }
 
-    // CD 标记：挂在该根 K 线的收盘时刻
-    function marks(list, dir) {
-      if (!list || !list.length) return;
-      var set = {};
-      list.forEach(function (t) { set[t] = true; });
-      bars.forEach(function (b, i) {
-        if (!set[b.ts]) return;
-        var cx = x(i);
-        if (dir === "buy") {
-          var yy = Math.min(y(b.l) + 10, padT + plotH - 2);
-          g.appendChild(el("path", { d: "M" + cx + " " + yy + " l4.5 6.5 l-9 0 z", fill: "#2563eb" }));
-        } else {
-          var yt = Math.max(y(b.h) - 10, padT + 2);
-          g.appendChild(el("path", { d: "M" + cx + " " + yt + " l4.5 -6.5 l-9 0 z", fill: "#ca8a04" }));
-        }
+    function localX(clientX) {
+      if (rectDirty) refreshRect();
+      return clientX - cachedLeft;
+    }
+
+    function plotW() { return W - PAD.l - PAD.r; }
+    function autoBarWidth() {
+      // 短历史周期（如周线只有 66 根）不能按 120 根算宽度，
+      // 否则 visibleSlots > len，start 被夹到 0，最新 Bar 跑到画面中间/左边。
+      var target = Math.min(DEFAULT_BARS, len);
+      return Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, plotW() / target));
+    }
+    function visibleSlots() {
+      return Math.max(1, Math.floor(plotW() * (1 - RIGHT_GAP_RATIO) / barW));
+    }
+    function clampStart(s) {
+      return Math.max(0, Math.min(Math.max(0, len - visibleSlots()), s));
+    }
+    function xOf(i) {
+      return PAD.l + (i - start) * barW + barW * 0.5;
+    }
+    function idxAt(px) {
+      return start + Math.floor((px - PAD.l) / barW);
+    }
+
+    function lowerBound(t) {
+      var lo = 0, hi = len;
+      while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (times[mid] < t) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+
+    function nearestIndex(t) {
+      var hi = lowerBound(t);
+      if (hi <= 0) return 0;
+      if (hi >= len) return len - 1;
+      return (t - times[hi - 1] <= times[hi] - t) ? hi - 1 : hi;
+    }
+
+    function schedulePaint() {
+      if (paintPending) return;
+      paintPending = true;
+      requestAnimationFrame(function () {
+        paintPending = false;
+        paint();
       });
     }
-    marks(opts.cdBuy, "buy");
-    marks(opts.cdSell, "sell");
 
-    // 时间轴
-    var step = Math.max(1, Math.ceil(bars.length / 12));
-    for (var i = 0; i < bars.length; i += step) {
-      g.appendChild(text(x(i), HEIGHT - 8, labelOf(bars[i].ts, level), "middle", 10, "#9ca3af"));
+    // ---- 时间窗口 ⇄ 本地视图 ----
+    function pushToLink() {
+      var i0 = clampStart(start);
+      var i1 = Math.min(len - 1, i0 + Math.max(1, visibleSlots()) - 1);
+      var t0 = times[i0];
+      var t1 = times[i1];
+      if (!t0 || !t1) return;
+      link.centerTs = (t0 + t1) * 0.5;
+      link.spanMs = Math.max(60000, t1 - t0);
+      link.notify(redrawFromLink);
     }
 
-    // 十字线
-    var cross = el("g", { opacity: 0 });
-    var vline = el("line", { y1: padT, y2: padT + plotH, stroke: "#94a3b8", "stroke-dasharray": "3 3" });
-    var hline = el("line", { x1: padL, x2: W - padR, stroke: "#94a3b8", "stroke-dasharray": "3 3" });
-    cross.appendChild(vline);
-    cross.appendChild(hline);
-    svg.appendChild(cross);
-
-    function hide() {
-      cross.setAttribute("opacity", 0);
-      tooltip().classList.remove("on");
+    function deriveFromLink() {
+      if (link.centerTs == null || link.spanMs == null) return false;
+      var half = link.spanMs * 0.5;
+      var i0 = lowerBound(link.centerTs - half);
+      if (i0 >= len) i0 = len - 1;
+      var i1 = lowerBound(link.centerTs + half) - 1;
+      if (i1 < 0) i1 = 0;
+      var n = Math.max(1, i1 - i0 + 1);
+      start = clampStart(i0);
+      barW = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, plotW() * (1 - RIGHT_GAP_RATIO) / n));
+      return true;
     }
 
-    function showAt(clientX, clientY) {
-      var rect = svg.getBoundingClientRect();
-      var px = clientX - rect.left;
-      var idx = Math.round((px - padL - BAR_W / 2) / BAR_W);
-      if (idx < 0 || idx >= bars.length) { hide(); return; }
+    function redrawFromLink() {
+      deriveFromLink();
+      if (link.crossTs != null) {
+        crossIdx = nearestIndex(link.crossTs);
+      } else {
+        crossIdx = null;
+      }
+      schedulePaint();
+    }
+    link.onUpdate(redrawFromLink);
 
-      var b = bars[idx];
-      var cx = x(idx);
-      vline.setAttribute("x1", cx); vline.setAttribute("x2", cx);
-      hline.setAttribute("y1", y(b.c)); hline.setAttribute("y2", y(b.c));
-      cross.setAttribute("opacity", 1);
+    // ---- Y 轴：可见区域 + nice + 缓存 ----
+    var rangeCache = null;
+    var rangeStart = -1;
+    var rangeEnd = -1;
+    var ladderArrs = [opts.blueUpper, opts.blueLower, opts.yellowUpper, opts.yellowLower];
 
+    function visibleLoHi(end) {
+      var lo = Infinity, hi = -Infinity;
+      for (var i = start; i < end; i++) {
+        var b = bars[i];
+        if (b.l < lo) lo = b.l;
+        if (b.h > hi) hi = b.h;
+      }
+      for (var aIdx = 0; aIdx < 4; aIdx++) {
+        var a = ladderArrs[aIdx];
+        if (!a) continue;
+        for (var j = start; j < end; j++) {
+          var v = a[j];
+          if (v === null || v === undefined) continue;
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      }
+      if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
+      return { lo: lo, hi: hi };
+    }
+
+    function yRange(end) {
+      if (rangeCache && rangeStart === start && rangeEnd === end) {
+        return rangeCache;
+      }
+      var vis = visibleLoHi(end);
+      rangeStart = start;
+      rangeEnd = end;
+      if (rangeCache && vis.lo >= rangeCache.lo && vis.hi <= rangeCache.hi) {
+        return rangeCache;
+      }
+      var pad = (vis.hi - vis.lo) * 0.12 || 1;
+      rangeCache = niceRange(vis.lo - pad, vis.hi + pad, 5);
+      return rangeCache;
+    }
+
+    function paint() {
+      if (W <= 0) return;
+      // 用户没碰过图之前，绘制时始终贴最新 Bar；联动不能改这个默认视角。
+      if (followLatest) start = clampStart(len - visibleSlots());
+      ctx.clearRect(0, 0, W, HEIGHT);
+
+      var slots = visibleSlots();
+      var end = Math.min(len, start + slots + 1);
+      var r = yRange(end);
+      var plotH = HEIGHT - PAD.t - PAD.b;
+      var spanY = r.hi - r.lo;
+      var scaleY = plotH / spanY;
+      var step = Math.max(1, Math.ceil(slots / 8));
+
+      // 1. 背景网格：合并路径一次性 stroke
+      ctx.font = FONT;
+      ctx.fillStyle = "#9ca3af";
+      ctx.strokeStyle = "#f1f2f4";
+      ctx.lineWidth = 1;
+      ctx.textAlign = "left";
+
+      ctx.beginPath();
+      var firstTick = Math.ceil(r.lo / r.step) * r.step;
+      var maxTick = r.hi + r.step * 0.001;
+      for (var v = firstTick; v <= maxTick; v += r.step) {
+        var yy = PAD.t + (r.hi - v) * scaleY;
+        ctx.moveTo(PAD.l, yy);
+        ctx.lineTo(W - PAD.r, yy);
+        ctx.fillText(fmt(v), W - PAD.r + 7, yy + 3.5);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = "#f5f6f8";
+      ctx.beginPath();
+      for (var gi = start; gi < end; gi += step) {
+        var tx = PAD.l + (gi - start) * barW + barW * 0.5;
+        ctx.moveTo(tx, PAD.t);
+        ctx.lineTo(tx, HEIGHT - PAD.b);
+      }
+      ctx.stroke();
+
+      // 2. 梯子曲线绘制 helper
+      function drawLadder(arr, color, width, alpha) {
+        if (!arr) return;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        var began = false;
+        for (var i = start; i < end; i++) {
+          var val = arr[i];
+          if (val === null || val === undefined) {
+            began = false;
+            continue;
+          }
+          var px = PAD.l + (i - start) * barW + barW * 0.5;
+          var py = PAD.t + (r.hi - val) * scaleY;
+          if (!began) {
+            ctx.moveTo(px, py);
+            began = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      drawLadder(opts.yellowUpper, "#ca8a04", 1.1, 0.75);
+      drawLadder(opts.yellowLower, "#ca8a04", 1.1, 0.45);
+
+      // 3. 蜡烛图：按涨/跌分两批合并 Path 绘制，大幅减少状态切换与 draw call
+      var bodyW = Math.max(1, barW * 0.62);
+      var halfBody = bodyW * 0.5;
+      ctx.lineWidth = 1;
+
+      for (var pass = 0; pass < 2; pass++) {
+        var isUpPass = pass === 0;
+        var candleColor = isUpPass ? "#16a34a" : "#dc2626";
+        ctx.strokeStyle = candleColor;
+        ctx.fillStyle = candleColor;
+        ctx.beginPath();
+
+        for (var ci = start; ci < end; ci++) {
+          var b = bars[ci];
+          if ((b.c >= b.o) !== isUpPass) continue;
+          var cx = PAD.l + (ci - start) * barW + barW * 0.5;
+          var yh = PAD.t + (r.hi - b.h) * scaleY;
+          var yl = PAD.t + (r.hi - b.l) * scaleY;
+          ctx.moveTo(cx, yh);
+          ctx.lineTo(cx, yl);
+
+          var top = PAD.t + (r.hi - (b.c >= b.o ? b.c : b.o)) * scaleY;
+          var bot = PAD.t + (r.hi - (b.c >= b.o ? b.o : b.c)) * scaleY;
+          var hRect = bot - top;
+          ctx.fillRect(cx - halfBody, top, bodyW, hRect > 1 ? hRect : 1);
+        }
+        ctx.stroke();
+      }
+
+      drawLadder(opts.blueUpper, "#2563eb", 1.4, 1);
+      drawLadder(opts.blueLower, "#2563eb", 1.1, 0.65);
+
+      // 4. 时间轴文字：刻度 + 最新日期（固定显示在右下）
+      var lastBar = bars[len - 1];
+      var lastX = xOf(len - 1);
+      ctx.font = FONT;
+      ctx.fillStyle = "#9ca3af";
+      ctx.textAlign = "center";
+      for (var xi = start; xi < end; xi += step) {
+        var lblX = PAD.l + (xi - start) * barW + barW * 0.5;
+        if (Math.abs(lblX - lastX) < 64) continue;
+        ctx.fillText(labelOf(bars[xi].ts, level, false), lblX, HEIGHT - 8);
+      }
+      ctx.fillStyle = "#2563eb";
+      ctx.textAlign = "right";
+      ctx.fillText("最新 " + labelOf(lastBar.ts, level, true),
+                   Math.min(W - PAD.r - 2, Math.max(PAD.l + 64, lastX + 12)),
+                   HEIGHT - 8);
+
+      // 5. 最新价标尺
+      var lastY = PAD.t + (r.hi - lastBar.c) * scaleY;
+      if (lastY >= PAD.t && lastY <= HEIGHT - PAD.b) {
+        var lastColor = (lastBar.chg || 0) >= 0 ? "#16a34a" : "#dc2626";
+        ctx.strokeStyle = lastColor;
+        ctx.globalAlpha = 0.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(PAD.l, lastY);
+        ctx.lineTo(W - PAD.r, lastY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+
+        var tagH = 28;
+        var tagY = Math.max(PAD.t, Math.min(lastY - tagH * 0.5, HEIGHT - PAD.b - tagH));
+        ctx.fillStyle = lastColor;
+        roundRect(ctx, W - PAD.r + 2, tagY, PAD.r - 4, tagH, 3);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = FONT;
+        ctx.textAlign = "center";
+        ctx.fillText(fmt(lastBar.c), W - PAD.r * 0.5, tagY + 11);
+        ctx.fillText(fmtPct(lastBar.chg), W - PAD.r * 0.5, tagY + 23);
+      }
+
+      // 6. 十字线 + 联动轴标签
+      if (crossIdx !== null && crossIdx >= start && crossIdx < end) {
+        var cx2 = PAD.l + (crossIdx - start) * barW + barW * 0.5;
+        var cb = bars[crossIdx];
+        var cy = PAD.t + (r.hi - cb.c) * scaleY;
+
+        ctx.strokeStyle = "#94a3b8";
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx2, PAD.t);
+        ctx.lineTo(cx2, HEIGHT - PAD.b);
+        ctx.moveTo(PAD.l, cy);
+        ctx.lineTo(W - PAD.r, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "#475569";
+        roundRect(ctx, W - PAD.r + 2, cy - 9, PAD.r - 4, 18, 3);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = FONT;
+        ctx.textAlign = "center";
+        ctx.fillText(fmt(cb.c), W - PAD.r * 0.5, cy + 3.5);
+
+        var tl = labelOf(cb.ts, level, true);
+        var tw2 = ctx.measureText(tl).width + 12;
+        var txx = Math.max(PAD.l, Math.min(cx2, W - PAD.r - tw2));
+        ctx.fillStyle = "#475569";
+        roundRect(ctx, txx, HEIGHT - PAD.b + 1, tw2, 16, 3);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "left";
+        ctx.fillText(tl, txx + 6, HEIGHT - PAD.b + 12);
+      }
+
+      // 7. CD 标记（使用预构建集合，零临时对象分配）
+      if (hasBuyMarks || hasSellMarks) {
+        var bw = 28, bh = 15;
+        ctx.font = CD_FONT;
+        ctx.textAlign = "center";
+
+        if (hasBuyMarks) {
+          for (var mi = start; mi < end; mi++) {
+            if (!buySet[bars[mi].ts]) continue;
+            var mcx = PAD.l + (mi - start) * barW + barW * 0.5;
+            var yLow = PAD.t + (r.hi - bars[mi].l) * scaleY;
+            var yy = Math.min(yLow + 5, HEIGHT - PAD.b - bh - 2);
+            ctx.fillStyle = "#15803d";
+            roundRect(ctx, mcx - bw * 0.5, yy, bw, bh, 5);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText("买入", mcx, yy + bh * 0.5 + 3.5);
+          }
+        }
+
+        if (hasSellMarks) {
+          for (var mj = start; mj < end; mj++) {
+            if (!sellSet[bars[mj].ts]) continue;
+            var scx = PAD.l + (mj - start) * barW + barW * 0.5;
+            var yHigh = PAD.t + (r.hi - bars[mj].h) * scaleY;
+            var yt = Math.max(yHigh - bh - 5, PAD.t + 2);
+            ctx.fillStyle = "#b91c1c";
+            roundRect(ctx, scx - bw * 0.5, yt, bw, bh, 5);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText("卖出", scx, yt + bh * 0.5 + 3.5);
+          }
+        }
+      }
+    }
+
+    function showTip(clientX, clientY, idx) {
+      if (idx < 0 || idx >= len) {
+        hideTip();
+        return;
+      }
       var t = tooltip();
-      var lines = [
-        labelOf(b.ts, level) + (level === "daily" ? " 16:00 ET" : " ET"),
-        "开 " + fmt(b.o) + "　高 " + fmt(b.h),
-        "低 " + fmt(b.l) + "　收 " + fmt(b.c)
-      ];
-      var bu = opts.blueUpper && opts.blueUpper[idx];
-      var bl = opts.blueLower && opts.blueLower[idx];
-      if (bu !== null && bu !== undefined) lines.push("蓝梯 " + fmt(bl) + " ~ " + fmt(bu));
-      t.textContent = lines.join("\n");
-      t.style.whiteSpace = "pre";
-      t.classList.add("on");
+      if (tipLastIdx !== idx || tipLastHost !== canvas) {
+        var b = bars[idx];
+        t.textContent =
+          labelOf(b.ts, level, true) + (level === "daily" ? " 16:00" : "") + "\n" +
+          "开 " + fmt(b.o) + " 高 " + fmt(b.h) + "\n" +
+          "低 " + fmt(b.l) + " 收 " + fmt(b.c) + "\n" +
+          "涨跌幅 " + fmtPct(b.chg);
+        tipLastIdx = idx;
+        tipLastHost = canvas;
+      }
+      if (!tipVisible) {
+        tipVisible = true;
+        t.classList.add("on");
+      }
       var tw = t.offsetWidth || 120;
       var left = clientX + 14;
       if (left + tw > window.innerWidth - 8) left = clientX - tw - 14;
@@ -203,20 +574,76 @@
       t.style.top = Math.max(8, clientY - 20) + "px";
     }
 
-    svg.addEventListener("mousemove", function (ev) {
-      showAt(ev.clientX, ev.clientY);
-    });
-    svg.addEventListener("mouseleave", hide);
+    // ---- 交互 ----
+    function onMouseEnter() {
+      refreshRect();
+    }
 
-    // 触屏：单指出十字线 + 横滑，双指缩放（PRD 3.4）
-    var hideTimer = null;
-    var pinch = null;
-    var scale = 1;
-    var MIN_SCALE = 1, MAX_SCALE = 3;
+    function onMouseMove(ev) {
+      var px = localX(ev.clientX);
+      if (drag) {
+        var nextStart = clampStart(drag.start - Math.round((px - drag.px) / barW));
+        if (nextStart !== start) {
+          start = nextStart;
+          schedulePaint();
+          pushToLink();
+        }
+        return;
+      }
 
-    // 滚动的不是内层 div，是外层 .chart-box（它有 overflow-x）。
-    // 设在内层等于没设——746 根的图会停在最左边，也就是三年前。
-    var scroller = box.closest(".chart-box") || box.parentNode || box;
+      var nextIdx = idxAt(px);
+      if (nextIdx !== crossIdx) {
+        crossIdx = nextIdx;
+        if (crossIdx >= 0 && crossIdx < len) {
+          link.crossTs = times[crossIdx];
+        } else {
+          link.crossTs = null;
+        }
+        link.notify(redrawFromLink);
+        schedulePaint();
+      }
+      showTip(ev.clientX, ev.clientY, crossIdx);
+    }
+
+    function onMouseDown(ev) {
+      refreshRect();
+      followLatest = false;
+      drag = { px: localX(ev.clientX), start: start };
+      canvas.style.cursor = "grabbing";
+    }
+
+    function onMouseUp() {
+      if (drag) {
+        drag = null;
+        canvas.style.cursor = "crosshair";
+      }
+    }
+
+    function onMouseLeave() {
+      if (!drag) {
+        if (crossIdx !== null) {
+          crossIdx = null;
+          link.crossTs = null;
+          link.notify(redrawFromLink);
+          schedulePaint();
+        }
+        hideTip();
+      }
+    }
+
+    function onWheel(ev) {
+      ev.preventDefault();
+      var px = localX(ev.clientX);
+      var anchor = idxAt(px);
+      var next = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, barW * (ev.deltaY > 0 ? 0.9 : 1.1)));
+      if (Math.abs(next - barW) < 1e-5) return;
+      start = clampStart(Math.round(anchor - (px - PAD.l - next * 0.5) / next));
+      barW = next;
+      userZoomed = true;
+      followLatest = false;
+      schedulePaint();
+      pushToLink();
+    }
 
     function dist(t) {
       var dx = t[0].clientX - t[1].clientX;
@@ -224,52 +651,110 @@
       return Math.sqrt(dx * dx + dy * dy) || 1;
     }
 
-    /** 缩放 = 改 svg 的 CSS 宽度。SVG 有 viewBox，是矢量，放大不糊。
-     *  anchor 是手指中心相对可视区的 x，缩放后要让它留在原地。 */
-    function applyScale(next, anchor) {
-      next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next));
-      if (Math.abs(next - scale) < 0.002) return;
-      var ratio = next / scale;
-      scale = next;
-      svg.style.width = (W * scale) + "px";
-      scroller.scrollLeft = (scroller.scrollLeft + anchor) * ratio - anchor;
-    }
-
-    function onTouch(ev) {
-      if (!ev.touches || ev.touches.length !== 1) return;
-      var t0 = ev.touches[0];
-      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-      showAt(t0.clientX, t0.clientY);
-    }
-
-    svg.addEventListener("touchstart", function (ev) {
-      if (ev.touches.length === 2) {
-        pinch = { d: dist(ev.touches), s: scale };
-        hide();
-        return;
+    function onTouchStart(ev) {
+      refreshRect();
+      followLatest = false;
+      if (ev.touches.length === 1) {
+        touchStart = { px: localX(ev.touches[0].clientX), start: start };
+      } else if (ev.touches.length === 2) {
+        pinch = { d: dist(ev.touches), w: barW };
+        touchStart = null;
       }
-      onTouch(ev);
-    }, { passive: true });
+    }
 
-    svg.addEventListener("touchmove", function (ev) {
+    function onTouchMove(ev) {
       if (ev.touches.length === 2 && pinch) {
-        ev.preventDefault();                     // 双指时别让浏览器缩放整页
-        var rect = scroller.getBoundingClientRect();
-        var center = (ev.touches[0].clientX + ev.touches[1].clientX) / 2 - rect.left;
-        applyScale(pinch.s * (dist(ev.touches) / pinch.d), center);
+        ev.preventDefault();
+        var nextW = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, pinch.w * dist(ev.touches) / pinch.d));
+        if (Math.abs(nextW - barW) > 1e-4) {
+          barW = nextW;
+          userZoomed = true;
+          start = clampStart(start);
+          schedulePaint();
+          pushToLink();
+        }
+      } else if (ev.touches.length === 1 && touchStart) {
+        var px = localX(ev.touches[0].clientX);
+        var nextS = clampStart(touchStart.start - Math.round((px - touchStart.px) / barW));
+        if (nextS !== start) {
+          start = nextS;
+          schedulePaint();
+          pushToLink();
+        }
+      }
+    }
+
+    function onTouchEnd(ev) {
+      if (!ev.touches || ev.touches.length < 2) pinch = null;
+      if (!ev.touches || ev.touches.length === 0) touchStart = null;
+    }
+
+    function onWindowScrollOrResize() {
+      rectDirty = true;
+    }
+
+    canvas.addEventListener("mouseenter", onMouseEnter);
+    canvas.addEventListener("mousemove", onMouseMove);
+    canvas.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("mouseup", onMouseUp);
+    canvas.addEventListener("mouseleave", onMouseLeave);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("touchstart", onTouchStart, { passive: true });
+    canvas.addEventListener("touchmove", onTouchMove, { passive: false });
+    canvas.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("scroll", onWindowScrollOrResize, { passive: true });
+
+    function resize() {
+      var nextW = Math.max(240, box.clientWidth);
+      var nextH = autoHeight
+        ? Math.max(minHeight, Math.min(maxHeight, Math.round(nextW * heightRatio)))
+        : HEIGHT;
+      if (nextW === W && nextH === HEIGHT &&
+          canvas.width === Math.round(nextW * dpr) &&
+          canvas.height === Math.round(nextH * dpr)) {
+        rectDirty = true;
         return;
       }
-      if (ev.touches.length === 1) onTouch(ev);   // 单指：十字线跟随，同时允许横滑
-    }, { passive: false });
+      W = nextW;
+      HEIGHT = nextH;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(HEIGHT * dpr);
+      canvas.style.width = W + "px";
+      canvas.style.height = HEIGHT + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rectDirty = true;
 
-    svg.addEventListener("touchend", function (ev) {
-      if (!ev.touches || ev.touches.length < 2) pinch = null;
-      hideTimer = setTimeout(hide, 3000);         // 留 3 秒够看，再自动收
-    }, { passive: true });
+      if (!userZoomed && link.centerTs == null) barW = autoBarWidth();
+      start = clampStart(start);
+      schedulePaint();
 
-    box.appendChild(svg);
-    scroller.scrollLeft = scroller.scrollWidth;
+      if (link.centerTs == null) pushToLink();
+      else redrawFromLink();
+    }
+
+    if (sharedRO && resizeCallbacks) {
+      resizeCallbacks.set(box, resize);
+      sharedRO.observe(box);
+    } else {
+      window.addEventListener("resize", resize);
+    }
+
+    // 注册清理函数，防止切换视图/周期后泄漏全局监听器和闭包包体
+    box._ladderCleanup = function () {
+      link.offUpdate(redrawFromLink);
+      document.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("scroll", onWindowScrollOrResize);
+      if (sharedRO && resizeCallbacks) {
+        sharedRO.unobserve(box);
+        resizeCallbacks.delete(box);
+      } else {
+        window.removeEventListener("resize", resize);
+      }
+      hideTip();
+    };
+
+    resize();
   }
 
-  window.LadderChart = { render: render };
+  window.LadderChart = { render: render, createLink: createLink };
 })();

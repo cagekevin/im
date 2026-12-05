@@ -48,7 +48,7 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 | `timeutil.py` | 美东时区 / now_iso / age_days | 90 |
 | `paths.py` | 项目根 + 路径显示口径 | 44 |
 | `l2_in.py` | **总输入口**：读 L1 | 56 |
-| `l2_out.py` | **总输出口**：写事实（只写不读） | 137 |
+| `l2_out.py` | **总输出口**：写事实（不提供数据查询） | 137 |
 | `constants.py` | 跨模块常量（只剩四指数） | 22 |
 | `_boot_l2.py` | sys.path 唯一设置点 | 32 |
 
@@ -203,7 +203,8 @@ output/facts/{level}/{symbol}.jsonl
 拆成两张表就是把一条记录劈成两半，查的时候还要拼回去——拼错没人看得出来。
 
 **以后加任何指标，就往这一行加字段。** 不建新表、不改结构。
-旧行没有这个字段就是 `null`——"那根 Bar 当时没算这个"，如实记录。
+字段只定义在 `Fact`（`l2_out.py`），`CORE_FIELDS` 从它派生。
+老表缺 core 字段时 `scan.fill()` 自动全量重建——不写专属补丁，也不静默留空。
 
 ### 5.2 为什么按 symbol 分文件
 
@@ -211,9 +212,11 @@ output/facts/{level}/{symbol}.jsonl
 
 按 level 存一个大文件 → 查一只票要扫全表。
 
-### 5.3 只写不读
+### 5.3 不提供数据查询
 
-`l2_out.py` **只提供写**：`append_facts()` 和 `facts_path()`。
+`l2_out.py` 负责把 Fact 写进事实表，对外只有 `append_facts()` 和 `facts_path()`。
+写入内部会读自己的产物做幂等与 schema 自检（`_existing_asofs()` / `facts_state()`），
+那是"怎么写"的一部分，不是给上层的数据查询。
 
 **L2 不提供 `load_*`。** 读是读者的事——谁要用谁自己读文件。
 
