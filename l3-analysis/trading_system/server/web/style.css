@@ -1092,6 +1092,10 @@ td.td-tf:last-child { border-right: 0; }
 .pos-icon { font-family: var(--font-mono); font-size: 10px; font-weight: 700; }
 .pos-icon.p2 { color: var(--up); } .pos-icon.p1 { color: var(--faint); } .pos-icon.p0 { color: var(--down); }
 .dist-val { font-weight: 600; font-size: 12px; }
+/* 距上沿跟位置方块同色：站上绿、带内中性灰、跌破红 */
+.dist-val.p2 { color: var(--up); }
+.dist-val.p1 { color: var(--faint); }
+.dist-val.p0 { color: var(--down); }
 .cd-pill { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1.25; }
 .cd-pill.buy { background: var(--up); color: #fff; }
 .cd-pill.sell { background: var(--down); color: #fff; }

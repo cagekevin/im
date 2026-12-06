@@ -1369,13 +1369,15 @@
           var dist = p.distBlueUpper;
           var glyph = pos === 2 ? "▲" : (pos === 0 ? "▼" : "■");
           top.appendChild(h("span", "pos-icon p" + pos, glyph));
-          top.appendChild(h("span", "dist-val " + cls4(dist), pct(dist)));
+          top.appendChild(h("span", "dist-val p" + pos, pct(dist)));
           cell.appendChild(top);
           var lvLabel = lv.cn || lv.key;
           if (p.cd === "buy" || p.cd === "sell") {
+            // 买绿卖红不变；文字写周期，不用回头看表头。
             var pill = h("span", "cd-pill " + (p.cd === "buy" ? "buy" : "sell"),
-              p.cd === "buy" ? "抄底" : "卖出");
-            pill.title = lvLabel + " 近 5 日 CD · " + (p.asOf || "");
+              levelName(lv.key));
+            pill.title = lvLabel + " 近 5 日 " + (p.cd === "buy" ? "抄底" : "卖出") +
+              " · " + (p.asOf || "");
             cell.appendChild(pill);
           }
           td.appendChild(cell);
