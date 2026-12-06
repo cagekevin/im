@@ -18,6 +18,8 @@
   var DISCIPLINE = [];
   var SYMBOLS = [];    // 搜索联想用：随 /api/health 下发的 watchlist 清单
   var HEALTH = null;   // boot() 取一次，各视图共用；不再每页重取 /api/health
+  var STOCK_LEVELS = []; // 当前个股页的周期视图；切股票时保持宫格
+  var STOCK_LINK = null; // 当前个股页的图表联动窗口；切股票时保持缩放
 
   var STATIC = !!document.getElementById("snapshot-data");
   var SNAPSHOT = null;
@@ -112,8 +114,10 @@
           (params.sub ? "&sub=" + encodeURIComponent(params.sub) : "");
       }
       if (view === "symbol") {
+        var lv = params.levels ||
+          (STOCK_LEVELS.length ? STOCK_LEVELS.join(",") : "");
         return "/?symbol=" + encodeURIComponent(params.symbol || "") +
-          (params.levels ? "&levels=" + encodeURIComponent(params.levels) : "") +
+          (lv ? "&levels=" + encodeURIComponent(lv) : "") +
           (params.back ? "&back=" + encodeURIComponent(params.back) : "");
       }
       return "/";
@@ -125,8 +129,25 @@
     var q = [];
     if (params.sub) q.push("sub=" + encodeURIComponent(params.sub));
     if (params.levels) q.push("levels=" + encodeURIComponent(params.levels));
+    else if (view === "symbol" && STOCK_LEVELS.length) {
+      q.push("levels=" + encodeURIComponent(STOCK_LEVELS.join(",")));
+    }
     if (params.back) q.push("back=" + encodeURIComponent(params.back));
     return hash + (q.length ? "?" + q.join("&") : "");
+  }
+
+  // 站内导航只有一个入口：在线用 pushState 软切，静态用 hash。
+  function navigate(href) {
+    if (STATIC) {
+      location.hash = href;
+      return;
+    }
+    if (window.history && history.pushState) {
+      history.pushState(null, "", href);
+      boot();
+    } else {
+      location.href = href;
+    }
   }
 
   // ---------- 基础 DOM 与格式化工具 ----------
@@ -811,7 +832,7 @@
 
     card.addEventListener("click", function (ev) {
       if (ev.target.closest("button, a")) return;
-      location.href = symHref;
+      navigate(symHref);
     });
 
     return { card: card, paint: paint, segSlot: segSlot };
@@ -1378,7 +1399,7 @@
 
         tr.addEventListener("click", function (ev) {
           if (ev.target.closest("a")) return;
-          location.href = linkTo("symbol", { symbol: x.symbol, back: back });
+          navigate(linkTo("symbol", { symbol: x.symbol, back: back }));
         });
         frag.appendChild(tr);
       });
@@ -2459,7 +2480,100 @@
     return sec;
   }
 
+  // ---------- 个股详情：左侧全部标的列表 ----------
+  function stockSidebar(rows, current, levels, back) {
+    var aside = h("aside", "stock-sidebar");
+    var head = h("div", "stock-sidebar-head");
+    head.appendChild(h("span", "stock-sidebar-title", "全部标的"));
+    head.appendChild(h("span", "stock-sidebar-count", rows.length + " 只"));
+    aside.appendChild(head);
+
+    var list = h("div", "stock-sidebar-list");
+    var rowEls = [];
+    var currentRow = null;
+    rows.forEach(function (r) {
+      var row = h("a", "stock-sidebar-row" + (r.symbol === current ? " on" : ""));
+      row.href = linkTo("symbol", {
+        symbol: r.symbol, levels: levels.join(","), back: back
+      });
+      row.appendChild(h("span", "stock-sidebar-code", shortSym(r.symbol)));
+      row.appendChild(h("span", "stock-sidebar-price", num(r.close)));
+      row.appendChild(h("span", "stock-sidebar-chg " + cls4(r.chg), pct(r.chg)));
+      list.appendChild(row);
+      rowEls.push(row);
+      if (r.symbol === current) currentRow = row;
+    });
+    aside.appendChild(list);
+    if (currentRow) {
+      setTimeout(function () {
+        if (currentRow.scrollIntoView) currentRow.scrollIntoView({ block: "nearest" });
+      }, 0);
+    }
+    return {
+      aside: aside,
+      list: list,
+      setLevels: function (sel) {
+        var lv = sel.join(",");
+        for (var i = 0; i < rowEls.length; i++) {
+          rowEls[i].href = linkTo("symbol", {
+            symbol: rows[i].symbol, levels: lv, back: back
+          });
+        }
+      }
+    };
+  }
+
+  function mountStockLayout(frag, rows, symbol, levels, back) {
+    var layout = h("div", "detail-layout");
+    var main = h("div", "detail-main");
+    var sidebar = stockSidebar(rows || [], symbol, levels, back);
+
+    var toggle = h("button", "btn btn-sm sidebar-toggle", "☰");
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "标的列表");
+    toggle.addEventListener("click", function () {
+      layout.classList.toggle("sidebar-open");
+    });
+
+    main.appendChild(toggle);
+    main.appendChild(frag);
+    layout.appendChild(sidebar.aside);
+    layout.appendChild(main);
+    sidebar.list.addEventListener("click", function (ev) {
+      if (ev.target.closest("a")) layout.classList.remove("sidebar-open");
+    });
+    return { layout: layout, sidebar: sidebar };
+  }
+
+  function bindStockKeys(rows, current, getLevels, back) {
+    var idx = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].symbol === current) { idx = i; break; }
+    }
+    function onKey(ev) {
+      if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+      var el = document.activeElement;
+      var tag = el && el.tagName ? el.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select" ||
+          (el && el.isContentEditable)) return;
+      if (!rows.length) return;
+      ev.preventDefault();
+      var next = idx;
+      if (ev.key === "ArrowDown") next = Math.min(rows.length - 1, idx + 1);
+      else next = Math.max(0, idx - 1);
+      if (next === idx) return;   // 到顶/到底停住，不循环
+      idx = next;
+      navigate(linkTo("symbol", {
+        symbol: rows[next].symbol, levels: getLevels().join(","), back: back
+      }));
+    }
+    window.addEventListener("keydown", onKey);
+    registerCleanup(function () { window.removeEventListener("keydown", onKey); });
+  }
+
   async function renderStock(symbol, levels, back) {
+    STOCK_LEVELS = levels.slice();
     clearDatePicker();
     runCleanups(viewEl);
     clear(viewEl);
@@ -2497,7 +2611,10 @@
         "该标的没有多周期摘要"));
       var biz = businessInfo(sd.profile, symbol, levels, back);
       if (biz) frag.appendChild(biz);
-      viewEl.appendChild(frag);
+      var sideRows = (SNAPSHOT.daily && SNAPSHOT.daily.brief) || [];
+      var mounted = mountStockLayout(frag, sideRows, symbol, levels, back);
+      viewEl.appendChild(mounted.layout);
+      bindStockKeys(sideRows, symbol, function () { return levels; }, back);
       footSrcEl.textContent = "静态快照 · " + (sd.source || "L1/L2");
       return;
     }
@@ -2508,6 +2625,10 @@
     var series = payload.series || {};
     var q = payload.quote;
     frag.appendChild(stockHero(symbol, q, back));
+    if (payload.reason === "no_data") {
+      frag.appendChild(h("div", "chart-empty",
+        "该标的在清单里，但还没有 K 线数据（未接入）"));
+    }
     setMeta(shortSym(symbol) + " · " + levels.join(" / "), payload.asOf);
 
     // 控制台：周期胶囊（带 CD 小圆点）在左，预设在右。
@@ -2543,7 +2664,15 @@
 
     // 图表网格：所有周期一次渲染，切换只切可见性（LadderChart 状态不丢）。
     var grid = h("div", "chart-grid");
-    var link = window.LadderChart.createLink();
+    if (!STOCK_LINK) STOCK_LINK = window.LadderChart.createLink();
+    var link = STOCK_LINK;
+    // 用户手动缩放/平移过 → 切股票保留同一时间窗口；否则回到各票默认视图。
+    if (!link.userAdjusted) {
+      link.centerTs = null;
+      link.spanMs = null;
+    }
+    link.crossTs = null;
+    link.crossPrice = null;
     var panels = {};
     allLevels.forEach(function (lv) {
       var d = series[lv] || {};
@@ -2594,12 +2723,17 @@
     var biz = businessInfo(payload.profile, symbol, levels, back);
     if (biz) frag.appendChild(biz);
 
-    viewEl.appendChild(frag);
+    var sideRows = Array.isArray(payload.brief) ? payload.brief : [];
+    var mounted = mountStockLayout(frag, sideRows, symbol, levels, back);
+    viewEl.appendChild(mounted.layout);
+    bindStockKeys(sideRows, symbol, function () { return levels; }, back);
 
     function apply(sel) {
       sel = sel.filter(function (lv) { return !!panels[lv]; });
       if (!sel.length) sel = ["daily"];
       levels = sel;
+      STOCK_LEVELS = sel.slice();
+      mounted.sidebar.setLevels(sel);   // 侧边栏跳转保留当前宫格
       grid.className = "chart-grid" + (sel.length > 1 ? (sel.length >= 5 ? " cols-3" : " multi") : "");
       allLevels.forEach(function (lv) {
         panels[lv].style.display = sel.indexOf(lv) >= 0 ? "" : "none";
@@ -2668,7 +2802,7 @@
       var it = h("div", "suggest-item", full);
       it.addEventListener("mousedown", function (ev) {
         ev.preventDefault();
-        location.href = linkTo("symbol", { symbol: full });
+        navigate(linkTo("symbol", { symbol: full }));
       });
       jumpList.appendChild(it);
     });
@@ -2693,12 +2827,30 @@
     var sym = (jumpInput.value || "").trim().toUpperCase();
     if (!sym && suggestAt < 0) return;
     if (suggestAt >= 0) {
-      location.href = linkTo("symbol", { symbol: suggestItems[suggestAt] });
+      navigate(linkTo("symbol", { symbol: suggestItems[suggestAt] }));
       return;
     }
     if (sym.indexOf(".") < 0) sym = "US." + sym;
-    location.href = linkTo("symbol", { symbol: sym });
+    navigate(linkTo("symbol", { symbol: sym }));
   });
+
+  // 在线：站内 <a> 统一走软路由；静态：交给 hashchange。
+  if (!STATIC) {
+    document.addEventListener("click", function (ev) {
+      if (ev.defaultPrevented || ev.button !== 0 ||
+          ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      var a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
+      if (!a || a.target || a.hasAttribute("download")) return;
+      var href = a.getAttribute("href");
+      if (!href || href.charAt(0) === "#") return;
+      var url;
+      try { url = new URL(href, location.href); } catch (e) { return; }
+      if (url.origin !== location.origin) return;
+      ev.preventDefault();
+      navigate(url.pathname + url.search + url.hash);
+    });
+    window.addEventListener("popstate", function () { boot(); });
+  }
 
   // ---------- 启动入口 ----------
   async function boot() {
@@ -2706,6 +2858,7 @@
     if (STATIC && !SNAPSHOT) SNAPSHOT = readSnapshot();
     var r = routeInfo();
     var viewName = r.view;
+    if (viewName !== "symbol") STOCK_LEVELS = [];
     var symbol = viewName === "symbol" ? r.value : "";
     var name = viewName === "concept" ? r.value : "";
     var sub = r.params.sub || "";

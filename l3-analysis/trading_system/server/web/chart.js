@@ -104,6 +104,7 @@
       spanMs: null,
       crossTs: null,
       crossPrice: null,       // 十字横线对应的价格（不是某根 K 线的收盘价）
+      userAdjusted: false,    // 用户是否手动缩放/平移过（切股票时决定是否复用窗口）
       listeners: [],
       notifyPending: false,
       onUpdate: function (fn) {
@@ -634,6 +635,7 @@
       var next = clampStart(start + dx / barW);
       if (Math.abs(next - start) < 1e-6) return;
       start = next;
+      link.userAdjusted = true;
       schedulePaint();
       pushToLink();
     }
@@ -647,6 +649,7 @@
       barW = next;
       userZoomed = true;
       followLatest = false;
+      link.userAdjusted = true;
       schedulePaint();
       pushToLink();
     }
@@ -655,6 +658,7 @@
     function onDoubleClick() {
       userZoomed = false;
       followLatest = true;
+      link.userAdjusted = false;
       barW = autoBarWidth();
       start = clampStart(len - visibleSlots());
       schedulePaint();
@@ -671,6 +675,7 @@
         var nextStart = clampStart(drag.start + (drag.px - px) / barW);
         if (Math.abs(nextStart - start) > 1e-6) {
           start = nextStart;
+          link.userAdjusted = true;
           schedulePaint();
           pushToLink();
         }
@@ -780,6 +785,7 @@
           start = nextStart;
           userZoomed = true;
           followLatest = false;
+          link.userAdjusted = true;
           schedulePaint();
           pushToLink();
         }
@@ -788,6 +794,7 @@
         var nextS = clampStart(touchStart.start + (touchStart.px - px) / barW);
         if (Math.abs(nextS - start) > 1e-6) {
           start = nextS;
+          link.userAdjusted = true;
           schedulePaint();
           pushToLink();
         }

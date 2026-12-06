@@ -1427,6 +1427,142 @@ td.td-tf:last-child { border-right: 0; }
   margin-bottom: 10px;
 }
 
+/* 个股详情：左侧标的列表 + 主内容 */
+.detail-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.detail-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.stock-sidebar {
+  flex: 0 0 224px;
+  position: sticky;
+  top: 64px;
+  max-height: calc(100vh - 88px);
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+
+.stock-sidebar::-webkit-scrollbar { width: 1px; height: 1px; }
+.stock-sidebar::-webkit-scrollbar-track { background: transparent; }
+.stock-sidebar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 1px;
+}
+
+.stock-sidebar-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.stock-sidebar-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.stock-sidebar-count {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.stock-sidebar-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.stock-sidebar-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 6px;
+  align-items: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--subtle);
+  text-decoration: none;
+  color: inherit;
+  text-align: center;
+}
+
+.stock-sidebar-row:last-child { border-bottom: 0; }
+.stock-sidebar-row:hover { background: var(--subtle); }
+.stock-sidebar-row.on {
+  background: var(--blue-soft);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+.stock-sidebar-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stock-sidebar-price {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: center;
+}
+
+.stock-sidebar-chg {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sidebar-toggle { display: none; }
+
+@media (max-width: 900px) {
+  .detail-layout { display: block; }
+
+  .stock-sidebar {
+    display: none;
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 82vw;
+    max-width: 320px;
+    max-height: none;
+    border-radius: 0;
+    border-left: 0;
+    z-index: 60;
+    box-shadow: var(--shadow-md);
+  }
+
+  .detail-layout.sidebar-open .stock-sidebar { display: block; }
+
+  .sidebar-toggle {
+    display: inline-flex;
+    position: fixed;
+    left: 12px;
+    bottom: 16px;
+    z-index: 61;
+    box-shadow: var(--shadow-md);
+  }
+
+  .stock-sidebar-row { padding: 10px 14px; }
+}
+
 .stock-title {
   font-size: 20px;
   font-weight: 700;
