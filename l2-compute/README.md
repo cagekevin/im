@@ -42,14 +42,12 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 | `indicators.py` | **公式 owner**：EMA / 梯子 / CD / 涨跌 / 分位 | 196 |
 | `bars.py` | **读**：L1 原始 K 线 → Bar 序列。**不计算任何指标** | 260 |
 | `scan.py` | **算**：Bar → Fact / Signal。**唯一的公式调用点** | 300 |
-| `resonance.py` | 多周期结果组合成共振级（数数） | 68 |
 | `periods.py` | 周期名的语法 + "5 个交易日"换算 | 141 |
 | `metrics.py` | 可选指标开关：哪些算进事实表 | 75 |
 | `timeutil.py` | 美东时区 / now_iso / today / parse | 90 |
 | `paths.py` | 项目根 + 路径显示口径 | 44 |
 | `l2_in.py` | **总输入口**：读 L1 | 56 |
 | `l2_out.py` | **总输出口**：写事实（不提供数据查询） | 137 |
-| `constants.py` | 跨模块常量（只剩四指数） | 22 |
 | `_boot_l2.py` | sys.path 唯一设置点 | 32 |
 
 **不在本层的**：`filelock` / `appendlog` 在 `common/`——它们与业务无关，L2 和 L3 都用，不属于"计算"。
@@ -164,19 +162,10 @@ L2_METRICS=chg20,chg60,ma200SlopeZ python ...
 两者语义不同，处理方式也不同：前者打开开关重算，后者要补数据。
 混在一起，读的人分不清"没算"和"算不出"。
 
-### 4.6 多周期共振也是计算
+### 4.6 多周期共振不在 L2
 
-`resonance.count()` 只做一件事：数有几个周期命中。
-
-```python
-n, chain = resonance.count({"weekly": True, "daily": True, "4h": False})
-# n = 2, chain 能说出哪几个在共振
-```
-
-**这是计算，不是判断**——它不说"该不该开仓"，只说"几个周期在说同一件事"。
-
-口径：**并列计数**，不是"从大级别起算连续命中几层"。
-窗口 = 5 个交易日（周 1 / 日 5 / 4h 10 / 2h 20 / 30m 65 根）。
+多周期共振（“几个周期在说同一件事”）归 L3：L2 只产每个周期自己的 `Fact`，
+不在计算层拼跨周期结论。看实现去 `trading_system/executor.py`。
 
 ---
 

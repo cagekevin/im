@@ -106,11 +106,14 @@ L2 不下结论（判断藏在算数里就改不了）；L3 不重算指标（�
 | 类别 | Owner / 位置 | 作用域 | 例子 |
 |---|---|---|---|
 | 启动数据 | `health`（`/api/health` 与 `SNAPSHOT.health` 同构） | 全局，`boot()` 一次 | 周期表、默认周期、UI 文案、纪律、标的清单 |
-| 一屏读模型 | `read_model.overview` | 单次请求共享 `ctx` | 观察台、信号池、概念详情 |
-| 唯一实体 | `read_model.quote()` | 三个投影复用 | 观察池行、概念成员、详情页速览 |
+| 一屏读模型 | `read_model.overview` / `read_model.stock_page` | 单次请求共享 `ctx` | 观察台、账本、概念详情、个股详情 |
+| 唯一实体 | `read_model.quote()` | 三个以上投影复用 | 观察池行、概念成员、详情页速览 |
+| 共享列表投影 | `read_model.brief()` | 屏幕内共享 | 全部标的摘要（表格 / 侧边栏） |
 | 原子事实 | `l2_out.Fact` | 只读，各方从 `ctx` 取 | 价格、梯子、CD、距离 |
 | 公共前端组件 | `app.js` 顶层 | 所有视图调用 | `posDist` / `multiPeriodTable` / `makePoolCard` |
 | 图表私有状态 | 各 `LadderChart` 实例 | 只属于自己；跨图走 `link` | 缩放、平移、十字光标位置 |
+
+屏幕块只能从该屏读模型出：`health` 只给启动数据，不给行情；列表块是 `brief` 的字段选择，不是第二份实现。
 
 ### 2. 概念所有权：单一实现
 
@@ -122,6 +125,8 @@ Owner 是"错了该谁负责的那一处"，不是"最顺手改的地方"。
 | 公式（EMA / 梯子 / CD） | `l2-compute/indicators.py` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（算） |
 | `Fact` 的读取与重建 | `trading_system/data_ctx.py` |
+| `Quote` / `Brief` 定义与投影 | `server/read_model.py` |
+| 屏幕读模型（一屏一口） | `server/read_model.py`（`overview` / `stock_page`） |
 | 周期语法 | `l2-compute/periods.py` |
 | 路径 | 各层 `paths*` / `l1_out` / `l2_out` |
 | 账本 | `ledger/events.py`（推导）+ `ledger/writer.py`（写） |
