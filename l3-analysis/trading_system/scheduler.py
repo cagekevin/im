@@ -21,26 +21,20 @@
 唯一的读者是 `tick`（P2）和页面的状态显示。别的地方不许读它来做别的判断——
 多一个读者，就多一个"暂停为什么不生效"的排查方向。
 """
-import json
-import os
-
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
-import filelock
+import atomic_json
 import paths_l3 as paths
 import timeutil
 
 
 def _read():
-    """读开关文件。返回 dict 或 None（不存在 / 坏了 / 形状不对）。"""
-    path = paths.scheduler_path()
-    if not os.path.exists(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            doc = json.load(f)
-    except (OSError, ValueError):
-        return None
+    """读开关文件。返回 dict 或 None（不存在 / 坏了 / 形状不对）。
+
+    读 JSON 只有 `atomic_json.read_json` 一处；这里只加**形状**这一层 ——
+    `enabled` 不是 bool 的文件按"读不出来"处理（fail-closed，当暂停）。
+    """
+    doc = atomic_json.read_json(paths.scheduler_path(), default=None)
     if not isinstance(doc, dict) or not isinstance(doc.get("enabled"), bool):
         return None
     return doc
@@ -64,16 +58,9 @@ def set_enabled(enabled):
     if not isinstance(enabled, bool):
         raise TypeError("enabled 必须是 bool，收到 %r" % (enabled,))
 
-    path = paths.scheduler_path()
     doc = {"enabled": enabled, "changedAt": timeutil.now_iso()}
-    tmp = path + ".tmp"
-
-    # 锁 + 临时文件 + 原子替换：读到一半被截断的 JSON 会被 _read 当成"暂停"，
+    # 锁 + 临时文件 + 原子替换 + 回读：读到一半被截断的 JSON 会被 _read 当成"暂停"，
     # 那会让正在跑的定时突然停——写的人只有网页，但不能赌它不会被打断。
-    with filelock.exclusive(path + ".lock"):
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
+    # **实现只有一份**（atomic_json），别处不许再写一遍 tmp + replace。
+    atomic_json.write_json(paths.scheduler_path(), doc, indent=None)
     return status()

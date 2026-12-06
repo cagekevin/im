@@ -16,6 +16,22 @@
   var FONT = '10px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   var CD_FONT = '9px -apple-system, "PingFang SC", sans-serif';
 
+  // 颜色唯一 owner 是 style.css 的 :root 变量。Canvas 的 fillStyle 不认 var()，
+  // 所以这里把变量解析成实际值——JS 里不再自己写死任何颜色。
+  // 以前这里是 12 个字面量，和 CSS 里的同名变量各说各话：蜡烛的涨跌绿红
+  // 与 --up / --down 根本不是同一个色，两处都"对"才是真的坏。
+  var cssCache = {};
+  function cssVar(name) {
+    var v = cssCache[name];
+    if (v) return v;
+    v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    if (v) { cssCache[name] = v; return v; }
+    // 变量不存在时不兜一个相近的颜色：兜了就看不出 CSS 坏了。
+    // 也不缓存空值——CSS 可能刚加载好，下一次再取。
+    console.warn("[theme] 缺少 CSS 变量 " + name);
+    return "";
+  }
+
   var tip = null;
   var tipVisible = false;
   var tipLastIdx = -1;
@@ -351,8 +367,8 @@
 
       // 1. 背景网格：合并路径一次性 stroke
       ctx.font = FONT;
-      ctx.fillStyle = "#9ca3af";
-      ctx.strokeStyle = "#f1f2f4";
+      ctx.fillStyle = cssVar("--faint");
+      ctx.strokeStyle = cssVar("--grid");
       ctx.lineWidth = 1;
       ctx.textAlign = "left";
 
@@ -367,7 +383,7 @@
       }
       ctx.stroke();
 
-      ctx.strokeStyle = "#f5f6f8";
+      ctx.strokeStyle = cssVar("--grid-soft");
       ctx.beginPath();
       for (var gi = first; gi < end; gi += step) {
         var tx = xOf(gi);
@@ -405,8 +421,8 @@
         ctx.globalAlpha = 1;
       }
 
-      drawLadder(opts.yellowUpper, "#ca8a04", 1.1, 0.75);
-      drawLadder(opts.yellowLower, "#ca8a04", 1.1, 0.45);
+      drawLadder(opts.yellowUpper, cssVar("--yellow"), 1.1, 0.75);
+      drawLadder(opts.yellowLower, cssVar("--yellow"), 1.1, 0.45);
 
       // 3. 蜡烛图：按涨/跌分两批合并 Path 绘制，大幅减少状态切换与 draw call
       var bodyW = Math.max(1, barW * 0.62);
@@ -415,7 +431,7 @@
 
       for (var pass = 0; pass < 2; pass++) {
         var isUpPass = pass === 0;
-        var candleColor = isUpPass ? "#16a34a" : "#dc2626";
+        var candleColor = isUpPass ? cssVar("--up") : cssVar("--down");
         ctx.strokeStyle = candleColor;
         ctx.fillStyle = candleColor;
         ctx.beginPath();
@@ -437,21 +453,21 @@
         ctx.stroke();
       }
 
-      drawLadder(opts.blueUpper, "#2563eb", 1.4, 1);
-      drawLadder(opts.blueLower, "#2563eb", 1.1, 0.65);
+      drawLadder(opts.blueUpper, cssVar("--blue"), 1.4, 1);
+      drawLadder(opts.blueLower, cssVar("--blue"), 1.1, 0.65);
 
       // 4. 时间轴文字：刻度 + 最新日期（固定显示在右下）
       var lastBar = bars[len - 1];
       var lastX = xOf(len - 1);
       ctx.font = FONT;
-      ctx.fillStyle = "#9ca3af";
+      ctx.fillStyle = cssVar("--faint");
       ctx.textAlign = "center";
       for (var xi = first; xi < end; xi += step) {
         var lblX = xOf(xi);
         if (Math.abs(lblX - lastX) < 64) continue;
         ctx.fillText(labelOf(bars[xi].ts, level, false), lblX, HEIGHT - 8);
       }
-      ctx.fillStyle = "#2563eb";
+      ctx.fillStyle = cssVar("--blue");
       ctx.textAlign = "right";
       ctx.fillText("最新 " + labelOf(lastBar.ts, level, true),
                    Math.min(W - PAD.r - 2, Math.max(PAD.l + 64, lastX + 12)),
@@ -460,7 +476,7 @@
       // 5. 最新价标尺
       var lastY = PAD.t + (r.hi - lastBar.c) * scaleY;
       if (lastY >= PAD.t && lastY <= HEIGHT - PAD.b) {
-        var lastColor = (lastBar.chg || 0) >= 0 ? "#16a34a" : "#dc2626";
+        var lastColor = (lastBar.chg || 0) >= 0 ? cssVar("--up") : cssVar("--down");
         ctx.strokeStyle = lastColor;
         ctx.globalAlpha = 0.5;
         ctx.setLineDash([4, 3]);
@@ -477,7 +493,7 @@
         roundRect(ctx, W - PAD.r + 2, tagY, PAD.r - 4, tagH, 3);
         ctx.fill();
 
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = cssVar("--white");
         ctx.font = FONT;
         ctx.textAlign = "center";
         ctx.fillText(fmt(lastBar.c), W - PAD.r * 0.5, tagY + 11);
@@ -498,7 +514,7 @@
         crossPx = Math.max(PAD.t, Math.min(crossPx, HEIGHT - PAD.b));
         var crossPrice = r.hi - (crossPx - PAD.t) / scaleY;
 
-        ctx.strokeStyle = "#94a3b8";
+        ctx.strokeStyle = cssVar("--faint");
         ctx.setLineDash([3, 3]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -509,10 +525,10 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = "#475569";
+        ctx.fillStyle = cssVar("--muted");
         roundRect(ctx, W - PAD.r + 2, crossPx - 9, PAD.r - 4, 18, 3);
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = cssVar("--white");
         ctx.font = FONT;
         ctx.textAlign = "center";
         ctx.fillText(fmt(crossPrice), W - PAD.r * 0.5, crossPx + 3.5);
@@ -520,10 +536,10 @@
         var tl = labelOf(cb.ts, level, true);
         var tw2 = ctx.measureText(tl).width + 12;
         var txx = Math.max(PAD.l, Math.min(cx2, W - PAD.r - tw2));
-        ctx.fillStyle = "#475569";
+        ctx.fillStyle = cssVar("--muted");
         roundRect(ctx, txx, HEIGHT - PAD.b + 1, tw2, 16, 3);
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = cssVar("--white");
         ctx.textAlign = "left";
         ctx.fillText(tl, txx + 6, HEIGHT - PAD.b + 12);
       }
@@ -540,10 +556,10 @@
             var mcx = xOf(mi);
             var yLow = PAD.t + (r.hi - bars[mi].l) * scaleY;
             var yy = Math.min(yLow + 5, HEIGHT - PAD.b - bh - 2);
-            ctx.fillStyle = "#15803d";
+            ctx.fillStyle = cssVar("--up");
             roundRect(ctx, mcx - bw * 0.5, yy, bw, bh, 5);
             ctx.fill();
-            ctx.fillStyle = "#ffffff";
+            ctx.fillStyle = cssVar("--white");
             ctx.fillText("买入", mcx, yy + bh * 0.5 + 3.5);
           }
         }
@@ -554,10 +570,10 @@
             var scx = xOf(mj);
             var yHigh = PAD.t + (r.hi - bars[mj].h) * scaleY;
             var yt = Math.max(yHigh - bh - 5, PAD.t + 2);
-            ctx.fillStyle = "#b91c1c";
+            ctx.fillStyle = cssVar("--down");
             roundRect(ctx, scx - bw * 0.5, yt, bw, bh, 5);
             ctx.fill();
-            ctx.fillStyle = "#ffffff";
+            ctx.fillStyle = cssVar("--white");
             ctx.fillText("卖出", scx, yt + bh * 0.5 + 3.5);
           }
         }

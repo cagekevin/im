@@ -175,5 +175,28 @@ class TestHealthPayload(unittest.TestCase):
         self.assertEqual(snap, pub)
 
 
+class TestConceptMembersReferenceDailyBrief(unittest.TestCase):
+    """快照里的概念成员行只存状态 + byLevel，行情一律从 daily.brief 解析。
+
+    在线接口与静态快照共用这一条契约；谁再内嵌一份 quote/brief，
+    快照体积会立刻反弹，两种模式的字段也会开始漂移。
+    """
+
+    def test_snapshot_members_are_state_only(self):
+        payload = shared_page()["payload"]
+        self.assertTrue(payload)
+        brief = {r["symbol"]: r for r in payload["daily"]["brief"]}
+        for key, detail in payload["concepts"].items():
+            self.assertNotIn("brief", detail,
+                             "%s 又随概念详情复制了成员行情" % key)
+            for m in detail["members"]:
+                self.assertNotIn("close", m, "%s 的成员行内嵌了 quote" % key)
+                self.assertNotIn("periods", m, "%s 的成员行内嵌了 quote" % key)
+                if m.get("haveData"):
+                    self.assertIn(m["symbol"], brief,
+                                  "%s 的成员 %s 在 daily.brief 里找不到"
+                                  % (key, m["symbol"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,12 +1,14 @@
 :root {
   --bg: #f4f6f9;
   --card: #ffffff;
+  --white: #ffffff;
   --subtle: #f8fafc;
   --line: #e2e8f0;
   --line-strong: #cbd5e1;
   --ink: #0f172a;
   --muted: #475569;
   --faint: #94a3b8;
+  --neutral: #64748b;
 
   --blue: #2563eb;
   --blue-soft: #eff6ff;
@@ -24,6 +26,10 @@
   --warn: #b45309;
   --warn-bg: #fffbeb;
   --warn-line: #fde68a;
+
+  /* 图表网格。之前这两个值写死在 chart.js 里，和本文件的其他颜色各说各话。 */
+  --grid: #f1f2f4;
+  --grid-soft: #f5f6f8;
 
   --radius: 10px;
   --radius-sm: 6px;
@@ -2117,4 +2123,78 @@ td.td-tf:last-child { border-right: 0; }
   .matrix-tbl {
     min-width: 520px;
   }
+}
+/* ---------- 设置页 ---------- */
+.set-section { max-width: 1100px; margin-left: auto; margin-right: auto; }
+
+.set-top { margin-bottom: 16px; }
+.set-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); }
+.set-subtitle { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+
+.set-group {
+  display: flex; flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.set-group-head {
+  padding: 14px 18px;
+  background: var(--subtle);
+  border-bottom: 1px solid var(--line);
+}
+.set-group-title { margin: 0; font-size: 13.5px; font-weight: 650; color: var(--ink); }
+.set-group-desc { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.set-card-count {
+  display: inline-block; margin-top: 8px; padding: 1px 8px;
+  border: 1px solid var(--blue-line); border-radius: var(--tag-radius);
+  background: var(--blue-soft); color: var(--blue);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+}
+.set-group-body { flex: 1; padding: 16px 18px; }
+
+.set-pills { display: flex; flex-wrap: wrap; gap: 9px; }
+.set-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 7px 5px 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); box-shadow: var(--shadow-sm);
+}
+.set-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+.set-pill-x {
+  border: 0; background: transparent; color: var(--faint);
+  font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer;
+}
+.set-pill-x:hover { color: var(--down); }
+.set-pill-add {
+  border-style: dashed; border-color: var(--line-strong);
+  background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 12px; padding: 6px 12px;
+}
+.set-pill-add:hover { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
+
+.set-time {
+  width: 84px; font-family: var(--font-mono); font-size: 13px; color: var(--ink);
+  padding: 2px 4px; border: 0; border-radius: 4px; background: transparent;
+  transition: background-color 0.12s;
+}
+.set-pill .set-time:focus { outline: none; background: var(--blue-soft); }
+.set-time::placeholder { color: var(--faint); }
+
+.set-actions {
+  display: flex; align-items: center; justify-content: flex-end;
+  gap: 14px; flex-wrap: wrap;
+  margin-top: 16px; padding: 12px 18px;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow-sm);
+}
+.set-actions .btn { min-width: 96px; }
+.set-result { font-size: 12px; color: var(--muted); }
+.set-result .btn { margin-left: 6px; }
+
+@media (max-width: 780px) {
+  .set-grid { grid-template-columns: 1fr; }
 }

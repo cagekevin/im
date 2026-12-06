@@ -221,6 +221,8 @@ intent ctx（只读清单/参数/账户）
 **进度**：
 - P1 文档部分完成（2026-12-06）——ADR-0008 / 0009 / 0010 仅作记录；AGENTS 数据分类表更新；`priority.md` 归档；`l2-compute/README.md` 删除 `resonance.py` / `constants.py` 与失效的 4.6 节。
 - P2 后端完成（2026-12-06）——`Quote` / `StockPage` frozen dataclass；`quote` 只接受 `FactView`；`brief` / `stock_page` 改名；`/api/stock` 带上 `brief` 列表块；归档行改走 `quote`；重复常量删除。**P3 前端仍是旧路径。**
+- P5 契约测试完成（2026-12-06）——新增一屏一 ctx / 一次 build、`brief` 唯一来源（mock 后所有消费方必须失败）、概念成员行只存状态 + `byLevel`、归档行字段对齐；`mutation_check` 增三条并修好一条失效替换点。
+- P6 快照去重完成（2026-12-06）——概念成员行不再内嵌 quote，行情按 symbol 从 `daily.brief` 取；快照 1,501,937 → 1,304,726 字节（-192.6 KiB），`concepts` 795.3 → 601.1 KB。剩余大头是 `byLevel` 的 spark（550.2 KB），按设计保留。
 
 ---
 
@@ -260,7 +262,7 @@ P4 已落地：tick 改为“意图 ctx → 补表 → 新建读取 ctx”；在
 
 UI 实机验证：侧边栏 166 行、US.SPY 高亮、ArrowDown→US.QQQ、ArrowUp→US.SPY；第一行 ArrowUp 不动、最后一行 ArrowDown 不动；窄屏 ☰ 开合通过（用 CSS 覆盖模拟窄屏，浏览器拒绝 `window.resizeTo`）。
 
-**合入前待办**：P5 / P6 尚未执行；快照体积去重归 P6。
+**合入前待办**：P5 / P6 已完成（2026-12-06）；快照体积去重已落地。
 
 **快照体积（2026-12-06，P4 报告带上）**：
 - 快照 HTML 1.4 MB；payload 1224.7 KB，其中 `concepts` 792.2 KB、`daily` 305.3 KB（`daily.brief` 192.5 KB）、`stocks` 124.3 KB。

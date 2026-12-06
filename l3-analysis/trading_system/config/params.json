@@ -5,8 +5,13 @@
     "capital": 100000,
     "positionSize": 10000,
     "maxPerConcept": 2,
-    "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0],
-    "tickDelayMinutes": 3,
+    "quotaByBreach": [
+      1.0,
+      0.75,
+      0.5,
+      0.25,
+      0.0
+    ],
     "conceptHitMin": 2,
     "conceptPctMin": 0.3,
     "conceptCoverageMin": 0.6,
@@ -17,6 +22,7 @@
       "note": "买入收 1 块、卖出收 1 块。一笔完整交易共 2 块"
     }
   },
+  "_version说明": "版本号只在「会影响判断的参数」变了才加一。改什么时候跑不会动它——那些搬到 intent.json 了。",
   "changelog": [
     {
       "version": "2026-12-04.1",

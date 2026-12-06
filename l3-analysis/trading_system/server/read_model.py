@@ -55,10 +55,6 @@ def _ctx(date=None):
 # 快照要列名字的口径和落盘留痕的口径是同一件事，直接引用，不另抄一份。
 
 
-def _name(ctx, symbol, level):
-    return ctx.symbol_name(level, symbol)
-
-
 def _source(symbol, level):
     """这个数字从哪个文件来。验收 8 要的就是这一列。路径从 owner 取，不硬编码。
 
@@ -736,7 +732,7 @@ def _payload_from_archive(ctx, date):
                     concepts_of=ctx.concept_of,
                     default_level="daily")
 
-    # 大盘：成员来自清单的「大盘」概念
+    # 大盘：成员来自清单里配置的那个概念（名字在 intent.json）
     market = []
     for sym in executor.indices(ctx):
         f = _fact_at(sym, "daily")
@@ -839,37 +835,34 @@ def _resolve_concept_members(ctx, name, sub=None):
     return all_members
 
 
-# 概念成员行的行情字段表：正常路径由 quote 覆盖，空路径派生为 None。
-# 两边共用这一张表——以后加字段只改这里一处，不用再抄一份 null 行。
-_MEMBER_ROW_FIELDS = ("close", "chg", "blueUpper", "blueLower",
-                      "yellowUpper", "yellowLower", "position",
-                      "distBlueUpper", "asOf")
+def _empty_member_row(sym):
+    """概念成员行只存**成员状态**；行情字段按 symbol 从 `daily.brief` 取。
 
-
-def _empty_member_row(sym, name):
-    """没有数据的成员也要有一行（否则页面没法移除它）——同一张字段表派生 None。"""
-    row = {"symbol": sym, "name": name, "haveData": False}
-    row.update({k: None for k in _MEMBER_ROW_FIELDS})
-    row.update({
+    没有数据的成员也要有一行（否则页面没法移除它），状态全为空。
+    """
+    return {
+        "symbol": sym, "haveData": False,
         "inPool": False, "cdDate": None, "days": None,
         "cdBuyLevels": [], "cdSellLevels": [],
         "resonanceLevels": [], "byLevel": {},
         "action": "none", "reason": None,
         "reasonText": "仅观察", "canOpen": False,
-    })
-    return row
+    }
 
 
 def _build_concept_member_row(ctx, b, view, dec, pool, sym, level):
-    """概念成员行 = quote 摘要 + 归属（入池/CD）+ 卡片切片。"""
-    row = _empty_member_row(sym, _name(ctx, sym, level))
+    """概念成员行 = 成员状态 + `byLevel` 卡片切片。
+
+    quote 只用来产出 `byLevel`（它带 spark）；行情摘要本身不再逐行内嵌，
+    前端按 symbol 从 `daily.brief` 查——同一个 quote 字段全屏只存一份。
+    """
+    row = _empty_member_row(sym)
     q = quote(view, sym)
     if q is None:
         return row
     w = pool.get((sym, level)) or {}
     d = dec.get((sym, level))
     by_level = _card_by_level(ctx, q)
-    row.update(q.to_dict())
     row["haveData"] = True
     row.update({
         "inPool": bool(w), "cdDate": w.get("cdDate"), "days": w.get("days"),
@@ -918,25 +911,33 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
     rows_out = [_build_concept_member_row(ctx, b, view, dec, pool, sym, level)
                 for sym in all_members]
 
+    # 成员行情只有 `daily.brief` 一份。调用方（overview / 快照）把本轮已经
+    # 算好的 brief 传进来，这里按成员过滤；独立调用时自己取一次，口径相同。
+    if brief_rows is None:
+        brief_rows = brief(ctx, b, all_members, use_watchlist_order=False)
+    member_set = set(all_members)
+    member_brief = [r for r in brief_rows if r.get("symbol") in member_set]
+    brief_by_sym = {r["symbol"]: r for r in member_brief}
+
     have = [r for r in rows_out if r["haveData"]]
     # 板块整体：只数有数据的成员，分母诚实。
     # buyHits/sellHits = 有 CD 的成员数（口径和共振一致，5日窗口全周期）。
+    # 位置来自 brief，成员状态里不再重复存 quote 字段。
     summary = {
         "members": len(all_members),
         "haveData": len(have),
-        "above": sum(1 for r in have if r["position"] == 2),
-        "inside": sum(1 for r in have if r["position"] == 1),
-        "below": sum(1 for r in have if r["position"] == 0),
+        "above": sum(1 for r in have
+                     if (brief_by_sym.get(r["symbol"]) or {}).get("position") == 2),
+        "inside": sum(1 for r in have
+                      if (brief_by_sym.get(r["symbol"]) or {}).get("position") == 1),
+        "below": sum(1 for r in have
+                     if (brief_by_sym.get(r["symbol"]) or {}).get("position") == 0),
         "buyHits": sum(1 for r in have if r["cdBuyLevels"]),
         "sellHits": sum(1 for r in have if r["cdSellLevels"]),
     }
 
     # 板块成员多周期表 + CD 命中的周期并集都在服务端算好（前端只格式化）。
-    # brief_rows 由 overview 把 daily 里已算好的那份传进来，不重复算第二遍。
-    if brief_rows is None:
-        brief_rows = brief(ctx, b, all_members, use_watchlist_order=False)
-    member_set = set(all_members)
-    brief = [r for r in brief_rows if r.get("symbol") in member_set]
+    # 成员行情统一从 `daily.brief` 取，不再随概念详情复制一份。
     hit_levels = []
     for r in rows_out:
         for lv in r.get("resonanceLevels") or []:
@@ -947,7 +948,6 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
         "concept": name, "sub": sub, "level": level,
         "summary": summary,
         "members": rows_out,
-        "brief": brief,
         "hitLevels": hit_levels,
         "isToday": True,
     }
@@ -1180,17 +1180,26 @@ def overview(date=None, concept=None, sub=None, anomalies=False):
 
     返回 {"daily": ..., "concept": ...}；概念不存在就抛 KeyError，
     由 app 层翻成 404（判断留在这里，不搬到路由里）。
-    带 `concept` 时 daily 只保留概念页真正用的字段（asOf / g3Passed），
-    不再整份 brief 传下来。
+    带 `concept` 时 daily 只保留概念页真正用的字段（asOf / g3Passed / brief）；
+    brief 是按成员过滤后的投影，成员行的行情字段靠它解析。
     """
     ctx = _ctx(date)
     daily_payload = daily(date, ctx)
     out = {}
     if concept:
-        out["concept"] = concept_detail(concept, sub, ctx=ctx,
-                                        brief_rows=daily_payload.get("brief"))
-        out["daily"] = {"asOf": daily_payload.get("asOf"),
-                        "g3Passed": daily_payload.get("g3Passed")}
+        detail = concept_detail(concept, sub, ctx=ctx,
+                                brief_rows=daily_payload.get("brief"))
+        out["concept"] = detail
+        # 概念成员行只存状态 + byLevel；行情字段由前端按 symbol 从这份
+        # `daily.brief` 取。这里先按成员过滤，在线和静态快照看到的是同一份
+        # brief 投影，不另造列表。
+        member_set = {r.get("symbol") for r in detail["members"]}
+        out["daily"] = {
+            "asOf": daily_payload.get("asOf"),
+            "g3Passed": daily_payload.get("g3Passed"),
+            "brief": [r for r in (daily_payload.get("brief") or [])
+                      if r.get("symbol") in member_set],
+        }
     else:
         out["daily"] = daily_payload
     if anomalies:

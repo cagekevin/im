@@ -27,6 +27,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
+import atomic_json    # noqa: E402
 import data_ctx    # noqa: E402
 import decide      # noqa: E402
 import events      # noqa: E402
@@ -34,6 +35,7 @@ import executor    # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
 import scheduler   # noqa: E402
+import settings    # noqa: E402
 import store       # noqa: E402
 import scan        # noqa: E402
 import snapshot_page  # noqa: E402
@@ -42,6 +44,12 @@ import timeutil    # noqa: E402
 import writer      # noqa: E402
 
 WEB = os.path.join(HERE, "web")
+
+# 默认抓哪些周期：**从周期表派生，不抄一份**。
+# 抄一份的下场是：加了一个新周期，这里不会跟着变，那个周期就永远没人抓、
+# 事实表里永远没有它的行，而系统不会报错。
+# 周线不在默认里：要抓就在请求里显式写 "weekly"。
+DEFAULT_FETCH = tuple(p for p in scan.LEVELS if p != "weekly")
 
 app = FastAPI(title="蓝黄梯子 · 读模型", version="0.1")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
@@ -115,6 +123,31 @@ async def api_scheduler_set(request: Request):
     if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
         return _err(422, "bad_body", '需要 {"enabled": true} 或 {"enabled": false}')
     return scheduler.set_enabled(body["enabled"])
+
+
+@app.get("/api/settings")
+def api_settings():
+    """设置屏：一次出齐（不 build、不读事实表）。"""
+    return settings.read()
+
+
+@app.post("/api/settings")
+async def api_settings_write(request: Request):
+    """写一块设置。一次提交一块，返回 diff。
+
+    校验规则全在 `settings.write()` 里（**只有一份**），这里不判断参数合不合法，
+    只把 `ValueError` 翻成 422 —— 和 `/api/scheduler` 的错误形状一致。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return _err(400, "bad_json", "请求体必须是 JSON 对象")
+    try:
+        return settings.write(body.get("section"), body.get("payload") or {})
+    except ValueError as exc:
+        return _err(422, "bad_config", str(exc))
 
 
 @app.get("/api/log")
@@ -449,10 +482,11 @@ async def api_fetch(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    periods = body.get("periods") or ["daily", "4h", "2h", "60m", "30m"]
-    periods = [p for p in periods if p in ("weekly", "daily", "4h", "2h", "60m", "30m")]
+    periods = body.get("periods") or list(DEFAULT_FETCH)
+    periods = [p for p in periods if p in scan.LEVELS]
     if not periods:
-        return _err(422, "no_periods", "没有合法的周期")
+        return _err(422, "no_periods", "没有合法的周期",
+                    {"levels": list(scan.LEVELS)})
     months = int(body.get("months") or 3)
     years = int(body.get("years") or 2)
 
@@ -559,12 +593,12 @@ async def api_concepts(request: Request):
 
 
 def _save_watchlist(path, doc):
-    """原子写：先写 .tmp 再 os.replace，避免读到半个文件。"""
-    import json as _json
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        _json.dump(doc, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    """原子写。**实现只有一份**（`atomic_json`），别处不许再写 tmp + replace。
+
+    这里原来自己写了一份 tmp + replace，**缺锁也缺 fsync** —— 页面连点两下
+    会互相覆盖，掉电可能留下半个文件。现在归一到同一份实现。
+    """
+    atomic_json.write_json(path, doc)
 
 
 def _load_starred_symbols():

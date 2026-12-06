@@ -3,8 +3,11 @@
 窗口是整份计划唯一的"该不该跑"判据，所以它必须是纯函数、能单独测。
 锁那条钉的是"不静默"：撞上要返回 busy，页面才能说"上一轮还在跑"。
 """
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -13,6 +16,7 @@ _L3 = os.path.abspath(os.path.join(_L2, "..", "l3-analysis", "trading_system"))
 sys.path.insert(0, _L2)
 sys.path.insert(0, _L3)
 
+import decide  # noqa: E402
 import notify_telegram  # noqa: E402
 import tick  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -44,22 +48,114 @@ class TestWindow(unittest.TestCase):
     """窗口 = 档位时刻 + tickDelay，宽 15 分钟。"""
 
     def test_window_starts_after_delay(self):
-        """16:03 那一档，16:03 本身还没到（数据延迟 3 分钟），16:06 才开始。"""
-        self.assertIsNone(tick.in_window("16:05"))
-        self.assertEqual(tick.in_window("16:06"), "16:03")
-        self.assertEqual(tick.in_window("16:21"), "16:03")
-        self.assertIsNone(tick.in_window("16:22"))
+        """16:00 那一档，16:00 本身还没到（数据延迟 3 分钟），16:03 才开始。"""
+        self.assertIsNone(tick.in_window("16:02"))
+        self.assertEqual(tick.in_window("16:03"), "16:00")
+        self.assertEqual(tick.in_window("16:18"), "16:00")
+        self.assertIsNone(tick.in_window("16:19"))
 
     def test_sleep_hours_are_closed(self):
-        """11:33 那一档的窗口关了之后，到 16:03 之前一个请求都不该有。"""
-        for hhmm in ("11:52", "12:00", "13:47", "15:59"):
+        """11:30 那一档的窗口关了之后，到 16:00 之前一个请求都不该有。"""
+        for hhmm in ("11:49", "12:00", "13:47", "15:59"):
             with self.subTest(hhmm=hhmm):
                 self.assertIsNone(tick.in_window(hhmm))
 
     def test_delay_is_a_parameter(self):
-        """改 tickDelayMinutes，窗口整体后移——验收第 5 条靠它。"""
-        self.assertIsNone(tick.in_window("16:06", delay=10))
-        self.assertEqual(tick.in_window("16:20", delay=10), "16:03")
+        """改 delayMinutes，窗口整体后移——验收第 5 条靠它。"""
+        self.assertIsNone(tick.in_window("16:09", delay=10))
+        self.assertEqual(tick.in_window("16:10", delay=10), "16:00")
+
+
+class TestScheduleIsConfig(unittest.TestCase):
+    """档位表只能来自 intent.json。写死在代码里就是又开了一个分叉。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="intent-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = os.path.join(self.tmp, "intent.json")
+        patcher = mock.patch.object(decide.paths, "intent_path", return_value=self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        decide._INTENT_CACHE.clear()
+        self.addCleanup(decide._INTENT_CACHE.clear)
+
+    def _write(self, schedule, market="大盘"):
+        # 延迟现在住在 schedule 里（2026-12-06 从 params.json 搬来）。
+        # 夹具不补它的话，下面每条"拒绝"的测试都会先撞上"缺 delayMinutes"。
+        schedule = dict(schedule)
+        schedule.setdefault("delayMinutes", 3)
+        schedule.setdefault("notifyAt", ["16:00"])
+        doc = {"version": "test", "defaultLevel": "daily", "schedule": schedule}
+        if market is not None:
+            doc["marketConcept"] = market
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+
+    def test_reads_slots_from_config(self):
+        self._write({
+            "slots": ["10:00", "11:30", "16:00"],
+            "windowMinutes": 15,
+        })
+        sked = decide.intent()["schedule"]
+        self.assertEqual(sked["slots"], ("10:00", "11:30", "16:00"))
+        self.assertEqual(sked["windowMinutes"], 15)
+
+    def test_rejects_bad_window(self):
+        self._write({
+            "slots": ["16:00"],
+            "windowMinutes": 0,
+        })
+        with self.assertRaises(ValueError):
+            decide.intent()
+
+    def test_window_uses_configured_slots(self):
+        """改配置就改窗口，代码里没有内置档位兜底。"""
+        sked = {"slots": ("09:33", "16:00"), "windowMinutes": 15}
+        with mock.patch.object(tick, "_schedule", return_value=sked), \
+                mock.patch.object(tick, "_delay_minutes", return_value=3):
+            self.assertEqual(tick.in_window("09:36"), "09:33")
+            self.assertIsNone(tick.in_window("10:06"))
+
+
+class TestDelayHasNoFallback(unittest.TestCase):
+    """延迟缺了要报错，不能静默按 3 分钟跑。
+
+    **它现在住在 intent.json 的 schedule 里**（2026-12-06 从 params.json 搬来）——
+    所以"缺键报错"这条口径的守处也搬了：不在 tick，在 decide 的校验里。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="intent-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = os.path.join(self.tmp, "intent.json")
+        patcher = mock.patch.object(decide.paths, "intent_path", return_value=self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        decide._INTENT_CACHE.clear()
+        self.addCleanup(decide._INTENT_CACHE.clear)
+
+    def _write(self, delay=None):
+        schedule = {
+            "slots": ["16:00"],
+            "notifyAt": ["16:00"],
+            "windowMinutes": 15,
+        }
+        if delay is not None:
+            schedule["delayMinutes"] = delay
+        doc = {"version": "test", "defaultLevel": "daily",
+               "marketConcept": "大盘", "schedule": schedule}
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+
+    def test_missing_delay_is_refused(self):
+        """schedule 缺 delayMinutes → 拒绝启动，不兜 3。"""
+        self._write()
+        with self.assertRaises(ValueError):
+            decide.intent()
+
+    def test_delay_is_read_from_schedule(self):
+        self._write(delay=7)
+        self.assertEqual(tick._delay_minutes(), 7)
 
 
 class TestSkipped(unittest.TestCase):

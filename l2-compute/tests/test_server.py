@@ -364,10 +364,22 @@ class TestQuoteIsSingleSource(unittest.TestCase):
     否则把 quote 里任一字段改成常量，三个投影仍然彼此相等，测试就抓不到。
     """
 
+    # 概念成员行只允许存成员状态 + 卡片切片；行情摘要按 symbol 从 daily.brief 取。
+    MEMBER_KEYS = {
+        "symbol", "haveData", "inPool", "cdDate", "days",
+        "cdBuyLevels", "cdSellLevels", "resonanceLevels", "byLevel",
+        "action", "reason", "reasonText", "canOpen",
+    }
+    QUOTE_KEYS = {
+        "close", "chg", "chg20", "chg60", "distHigh", "pct250",
+        "blueUpper", "blueLower", "yellowUpper", "yellowLower",
+        "position", "distBlueUpper", "asOf", "periods", "name", "concepts",
+    }
+
     def setUp(self):
         self.ctx, self.b, self.fact = _quote_fixture()
 
-    def test_three_projections_share_quote_fields(self):
+    def test_brief_and_watchlist_rows_use_quote_fields(self):
         expected = {
             "close": self.fact.close,
             "blueUpper": self.fact.blueUpper,
@@ -378,13 +390,25 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         brief = read_model.brief(self.ctx, self.b, ["US.X"],
                                  use_watchlist_order=False)[0]
         watch = read_model._watchlist(self.ctx, self.b)[0]
-        member = read_model._build_concept_member_row(
-            self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
-            {}, {}, "US.X", "daily")
         for key, want in expected.items():
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
             self.assertEqual(watch[key], want, "观察池行的 %s 不是 quote 的值" % key)
-            self.assertEqual(member[key], want, "概念成员行的 %s 不是 quote 的值" % key)
+
+    def test_concept_member_row_references_brief_instead_of_copying_quote(self):
+        """成员行只能带状态 + byLevel；quote 字段不许再逐行内嵌。"""
+        member = read_model._build_concept_member_row(
+            self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
+            {}, {}, "US.X", "daily")
+        self.assertEqual(set(member), self.MEMBER_KEYS)
+        self.assertEqual(self.QUOTE_KEYS.intersection(member), set(),
+                         "概念成员行又内嵌了 quote 字段")
+        # byLevel 仍是 quote.periods 的卡片投影（含 spark），数值原样。
+        q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
+        self.assertEqual(set(member["byLevel"]), set(q["periods"]))
+        for lv, cell in member["byLevel"].items():
+            for key, want in q["periods"][lv].items():
+                self.assertEqual(cell[key], want,
+                                 "byLevel[%s].%s 不是 quote.periods 的原值" % (lv, key))
 
     def test_no_second_implementation_behind_quote(self):
         """quote 一挂，三个入口必须全挂；只挂一个说明还有另一份自己算的。"""
@@ -415,6 +439,119 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         row = read_model.brief(self.ctx, self.b, ["US.X"],
                                use_watchlist_order=False)[0]
         self.assertNotIn("spark", row, "spark 只能出现在卡片切片里")
+
+
+@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+                     "本机没有 K 线数据")
+class TestOneScreenOneRequest(unittest.TestCase):
+    """一屏 = 一次请求 = 一个 ctx = 一次 build。
+
+    概念页原来 `Promise.all` 两个请求，服务端把同一轮算两遍。
+    现在 `overview(concept=…)` 必须只造一个 ctx、只 build 一次。
+    """
+
+    def test_overview_concept_uses_one_ctx_and_one_build(self):
+        import data_ctx
+
+        created = []
+
+        class CountingCtx(data_ctx.RoundContext):
+            def __init__(self, *a, **kw):
+                super().__init__(*a, **kw)
+                self.build_count = 0
+                created.append(self)
+
+            def build(self, levels=None):
+                if self._build is None:
+                    self.build_count += 1
+                return super().build(levels)
+
+        name = next(iter(concepts.load_raw()))
+        with mock.patch.object(data_ctx, "RoundContext", CountingCtx):
+            read_model.overview(concept=name)
+
+        self.assertEqual(len(created), 1,
+                         "一屏造了 %d 个 ctx" % len(created))
+        self.assertEqual(created[0].build_count, 1,
+                         "一屏 build 了 %d 次" % created[0].build_count)
+
+
+@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+                     "本机没有 K 线数据")
+class TestBriefIsSingleOwner(unittest.TestCase):
+    """`brief()` 是全部标的摘要的唯一 owner。
+
+    把唯一来源打成异常，所有消费方都必须跟着失败——
+    谁没失败，谁就藏了第二份列表实现。
+    """
+
+    def test_every_consumer_fails_when_brief_is_gone(self):
+        name = next(iter(concepts.load_raw()))
+        boom = RuntimeError("brief 被绕过")
+        with mock.patch.object(read_model, "brief", side_effect=boom):
+            for label, call in (
+                    ("观察台", lambda: read_model.daily()),
+                    ("个股详情", lambda: read_model.stock_page("US.SPY", ["daily"])),
+                    ("概念详情", lambda: read_model.concept_detail(name))):
+                with self.assertRaises(RuntimeError, msg="%s 没走 brief()" % label):
+                    call()
+
+
+@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+                     "本机没有 K 线数据")
+class TestConceptMembersUseDailyBrief(unittest.TestCase):
+    """概念成员行只存状态 + byLevel，行情字段从 `daily.brief` 按 symbol 取。"""
+
+    def test_rows_are_state_only_and_brief_is_the_single_source(self):
+        name = next(iter(concepts.load_raw()))
+        payload = read_model.overview(concept=name)
+        detail = payload["concept"]
+
+        self.assertNotIn("brief", detail, "概念详情又复制了一份成员行情")
+        brief = payload["daily"].get("brief") or []
+        self.assertTrue(brief, "概念页的 daily 必须带 brief（成员行靠它解析行情）")
+        by_sym = {r["symbol"]: r for r in brief}
+
+        for m in detail["members"]:
+            self.assertEqual(set(m), TestQuoteIsSingleSource.MEMBER_KEYS)
+            self.assertEqual(TestQuoteIsSingleSource.QUOTE_KEYS.intersection(m),
+                             set(), "概念成员行又内嵌了 quote 字段")
+            if m["haveData"]:
+                self.assertIn(m["symbol"], by_sym,
+                              "有数据的成员在 daily.brief 里找不到")
+
+
+@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+                     "本机没有 K 线数据")
+class TestArchiveRowsAlignWithQuote(unittest.TestCase):
+    """历史行与今日行同一套 quote 字段，不许手写第二套口径。"""
+
+    def _archive_date(self):
+        import timeutil
+        dates = sorted(d for d in read_model.recent_dates(n=10)
+                       if d < timeutil.today())
+        if not dates:
+            self.skipTest("最近交易日里没有可回看的日期")
+        return dates[0]
+
+    def test_archive_rows_carry_quote_fields(self):
+        payload = read_model.daily(self._archive_date())
+        self.assertTrue(payload["archived"])
+        quote_keys = set(read_model.Quote.__dataclass_fields__)
+        rows = payload["market"] + [r for r in payload["watchlist"]
+                                    if r.get("close") is not None]
+        self.assertTrue(rows, "归档页没有任何带行情的行")
+        for row in rows:
+            missing = quote_keys - set(row)
+            self.assertEqual(missing, set(),
+                             "归档行缺 quote 字段：%s" % sorted(missing))
+
+    def test_archive_rows_go_through_quote(self):
+        date = self._archive_date()
+        with mock.patch.object(read_model, "quote",
+                               side_effect=RuntimeError("quote 被绕过")):
+            with self.assertRaises(RuntimeError):
+                read_model.daily(date)
 
 
 if __name__ == "__main__":

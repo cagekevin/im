@@ -28,15 +28,16 @@ import timeutil
 import writer
 
 # 「大盘」是一个普通概念，成员从清单来，不给它特殊通道。
-MARKET_CONCEPT = "大盘"
+# 概念名在 intent.json（意图）：写死在这里的那天，你在清单里给它改个名，
+# 破位判定会静默变成"找不到成员"——不报错，四档额度跟着按最坏情况算。
 
 
 def indices(ctx):
-    """大盘成员。清单里没有「大盘」概念 → 空列表（破位数算不出，异常会报）。
+    """大盘成员。清单里没有这个概念 → 空列表（破位数算不出，异常会报）。
 
     成员是清单的一部分，从 ctx 拿（清单一次请求只读一次）。
     """
-    return ctx.members(MARKET_CONCEPT)
+    return ctx.members(decide_mod.intent()["marketConcept"])
 
 # 只有"候选被放弃"才写 skipped（PRD 5.4）。
 # not_in_pool / already_open / lifecycle_used 都是"本来就没资格"，不是排序后被放弃；

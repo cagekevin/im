@@ -1,9 +1,26 @@
 {
   "_说明": "L3 的意图。**只有 L3（decide.py）能读**。L1 不知道它的存在，L2 只接收它转成的参数。",
   "_为什么在这": "配置 = 我要什么 = 意图。L1 只回答'我有什么'（探测），L2 只回答'算出来多少'（公式）。放错位置，判断权就偷偷下沉一层。",
-  "version": "2026-12-06.1",
+  "version": "2026-12-07.2",
   "defaultLevel": "daily",
   "_defaultLevel说明": "只决定页面默认展示哪个周期。**判定不在这里选**——六个周期一视同仁，全都算。",
+  "marketConcept": "大盘",
+  "_marketConcept说明": "大盘在清单里叫什么名字。这一处改了，破位判断就去找新名字。",
+  "schedule": {
+    "_说明": "两件事分开：slots 是抓数刷新（每档全周期），notifyAt 是推送 Telegram 的时刻。",
+    "slots": [
+      "10:00",
+      "10:30",
+      "11:00",
+      "11:30",
+      "16:00"
+    ],
+    "notifyAt": [
+      "16:00"
+    ],
+    "windowMinutes": 15,
+    "delayMinutes": 3
+  },
   "changelog": [
     {
       "version": "2026-12-05.1",
@@ -22,6 +39,36 @@
       "date": "2026-12-06",
       "change": "删掉 wantLevels。六个周期一视同仁，判定全部周期；事实表本来就是全周期补的，白名单只会让 60m/2h/4h 的数据永远只是摆设",
       "by": "用户：所有周期都是一件事，不分哪个跑哪个不跑"
+    },
+    {
+      "version": "2026-12-06.2",
+      "date": "2026-12-06",
+      "change": "把 tick.py 的 SLOTS/SLOT_LEVELS/CLOSE_SLOT/WINDOW_MIN 搬入 schedule：时刻与周期同表，收盘档用 close 标记",
+      "by": "用户：时点是意图，不该硬编码在代码里"
+    },
+    {
+      "version": "2026-12-06.3",
+      "date": "2026-12-06",
+      "change": "加 marketConcept：大盘概念名从 executor.py 的常量搬进来",
+      "by": "用户：改个名破位就静默失效，不能靠代码里的字面量"
+    },
+    {
+      "version": "2026-12-06.4",
+      "date": "2026-12-06",
+      "change": "schedule 加 delayMinutes：tickDelayMinutes 从 params.json 搬进来。调度段六项现在都在一张表里，一段配置只写一个文件",
+      "by": "用户：延迟是'什么时候跑'，不是交易数值；放 params 会让每次调延迟都动 paramsVersion"
+    },
+    {
+      "version": "2026-12-07.1",
+      "date": "2026-12-07",
+      "change": "slots 改成纯时刻数组，删掉每档的 levels：每档都抓全周期，档位之间不再有区别。时刻回到数据收盘的整点/半点（10:00 而不是 10:03），延迟由 delayMinutes 统一加",
+      "by": "用户：每次就全周期拉，别搞那么多种类；几个时刻其实只反应'几点睡觉'"
+    },
+    {
+      "version": "2026-12-07.2",
+      "date": "2026-12-07",
+      "change": "加 notifyAt：推送时刻从刷新时刻里拆出来。刷新档只管抓数补表，只有落在 notifyAt 的那一档才发 Telegram",
+      "by": "用户：一个管刷新，一个管发送给 Telegram，两个不是一件事"
     }
   ]
 }

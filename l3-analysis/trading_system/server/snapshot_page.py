@@ -60,11 +60,10 @@ def _payload(date):
             continue
         sub = c.get("sub") or ""
         try:
+            # 成员行情不随概念详情复制：成员行只存状态 + byLevel，
+            # 前端统一按 symbol 从 `daily.brief` 取（在线与静态同一份投影）。
             detail = read_model.concept_detail(name, sub or None, days=10,
                                                ctx=ctx, brief_rows=daily.get("brief"))
-            # 成员逐行数据已由 daily.brief 存一份；这里再内嵌就是同一批行 N+1 份。
-            # 前端静态模式退回按成员过滤 daily.brief，输出与在线接口一致。
-            detail.pop("brief", None)
         except KeyError:
             detail = {"concept": name, "sub": sub, "summary": {}, "members": [],
                       "error": {"message": "快照里没有这个概念"}}

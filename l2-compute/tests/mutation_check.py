@@ -84,9 +84,31 @@ CASES = [
 
     ("账户不算持仓佣金（openFee 恒 0）",
      "server/read_model.py",
-     'open_fee = sum(p.get("fee") or 0 for p in b["state"]["positions"])',
+     'open_fee = sum(p.get("fee") or 0 for p in positions)',
      "open_fee = 0",
      "tests.test_server.TestReadModelShape.test_account_adds_up"),
+
+    ("概念成员行又内嵌整份 quote",
+     "server/read_model.py",
+     '    row["haveData"] = True\n    row.update({',
+     '    row["haveData"] = True\n    row.update(q.to_dict())\n    row.update({',
+     "tests.test_server.TestQuoteIsSingleSource"
+     ".test_concept_member_row_references_brief_instead_of_copying_quote"),
+
+    ("概念页又造第二个 ctx",
+     "server/read_model.py",
+     "    daily_payload = daily(date, ctx)",
+     "    daily_payload = daily(date)",
+     "tests.test_server.TestOneScreenOneRequest"
+     ".test_overview_concept_uses_one_ctx_and_one_build"),
+
+    ("概念页 daily 不再带 brief（成员行无处解析行情）",
+     "server/read_model.py",
+     '            "brief": [r for r in (daily_payload.get("brief") or [])\n'
+     '                      if r.get("symbol") in member_set],',
+     '            "brief": [],',
+     "tests.test_server.TestConceptMembersUseDailyBrief"
+     ".test_rows_are_state_only_and_brief_is_the_single_source"),
 ]
 
 

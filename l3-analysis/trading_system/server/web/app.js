@@ -2852,6 +2852,175 @@
     window.addEventListener("popstate", function () { boot(); });
   }
 
+  // ---------- 视图 4：设置 ----------
+  //
+  // 两条时间线，各管一件事：
+  //   数据刷新（slots）—— 到点抓全周期、补表、出当天快照
+  //   推送（notifyAt）—— 一天只发一次结论到 Telegram
+  // 两者互不依赖：推送时刻不在刷新时段上时，只读事实表发，不抓盘。
+
+  async function renderSettings() {
+    clearDatePicker();
+    runCleanups(viewEl);
+    clear(viewEl);
+    if (STATIC) {
+      viewEl.appendChild(h("div", "empty", "静态快照不含设置页，请打开实时页面。"));
+      return;
+    }
+    var d = await api("/api/settings");
+    if (footStatusEl) footStatusEl.textContent = "设置";
+    var frag = document.createDocumentFragment();
+    frag.appendChild(scheduleSection(d.schedule));
+    viewEl.appendChild(frag);
+  }
+
+  function scheduleSection(s) {
+    var sec = h("section", "set-section");
+
+    var top = h("div", "set-top");
+    var titleBox = h("div");
+    titleBox.appendChild(h("h1", "set-title", "自动化调度配置"));
+    titleBox.appendChild(h("p", "set-subtitle", "可视化编辑调度时刻，保存后同步至后端配置"));
+    top.appendChild(titleBox);
+    sec.appendChild(top);
+
+    var grid = h("div", "set-grid");
+    var refresh = timeGroup(
+      "数据刷新",
+      "到点抓全周期、补事实表、出当天快照。只决定什么时候抓，不管什么时候发。",
+      s.slots || []);
+    var push = timeGroup(
+      "推送",
+      "到点把结论发到 Telegram。落在刷新时段上就刷完发，不落在就只发不抓。",
+      s.notifyAt || []);
+    grid.appendChild(refresh.el);
+    grid.appendChild(push.el);
+    sec.appendChild(grid);
+
+    var actions = h("div", "set-actions");
+    var save = h("button", "btn btn-primary", "保存设置");
+    save.type = "button";
+    var result = h("div", "set-result");
+    actions.appendChild(result);
+    actions.appendChild(save);
+    sec.appendChild(actions);
+
+    var before = { slots: (s.slots || []).slice(), notifyAt: (s.notifyAt || []).slice() };
+
+    async function write(payload, isUndo) {
+      save.disabled = true;
+      try {
+        var r = await post("/api/settings", { section: "schedule", payload: payload });
+        clear(result);
+        result.appendChild(document.createTextNode(
+          (isUndo ? "已撤销" : "已保存") + " · 变更：" + diffText(r.diff)));
+        if (!isUndo && r.diff.length) {
+          var undo = h("button", "btn btn-sm", "撤销");
+          undo.type = "button";
+          undo.addEventListener("click", function () {
+            undo.disabled = true;
+            write(before, true);
+          });
+          result.appendChild(document.createTextNode(" "));
+          result.appendChild(undo);
+        }
+        if (isUndo) await renderSettings();
+      } catch (e) {
+        flash(e.message, false);
+      } finally {
+        save.disabled = false;
+      }
+    }
+
+    save.addEventListener("click", function () {
+      write({ slots: refresh.values(), notifyAt: push.values() }, false);
+    });
+
+    return sec;
+  }
+
+  /**
+   * 一组时刻：每行一个 HH:MM，行标题就是那个时刻本身。
+   * 刷新和推送都是这个形状，所以只有一份实现。
+   */
+  function timeGroup(title, desc, times) {
+    var group = h("section", "set-group");
+    var head = h("div", "set-group-head");
+    head.appendChild(h("h2", "set-group-title", title));
+    head.appendChild(h("p", "set-group-desc", desc));
+    group.appendChild(head);
+
+    var count = h("span", "set-card-count", (times.length ? times.length : 1) + " 个时刻");
+    head.appendChild(count);
+
+    var body = h("div", "set-group-body");
+    var list = h("div", "set-pills");
+    body.appendChild(list);
+    var rows = [];
+
+    function syncCount() { count.textContent = rows.length + " 个时刻"; }
+
+    var add = h("button", "set-pill set-pill-add", "+ 添加时刻");
+    add.type = "button";
+    add.addEventListener("click", function () { addRow(""); });
+
+    function addRow(t) {
+      var pill = h("div", "set-pill");
+      pill.appendChild(h("span", "set-pill-dot"));
+
+      var input = h("input", "set-time");
+      input.type = "text";
+      input.value = t || "";
+      input.placeholder = "16:00";
+      input.maxLength = 5;
+      pill.appendChild(input);
+
+      var del = h("button", "set-pill-x", "×");
+      del.type = "button";
+      del.title = "移除时刻";
+      pill.appendChild(del);
+      list.insertBefore(pill, add);
+
+      var item = { row: pill, input: input };
+      del.addEventListener("click", function () {
+        // 至少留一行：空表等于把这件事关掉，那件事归顶栏的暂停按钮。
+        if (rows.length <= 1) return;
+        var i = rows.indexOf(item);
+        if (i < 0) return;
+        rows.splice(i, 1);
+        list.removeChild(pill);
+        syncCount();
+      });
+      rows.push(item);
+      syncCount();
+      return item;
+    }
+
+    list.appendChild(add);
+    (times.length ? times : [""]).forEach(addRow);
+    group.appendChild(body);
+
+    return {
+      el: group,
+      values: function () {
+        return rows.map(function (r) { return String(r.input.value).trim(); });
+      }
+    };
+  }
+
+  function diffText(diff) {
+    if (!diff || !diff.length) return "无";
+    return diff.map(function (x) {
+      if (x.field === "slots") {
+        return "刷新时刻 " + (x.from || []).join(" / ") + " → " + x.to.join(" / ");
+      }
+      if (x.field === "notifyAt") {
+        return "推送时刻 " + (x.from || []).join(" / ") + " → " + x.to.join(" / ");
+      }
+      return String(x.field);
+    }).join("；");
+  }
+
   // ---------- 启动入口 ----------
   async function boot() {
     runCleanups(viewEl);
@@ -2897,6 +3066,8 @@
         await renderConcept(name, sub);
       } else if (viewName === "ledger") {
         await renderLedger();
+      } else if (viewName === "settings") {
+        await renderSettings();
       } else {
         await renderDaily(date);
       }

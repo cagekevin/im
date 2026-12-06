@@ -4,7 +4,11 @@
     manual     都不看——人按的就是"现在跑"
 
 顺序不可换：
-    锁 → 抓 → 补表 → 判定 → 写事件 → 通知 →（收盘档）快照
+    锁 → 抓 → 补表 → 判定 → 写事件 → 快照 → 通知
+
+刷新的时刻（`slots`）和推送的时刻（`notifyAt`）是两件事：
+刷新档只管抓数补表，只有正好落在 `notifyAt` 的那一档才发消息；
+`notifyAt` 不在任何刷新档上时，走 `_push_only`——只读事实表发消息，不抓盘。
 
 **锁覆盖整轮，包括抓数。** 抓数几分钟，分段会多出"抓到一半被插进来"的状态；
 两轮同时读-判-写时，`writer` 的锁只包单行写入，挡不住两笔 open。
@@ -28,31 +32,15 @@ import filelock     # noqa: E402
 import notify       # noqa: E402
 import notify_telegram  # noqa: E402
 import paths_l3 as paths  # noqa: E402
+import periods      # noqa: E402
 import scheduler    # noqa: E402
 import snapshot_page  # noqa: E402
 import store        # noqa: E402
 import timeutil     # noqa: E402
 
-# 用户的档位：哪几个时刻要开门。**这张表就是调度表本身。**
-# 11:33 之后到 16:03 之间不开门——用户在睡觉，30m 信号在下一根收盘就过期（PRD 4.5），
-# 那段时间不交易。这是口径，不是漏跑。
-SLOTS = ("10:03", "10:33", "11:03", "11:33", "16:03")
-
-SLOT_LEVELS = {
-    "10:03": ("30m", "60m"),
-    "10:33": ("30m", "60m"),
-    "11:03": ("30m", "60m"),
-    "11:33": ("30m", "60m", "2h"),
-    # 收盘档：判定要用的全部周期。周线还没实测过 time_key，先不加。
-    "16:03": ("daily", "30m", "60m", "2h", "4h"),
-}
-
-CLOSE_SLOT = "16:03"
-MANUAL_LEVELS = SLOT_LEVELS[CLOSE_SLOT]   # 手动 = 全部周期
-
-# 窗口宽限（分钟）。launchd 睡眠期间不累积计时，唤醒后只保证下一次叫醒，
-# 不留宽限就会错过收盘档。
-WINDOW_MIN = 15
+# 档位表住在 intent.json（意图），唯一读者是 `decide.intent()`。
+# 档位只有时刻——每档都抓全周期，没有"这档刷这些、那档刷那些"。
+# 这里一行常量都不留——写死就是分叉的起点。
 
 
 # ---------------------------------------------------------------------------
@@ -63,12 +51,28 @@ def _minutes(hhmm):
     return int(hhmm[:2]) * 60 + int(hhmm[3:5])
 
 
-def in_window(hhmm, slots=SLOTS, delay=3, width=WINDOW_MIN):
+def _schedule():
+    """档位表。唯一来源是意图配置，本文件不缓存、不兜底。"""
+    import decide
+    return decide.intent()["schedule"]
+
+
+def in_window(hhmm, slots=None, delay=None, width=None):
     """这个时刻落在哪个档位的窗口里？不在返回 None。
 
-    窗口 = 档位时刻 + `tickDelayMinutes`（数据有几十秒延迟，卡整点会拿到上一根），
-    宽度 `width` 分钟。
+    窗口 = 档位时刻 + `delayMinutes`（数据有几十秒延迟，卡整点会拿到上一根），
+    宽度 `windowMinutes` 分钟。
+
+    四个参数都能显式传（纯函数、可测）；省略时从配置取。调用方一次读配置后
+    全部传入，避免同一轮里读两遍。
     """
+    if slots is None or width is None:
+        sked = _schedule()
+        slots = sked["slots"] if slots is None else slots
+        width = sked["windowMinutes"] if width is None else width
+    if delay is None:
+        delay = _delay_minutes()
+
     now = _minutes(hhmm)
     for slot in slots:
         start = _minutes(slot) + delay
@@ -131,34 +135,73 @@ def tick(trigger="manual", now=None):
     # 先判"要不要跑"，再拿锁。不需要跑的时候连锁都不碰——
     # 而且这一步不建 ctx，不开文件，是真正的零成本。
     slot = None
+    sked = None
     if trigger == "scheduler":
         if not scheduler.is_enabled():
             return {"trigger": trigger, "skipped": "paused", "now": now_et}
-        slot = in_window(now_et[11:16], delay=_delay_minutes())
+        sked = _schedule()
+        hhmm = now_et[11:16]
+        slot = in_window(hhmm, sked["slots"], _delay_minutes(),
+                         sked["windowMinutes"])
         if slot is None:
+            # 推送时刻可以独立于刷新档：那一分钟不抓数，只把现成的事实表发出去。
+            at = in_window(hhmm, sked["notifyAt"], _delay_minutes(),
+                           sked["windowMinutes"])
+            if at is not None:
+                return _push_only(trigger, now_et, sked, at)
             return {"trigger": trigger, "skipped": "no_slot", "now": now_et}
 
     try:
         with filelock.exclusive(paths.tick_lock(), blocking=False):
-            return _round(trigger, now_et, slot)
+            return _round(trigger, now_et, slot, sked)
+    except filelock.LockBusy:
+        return {"trigger": trigger, "skipped": "busy", "now": now_et}
+
+
+def _push_only(trigger, now_et, sked, at):
+    """只发不抓：刷新档之外的推送时刻走这里。
+
+    数据用现成的事实表，**不碰 L1**——收盘后那批数据已经在表里了，
+    为了发一条消息再抓一遍盘，是把"打扰用户"和"抓数据"又混成一件事。
+    """
+    try:
+        with filelock.exclusive(paths.tick_lock(), blocking=False):
+            b = data_ctx.RoundContext().build()
+            snap = snapshot_page.generate()
+            doc = None if (snap or {}).get("skipped") else (snap or {}).get("path")
+            telegram = notify_telegram.push(b, at, document=doc)
+            return {
+                "trigger": trigger, "slot": at, "now": now_et,
+                "symbols": 0, "levels": [],
+                "fetch": {"ok": True, "periods": [], "failed": []},
+                "factsWritten": 0, "asOf": b.get("as_of"),
+                "decisions": len(b.get("decisions") or []),
+                "events": {}, "messages": [], "telegram": telegram,
+                "snapshot": snap, "skipped": None, "pushOnly": True,
+            }
     except filelock.LockBusy:
         return {"trigger": trigger, "skipped": "busy", "now": now_et}
 
 
 def _delay_minutes():
-    """`tickDelayMinutes`。只读配置，不建 ctx。"""
-    import decide
-    params, _version = decide.load_params()
-    return int((params or {}).get("tickDelayMinutes") or 3)
+    """`delayMinutes`（调度口径，在 `intent.json` 的 schedule 里）。
+
+    **缺键就报错，不兜默认值。** 兜了就是"配置删掉这一项，
+    系统照样按 3 分钟跑"——配置说了不算，而且没人会发现。
+    """
+    return _schedule()["delayMinutes"]
 
 
-def _round(trigger, now_et, slot):
+def _round(trigger, now_et, slot, sked=None):
+    sked = sked or _schedule()
     # 两阶段 ctx：意图 ctx 只读清单/参数/账户状态；补表后新建读取 ctx。
     # facts/bars 是内存缓存，复用补表前的 ctx 就可能读到旧表——
     # 这里用结构（新对象）保证顺序，不靠"记得别提前读"。
     intent_ctx = data_ctx.RoundContext()
 
-    levels = SLOT_LEVELS[slot] if slot else MANUAL_LEVELS
+    # 每档都抓全周期：档位只决定"几点刷"，不决定"刷什么"。
+    # 手动与定时同一份——人手按下去要的就是完整数据。
+    levels = periods.order(periods.KNOWN)
 
     # 标的 = 清单全部 ∪ 持仓。持仓票即使被移出清单也必须盯，否则永远平不掉。
     symbols = list(intent_ctx.watch_symbols)
@@ -177,15 +220,22 @@ def _round(trigger, now_et, slot):
     events = executor.commit(b, read_ctx)
     messages = notify.generate(b)
 
-    # 快照要先于推送生成：收盘档那条消息的附件就是它。
+    # 每一轮都出快照：同一天里后一轮覆盖前一轮，最后留下的就是当天定稿。
+    # 历史日不覆盖（由 snapshot_page.generate 判）。快照要先于推送生成，
+    # 那条消息的附件就是它。
     snap = None
-    if slot == CLOSE_SLOT:
+    if slot:
         snap = snapshot_page.generate()
     doc = None if (snap or {}).get("skipped") else (snap or {}).get("path")
 
-    # 只跟定时档位走：手动点按钮不该往频道里发。
-    telegram = (notify_telegram.push(b, slot, document=doc)
-                if slot else {"skipped": "manual"})
+    # 推送只认 notifyAt 那几个时刻：其它档刷完只是把数据落进事实表，不打扰用户。
+    # 手动点按钮不发——人按下去是取数，不是发频道。
+    if not slot:
+        telegram = {"skipped": "manual"}
+    elif slot in sked["notifyAt"]:
+        telegram = notify_telegram.push(b, slot, document=doc)
+    else:
+        telegram = {"skipped": "not_notify_slot"}
 
     result = {
         "trigger": trigger, "slot": slot, "now": now_et,
