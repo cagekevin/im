@@ -8,7 +8,7 @@
 
 `packaging/mac/menubar/build.sh` 编译 `main.swift` → `packaging/mac/Review.app`。
 
-- 成品是**纯菜单栏工具**（LSUIElement / accessory）：只在顶部菜单栏显示图标，无 Dock 图标、不进入 Cmd+Tab。
+- 成品是**菜单栏常驻 + Dock 图标**（LSUIElement=false / regular）：顶部菜单栏显示图标，Dock 与 Cmd+Tab 也能看到。
 - 服务在跑时图标彩色（`chart.candlestick`）；启动/重启中转圈；挂掉变灰显示 `⚠`。
 - 单实例：`flock` 文件锁（`/tmp/im_review_menubar.lock`，内核原子互斥，崩溃自动释放）。
 - 启动时若服务未运行会**自动拉起**；已在运行则只标记健康状态。

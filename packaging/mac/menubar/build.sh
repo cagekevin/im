@@ -57,7 +57,7 @@ if [ ! -d "$APP_DIR" ]; then
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>LSUIElement</key>
-  <true/>
+  <false/>
 </dict>
 </plist>
 PLIST
@@ -81,5 +81,5 @@ echo "🧹 清除隔离标记 (xattr -cr) ..."
 /usr/bin/xattr -cr "$APP_DIR"
 
 echo "✅ 打包完成：$APP_DIR"
-echo "   双击启动（纯菜单栏工具，无 Dock/Cmd+Tab，顶部菜单栏出图标）"
+echo "   双击启动（菜单栏 + Dock 图标，顶部菜单栏出图标）"
 echo "   修改 main.swift 后重跑本脚本即可热更新。"

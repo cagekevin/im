@@ -1,7 +1,7 @@
 // =====================================================================
 // 美股复盘系统 — 常驻菜单栏工具 (原生 Swift)
 // ---------------------------------------------------------------------
-// 形态：纯菜单栏工具（LSUIElement / accessory）—— 无 Dock 图标、不进 Cmd+Tab。
+// 形态：菜单栏常驻 + Dock 图标（regular）——顶部菜单栏出图标，底部 Dock 也在。
 // 单实例：flock 文件锁（内核保证原子互斥，崩溃自动释放）。
 // 启动时若服务未运行会自动拉起；已在运行则只标记健康状态。
 //
@@ -629,7 +629,7 @@ installSignalHandlers()
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
 
 statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 refreshStatusItem()
