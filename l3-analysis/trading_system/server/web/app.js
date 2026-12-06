@@ -1648,6 +1648,12 @@
         btn.disabled = false;
         btn.classList.remove("busy");
         btn.textContent = "执行扫描";
+        // 409 = 定时那轮正持有整轮锁（含抓数）。不是失败，是"现在轮不到你"。
+        if (err.status === 409) {
+          hint.textContent = "上一轮还在跑，稍后再试";
+          flash((err.payload && err.payload.message) || "上一轮还在跑，稍后再试", true);
+          return;
+        }
         hint.textContent = "执行失败，可重试";
         flash("扫描失败：" + err.message + "（未写入新记录）", false);
       });

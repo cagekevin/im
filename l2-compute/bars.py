@@ -97,89 +97,18 @@ def scope_info(level, codes):
 
     返回 (在范围内的标的, 清单外文件, 清单内缺文件)。
 
-    **可派生周期不算缺文件**（2026-12-05 修）：
-    L1 没抓周线时，`_aggregate_weekly()` 能从日线算出来。
-    只看磁盘会报"weekly 缺 81 只"，而真相是"weekly 能算，只是不在磁盘上"。
-
-    2026-12-06 起 L1 直接抓周线（`--period weekly`，370 根 = 7 年），
-    这时走 `load_bars` 的常规路径，不再聚合——聚合只是老数据/缺文件的兜底。
-    这两件事混为一谈，`build_levels()` 就会把 weekly 的扫描范围算成 0 只——
-    对账说"可用"，执行却扫 0 只，自相矛盾。
-
-    判据：这个周期的 Bar 能不能从**日线**推出来。目前只有 weekly 是这种。
+    **每个周期都只看磁盘。** L1 抓到哪个周期就有哪个周期，
+    没抓就是缺文件，由 L2 报缺口、L3 显示"未接入"——不替 L1 派生。
     """
     disk = _disk_symbols(level)
     disk_set = set(disk)
 
-    # 可派生：磁盘没有，但 L2 能从日线算出来
-    if level == "weekly":
-        daily_set = set(_disk_symbols("daily"))
-        derivable = [c for c in codes if c in daily_set]
-        in_scope = derivable
-        missing_file = [c for c in codes if c not in daily_set]
-    else:
-        in_scope = [c for c in codes if c in disk_set]
-        missing_file = [c for c in codes if c not in disk_set]
+    in_scope = [c for c in codes if c in disk_set]
+    missing_file = [c for c in codes if c not in disk_set]
 
     code_set = set(codes)
     out_of_scope = [s for s in disk if s not in code_set]
     return in_scope, out_of_scope, missing_file
-
-
-def _aggregate_weekly(symbol, drop_unclosed=True):
-    """从日线聚合周线（L2 的加工，不是 L1 的元数据）。
-
-    两条都断（日线也没有）→ 返回 ( [], "aggregate_failed" )，
-    异常清单里能看见，共振级显示"算不出"，不许假装 1 级。
-    """
-    daily, gap = load_bars(symbol, "daily", drop_unclosed)
-    if gap or not daily:
-        return [], "aggregate_failed"
-    return aggregate_weekly(daily)
-
-
-def aggregate_weekly(daily):
-    """日线 bars → 周线 bars。**纯函数，不读盘。**
-
-    为什么单独抽出来（2026-12-05）：
-    周线是从日线派生的事实，而日线在本轮里已经被读过一遍了。
-    原来的写法让 `_aggregate_weekly()` 再去 `load_bars(symbol,"daily")` 一次——
-    同一份 K 线文件一轮解析两遍（85 只 × 1 次，约 0.5 秒）。
-
-    按自然周（ISO week）分组：O=周一那根的开，H/L=周内极值，C=周五那根的收。
-    `asOf` 取该周最后一根日线的收盘时刻——**不是日历周末**，
-    否则周五收盘会被标成周日的时刻，那是在编时间。
-    """
-    import datetime
-
-    if not daily:
-        return [], "aggregate_failed"
-
-    groups = {}
-    for b in daily:
-        ts = b.get("ts") or ""
-        try:
-            d = datetime.date.fromisoformat(ts[:10])
-            iso = d.isocalendar()
-            key = "%04d-W%02d" % (iso[0], iso[1])
-        except (ValueError, TypeError):
-            # 时间戳坏了就如实报，不把坏行悄悄丢掉
-            return [], "aggregate_failed"
-        groups.setdefault(key, []).append(b)
-
-    out = []
-    for key in sorted(groups):
-        rows = groups[key]
-        out.append({
-            "ts": rows[-1]["ts"],          # 该周最后一根日线的收盘时刻
-            "open": rows[0]["open"],
-            "high": max(x["high"] for x in rows if x.get("high") is not None),
-            "low": min(x["low"] for x in rows if x.get("low") is not None),
-            "close": rows[-1]["close"],
-        })
-    if not out:
-        return [], "aggregate_failed"
-    return out, None
 
 
 def load_bars(symbol, level, drop_unclosed=True):
@@ -190,13 +119,6 @@ def load_bars(symbol, level, drop_unclosed=True):
     """
     # 一律经 l2_in 读 L1。L2 不拼 L1 的路径——那是 L1 自己的事（l1_out）。
     raw = l2_in.kline_doc(symbol, level)
-
-    # 周线：L1 没给时的兜底——**L2 从日线聚合**（Plan7 E6）。
-    # "L1 没有"不是终点，L1 只有元数据；元数据不够时 L2 要用它算出来。
-    # 只有日线也没有时才报 aggregate_failed，不许用 weekly_not_aggregated
-    # 那种"没实现"的说法糊弄过去。
-    if level == "weekly" and raw is None:
-        return _aggregate_weekly(symbol, drop_unclosed)
 
     if raw is None:
         return [], "no_file"

@@ -253,12 +253,9 @@ class TestIntentMatchesExecution(unittest.TestCase):
     这里守的就是"架构自洽"——不看信号有没有，只看
     "配置里说要扫 3 个周期，执行层是不是真的扫了 3 个"。
 
-    2026-12-05 修的两处结构缺陷：
-      1. `intent.json` 要 daily/30m/weekly，但 `build()` 只接受一个 level
-         → 对账能报"30m 覆盖 4/81"，执行层却从不扫那 4 只
-      2. `scope_info("weekly")` 只看磁盘，而 weekly 目录是空的
-         → 扫描范围 0 只，但 `_aggregate_weekly()` 明明能从日线算
-         → 对账说"可用"，执行扫 0 只，自相矛盾
+    2026-12-05 修的结构缺陷：
+      `intent.json` 要 daily/30m/weekly，但 `build()` 只接受一个 level
+      → 对账能报"30m 覆盖 4/81"，执行层却从不扫那 4 只
     """
 
     def setUp(self):
@@ -278,18 +275,6 @@ class TestIntentMatchesExecution(unittest.TestCase):
         self.assertIn("perLevel", b, "build_levels 必须回报逐周期结果")
         missing = [lv for lv in b["levels"] if lv not in b["perLevel"]]
         self.assertEqual(missing, [], "意图要的周期没出现在 perLevel 里：%s" % missing)
-
-    def test_derivable_level_is_in_scope(self):
-        """能从日线派生的周期（weekly），不能因为磁盘没文件就判"范围为空"。"""
-        import bars as bar_io
-        codes = ["US.SPY", "US.QQQ"]
-        daily_in, _, _ = bar_io.scope_info("daily", codes)
-        weekly_in, _, _ = bar_io.scope_info("weekly", codes)
-        if daily_in:          # 本机有日线数据时才验
-            self.assertTrue(
-                weekly_in,
-                "日线有 %d 只但 weekly 范围是 0——weekly 能从日线聚合，不该算缺文件"
-                % len(daily_in))
 
     def test_no_duplicate_anomalies(self):
         """同一条异常只能出现一次。

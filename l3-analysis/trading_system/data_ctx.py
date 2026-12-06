@@ -301,23 +301,12 @@ class RoundContext(object):
         return self._names[key]
 
     def bars(self, level, symbol):
-        """(bars, gap_reason)。
-
-        周线是**从日线派生的**：日线这一轮已经读过，就在这里派生，
-        不再让 `_aggregate_weekly()` 去读第二遍盘（85 只 × 一次解析）。
-        """
+        """(bars, gap_reason)。**只读 L1 的 K 线文件，不做派生。**"""
         key = (level, symbol)
         if key in self._bars:
             return self._bars[key]
-
-        if level == "weekly" and not self.has_kline(symbol, level):
-            daily, gap = self.bars("daily", symbol)
-            out = ([], "aggregate_failed") if gap else bar_io.aggregate_weekly(daily)
-        else:
-            out = bar_io.load_bars(symbol, level)
-
-        self._bars[key] = out
-        return out
+        self._bars[key] = bar_io.load_bars(symbol, level)
+        return self._bars[key]
 
     # ------------------------------------------------------------------
     # 一轮判定（结果也只算一次）

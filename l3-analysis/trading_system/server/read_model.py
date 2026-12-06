@@ -1052,13 +1052,6 @@ def _lag_vs_daily(ctx, symbol, level, as_of):
     return {"lagging": bool(a and b and a < b), "dailyAsOf": daily_as_of}
 
 
-def _series_source(ctx, symbol, level):
-    """这个周期的序列从哪个文件来（周线可能是 L2 从日线聚合的）。"""
-    if level == "weekly" and not ctx.has_kline(symbol, level):
-        return "derived:weekly<-daily（L2 从日线聚合）"
-    return _source(symbol, level)
-
-
 def stock_facts(symbol, level="daily", ctx=None):
     """一根 Bar 的摘要 + 来源。**不铺整条序列。**
 
@@ -1084,7 +1077,7 @@ def stock_facts(symbol, level="daily", ctx=None):
         "cdBuyCount": sum(1 for f in facts if f.get("cdBuy")),
         "cdSellCount": sum(1 for f in facts if f.get("cdSell")),
         "asOf": last.get("asOf"),
-        "source": _series_source(ctx, symbol, level),
+        "source": _source(symbol, level),
     }
 
 
@@ -1130,7 +1123,7 @@ def stock(symbol, level="daily", ctx=None):
         "dailyAsOf": lag["dailyAsOf"],
         # 周线若 L1 没给，就是 L2 从日线聚合出来的——来源必须说清，
         # 否则三个月后没人知道这张图是哪来的。
-        "source": _series_source(ctx, symbol, level),
+        "source": _source(symbol, level),
     }
 
 
