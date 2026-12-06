@@ -2612,17 +2612,11 @@
       }
       setMeta(shortSym(symbol) + " · " + sel.join(" / "), payload.asOf);
     }
+    // 周期胶囊单选：点一个只显示它；多宫格交给右侧预设。
     allLevels.forEach(function (lv) {
       pills[lv].addEventListener("click", function () {
-        var next = levels.slice();
-        var at = next.indexOf(lv);
-        if (at >= 0) {
-          if (next.length === 1) return;
-          next.splice(at, 1);
-        } else {
-          next = allLevels.filter(function (x) { return x === lv || next.indexOf(x) >= 0; });
-        }
-        apply(next);
+        if (levels.length === 1 && levels[0] === lv) return;
+        apply([lv]);
       });
     });
     apply(levels);
