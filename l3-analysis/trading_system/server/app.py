@@ -39,7 +39,6 @@ import settings    # noqa: E402
 import store       # noqa: E402
 import scan        # noqa: E402
 import snapshot_page  # noqa: E402
-import tick        # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
 
@@ -316,26 +315,22 @@ async def api_run(request: Request):
         buf = io.StringIO()
         t0 = time.time()
         with contextlib.redirect_stdout(buf):
-            if write:
-                # 写事件的一轮 = tick（同一把锁、同一个写入口、同一份 b 去发通知）。
-                # 页面自己再拼一遍"抓数→补表→判定→写"，就是第四条拼装线。
-                r = tick.tick("manual")
-            else:
-                # dry-run 只算不写，不进 tick：它不产生副作用，也就不需要锁。
-                r = {"ok": executor.run(level, write=False) == 0}
+            # 「执行扫描」= 补表 + 判定 + 写账本，**不抓数**。
+            # 抓数是「同步行情」按钮的事（/api/fetch）。两件事混在一起，
+            # 一次点击就要等 84 只 × 6 周期的网络请求。
+            #
+            # run(write=True) 返回 commit 的写入统计（dict），dry-run 返回退出码；
+            # 两种约定归一：只有 1（没有可判定的标的）算失败。
+            rc = executor.run(level, write=write)
+            r = {"ok": rc != 1}
         return r, buf.getvalue(), round(time.time() - t0, 1)
 
-    # tick 是同步的（读文件 + 算 + 写），丢到线程里，
+    # executor.run 是同步的（读文件 + 算 + 写），丢到线程里，
     # 否则会卡住整个事件循环，页面其他请求全部排队。
     r, log, elapsed = await asyncio.to_thread(_do)
     # 事实表的解析缓存要清掉（判断结果不缓存——每个请求现算一轮，
     # 所以"页面还是旧的"这件事从结构上不会发生）。
     store.clear_cache()
-
-    if r.get("skipped") == "busy":
-        # 定时那轮正在跑。不排队、不静默——页面直接说"上一轮还在跑"。
-        return JSONResponse({"ok": False, "busy": True, "log": log,
-                             "message": "上一轮还在跑，稍后再试"}, status_code=409)
 
     return {"ok": r.get("ok", True), "log": log, "elapsed": elapsed,
             "write": write, "level": level}
