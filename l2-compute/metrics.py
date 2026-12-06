@@ -50,8 +50,8 @@ ALL = {
     "distHigh":      ("距 250 日高点 %", False),
     # 用 indicators.price_percentile()
     "pct250":        ("自身 250 日价格分位 0-100", False),
-    # 就地算（梯子上沿已知，不需要额外公式）
-    "distBlueUpper": ("收盘距蓝梯上沿 %", False),
+    # 就地算（梯沿已知，不需要额外公式）
+    "distBlueUpper": ("距参考沿 %（站上=上沿，其余=下沿；正=在沿上方）", False),
 }
 
 # 默认开启。

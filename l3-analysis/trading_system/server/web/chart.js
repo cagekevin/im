@@ -24,8 +24,7 @@
   function tooltip() {
     if (!tip) {
       tip = document.createElement("div");
-      tip.className = "tip";
-      tip.style.whiteSpace = "pre";
+      tip.className = "tip tip-kline";
       document.body.appendChild(tip);
     }
     return tip;
@@ -104,6 +103,7 @@
       centerTs: null,
       spanMs: null,
       crossTs: null,
+      crossPrice: null,       // 十字横线对应的价格（不是某根 K 线的收盘价）
       listeners: [],
       notifyPending: false,
       onUpdate: function (fn) {
@@ -187,21 +187,31 @@
     var barW = 6;
     var userZoomed = false;
     var crossIdx = null;
+    var crossY = null;              // 横线所在的画布 Y（鼠标实际高度）；联动图无本机鼠标时为 null
+    var viewHi = 0, viewScaleY = 1; // 当前 paint 的价格映射，供鼠标事件把 Y 反算成价格
     var drag = null;
     var pinch = null;
     var touchStart = null;
     var paintPending = false;
     var cachedLeft = 0;
+    var cachedTop = 0;
     var rectDirty = true;
 
     function refreshRect() {
-      cachedLeft = canvas.getBoundingClientRect().left;
+      var r = canvas.getBoundingClientRect();
+      cachedLeft = r.left;
+      cachedTop = r.top;
       rectDirty = false;
     }
 
     function localX(clientX) {
       if (rectDirty) refreshRect();
       return clientX - cachedLeft;
+    }
+
+    function localY(clientY) {
+      if (rectDirty) refreshRect();
+      return clientY - cachedTop;
     }
 
     function plotW() { return W - PAD.l - PAD.r; }
@@ -335,6 +345,8 @@
       var spanY = r.hi - r.lo;
       var scaleY = plotH / spanY;
       var step = Math.max(1, Math.ceil(slots / 8));
+      viewHi = r.hi;
+      viewScaleY = scaleY;
 
       // 1. 背景网格：合并路径一次性 stroke
       ctx.font = FONT;
@@ -471,11 +483,19 @@
         ctx.fillText(fmtPct(lastBar.chg), W - PAD.r * 0.5, tagY + 23);
       }
 
-      // 6. 十字线 + 联动轴标签
+      // 6. 十字线：竖线吸附 K 线（读时间），横线跟随鼠标所在高度（读价格）。
+      //    正经软件就是这样：横线画在你指的那条价格线上，标签显示那条线的价格，
+      //    不是那根 K 线的收盘价。联动图没有本机鼠标，用 link.crossPrice 反算回自己的 Y。
       if (crossIdx !== null && crossIdx >= start && crossIdx < end) {
         var cx2 = xOf(crossIdx);
         var cb = bars[crossIdx];
-        var cy = PAD.t + (r.hi - cb.c) * scaleY;
+        var crossPx = (crossY !== null)
+          ? crossY
+          : (link.crossPrice != null && isFinite(link.crossPrice))
+            ? PAD.t + (r.hi - link.crossPrice) * scaleY
+            : PAD.t + (r.hi - cb.c) * scaleY;
+        crossPx = Math.max(PAD.t, Math.min(crossPx, HEIGHT - PAD.b));
+        var crossPrice = r.hi - (crossPx - PAD.t) / scaleY;
 
         ctx.strokeStyle = "#94a3b8";
         ctx.setLineDash([3, 3]);
@@ -483,18 +503,18 @@
         ctx.beginPath();
         ctx.moveTo(cx2, PAD.t);
         ctx.lineTo(cx2, HEIGHT - PAD.b);
-        ctx.moveTo(PAD.l, cy);
-        ctx.lineTo(W - PAD.r, cy);
+        ctx.moveTo(PAD.l, crossPx);
+        ctx.lineTo(W - PAD.r, crossPx);
         ctx.stroke();
         ctx.setLineDash([]);
 
         ctx.fillStyle = "#475569";
-        roundRect(ctx, W - PAD.r + 2, cy - 9, PAD.r - 4, 18, 3);
+        roundRect(ctx, W - PAD.r + 2, crossPx - 9, PAD.r - 4, 18, 3);
         ctx.fill();
         ctx.fillStyle = "#ffffff";
         ctx.font = FONT;
         ctx.textAlign = "center";
-        ctx.fillText(fmt(cb.c), W - PAD.r * 0.5, cy + 3.5);
+        ctx.fillText(fmt(crossPrice), W - PAD.r * 0.5, crossPx + 3.5);
 
         var tl = labelOf(cb.ts, level, true);
         var tw2 = ctx.measureText(tl).width + 12;
@@ -551,11 +571,35 @@
       var t = tooltip();
       if (tipLastIdx !== idx || tipLastHost !== canvas) {
         var b = bars[idx];
-        t.textContent =
-          labelOf(b.ts, level, true) + (level === "daily" ? " 16:00" : "") + "\n" +
-          "开 " + fmt(b.o) + " 高 " + fmt(b.h) + "\n" +
-          "低 " + fmt(b.l) + " 收 " + fmt(b.c) + "\n" +
-          "涨跌幅 " + fmtPct(b.chg);
+        function tipCell(label, value, chgCls) {
+          var c = document.createElement("span");
+          c.className = "tip-cell" + (chgCls ? " " + chgCls : "");
+          var k = document.createElement("span");
+          k.className = "tip-k";
+          k.textContent = label;
+          var v = document.createElement("span");
+          v.className = "tip-v";
+          v.textContent = value;
+          c.appendChild(k);
+          c.appendChild(v);
+          return c;
+        }
+        t.textContent = "";
+        var headRow = document.createElement("div");
+        headRow.className = "tip-row tip-head";
+        headRow.appendChild(tipCell(
+          labelOf(b.ts, level, true) + (level === "daily" ? " 16:00" : ""), ""));
+        var chg = (b.chg || 0) >= 0 ? "up" : "down";
+        headRow.appendChild(tipCell("涨跌幅", fmtPct(b.chg), chg));
+        t.appendChild(headRow);
+
+        var valsRow = document.createElement("div");
+        valsRow.className = "tip-row tip-vals";
+        valsRow.appendChild(tipCell("开", fmt(b.o)));
+        valsRow.appendChild(tipCell("高", fmt(b.h)));
+        valsRow.appendChild(tipCell("低", fmt(b.l)));
+        valsRow.appendChild(tipCell("收", fmt(b.c)));
+        t.appendChild(valsRow);
         tipLastIdx = idx;
         tipLastHost = canvas;
       }
@@ -563,11 +607,25 @@
         tipVisible = true;
         t.classList.add("on");
       }
-      var tw = t.offsetWidth || 120;
-      var left = clientX + 14;
-      if (left + tw > window.innerWidth - 8) left = clientX - tw - 14;
-      t.style.left = left + "px";
-      t.style.top = Math.max(8, clientY - 20) + "px";
+      // 固定在图表面板顶栏（周期名与蓝梯之间），不跟随鼠标——
+      // 跟着鼠标移到右边会挡住价格轴。鼠标移走时 hideTip 会隐藏。
+      var panel = canvas.closest ? canvas.closest(".chart-panel") : null;
+      var head = panel ? panel.querySelector(".panel-head") : null;
+      if (head) {
+        var hr = head.getBoundingClientRect();
+        var tw = t.offsetWidth || 120;
+        var left = Math.max(8, Math.min(hr.left + (hr.width - tw) / 2,
+                                        window.innerWidth - tw - 8));
+        t.style.left = Math.round(left) + "px";
+        t.style.top = Math.round(Math.max(8, hr.top - 4)) + "px";
+      } else {
+        // 没有 panel-head 的宿主（别的调用方）：退回跟随鼠标，避免浮窗乱跑。
+        var tw2 = t.offsetWidth || 120;
+        var left2 = clientX + 14;
+        if (left2 + tw2 > window.innerWidth - 8) left2 = clientX - tw2 - 14;
+        t.style.left = left2 + "px";
+        t.style.top = Math.max(8, clientY - 20) + "px";
+      }
     }
 
     // ---- 交互 ----
@@ -620,13 +678,18 @@
       }
 
       var nextIdx = idxAt(px);
-      if (nextIdx !== crossIdx) {
+      var nextY = localY(ev.clientY);
+      // 鼠标在同一根 K 线内上下移动，idx 不变但横线高度变了，也要重绘。
+      if (nextIdx !== crossIdx || Math.abs(nextY - (crossY === null ? -1 : crossY)) > 0.5) {
         crossIdx = nextIdx;
+        crossY = nextY;
         if (crossIdx >= 0 && crossIdx < len) {
           link.crossTs = times[crossIdx];
         } else {
           link.crossTs = null;
         }
+        // 用当前价格映射把鼠标高度反算成价格，供联动的其它周期画同一条价格线。
+        link.crossPrice = viewHi - (crossY - PAD.t) / viewScaleY;
         link.notify(redrawFromLink);
         schedulePaint();
       }
@@ -651,7 +714,9 @@
       if (!drag) {
         if (crossIdx !== null) {
           crossIdx = null;
+          crossY = null;
           link.crossTs = null;
+          link.crossPrice = null;
           link.notify(redrawFromLink);
           schedulePaint();
         }

@@ -806,7 +806,7 @@ th {
 }
 
 /* 多周期表：只冻结「标的 / 周线 / 日线 / 4小时 / 2小时 / 60分钟 / 30分钟 / 收盘」这一行。
-   第二行（位置 / 距上沿 / CD / 最新价）随内容滚动，不跟着冻结。 */
+   第二行（位置 / 距梯沿 / CD / 最新价）随内容滚动，不跟着冻结。 */
 .tbl-scroll thead tr.freeze-head th {
   position: sticky;
   top: 0;
@@ -1089,13 +1089,27 @@ td.td-tf:last-child { border-right: 0; }
 .tf-cell.has-buy { background: rgba(240,253,244,.72); border: 1px solid rgba(187,247,208,.85); }
 .tf-cell.has-sell { background: rgba(254,242,242,.72); border: 1px solid rgba(254,202,202,.85); }
 .tf-top-line { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; line-height: 1.1; }
-.pos-icon { font-family: var(--font-mono); font-size: 10px; font-weight: 700; }
-.pos-icon.p2 { color: var(--up); } .pos-icon.p1 { color: var(--faint); } .pos-icon.p0 { color: var(--down); }
+/* 基准小字与数值同色、同一排；箭头图标已去掉（2026-12-06） */
+.dist-label { font-size: 9px; font-weight: 500; color: var(--faint); letter-spacing: .2px; }
 .dist-val { font-weight: 600; font-size: 12px; }
-/* 距上沿跟位置方块同色：站上绿、带内中性灰、跌破红 */
-.dist-val.p2 { color: var(--up); }
-.dist-val.p1 { color: var(--faint); }
-.dist-val.p0 { color: var(--down); }
+.dist-label.p2, .dist-val.p2 { color: var(--up); }
+.dist-label.p1, .dist-val.p1 { color: var(--faint); }
+.dist-label.p0, .dist-val.p0 { color: var(--down); }
+
+/* 位置+距梯沿合一 pill：图标+百分比 + 小字基准说明，圆角矩形，弱化配色 */
+.pos-dist {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 3px 9px; border-radius: 4px;
+  font-variant-numeric: tabular-nums; text-align: center; line-height: 1.3;
+}
+.pos-dist-main { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; line-height: 1.3; }
+.pos-dist .badge-glyph { font-size: 11px; }
+.pos-dist.p2 .pos-dist-main { color: color-mix(in srgb, var(--up) 65%, transparent); }
+.pos-dist.p1 .pos-dist-main { color: color-mix(in srgb, var(--muted) 65%, transparent); }
+.pos-dist.p0 .pos-dist-main { color: color-mix(in srgb, var(--down) 65%, transparent); }
+.pos-dist.p2 { background: rgba(21,128,61,.05); }
+.pos-dist.p1 { background: rgba(100,116,139,.05); }
+.pos-dist.p0 { background: rgba(185,28,28,.05); }
 .cd-pill { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1.25; }
 .cd-pill.buy { background: var(--up); color: #fff; }
 .cd-pill.sell { background: var(--down); color: #fff; }
@@ -1675,6 +1689,22 @@ td.td-tf:last-child { border-right: 0; }
 
 .tip.on {
   opacity: 1;
+}
+/* K 线浮窗：两行，日期与涨跌幅两端对齐；开高低收四列等宽 */
+.tip-row { display: flex; align-items: center; }
+.tip-head { justify-content: space-between; gap: 22px; }
+.tip-vals { gap: 12px; margin-top: 3px; }
+.tip-cell { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.tip-k { opacity: .7; }
+.tip-v { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tip-cell.up .tip-v { color: var(--up); }
+.tip-cell.down .tip-v { color: var(--down); }
+/* K 线浮窗白底（覆盖上面的黑底通用 tooltip） */
+.tip.tip-kline {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
 }
 
 .facts {

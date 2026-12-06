@@ -229,11 +229,6 @@
     }
   }
 
-  function posText(p) {
-    if (p === null || p === undefined || p === "") return "—";
-    return (UI.position || {})[String(p)] || "—";
-  }
-
   function hasPosition(p) {
     return p === 0 || p === 1 || p === 2;
   }
@@ -242,14 +237,18 @@
     return h("span", "badge-glyph", p === 2 ? "▲" : (p === 0 ? "▼" : "■"));
   }
 
-  function posBadge(p, compactText) {
+  // 位置 + 距梯沿合一：图标表三态，数字表距离，颜色按位置。
+  // 基准由 L2 按 position 选好：站上看上沿，带内/跌破看下沿——数字正负同义（正=在参考沿上方）。
+  // 这里只负责把基准写成小字，不在前端重算。
+  function posDist(p, dist) {
     if (!hasPosition(p)) return h("span", "faint", "—");
-    var label = compactText || posText(p);
-    var cls = p === 2 ? "badge badge-up" : (p === 0 ? "badge badge-down" : "badge badge-mid");
-    var b = h("span", cls);
-    b.appendChild(posGlyph(p));
-    b.appendChild(document.createTextNode(label));
-    return b;
+    var el = h("span", "pos-dist p" + p);
+    var main = h("span", "pos-dist-main");
+    main.appendChild(posGlyph(p));
+    main.appendChild(document.createTextNode(pct(dist)));
+    el.appendChild(main);
+    el.appendChild(h("span", "dist-label", p === 2 ? "距蓝梯上沿" : "距蓝梯下沿"));
+    return el;
   }
 
   function actionBadge(action, reasonText, reasonCode) {
@@ -782,12 +781,7 @@
     sparkBox.style.flex = "0 0 auto";
     slice.appendChild(sparkBox);
     var stats = h("div", "pool-card-stats");
-    var distEl = h("span", "pool-card-dist", "");
     var posBox = h("div");
-    var stat1 = h("div", "pool-card-stat");
-    stat1.appendChild(h("span", null, "距上沿"));
-    stat1.appendChild(distEl);
-    stats.appendChild(stat1);
     stats.appendChild(posBox);
     slice.appendChild(stats);
     card.appendChild(slice);
@@ -800,9 +794,8 @@
       sparkBox.textContent = "";
       sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower) || h("span", "faint", "—"));
       sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
-      distEl.textContent = pct(v.distBlueUpper);
       posBox.textContent = "";
-      posBox.appendChild(posBadge(v.position));
+      posBox.appendChild(posDist(v.position, v.distBlueUpper));
     }
 
     // 首帧：有 byLevel 取默认周期；归档页没有 byLevel 时退回行自带字段。
@@ -812,8 +805,7 @@
     } else {
       closeEl.textContent = num(x.close);
       sparkBox.appendChild(sparkline(x.spark, x.blueUpper, x.blueLower) || h("span", "faint", "—"));
-      distEl.textContent = pct(x.distBlueUpper);
-      posBox.appendChild(posBadge(x.position));
+      posBox.appendChild(posDist(x.position, x.distBlueUpper));
     }
 
     card.addEventListener("click", function (ev) {
@@ -1245,7 +1237,7 @@
   }
 
   // ---------- 多周期表（观察台 + 概念页共用） ----------
-  // 9 列复合矩阵：标的 / 最新价 / 今日涨跌 + 6 个周期（位置+距上沿+CD 合一）。
+  // 9 列复合矩阵：标的 / 最新价 / 今日涨跌 + 6 个周期（位置+距梯沿+CD 合一）。
   // 概念用可折叠通栏头，替代死板的 rowspan。（2026-12-06）
   var collapsedGroups = Object.create(null);
 
@@ -1366,10 +1358,9 @@
           var cell = h("div", cellCls);
           var top = h("div", "tf-top-line");
           var pos = p.position;
-          var dist = p.distBlueUpper;
-          var glyph = pos === 2 ? "▲" : (pos === 0 ? "▼" : "■");
-          top.appendChild(h("span", "pos-icon p" + pos, glyph));
-          top.appendChild(h("span", "dist-val p" + pos, pct(dist)));
+          top.appendChild(h("span", "dist-label p" + pos,
+            pos === 2 ? "距上沿" : "距下沿"));
+          top.appendChild(h("span", "dist-val p" + pos, pct(p.distBlueUpper)));
           cell.appendChild(top);
           var lvLabel = lv.cn || lv.key;
           if (p.cd === "buy" || p.cd === "sell") {
@@ -2394,12 +2385,8 @@
       right.appendChild(chgBox);
       var posBox = h("div", "hero-metric");
       posBox.appendChild(h("span", "hero-metric-label", "日线蓝梯位置"));
-      posBox.appendChild(posBadge(q.position));
+      posBox.appendChild(posDist(q.position, q.distBlueUpper));
       right.appendChild(posBox);
-      var distBox = h("div", "hero-metric");
-      distBox.appendChild(h("span", "hero-metric-label", "距蓝梯上沿"));
-      distBox.appendChild(h("span", "hero-subval " + cls4(q.distBlueUpper), pct(q.distBlueUpper)));
-      right.appendChild(distBox);
     }
     hero.appendChild(right);
 
@@ -2566,15 +2553,13 @@
       var pl = h("div", "panel-head-left");
       pl.appendChild(h("span", "panel-name", levelName(lv)));
       var pv = q && q.periods && q.periods[lv];
-      if (pv) pl.appendChild(posBadge(pv.position, pv.position === 2 ? "站上" : (pv.position === 0 ? "破位" : "带内")));
+      if (pv) pl.appendChild(posDist(pv.position, pv.distBlueUpper));
       if (pv && pv.cd === "buy") pl.appendChild(h("span", "badge sig-buy", "抄底"));
       if (pv && pv.cd === "sell") pl.appendChild(h("span", "badge sig-sell", "卖出"));
       ph.appendChild(pl);
       var pr = h("div", "panel-head-right");
       if (pv) {
         pr.appendChild(h("span", "panel-stat", "蓝梯 " + num(pv.blueUpper) + " ~ " + num(pv.blueLower)));
-        pr.appendChild(h("span", "panel-stat " + cls4(pv.distBlueUpper),
-          "距上沿 " + pct(pv.distBlueUpper)));
       }
       if (d.lagging) pr.appendChild(h("span", "lag-pill", "滞后日线"));
       ph.appendChild(pr);
@@ -2587,8 +2572,8 @@
         panel.appendChild(box);
         window.LadderChart.render(host, {
           bars: bars, level: lv, link: link,
-          minHeight: 180, maxHeight: 440,
-          heightRatio: allLevels.length <= 1 ? 0.50 : (allLevels.length <= 4 ? 0.36 : 0.30),
+          minHeight: 180, maxHeight: 500,
+          heightRatio: 0.38,
           blueUpper: d.blueUpper, blueLower: d.blueLower,
           yellowUpper: d.yellowUpper, yellowLower: d.yellowLower,
           cdBuy: d.cdBuy, cdSell: d.cdSell

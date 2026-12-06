@@ -272,6 +272,35 @@ class TestHistoryMatchesOneBar(unittest.TestCase):
                          scan.optional_metrics(full, full[-1], 1.0))
 
 
+class TestDistanceBaseByPosition(unittest.TestCase):
+    """distBlueUpper 的基准按 position 二选一：站上看上沿，其余看下沿。
+
+    字段名沿用历史名，但口径不是"一律距上沿"。这三个断言挡住口径回退——
+    改回一律上沿，带内/跌破两例会红。
+    """
+
+    UPPER, LOWER = 11.0, 9.0
+
+    def _dist(self, close, position):
+        return scan.optional_metrics([close] * 30, close, self.UPPER,
+                                      self.LOWER, position)["distBlueUpper"]
+
+    def test_above_uses_upper(self):
+        close = 12.0                       # > upper → 站上
+        self.assertEqual(self._dist(close, 2), round((close - 11.0) / 11.0 * 100, 2))
+        self.assertGreater(self._dist(close, 2), 0, "站上=在参考沿上方，应为正")
+
+    def test_inside_uses_lower(self):
+        close = 10.0                       # lower < close < upper → 带内
+        self.assertEqual(self._dist(close, 1), round((close - 9.0) / 9.0 * 100, 2))
+        self.assertGreater(self._dist(close, 1), 0, "带内=在下沿上方，应为正")
+
+    def test_below_uses_lower_negative(self):
+        close = 8.0                        # < lower → 跌破
+        self.assertEqual(self._dist(close, 0), round((close - 9.0) / 9.0 * 100, 2))
+        self.assertLess(self._dist(close, 0), 0, "跌破=在下沿下方，应为负")
+
+
 class TestFactLevels(unittest.TestCase):
     """`fact_levels()` 是"我算过哪些周期"的事实，供共振数周期用。"""
 

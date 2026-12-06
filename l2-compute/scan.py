@@ -135,11 +135,16 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
         cdBuy=bool(cd["buy"][i]),
         cdSell=bool(cd["sell"][i]),
         chg=_round(indicators.return_over_n(tail, 1)),
-        **optional_metrics(tail, close, blue_upper),
+        **optional_metrics(tail, close, blue_upper, blue_lower, position),
     )
 
 
-def optional_metrics(closes, close, blue_upper):
+def _distance_pct(close, base):
+    """收盘距某条梯沿 %：正=在沿上方，负=破沿。距离公式只此一份。"""
+    return _round((close - base) / base * 100) if base else None
+
+
+def optional_metrics(closes, close, blue_upper, blue_lower=None, position=2):
     """按 `metrics.enabled()` 算可选指标。
 
     `closes` 只需要**末尾最多 250 根**：这三个指标都只读尾部窗口，
@@ -164,8 +169,10 @@ def optional_metrics(closes, close, blue_upper):
     if "pct250" in on:
         out["pct250"] = _round(indicators.price_percentile(closes, 250), 1)
     if "distBlueUpper" in on:
-        out["distBlueUpper"] = (_round((close - blue_upper) / blue_upper * 100)
-                                if blue_upper else None)
+        # 站上（position=2）看上沿；带内/跌破都看下沿——数字正负也跟着变含义：
+        # 正=在参考沿上方，负=破参考沿。字段名沿用，只是口径按位置选基准。
+        base = blue_upper if position == 2 else blue_lower
+        out["distBlueUpper"] = _distance_pct(close, base)
     return out
 
 

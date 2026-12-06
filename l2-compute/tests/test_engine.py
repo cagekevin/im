@@ -681,7 +681,7 @@ class TestFactKeepsOptionalMetrics(unittest.TestCase):
 
     `CORE_FIELDS` 的意思是"每一行都必须有这些键"，不是"只允许这些键"。
     按它过滤会让 distBlueUpper / chg20 / chg60 / distHigh / pct250 从 Fact 上消失，
-    而信号池的"距上沿"正是读 Fact 的这一个字段——数据没坏，是转换时缩水了。
+    而信号池的"距参考沿"正是读 Fact 的这一个字段——数据没坏，是转换时缩水了。
     """
 
     def test_optional_metrics_survive(self):

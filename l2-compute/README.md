@@ -120,7 +120,7 @@ class Fact:
     chg20/chg60: float        # 20 / 60 日涨跌 %
     distHigh: float           # 距 250 日高点 %
     pct250: float             # 自身 250 日价格分位
-    distBlueUpper: float      # 收盘距蓝梯上沿 %
+    distBlueUpper: float      # 距参考沿 %（站上=上沿，其余=下沿；正=在沿上方）
 ```
 
 **没有 `rev`、没有 `calcRev`**——公式就那一套，没有"新算法"，不需要版本。

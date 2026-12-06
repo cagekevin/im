@@ -104,7 +104,7 @@ class Fact:
     chg60: float = None           # 60 日涨跌 %
     distHigh: float = None        # 距 250 日高点 %
     pct250: float = None          # 自身 250 日价格分位 0-100
-    distBlueUpper: float = None   # 收盘距蓝梯上沿 %
+    distBlueUpper: float = None   # 距参考沿 %（站上=上沿，其余=下沿；正=在沿上方）
 
 
 # 不写进每一行的字段：symbol/level 在文件名里；可选指标由 metrics 开关决定。

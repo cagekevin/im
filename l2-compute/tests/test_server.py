@@ -267,7 +267,7 @@ class TestWatchlistTodayChange(unittest.TestCase):
 
         self.assertEqual(rows[0]["chg"], -3.66)
         self.assertEqual(rows[0]["distBlueUpper"], -9.0,
-                         "距上沿仍取本行周期，别一起改成日线")
+                         "距参考沿仍取本行周期，别一起改成日线")
 
 
 class TestSpark(unittest.TestCase):
