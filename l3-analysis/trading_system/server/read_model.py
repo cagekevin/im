@@ -132,29 +132,7 @@ def _market(ctx, b):
         f = b["fact_index"].get((sym, "daily"))
         if not f:
             continue
-        by_level = {}
-        for lv in periods.order(periods.KNOWN):
-            lf = b["fact_index"].get((sym, lv))
-            if lf is None:
-                continue
-            buy_row, _ = ctx.window(lv, sym)
-            cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
-            # 大盘基准不一定有 CD 信号，没有 CD 日就取最近 60 根做走势，
-            # 否则卡片上只有蓝梯带、没有折线。
-            spark = _spark(ctx, lv, sym, cd_date)
-            if not spark:
-                rows = ctx.facts(lv, sym)[-60:]
-                spark = [round(float(r["close"]), 4) for r in rows
-                         if r.get("close") is not None]
-            by_level[lv] = {
-                "close": lf.close,
-                "blueUpper": lf.blueUpper,
-                "blueLower": lf.blueLower,
-                "distBlueUpper": lf.distBlueUpper,
-                "position": lf.position,
-                "asOf": lf.asOf,
-                "spark": spark,
-            }
+        by_level = _card_by_level(ctx, b, sym)
         out.append({
             "symbol": sym, "level": "daily",
             "resonanceLevels": list(periods.order(periods.KNOWN)),
@@ -194,16 +172,18 @@ def resonance_desc(b, symbol, n=None):
     return " + ".join(periods.cn(x) for x in hit) if hit else "—"
 
 
-def _spark(ctx, level, symbol, since, upto=None):
+def _spark(ctx, level, symbol, since, upto=None, rows=None):
     """从 CD 那天到现在的收盘价序列，用于信号池的迷你折线图。
 
     周期由调用方给（= 这一行的入池周期），不在这里挑：
     同一只票的 30m 和日线走势本来就是两条线。
     最多 80 点，均匀抽稀——一只票 30m 有上千根，全塞进页面没意义。
+    `rows` 是调用方已取过的事实行，避免同一个周期再问 ctx 一遍。
     """
     if not since:
         return []
-    rows = ctx.facts(level, symbol)
+    if rows is None:
+        rows = ctx.facts(level, symbol)
     picks = [r for r in rows
              if r.get("asOf") and r["asOf"][:10] >= since
              and (upto is None or r["asOf"][:10] <= upto)
@@ -216,114 +196,120 @@ def _spark(ctx, level, symbol, since, upto=None):
     return [round(float(r["close"]), 4) for r in picks]
 
 
+def _fact_slice_payload(lf, spark):
+    """一张卡某个周期的行情切片。三处卡片共用这一份形状。"""
+    return {
+        "close": lf.close,
+        "blueUpper": lf.blueUpper,
+        "blueLower": lf.blueLower,
+        "distBlueUpper": lf.distBlueUpper,
+        "position": lf.position,
+        "asOf": lf.asOf,
+        "spark": spark,
+    }
+
+
+def _card_by_level(ctx, b, sym, levels=None):
+    """卡片可切周期的行情切片：每周期自己的 close/梯子/位置/spark。
+
+    大盘卡 / 信号池卡 / 概念页 CD 命中卡共用这一份构造——Fact 只来自
+    fact_index，spark 只从该周期自己的 CD 日起点取（没有 CD 退到最近 60 根）。
+    这里不重算任何指标；没有数据的周期直接跳过，不填 0、不补假走势。
+    """
+    levels = levels if levels is not None else periods.order(periods.KNOWN)
+    out = {}
+    for lv in levels:
+        lf = b["fact_index"].get((sym, lv))
+        if lf is None:
+            continue
+        rows = ctx.facts(lv, sym)
+        buy_row, _ = ctx.window(lv, sym)
+        cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
+        spark = _spark(ctx, lv, sym, cd_date, rows=rows)
+        if not spark:
+            spark = [round(float(r["close"]), 4) for r in rows[-60:]
+                     if r.get("close") is not None]
+        out[lv] = _fact_slice_payload(lf, spark)
+    return out
+
+
+def _group_watchlist_entries(raw_watchlist):
+    """按 symbol 合并多周期入池记录，保留首次出现顺序。
+
+    同一只票可能在多个周期各自入池（WDAY 有 4 条）。卡片网格 + 分段控制器
+    已经能切周期，再按入池周期各出一张卡就是同一个票显示 4 遍。
+    """
+    grouped = {}
+    order = []
+    for w in raw_watchlist:
+        sym = w["symbol"]
+        if sym not in grouped:
+            grouped[sym] = []
+            order.append(sym)
+        grouped[sym].append(w)
+    return order, grouped
+
+
+def _build_watchlist_row(ctx, b, dec, sym, entries, starred):
+    """观察池一行：判定取首个入池周期，行情各周期独立。"""
+    w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
+    entry = w["level"]
+    f = b["fact_index"].get((sym, entry))
+    # "今日涨跌"只认日线口径：Fact.chg 是"本根相对前一根"，
+    # 30m 行的 chg 只是最后 30 分钟的变化，不是今天（2026-12-06 修）。
+    day_f = b["fact_index"].get((sym, "daily"))
+    d = dec.get((sym, entry))
+
+    # 可切换周期 = 所有入池周期 ∪ 共振周期，按周期长短排序。
+    levels = set(x["level"] for x in entries if x.get("level"))
+    levels.update(resonance_levels(b, sym))
+    levels = [lv for lv in periods.order(periods.KNOWN) if lv in levels]
+
+    by_level = _card_by_level(ctx, b, sym, levels)
+    # 入场周期缺事实表时，用它自己的入池日切一次，保证默认视图有数。
+    if entry not in by_level and f is not None:
+        by_level[entry] = _fact_slice_payload(
+            f, _spark(ctx, entry, sym, w.get("cdDate")))
+
+    return {
+        "symbol": sym, "level": entry,
+        "concepts": _concept_of(ctx, sym),
+        "cdDate": w.get("cdDate"),
+        "days": w.get("days"),
+        "lifecycleUsed": bool(w.get("lifecycleUsed")),
+        # 分段控制器可点的周期（全部入池周期 + 共振周期）
+        "resonanceLevels": levels,
+        "resonanceText": resonance_desc(b, sym),
+        "byLevel": by_level,
+        # 下面这些是默认视图（首个入池周期），前端切换后改用 byLevel。
+        "spark": by_level.get(entry, {}).get("spark") or [],
+        "close": f.close if f else None,
+        "chg": day_f.chg if day_f else None,
+        "blueUpper": f.blueUpper if f else None,
+        "blueLower": f.blueLower if f else None,
+        "distBlueUpper": f.distBlueUpper if f else None,
+        "position": f.position if f else None,
+        "asOf": f.asOf if f else None,
+        "action": d.action if d else "none",
+        "reason": d.reason if d else None,
+        "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
+        "canOpen": bool(d and d.action == "open"),
+        "starred": sym in starred,
+    }
+
+
 def _watchlist(ctx, b):
     """观察池每一行 + 可切换的各周期行情。
 
     共振列列出的是「近 5 日窗口内出过同方向 CD」的周期。点某个周期切整行
     行情时，前端必须用**那个周期自己的数据**，不能拿入池周期的数字改个标签——
     所以这里把每个共振周期的行情一次给全（`byLevel`），前端只做展示切换。
-
-    `byLevel` 只含有数据的周期：fact_index 是 build_levels 算过的全部周期，
-    没有就是没有，不填 0、不补假数据。
+    `byLevel` 只含有数据的周期：没有就是没有，不填 0、不补假数据。
     """
-    import periods
-
     ctx = ctx or _ctx()
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
 
-    # 同一只票可能在多个周期各自入池（WDAY 有 4 条）。卡片网格 + 分段控制器
-    # 已经能切周期，再按入池周期各出一张卡就是同一个票显示 4 遍。
-    # 这里按 symbol 合成一行：**判定取首个入池周期**，周期列表合并全部入池周期
-    # + 共振周期，行情各周期独立。（2026-12-06）
-    grouped = {}
-    order = []
-    for w in b["state"]["watchlist"]:
-        sym = w["symbol"]
-        if sym not in grouped:
-            grouped[sym] = []
-            order.append(sym)
-        grouped[sym].append(w)
-
-    out = []
-    for sym in order:
-        entries = grouped[sym]
-        w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
-        entry = w["level"]
-        f = b["fact_index"].get((sym, entry))
-        # "今日涨跌"只认日线口径：Fact.chg 是"本根相对前一根"，
-        # 30m 行的 chg 只是最后 30 分钟的变化，不是今天（2026-12-06 修）。
-        day_f = b["fact_index"].get((sym, "daily"))
-        d = dec.get((sym, entry))
-
-        # 可切换周期 = 所有入池周期 ∪ 共振周期，按周期长短排序。
-        levels = set(x["level"] for x in entries if x.get("level"))
-        levels.update(resonance_levels(b, sym))
-        levels = [lv for lv in periods.order(periods.KNOWN) if lv in levels]
-
-        by_level = {}
-        for lv in levels:
-            lf = b["fact_index"].get((sym, lv))
-            if lf is None:
-                continue
-            # 各周期自己的 CD 日：从该周期窗口里命中 buy 的那根取 asOf。
-            # ctx.window 是唯一的 5 日窗口实现，不在这里另切一遍。
-            buy_row, _ = ctx.window(lv, sym)
-            cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
-            # 大盘基准不一定有 CD 信号，没有 CD 日就取最近 60 根做走势，
-            # 否则卡片上只有蓝梯带、没有折线。
-            spark = _spark(ctx, lv, sym, cd_date)
-            if not spark:
-                rows = ctx.facts(lv, sym)[-60:]
-                spark = [round(float(r["close"]), 4) for r in rows
-                         if r.get("close") is not None]
-            by_level[lv] = {
-                "close": lf.close,
-                "blueUpper": lf.blueUpper,
-                "blueLower": lf.blueLower,
-                "distBlueUpper": lf.distBlueUpper,
-                "position": lf.position,
-                "asOf": lf.asOf,
-                "spark": spark,
-            }
-        # 入场周期缺事实表时，用它自己的入池日切一次，保证默认视图有数。
-        if entry not in by_level and f is not None:
-            by_level[entry] = {
-                "close": f.close,
-                "blueUpper": f.blueUpper,
-                "blueLower": f.blueLower,
-                "distBlueUpper": f.distBlueUpper,
-                "position": f.position,
-                "asOf": f.asOf,
-                "spark": _spark(ctx, entry, sym, w.get("cdDate")),
-            }
-
-        out.append({
-            "symbol": sym, "level": entry,
-            "concepts": _concept_of(ctx, sym),
-            "cdDate": w.get("cdDate"),
-            "days": w.get("days"),
-            "lifecycleUsed": bool(w.get("lifecycleUsed")),
-            # 分段控制器可点的周期（全部入池周期 + 共振周期）
-            "resonanceLevels": levels,
-            "resonanceText": resonance_desc(b, sym),
-            "byLevel": by_level,
-            # 下面这些是默认视图（首个入池周期），前端切换后改用 byLevel。
-            "spark": by_level.get(entry, {}).get("spark") or [],
-            "close": f.close if f else None,
-            "chg": day_f.chg if day_f else None,
-            "blueUpper": f.blueUpper if f else None,
-            "blueLower": f.blueLower if f else None,
-            "distBlueUpper": f.distBlueUpper if f else None,
-            "position": f.position if f else None,
-            "asOf": f.asOf if f else None,
-            "action": d.action if d else "none",
-            "reason": d.reason if d else None,
-            "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
-            "canOpen": bool(d and d.action == "open"),
-        })
-
     # 星标是展示意图（config/starred.json），只影响页面排序，不进判定。
-    # 星标在前、组内保持原顺序（Python sort 稳定）。
     starred = set()
     star_path = paths.starred_path()
     if os.path.exists(star_path):
@@ -334,8 +320,11 @@ def _watchlist(ctx, b):
                 starred = {s for s in doc if isinstance(s, str)}
         except (OSError, ValueError):
             starred = set()
-    for row in out:
-        row["starred"] = row["symbol"] in starred
+
+    order, grouped = _group_watchlist_entries(b["state"]["watchlist"])
+    out = [_build_watchlist_row(ctx, b, dec, sym, grouped[sym], starred)
+           for sym in order]
+    # 星标在前、组内保持原顺序（Python sort 稳定）。
     out.sort(key=lambda r: 0 if r["starred"] else 1)
     return out
 
@@ -356,47 +345,52 @@ def _concepts(ctx=None):
     signals 只含"今天这一根"的 CD，用它算窗口必然错。
     窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
     """
-    import periods
-
     ctx = ctx or _ctx()
     levels = periods.order(periods.KNOWN)
     out = []
     for cname, sub, syms in ctx.by_subconcept():
-        # cdByLevel: {level: {"buy": n, "sell": n}} —— 只有有命中的周期才有值
-        hits = {}
-        for sym in syms:
-            for lv in levels:
-                has_buy, has_sell = ctx.window_hits(lv, sym)
-                if not (has_buy or has_sell):
-                    continue
-                cell = hits.setdefault(lv, {"buy": 0, "sell": 0})
-                if has_buy:
-                    cell["buy"] += 1
-                if has_sell:
-                    cell["sell"] += 1
-
-        # 涨跌幅仍是日线口径（成员当日涨跌等权平均）
-        have = 0
-        chg_sum = 0.0
-        chg_n = 0
-        for sym in syms:
-            rows = _facts(ctx, "daily", sym)
-            if not rows:
-                continue
-            have += 1
-            chg = rows[-1].get("chg")
-            if chg is not None:
-                chg_sum += float(chg)
-                chg_n += 1
-
+        hits, have, avg_chg = _subconcept_stats(ctx, syms, levels)
         out.append({
             "concept": cname, "sub": sub,
             "members": len(syms),
             "haveData": have,
             "cdByLevel": hits,
-            "chg": round(chg_sum / chg_n, 2) if chg_n else None,
+            "chg": avg_chg,
         })
     return out
+
+
+def _subconcept_stats(ctx, syms, levels):
+    """单个子类：各周期 5 日 CD 命中 + 日线等权涨跌。
+
+    `cdByLevel` 只有有命中的周期才有值；分母只数有数据的成员。
+    窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
+    """
+    hits = {}
+    have = 0
+    chg_sum = 0.0
+    chg_n = 0
+    for sym in syms:
+        for lv in levels:
+            has_buy, has_sell = ctx.window_hits(lv, sym)
+            if not (has_buy or has_sell):
+                continue
+            cell = hits.setdefault(lv, {"buy": 0, "sell": 0})
+            if has_buy:
+                cell["buy"] += 1
+            if has_sell:
+                cell["sell"] += 1
+
+        # 涨跌幅仍是日线口径（成员当日涨跌等权平均）
+        rows = _facts(ctx, "daily", sym)
+        if not rows:
+            continue
+        have += 1
+        chg = rows[-1].get("chg")
+        if chg is not None:
+            chg_sum += float(chg)
+            chg_n += 1
+    return hits, have, (round(chg_sum / chg_n, 2) if chg_n else None)
 
 
 def _account(b):
@@ -410,23 +404,37 @@ def _account(b):
     """
     params = b["params"]
     capital = params["capital"]
-    open_cost = sum((p.get("qty") or 0) * (p.get("entry") or 0)
-                    for p in b["state"]["positions"])
-    # 持仓的买入佣金也算已花出去的钱，否则"现金 − 占用 = 本金"对不上
-    open_fee = sum(p.get("fee") or 0 for p in b["state"]["positions"])
-    realized = sum((r.get("pnl") or 0) for r in b["state"]["ledger"])
-    # 已平仓那部分佣金已经含在 pnl 里，不重复扣
-    fees = round(sum((r.get("fee") or 0) for r in b["state"]["ledger"]) + open_fee, 2)
+    t = _account_totals(b["state"]["positions"], b["state"]["ledger"])
     return {
         "capital": capital,
         "positionSize": params["positionSize"],
-        "openCost": round(open_cost, 2),
-        "openFee": round(open_fee, 2),
-        "realized": round(realized, 2),
+        "openCost": t["openCost"],
+        "openFee": t["openFee"],
+        "realized": t["realized"],
+        "fees": t["fees"],
+        "cash": round(capital - t["openCostRaw"] - t["openFeeRaw"] + t["realizedRaw"], 2),
+        "openCount": t["openCount"],
+        "closedCount": t["closedCount"],
+    }
+
+
+def _account_totals(positions, ledger):
+    """账户加总：今日与历史各组装自己的 capital/cash，但加总只有这一份。
+
+    `openCost` 用成本不用市值：现金 = 本金 − 持仓成本 + 已实现。
+    持仓的买入佣金也算已花出去的钱（否则"现金 − 占用 = 本金"对不上）；
+    已平仓那部分佣金已经含在 pnl 里，不重复扣。
+    """
+    open_cost = sum((p.get("qty") or 0) * (p.get("entry") or 0) for p in positions)
+    open_fee = sum(p.get("fee") or 0 for p in positions)
+    realized = sum((r.get("pnl") or 0) for r in ledger)
+    fees = round(sum((r.get("fee") or 0) for r in ledger) + open_fee, 2)
+    return {
+        "openCost": round(open_cost, 2), "openCostRaw": open_cost,
+        "openFee": round(open_fee, 2), "openFeeRaw": open_fee,
+        "realized": round(realized, 2), "realizedRaw": realized,
         "fees": fees,
-        "cash": round(capital - open_cost - open_fee + realized, 2),
-        "openCount": len(b["state"]["positions"]),
-        "closedCount": len(b["state"]["ledger"]),
+        "openCount": len(positions), "closedCount": len(ledger),
     }
 
 
@@ -670,6 +678,7 @@ def _payload_from_archive(ctx, date):
     # 截断**一次**：derive 和 eventsCount 用的是同一份事件，读两遍只是白读。
     evs = _events_until(ctx, date)
     st = ctx.derive(evs, as_of=date)
+    t = _account_totals(st["positions"], st["ledger"])
 
     # 每只票在 date 当天（或之前最近一根）的事实。
     # 记下结果而不是重算：指数在 market 里查过一遍，breachMissing 又要问一次，
@@ -750,14 +759,14 @@ def _payload_from_archive(ctx, date):
         "ledger": [_with_text(x) for x in st["ledger"]],
         "account": {
             "capital": None, "positionSize": None,
-            "openCost": round(sum((p.get("qty") or 0) * (p.get("entry") or 0)
-                                  for p in st["positions"]), 2),
-            "openFee": round(sum(p.get("fee") or 0 for p in st["positions"]), 2),
-            "realized": round(sum((r.get("pnl") or 0) for r in st["ledger"]), 2),
-            "fees": round(sum((r.get("fee") or 0) for r in st["ledger"]), 2),
+            "openCost": t["openCost"],
+            "openFee": t["openFee"],
+            "realized": t["realized"],
+            # 口径与今日一致：平仓佣金在 pnl 里、持仓买入佣金另算。
+            "fees": t["fees"],
             "cash": None,
-            "openCount": len(st["positions"]),
-            "closedCount": len(st["ledger"]),
+            "openCount": t["openCount"],
+            "closedCount": t["closedCount"],
         },
         "concepts": [],
         "actions": {"open": [], "close": [], "skipped": []},
@@ -770,7 +779,56 @@ def _payload_from_archive(ctx, date):
     }
 
 
-def concept_detail(name, sub=None, days=10, ctx=None):
+def _resolve_concept_members(ctx, name, sub=None):
+    """概念成员清单：子类不合并；清单正文已在 ctx 里，不再读盘。"""
+    all_members = ctx.members(name)
+    if sub:
+        raw = ctx.watchlist_raw.get(name) or {}
+        all_members = list((raw.get("subs") or {}).get(sub) or [])
+    if not all_members:
+        raise KeyError(name)
+    return all_members
+
+
+def _build_concept_member_row(ctx, b, dec, pool, sym, level):
+    """概念页一行成员：梯子位置 + 近 5 日全周期 CD 命中 + 入池状态。"""
+    facts = _facts(ctx, level, sym)
+    w = pool.get((sym, level)) or {}
+    d = dec.get((sym, level))
+    # CD 命中卡复用大盘/信号池卡片：需要各周期行情切片 + 今日涨跌。
+    # byLevel 只含有数据的周期；分段可点周期就是这几种，不列空周期。
+    # chg 统一日线口径（Fact.chg 是本根相对前一根），不随卡片切周期变。
+    by_level = _card_by_level(ctx, b, sym)
+    day_f = b["fact_index"].get((sym, "daily"))
+
+    last = facts[-1] if facts else {}
+    return {
+        "symbol": sym, "name": _name(ctx, sym, level),
+        "haveData": bool(facts),
+        "position": last.get("position"),
+        "close": last.get("close"),
+        "blueUpper": last.get("blueUpper"),
+        "blueLower": last.get("blueLower"),
+        "yellowUpper": last.get("yellowUpper"),
+        "yellowLower": last.get("yellowLower"),
+        "distBlueUpper": last.get("distBlueUpper"),
+        "asOf": last.get("asOf"),
+        "inPool": bool(w),
+        "cdDate": w.get("cdDate"),
+        "days": w.get("days"),
+        "cdBuyLevels": resonance_levels(b, sym, "buy"),
+        "cdSellLevels": resonance_levels(b, sym, "sell"),
+        "resonanceLevels": [lv for lv in periods.order(periods.KNOWN) if lv in by_level],
+        "byLevel": by_level,
+        "chg": day_f.chg if day_f else None,
+        "action": d.action if d else "none",
+        "reason": d.reason if d else None,
+        "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
+        "canOpen": bool(d and d.action == "open"),
+    }
+
+
+def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
     """概念详情页：**该概念最近 10 个交易日的 CD 信号 + 黄蓝梯子情况**。
 
     为什么要这个页面（2026-12-05 用户定）：
@@ -793,60 +851,15 @@ def concept_detail(name, sub=None, days=10, ctx=None):
     """
     ctx = ctx or _ctx()
     level = "daily"
-    all_members = ctx.members(name)
-    if sub:
-        # 只取该子类的成员（清单正文已经在 ctx 里，不再读盘）
-        raw = ctx.watchlist_raw.get(name) or {}
-        all_members = list((raw.get("subs") or {}).get(sub) or [])
-
-    if not all_members:
-        raise KeyError(name)
+    all_members = _resolve_concept_members(ctx, name, sub)
 
     # CD 视图统一 5 日窗口、全周期，直接取 executor 已算好的 resonance_map。
     # 不再单独算 10 日 daily 矩阵——那是重复计算，且口径和共振不一致。
     b = ctx.build()
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
     pool = {(w["symbol"], w["level"]): w for w in b["state"]["watchlist"]}
-
-    rows_out = []
-    for sym in all_members:
-        facts = _facts(ctx, level, sym)
-        w = pool.get((sym, level)) or {}
-        d = dec.get((sym, level))
-        state = {
-            "inPool": bool(w),
-            "cdDate": w.get("cdDate"),
-            "days": w.get("days"),
-            "cdBuyLevels": resonance_levels(b, sym, "buy"),
-            "cdSellLevels": resonance_levels(b, sym, "sell"),
-            "action": d.action if d else "none",
-            "reason": d.reason if d else None,
-            "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
-            "canOpen": bool(d and d.action == "open"),
-        }
-        if not facts:
-            rows_out.append(dict({
-                "symbol": sym, "name": _name(ctx, sym, level),
-                "haveData": False,
-                "position": None, "close": None,
-                "blueUpper": None, "blueLower": None,
-                "yellowUpper": None, "yellowLower": None,
-                "distBlueUpper": None, "asOf": None,
-            }, **state))
-            continue
-        last = facts[-1]
-        rows_out.append(dict({
-            "symbol": sym, "name": _name(ctx, sym, level),
-            "haveData": True,
-            "position": last.get("position"),
-            "close": last.get("close"),
-            "blueUpper": last.get("blueUpper"),
-            "blueLower": last.get("blueLower"),
-            "yellowUpper": last.get("yellowUpper"),
-            "yellowLower": last.get("yellowLower"),
-            "distBlueUpper": last.get("distBlueUpper"),
-            "asOf": last.get("asOf"),
-        }, **state))
+    rows_out = [_build_concept_member_row(ctx, b, dec, pool, sym, level)
+                for sym in all_members]
 
     have = [r for r in rows_out if r["haveData"]]
     # 板块整体：只数有数据的成员，分母诚实。
@@ -861,10 +874,24 @@ def concept_detail(name, sub=None, days=10, ctx=None):
         "sellHits": sum(1 for r in have if r["cdSellLevels"]),
     }
 
+    # 板块成员多周期表 + CD 命中的周期并集都在服务端算好（前端只格式化）。
+    # brief_rows 由 overview 把 daily 里已算好的那份传进来，不重复算第二遍。
+    if brief_rows is None:
+        brief_rows = _brief_for(ctx, all_members, use_watchlist_order=False)
+    member_set = set(all_members)
+    brief = [r for r in brief_rows if r.get("symbol") in member_set]
+    hit_levels = []
+    for r in rows_out:
+        for lv in r.get("resonanceLevels") or []:
+            if lv not in hit_levels:
+                hit_levels.append(lv)
+
     return {
         "concept": name, "sub": sub, "level": level,
         "summary": summary,
         "members": rows_out,
+        "brief": brief,
+        "hitLevels": hit_levels,
         "isToday": True,
     }
 
@@ -1010,34 +1037,57 @@ def stock(symbol, level="daily", ctx=None):
     }
 
 
+def stock_multi(symbol, levels, ctx=None):
+    """多周期序列：**一个 ctx、一次读盘、一次序列化**。
+
+    原来是前端按周期各发一次 `/api/stock`，每个请求各造 ctx、各读一遍事实表。
+    这里复用 `stock()` 做单周期组装（公式与来源只有一处），只把 ctx 提出来共用。
+    """
+    levels = list(levels or [])
+    for lv in levels:
+        if lv not in scan.LEVELS:
+            raise ValueError("未知级别: %s（合法：%s）" % (lv, ", ".join(scan.LEVELS)))
+
+    ctx = ctx or _ctx()
+    # 完全没有这个标的 → 404；只是一次判断，不为每个周期重复问。
+    if not ctx.has_kline(symbol, "daily"):
+        raise KeyError(symbol)
+
+    series = {}
+    as_of = None
+    for lv in levels:
+        data = stock(symbol, lv, ctx=ctx)
+        series[lv] = data
+        if as_of is None and data.get("asOf"):
+            as_of = data["asOf"]
+    return {"symbol": symbol, "levels": levels, "series": series, "asOf": as_of}
+
+
 def overview(date=None, concept=None, sub=None, anomalies=False):
     """**一次页面加载 = 一次请求 = 一轮 build。**
 
-    概念页前端原来是 `Promise.all([/api/concept, /api/daily])`：
-    两个请求各自造 ctx、各自 build 一轮，同一屏把 6 个周期 × 85 只算两遍。
+    概念页原来发两个请求：一个概念详情、一个观察台。两个请求各自造 ctx、
+    各自 build 一轮，同一屏把 6 个周期 × 85 只算两遍。
     这不是"缓存没加"，是**边界挂错了层**——ctx 的寿命应该是"这次请求"，
     而页面要的两块数据应该在同一次请求里出。
 
     返回 {"daily": ..., "concept": ...}；概念不存在就抛 KeyError，
     由 app 层翻成 404（判断留在这里，不搬到路由里）。
+    带 `concept` 时 daily 只保留概念页真正用的字段（asOf / g3Passed），
+    不再整份 brief 传下来。
     """
     ctx = _ctx(date)
     daily_payload = daily(date, ctx)
-    out = {"daily": daily_payload}
+    out = {}
     if concept:
-        out["concept"] = concept_detail(concept, sub, ctx=ctx)
+        out["concept"] = concept_detail(concept, sub, ctx=ctx,
+                                        brief_rows=daily_payload.get("brief"))
+        out["daily"] = {"asOf": daily_payload.get("asOf"),
+                        "g3Passed": daily_payload.get("g3Passed")}
+    else:
+        out["daily"] = daily_payload
     if anomalies:
         # 异常本来就在 daily 里；单独取一次只是为了不逼调用方从 daily 里挖，
         # **复用同一个 ctx**，不会再算一轮。
         out["anomalies"] = daily_payload["anomalies"]
     return out
-
-
-def anomalies(ctx=None):
-    """异常清单。**直接取这一轮的判定结果**，不为一个字段把整个 payload 拼一遍。
-
-    以前是 `_payload(build_cached())["anomalies"]`：`_market` / `_watchlist` /
-    `_concepts` / `_brief` / `_account` / `_actions` 全部白组装一次，只为拿最后那个数组。
-    """
-    ctx = ctx or _ctx()
-    return _anomalies(ctx.build()["anomalies"])

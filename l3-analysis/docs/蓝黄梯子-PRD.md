@@ -935,7 +935,7 @@ weekly 有 CD？ ✗        （不阻断：周线没信号不代表日线+4h 的
 ① 展示层    浏览器（HTML + JS + Tailwind 本地）
                 ↓ HTTP
 ② 服务层    FastAPI
-              · GET  /api/daily          今日观察
+              · GET  /api/overview      今日观察（观察台 + 概念详情）
               · GET  /api/stock/{sym}    单标的序列（按需现算）
               · POST /api/events         写事件（加/移观察列表也走这里）
                 ↓

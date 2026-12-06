@@ -101,7 +101,7 @@ def health():
 def api_scheduler():
     """定时开关的当前状态（右上角播放/暂停读它）。
 
-    为什么单独一个端点、不塞进 `/api/daily`：
+    为什么单独一个端点、不塞进 `/api/overview`：
     开关属于**全局运行时状态**，不属于某一天的视图；而且切换后要立刻回读，
     混进日视图会让"切开关"看起来像"换了一天"。
     """
@@ -161,24 +161,27 @@ def api_log(name: str = "tick", lines: int = 200):
             "lines": text[-n:]}
 
 
-@app.get("/api/daily")
-def api_daily(date: str = None):
-    payload = read_model.daily(date)
-    if "error" in payload:
-        e = payload["error"]
-        return _err(404, e["code"], e["message"], e.get("detail"))
-    return payload
-
-
 @app.get("/api/stock/{symbol}")
 def api_stock(symbol: str, levels: str = "daily"):
-    """任意标的都能打开；某周期没数据就 bars=[] + reason，不画假图。"""
-    level = (levels or "daily").split(",")[0].strip()
+    """任意标的都能打开；多周期一次给全（共用 ctx），不再按周期拆分请求。
+
+    参数要么全用、要么报错：`levels=daily,30m,4h` 全拿；含未知周期 → 422，
+    不再静默只取第一个（那会让调用方以为拿到了全部）。
+    """
+    raw = (levels or "daily").split(",")
+    lv_list = [x.strip() for x in raw if x.strip()]
+    if not lv_list:
+        return _err(422, "bad_levels", "levels 至少给一个周期",
+                    {"levels": list(read_model.scan.LEVELS)})
+    bad = [x for x in lv_list if x not in read_model.scan.LEVELS]
+    if bad:
+        return _err(422, "bad_levels", "未知周期：" + ", ".join(bad),
+                    {"levels": list(read_model.scan.LEVELS)})
     try:
-        return read_model.stock(symbol, level)
+        return read_model.stock_multi(symbol, lv_list)
     except KeyError:
         return _err(404, "unknown_symbol", "该标的没有 K 线文件，不在标的池",
-                    {"symbol": symbol, "level": level})
+                    {"symbol": symbol})
     except ValueError as exc:
         return _err(422, "schema_invalid", str(exc),
                     {"levels": list(read_model.scan.LEVELS)})
@@ -197,35 +200,6 @@ def api_overview(date: str = None, concept: str = None, sub: str = None,
     except KeyError:
         return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
                     {"concept": concept, "sub": sub})
-
-
-@app.get("/api/concept/{name}")
-def api_concept(name: str, sub: str = None, days: int = 10):
-    """概念详情：最近 N 日 CD 信号 + 黄蓝梯子位置。
-
-    `sub` 是子类（可为空）。子类不合并——挖矿和交易所不是一件事。
-    """
-    try:
-        return read_model.concept_detail(name, sub, days)
-    except KeyError:
-        return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
-                    {"concept": name, "sub": sub})
-
-
-@app.get("/api/anomalies")
-def api_anomalies():
-    """**诊断 / 集成出口，页面不用它。**
-
-    页面上的异常是从 `/api/daily` 的 `anomalies` 拿的——那里已经有，同一次 build。
-    这个端点的价值只有一个：用 curl 单独看异常时，不必拉整个 daily payload。
-
-    所以不要拿它当页面数据源：单独请求会再 build 一轮（同一类数据的第二条路径）。
-    要在一次请求里同时拿观察台和异常，用 `/api/overview?anomalies=true`（复用同一个 ctx）。
-
-    P4-a 只显示不处理：每条都带 resolved=false，不收筛选参数
-    （收了不实现比没有参数更糟——调用方会以为自己筛过了）。
-    """
-    return {"anomalies": read_model.anomalies()}
 
 
 # ---------------------------------------------------------------------------
@@ -513,9 +487,12 @@ def api_job(job_id: str):
         }
 
 
-@app.post("/api/watchlist")
-async def api_watchlist(request: Request):
-    """**改交易清单**：把一只票加进/移出某个概念。
+@app.post("/api/concepts")
+async def api_concepts(request: Request):
+    """**改概念清单**：把一只票加进/移出某个概念。
+
+    动的是 `config/watchlist.json`（概念清单），与观察池无关——
+    观察池的移出走 `/api/events` 的 `watch_remove`。
 
     请求体：
         {"action": "add",    "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
@@ -634,7 +611,9 @@ async def api_starred(request: Request):
     elif not starred and have:
         doc.remove(symbol)
     _save_watchlist(path, doc)
-    return {"ok": True, "symbol": symbol, "starred": starred}
+    # 返回改动本身 + 全量星标顺序：前端据此局部重排卡片，不再整屏重取。
+    # 星标只影响页面排序，不进判定——顺序是这次写操作的直接结果，不是新真相。
+    return {"ok": True, "symbol": symbol, "starred": starred, "starredSymbols": doc}
 
 
 @app.post("/api/events")

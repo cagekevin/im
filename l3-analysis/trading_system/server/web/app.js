@@ -16,6 +16,7 @@
   var LEVEL_MAP = Object.create(null);
   var UI = { decisionAction: {}, position: {} };
   var DISCIPLINE = [];
+  var HEALTH = null;   // boot() 取一次，各视图共用；不再每页重取 /api/health
 
   var STATIC = !!document.getElementById("snapshot-data");
   var SNAPSHOT = null;
@@ -92,7 +93,8 @@
       params: {
         sub: qs.get("sub"),
         levels: qs.get("levels") || qs.get("level"),
-        date: qs.get("date")
+        date: qs.get("date"),
+        back: qs.get("back")
       }
     };
   }
@@ -110,7 +112,8 @@
       }
       if (view === "symbol") {
         return "/?symbol=" + encodeURIComponent(params.symbol || "") +
-          (params.levels ? "&levels=" + encodeURIComponent(params.levels) : "");
+          (params.levels ? "&levels=" + encodeURIComponent(params.levels) : "") +
+          (params.back ? "&back=" + encodeURIComponent(params.back) : "");
       }
       return "/";
     }
@@ -121,6 +124,7 @@
     var q = [];
     if (params.sub) q.push("sub=" + encodeURIComponent(params.sub));
     if (params.levels) q.push("levels=" + encodeURIComponent(params.levels));
+    if (params.back) q.push("back=" + encodeURIComponent(params.back));
     return hash + (q.length ? "?" + q.join("&") : "");
   }
 
@@ -246,47 +250,6 @@
     b.appendChild(posGlyph(p));
     b.appendChild(document.createTextNode(label));
     return b;
-  }
-
-  function miniLadder(close, upper, lower) {
-    if (isMissing(close) || isMissing(upper) || isMissing(lower)) return null;
-
-    var lo = Math.min(lower, close);
-    var hi = Math.max(upper, close);
-    var span = (hi - lo) || 1;
-    var usable = 22;
-    var y = function (v) { return 4 + usable * (1 - (v - lo) / span); };
-    var yu = y(upper), yl = y(lower);
-    // 收盘价离蓝梯很远时带子会被压扁，拉开到可读高度，数字就不打架了。
-    if (yl - yu < 7) { var mid = (yu + yl) / 2; yu = mid - 3.5; yl = mid + 3.5; }
-    var dotColor = close > upper ? "#15803d" : (close < lower ? "#b91c1c" : "#475569");
-
-    var svg = svgEl("svg", {
-      class: "mini-ladder",
-      width: 200,
-      height: 34,
-      viewBox: "0 0 200 34",
-      "aria-hidden": "true"
-    });
-    var bandEnd = 150;
-    svg.appendChild(svgEl("rect", {
-      x: 2, y: yu, width: bandEnd - 2, height: Math.max(1, yl - yu), fill: "#eff6ff"
-    }));
-    svg.appendChild(svgEl("line", { x1: 2, x2: bandEnd, y1: yu, y2: yu, stroke: "#bfdbfe" }));
-    svg.appendChild(svgEl("line", {
-      x1: 2, x2: bandEnd, y1: yl, y2: yl, stroke: "#bfdbfe", opacity: "0.7"
-    }));
-    // 上下沿数字直接当刻度标在带上，不再单独占一行文字。
-    [[num(upper), yu, "#2563eb"], [num(lower), yl, "#2563eb"]].forEach(function (t) {
-      var tx = svgEl("text", {
-        x: 155, y: t[1] + 3, "font-size": 9, fill: t[2],
-        "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
-      });
-      tx.textContent = t[0];
-      svg.appendChild(tx);
-    });
-    svg.appendChild(svgEl("circle", { cx: 76, cy: y(close), r: 3, fill: dotColor }));
-    return svg;
   }
 
   function actionBadge(action, reasonText, reasonCode) {
@@ -453,21 +416,15 @@
       var query = qidx >= 0 ? text.slice(qidx + 1) : "";
       var qs = new URLSearchParams(query);
       if (p === "/api/health") return SNAPSHOT.health;
-      if (p === "/api/daily") return SNAPSHOT.daily;
       if (p === "/api/overview") {
         var ocn = qs.get("concept") || "";
         var osub = qs.get("sub") || "";
+        if (!ocn) return { daily: SNAPSHOT.daily };
         return {
           daily: SNAPSHOT.daily,
-          concept: ocn ? (SNAPSHOT.concepts[ocn + "|" + osub] ||
-            { error: { message: "快照里没有这个概念" } }) : null
+          concept: SNAPSHOT.concepts[ocn + "|" + osub] ||
+            { error: { message: "快照里没有这个概念" } }
         };
-      }
-      if (p.indexOf("/api/concept/") === 0) {
-        var cname = decodeURIComponent(p.slice("/api/concept/".length));
-        var sub = qs.get("sub") || "";
-        return SNAPSHOT.concepts[cname + "|" + sub] ||
-          { error: { message: "快照里没有这个概念" } };
       }
       if (p.indexOf("/api/stock/") === 0) {
         var sym = decodeURIComponent(p.slice("/api/stock/".length));
@@ -672,7 +629,7 @@
     openModal("添加概念成员", wrap, function () {
       var sym = (input.value || "").trim().toUpperCase();
       if (!sym) return Promise.reject(new Error("代码不能为空"));
-      return post("/api/watchlist", {
+      return post("/api/concepts", {
         action: "add",
         concept: concept,
         sub: sub,
@@ -693,7 +650,7 @@
     wrap.appendChild(h("div", "modal-note",
       "只从概念清单移除，不影响已有账本记录和 K 线数据。"));
     openModal("移除概念成员", wrap, function () {
-      return post("/api/watchlist", {
+      return post("/api/concepts", {
         action: "remove", concept: concept, sub: sub, symbol: symbol
       }).then(function () {
         flash("已从 " + concept + " 移除 " + shortSym(symbol), true);
@@ -715,7 +672,7 @@
     openModal("新建概念", wrap, function () {
       var name = (input.value || "").trim();
       if (!name) return Promise.reject(new Error("概念名不能为空"));
-      return post("/api/watchlist", {
+      return post("/api/concepts", {
         action: "addconcept",
         concept: name
       }).then(function () {
@@ -750,6 +707,125 @@
     return wrap;
   }
 
+  // ---------- 公共卡片骨架（大盘 / 信号池 / 概念 CD 命中共用） ----------
+  // 一只票 + 一个周期 = 一张卡。卡片只负责画自己；周期控制器的摆放由调用方决定：
+  // 大盘/信号池是「每卡内嵌一个」，概念 CD 命中是「全页一个驱动所有卡」——
+  // 概念板块要横向比同一周期，不能各切各的。
+  // opts:
+  //   meta(x)      副标题文字
+  //   idExtra(row,x) 代码行附加节点（概念标签 / 星标）
+  //   foot(x)      footer 节点（CD 标签 / 操作按钮 / 移除）
+  //   defaultLevel 首帧周期
+  //   withSeg      false 时不占位，周期控制器放别处
+  function makePoolCard(x, opts) {
+    opts = opts || {};
+    var byLevel = x.byLevel || {};
+    var symHref = linkTo("symbol", { symbol: x.symbol, back: opts.back });
+    var card = h("div", "pool-card" + (x.canOpen === true ? " can-open" : ""));
+    card.setAttribute("data-sym", x.symbol);
+
+    var top = h("div", "pool-card-top");
+    var idBox = h("div", "pool-card-id");
+    var symRow = h("div", "pool-card-sym-row");
+    var symLink = h("a", "pool-card-sym", shortSym(x.symbol));
+    symLink.href = symHref;
+    if (x.name) symLink.title = x.name;
+    symRow.appendChild(symLink);
+    if (opts.idExtra) opts.idExtra(symRow, x);
+    idBox.appendChild(symRow);
+    idBox.appendChild(h("div", "pool-card-meta", opts.meta ? opts.meta(x) : ""));
+    top.appendChild(idBox);
+    var priceBox = h("div", "pool-card-price");
+    // 今日涨跌固定日线口径，切周期不变。
+    priceBox.appendChild(h("div", "pool-card-chg " + cls4(x.chg), pct(x.chg)));
+    var closeEl = h("div", "pool-card-close", "");
+    priceBox.appendChild(closeEl);
+    top.appendChild(priceBox);
+    card.appendChild(top);
+
+    // 周期控制器插槽：由调用方塞入 makePoolSeg(el)。全局切换时留空。
+    var segSlot = h("div", "pool-card-seg");
+    if (opts.withSeg !== false) card.appendChild(segSlot);
+
+    var slice = h("div", "pool-card-slice");
+    var sparkBox = h("div");
+    sparkBox.style.flex = "0 0 auto";
+    slice.appendChild(sparkBox);
+    var stats = h("div", "pool-card-stats");
+    var distEl = h("span", "pool-card-dist", "");
+    var posBox = h("div");
+    var stat1 = h("div", "pool-card-stat");
+    stat1.appendChild(h("span", null, "距上沿"));
+    stat1.appendChild(distEl);
+    stats.appendChild(stat1);
+    stats.appendChild(posBox);
+    slice.appendChild(stats);
+    card.appendChild(slice);
+
+    if (opts.foot) card.appendChild(opts.foot(x));
+
+    function paint(lv) {
+      var v = byLevel[lv] || {};
+      closeEl.textContent = num(v.close);
+      sparkBox.textContent = "";
+      sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower) || h("span", "faint", "—"));
+      sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
+      distEl.textContent = pct(v.distBlueUpper);
+      posBox.textContent = "";
+      posBox.appendChild(posBadge(v.position));
+    }
+
+    // 首帧：有 byLevel 取默认周期；归档页没有 byLevel 时退回行自带字段。
+    var first = opts.defaultLevel || "daily";
+    if (byLevel[first]) {
+      paint(first);
+    } else {
+      closeEl.textContent = num(x.close);
+      var bu = x.blueUp !== undefined ? x.blueUp : x.blueUpper;
+      var bd = x.blueDn !== undefined ? x.blueDn : x.blueLower;
+      sparkBox.appendChild(sparkline(x.spark, bu, bd) || h("span", "faint", "—"));
+      distEl.textContent = pct(x.distBlueUpper);
+      posBox.appendChild(posBadge(x.position));
+    }
+
+    card.addEventListener("click", function (ev) {
+      if (ev.target.closest("button, a")) return;
+      location.href = symHref;
+    });
+
+    return { card: card, paint: paint, segSlot: segSlot };
+  }
+
+  // 公共周期分段控制器：点哪个周期由 onPick 决定影响范围（本卡 or 全部卡）。
+  function makePoolSeg(levels, onPick, initial) {
+    var wrap = h("div", "pool-card-seg");
+    var seg = h("div", "pool-seg");
+    var pills = [];
+    levels.forEach(function (lv) {
+      var btn = h("button", "pool-seg-btn", levelName(lv));
+      btn.type = "button";
+      btn.setAttribute("data-level", lv);
+      btn.title = "切到 " + levelName(lv) + " 的行情（只改展示，不影响判定）";
+      btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        setActive(lv);
+        onPick(lv);
+      });
+      seg.appendChild(btn);
+      pills.push({ lv: lv, el: btn });
+    });
+    if (!pills.length) seg.appendChild(h("span", "faint", "—"));
+    wrap.appendChild(seg);
+
+    function setActive(lv) {
+      for (var i = 0; i < pills.length; i++) {
+        pills[i].el.classList.toggle("on", pills[i].lv === lv);
+      }
+    }
+    if (initial) setActive(initial);
+    return { el: wrap, setActive: setActive };
+  }
+
   // ---------- 摘要卡与大盘卡 ----------
   function statCard(label, val, hint, cls) {
     var c = h("div", "card");
@@ -775,109 +851,33 @@
     var frag = document.createDocumentFragment();
 
     d.market.forEach(function (m) {
-      var byLevel = m.byLevel || {};
       var current = m.level || "daily";
-
-      var card = h("div", "pool-card");
-      var symHref = linkTo("symbol", { symbol: m.symbol });
-
-      var top = h("div", "pool-card-top");
-      var idBox = h("div", "pool-card-id");
-      var link = h("a", "pool-card-sym", shortSym(m.symbol));
-      link.href = symHref;
-      idBox.appendChild(link);
-      idBox.appendChild(h("div", "pool-card-meta", "大盘基准 · 6 周期"));
-      top.appendChild(idBox);
-      var priceBox = h("div", "pool-card-price");
-      // 今日涨跌固定日线口径，不随周期切换。
-      priceBox.appendChild(h("div", "pool-card-chg " + cls4(m.chg), pct(m.chg)));
-      var closeEl = h("div", "pool-card-close", "");
-      priceBox.appendChild(closeEl);
-      top.appendChild(priceBox);
-      card.appendChild(top);
-
-      // 6 周期分段控制器，默认日线
-      var segWrap = h("div", "pool-card-seg");
-      var seg = h("div", "pool-seg");
-      var pills = [];
-      (m.resonanceLevels || []).forEach(function (lv) {
-        var btn = h("button", "pool-seg-btn", levelName(lv));
-        btn.type = "button";
-        btn.setAttribute("data-level", lv);
-        btn.addEventListener("click", function (ev) {
-          ev.stopPropagation();
-          if (byLevel[lv]) paintLevel(lv);
-        });
-        seg.appendChild(btn);
-        pills.push({ lv: lv, el: btn });
+      var api = makePoolCard(m, {
+        defaultLevel: current,
+        meta: function () { return "大盘基准 · 6 周期"; },
+        foot: function (x) {
+          // 黄梯左、CD 标签右，同一行
+          var foot = h("div", "mk-foot");
+          foot.appendChild(h("span", "mk-yellow",
+            "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUp)));
+          var buys = x.cdBuyLevels || [];
+          var sells = x.cdSellLevels || [];
+          if (buys.length || sells.length) {
+            var cdRow = h("span", "mk-cd");
+            if (buys.length) {
+              cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
+            }
+            if (sells.length) {
+              cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
+            }
+            foot.appendChild(cdRow);
+          }
+          return foot;
+        }
       });
-      segWrap.appendChild(seg);
-      card.appendChild(segWrap);
-
-      var slice = h("div", "pool-card-slice");
-      var sparkBox = h("div");
-      sparkBox.style.flex = "0 0 auto";
-      slice.appendChild(sparkBox);
-      var stats = h("div", "pool-card-stats");
-      var stat1 = h("div", "pool-card-stat");
-      stat1.appendChild(h("span", null, "距上沿"));
-      var distEl = h("span", "pool-card-dist", "");
-      stat1.appendChild(distEl);
-      stats.appendChild(stat1);
-      var posBox = h("div");
-      stats.appendChild(posBox);
-      slice.appendChild(stats);
-      card.appendChild(slice);
-
-      // 黄梯左、CD 标签右，同一行
-      var foot = h("div", "mk-foot");
-      foot.appendChild(h("span", "mk-yellow",
-        "黄梯 " + num(m.yellowLower) + " ~ " + num(m.yellowUp)));
-      var buys = m.cdBuyLevels || [];
-      var sells = m.cdSellLevels || [];
-      if (buys.length || sells.length) {
-        var cdRow = h("span", "mk-cd");
-        if (buys.length) {
-          cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
-        }
-        if (sells.length) {
-          cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
-        }
-        foot.appendChild(cdRow);
-      }
-      card.appendChild(foot);
-
-      function paintLevel(lv) {
-        current = lv;
-        var v = byLevel[lv] || {};
-        closeEl.textContent = num(v.close);
-        sparkBox.textContent = "";
-        var spark = sparkline(v.spark, v.blueUpper, v.blueLower);
-        sparkBox.appendChild(spark || h("span", "faint", "—"));
-        sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
-        distEl.textContent = pct(v.distBlueUpper);
-        posBox.textContent = "";
-        posBox.appendChild(posBadge(v.position));
-        for (var k = 0; k < pills.length; k++) {
-          pills[k].el.classList.toggle("on", pills[k].lv === lv);
-        }
-      }
-      if (byLevel[current]) {
-        paintLevel(current);
-      } else {
-        // 归档页没有 byLevel：退回默认周期字段
-        closeEl.textContent = num(m.close);
-        var spark0 = sparkline(m.spark, m.blueUp, m.blueDn);
-        sparkBox.appendChild(spark0 || h("span", "faint", "—"));
-        distEl.textContent = pct(m.distBlueUpper);
-        posBox.appendChild(posBadge(m.position));
-      }
-
-      card.addEventListener("click", function (ev) {
-        if (ev.target.closest("button, a")) return;
-        location.href = symHref;
-      });
-      frag.appendChild(card);
+      var seg = makePoolSeg(m.resonanceLevels || [], function (lv) { api.paint(lv); }, current);
+      api.segSlot.appendChild(seg.el);
+      frag.appendChild(api.card);
     });
 
     grid.appendChild(frag);
@@ -905,137 +905,150 @@
 
     var grid = h("div", "pool-grid");
     rows.forEach(function (w) {
-      var symHref = linkTo("symbol", { symbol: w.symbol });
-      var byLevel = w.byLevel || {};
-      var current = w.level;   // 默认 = 入池周期；点共振标签只改这一张卡的 current
-
-      var card = h("div", "pool-card" + (w.canOpen === true ? " can-open" : ""));
-
-      // 顶部：代码 + 概念 / 入池信息 + 现价 / 今日涨跌
-      var top = h("div", "pool-card-top");
-      var idBox = h("div", "pool-card-id");
-      var symRow = h("div", "pool-card-sym-row");
-      var symLink = h("a", "pool-card-sym", shortSym(w.symbol));
-      symLink.href = symHref;
-      if (w.name) symLink.title = w.name;
-      symRow.appendChild(symLink);
-      var conceptFrag = renderConcepts(w.concepts);
-      if (conceptFrag.childNodes.length) symRow.appendChild(conceptFrag);
-      // 星标：灰→黄，置顶只影响页面顺序，不进判定。
-      var starBtn = h("button", "star-btn" + (w.starred ? " on" : ""), "★");
-      starBtn.type = "button";
-      starBtn.title = w.starred ? "取消收藏" : "收藏并置顶";
-      starBtn.setAttribute("data-star-sym", w.symbol);
-      symRow.appendChild(starBtn);
-      idBox.appendChild(symRow);
-      idBox.appendChild(h("div", "pool-card-meta",
-        "入池 " + (w.cdDate ? String(w.cdDate).slice(5) : "—")
-        + " · " + ((w.days === null || w.days === undefined) ? "—" : w.days + " 天")
-        + " · " + ((w.resonanceLevels || []).length) + " 周期"));
-      top.appendChild(idBox);
-
-      var priceBox = h("div", "pool-card-price");
-      // 今日涨跌是主信息，固定日线口径、切周期不变（"今日"是全站一个口径）。
-      priceBox.appendChild(h("div", "pool-card-chg " + cls4(w.chg), pct(w.chg)));
-      var closeEl = h("div", "pool-card-close", "");
-      priceBox.appendChild(closeEl);
-      top.appendChild(priceBox);
-      card.appendChild(top);
-
-      // 共振周期分段控制器：只有有信号的周期才出现，点了才切这张卡。
-      var segWrap = h("div", "pool-card-seg");
-      var seg = h("div", "pool-seg");
-      var pills = [];
-      (w.resonanceLevels || []).forEach(function (lv) {
-        var btn = h("button", "pool-seg-btn", levelName(lv));
-        btn.type = "button";
-        btn.setAttribute("data-level", lv);
-        btn.title = "切到 " + levelName(lv) + " 的行情（只改这张卡，不影响账本判定）";
-        btn.addEventListener("click", function (ev) {
-          ev.stopPropagation();
-          if (byLevel[lv]) paintLevel(lv);
-        });
-        seg.appendChild(btn);
-        pills.push({ lv: lv, el: btn });
-      });
-      if (!pills.length) seg.appendChild(h("span", "faint", "—"));
-      segWrap.appendChild(seg);
-      card.appendChild(segWrap);
-
-      // 走势 + 该周期统计
-      var slice = h("div", "pool-card-slice");
-      var sparkBox = h("div");
-      sparkBox.style.flex = "0 0 auto";
-      slice.appendChild(sparkBox);
-      var stats = h("div", "pool-card-stats");
-      var distEl = h("span", "pool-card-dist", "");
-      var posBox = h("div");
-      var stat1 = h("div", "pool-card-stat");
-      stat1.appendChild(h("span", null, "距上沿"));
-      stat1.appendChild(distEl);
-      stats.appendChild(stat1);
-      stats.appendChild(posBox);
-      slice.appendChild(stats);
-      card.appendChild(slice);
-
-      // 底部：状态 + 操作按钮（功能原样保留）
-      var foot = h("div", "pool-card-foot");
-      foot.appendChild(actionBadge(w.action, w.reasonText, w.reason));
-      if (opts.showActions) {
-        var acts = h("div", "pool-card-acts");
-        if (w.canOpen === true) {
-          var bOpen = h("button", "btn btn-open btn-xs", "模拟开仓");
-          bOpen.type = "button";
-          bOpen.setAttribute("data-open-sym", w.symbol);
-          bOpen.setAttribute("data-open-level", w.level);
-          acts.appendChild(bOpen);
+      var api = makePoolCard(w, {
+        defaultLevel: w.level,
+        idExtra: function (symRow, x) {
+          var conceptFrag = renderConcepts(x.concepts);
+          if (conceptFrag.childNodes.length) symRow.appendChild(conceptFrag);
+          // 星标：灰→黄，置顶只影响页面顺序，不进判定。
+          var starBtn = h("button", "star-btn" + (x.starred ? " on" : ""), "★");
+          starBtn.type = "button";
+          starBtn.title = x.starred ? "取消收藏" : "收藏并置顶";
+          starBtn.setAttribute("data-star-sym", x.symbol);
+          symRow.appendChild(starBtn);
+        },
+        meta: function (x) {
+          return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
+            + " · " + ((x.days === null || x.days === undefined) ? "—" : x.days + " 天")
+            + " · " + ((x.resonanceLevels || []).length) + " 周期";
+        },
+        foot: function (x) {
+          // 底部：状态 + 操作按钮（功能原样保留）
+          var foot = h("div", "pool-card-foot");
+          foot.appendChild(actionBadge(x.action, x.reasonText, x.reason));
+          if (opts.showActions) {
+            var acts = h("div", "pool-card-acts");
+            if (x.canOpen === true) {
+              var bOpen = h("button", "btn btn-open btn-xs", "模拟开仓");
+              bOpen.type = "button";
+              bOpen.setAttribute("data-open-sym", x.symbol);
+              bOpen.setAttribute("data-open-level", x.level);
+              acts.appendChild(bOpen);
+            }
+            var bRm = h("button", "btn btn-remove btn-xs", "人工移出");
+            bRm.type = "button";
+            bRm.setAttribute("data-remove-sym", x.symbol);
+            bRm.setAttribute("data-remove-level", x.level);
+            acts.appendChild(bRm);
+            foot.appendChild(acts);
+          }
+          return foot;
         }
-        var bRm = h("button", "btn btn-remove btn-xs", "人工移出");
-        bRm.type = "button";
-        bRm.setAttribute("data-remove-sym", w.symbol);
-        bRm.setAttribute("data-remove-level", w.level);
-        acts.appendChild(bRm);
-        foot.appendChild(acts);
-      }
-      card.appendChild(foot);
-
-      function paintLevel(lv) {
-        current = lv;
-        var v = byLevel[lv] || {};
-        var lvText = levelName(lv);
-        closeEl.textContent = num(v.close);
-        sparkBox.textContent = "";
-        var spark = sparkline(v.spark, v.blueUpper, v.blueLower);
-        sparkBox.appendChild(spark || h("span", "faint", "—"));
-        sparkBox.title = lvText + " · 该周期 CD 日起收盘走势（含蓝梯带）";
-        distEl.textContent = pct(v.distBlueUpper);
-        posBox.textContent = "";
-        posBox.appendChild(posBadge(v.position));
-        for (var k = 0; k < pills.length; k++) {
-          pills[k].el.classList.toggle("on", pills[k].lv === lv);
-        }
-      }
-
-      // 首帧：默认周期；归档页无 byLevel 时退回行自带字段。
-      if (byLevel[current]) {
-        paintLevel(current);
-      } else {
-        closeEl.textContent = num(w.close);
-        var spark0 = sparkline(w.spark, w.blueUpper, w.blueLower);
-        sparkBox.appendChild(spark0 || h("span", "faint", "—"));
-        distEl.textContent = pct(w.distBlueUpper);
-        posBox.appendChild(posBadge(w.position));
-      }
-
-      card.addEventListener("click", function (ev) {
-        if (ev.target.closest("button, a")) return;
-        location.href = symHref;
       });
-      grid.appendChild(card);
+      var seg = makePoolSeg(w.resonanceLevels || [], function (lv) { api.paint(lv); }, w.level);
+      api.segSlot.appendChild(seg.el);
+      // 内容签名：局部刷新时据此判断这张卡要不要重建（选中周期不算内容）。
+      api.card.__sig = JSON.stringify(w);
+      grid.appendChild(api.card);
     });
 
     sec.appendChild(grid);
     return sec;
+  }
+
+  // ---------- 信号池：整段构建 / 局部刷新 ----------
+  function watchCountText(d, watchlist) {
+    return watchlist.length + " 条 · 日期 " + (d.date || "—");
+  }
+
+  function watchSectionEl(d) {
+    var watchlist = Array.isArray(d.watchlist) ? d.watchlist : [];
+    var sec = stockTable(watchlist, {
+      heading: "信号池",
+      countText: watchCountText(d, watchlist),
+      emptyTitle: d.isToday === false ? "该交易日观察池为空" : "今日观察池为空",
+      emptyText: "CD 触发后进入观察池；当前事件数 " + (d.eventsCount || 0) + "。",
+      emptyWhy: d.archived ? "历史归档视图仅展示已落盘记录，不重算。" : "无信号属于正常状态，并非系统故障。",
+      showActions: true
+    });
+    sec.setAttribute("data-watch-section", "1");
+    return sec;
+  }
+
+  // 记录每张卡当前选中的周期（.pool-card 的 data-sym + .pool-seg-btn.on 的 data-level）。
+  function capturePoolLevels(root) {
+    var picked = Object.create(null);
+    var cards = root.querySelectorAll(".pool-card");
+    for (var i = 0; i < cards.length; i++) {
+      var sym = cards[i].getAttribute("data-sym");
+      var on = cards[i].querySelector(".pool-seg-btn.on");
+      if (sym && on) picked[sym] = on.getAttribute("data-level");
+    }
+    return picked;
+  }
+
+  // 重建后把周期选择点回去；点按钮走原有 onPick（重绘该卡），不新增状态。
+  function restorePoolLevels(root, picked) {
+    var cards = root.querySelectorAll(".pool-card");
+    for (var i = 0; i < cards.length; i++) {
+      var lv = picked[cards[i].getAttribute("data-sym")];
+      if (!lv) continue;
+      var btns = cards[i].querySelectorAll(".pool-seg-btn");
+      for (var k = 0; k < btns.length; k++) {
+        if (btns[k].getAttribute("data-level") === lv) {
+          if (!btns[k].classList.contains("on")) btns[k].click();
+          break;
+        }
+      }
+    }
+  }
+
+  // 按 data-sym 复用卡片：签名没变的卡保留原节点（选中周期、滚动位置都不丢），
+  // 变了的整卡替换，新数据里没有的移出。新卡事件由调用方随后 bindWatchActions 补绑。
+  function reconcilePoolGrid(oldGrid, newGrid) {
+    var oldCards = [];
+    var i, el;
+    for (i = 0; i < oldGrid.children.length; i++) {
+      el = oldGrid.children[i];
+      if (el.classList && el.classList.contains("pool-card")) oldCards.push(el);
+    }
+    var oldBySym = Object.create(null);
+    for (i = 0; i < oldCards.length; i++) {
+      var os = oldCards[i].getAttribute("data-sym");
+      if (os && !oldBySym[os]) oldBySym[os] = oldCards[i];
+    }
+
+    var newCards = [];
+    for (i = 0; i < newGrid.children.length; i++) {
+      el = newGrid.children[i];
+      if (el.classList && el.classList.contains("pool-card")) newCards.push(el);
+    }
+
+    var kept = Object.create(null);
+    var cursor = null;
+    for (i = 0; i < newCards.length; i++) {
+      var n = newCards[i];
+      var sym = n.getAttribute("data-sym");
+      var o = sym ? oldBySym[sym] : null;
+      var node;
+      if (o && o.__sig === n.__sig) {
+        node = o;
+      } else {
+        if (o && o.parentNode === oldGrid) oldGrid.removeChild(o);
+        node = n;
+      }
+      var ref = cursor ? cursor.nextSibling : oldGrid.firstChild;
+      if (node !== ref) oldGrid.insertBefore(node, ref);
+      kept[sym] = true;
+      cursor = node;
+    }
+
+    for (i = 0; i < oldCards.length; i++) {
+      var c = oldCards[i];
+      if (!kept[c.getAttribute("data-sym")] && c.parentNode === oldGrid) {
+        oldGrid.removeChild(c);
+      }
+    }
   }
 
   function bindWatchActions(sec, onRefresh) {
@@ -1044,13 +1057,33 @@
       btn.classList.toggle("busy", busy);
     }
 
+    // 星标只影响排序。写接口已返回全量星标顺序，这里只切按钮 + 局部重排卡片，
+    // 不重取整屏（不会丢滚动位置、不重置卡片上的周期选择）。
+    function reorderStars(grid, starredSymbols) {
+      var starred = {};
+      for (var i = 0; i < starredSymbols.length; i++) starred[starredSymbols[i]] = true;
+      var cards = [].slice.call(grid.querySelectorAll(".pool-card"));
+      cards.sort(function (a, b) {
+        var sa = starred[a.getAttribute("data-sym")] ? 0 : 1;
+        var sb = starred[b.getAttribute("data-sym")] ? 0 : 1;
+        return sa - sb;   // 星标在前，组内保持原顺序（稳定排序）
+      });
+      for (var k = 0; k < cards.length; k++) grid.appendChild(cards[k]);
+    }
+
     sec.querySelectorAll("button[data-star-sym]").forEach(function (btn) {
+      if (btn.__watchActionBound) return;
+      btn.__watchActionBound = true;
       btn.addEventListener("click", function () {
         var sym = btn.getAttribute("data-star-sym");
         var next = !btn.classList.contains("on");
         setBusy(btn, true);
-        post("/api/starred", { symbol: sym, starred: next }).then(function () {
-          return onRefresh();   // 重新拉一屏：后端已按星标重排
+        post("/api/starred", { symbol: sym, starred: next }).then(function (res) {
+          btn.classList.toggle("on", next);
+          btn.title = next ? "取消收藏" : "收藏并置顶";
+          setBusy(btn, false);
+          var grid = sec.querySelector(".pool-grid");
+          if (grid && res && res.starredSymbols) reorderStars(grid, res.starredSymbols);
         }).catch(function (err) {
           setBusy(btn, false);
           flash("星标未保存：" + err.message, false);
@@ -1059,6 +1092,8 @@
     });
 
     sec.querySelectorAll("button[data-open-sym]").forEach(function (btn) {
+      if (btn.__watchActionBound) return;
+      btn.__watchActionBound = true;
       btn.addEventListener("click", function () {
         var sym = btn.getAttribute("data-open-sym");
         var level = btn.getAttribute("data-open-level");
@@ -1071,6 +1106,8 @@
               fmtTs(r.signalAt) + " 收盘价 " + num(r.price) + " 成交 · " +
               lagText(r.lagMin) + " · 佣金 " + num(r.fee), true);
           }
+          // 局部刷新可能复用这张卡；不复位 busy 的话按钮会一直停在“忙”。
+          setBusy(btn, false);
           return onRefresh();
         }).catch(function (err) {
           setBusy(btn, false);
@@ -1080,6 +1117,8 @@
     });
 
     sec.querySelectorAll("button[data-remove-sym]").forEach(function (btn) {
+      if (btn.__watchActionBound) return;
+      btn.__watchActionBound = true;
       btn.addEventListener("click", function () {
         var sym = btn.getAttribute("data-remove-sym");
         var level = btn.getAttribute("data-remove-level");
@@ -1194,7 +1233,7 @@
   // 概念用可折叠通栏头，替代死板的 rowspan。（2026-12-06）
   var collapsedGroups = Object.create(null);
 
-  function multiPeriodTable(rows, heading, countText, emptyText) {
+  function multiPeriodTable(rows, heading, countText, emptyText, back) {
     var sec = h("section");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", heading));
@@ -1271,7 +1310,7 @@
       gtr.addEventListener("click", function () {
         // collapsed 是点击前的状态，取反存回去（默认 undefined 视为折叠）
         collapsedGroups[group.name] = !collapsed;
-        sec.replaceWith(multiPeriodTable(rows, heading, countText, emptyText));
+        sec.replaceWith(multiPeriodTable(rows, heading, countText, emptyText, back));
       });
       frag.appendChild(gtr);
 
@@ -1279,12 +1318,12 @@
 
       group.rows.forEach(function (x) {
         var tr = h("tr", "stock-row");
-        tr.setAttribute("data-href", linkTo("symbol", { symbol: x.symbol }));
+        tr.setAttribute("data-href", linkTo("symbol", { symbol: x.symbol, back: back }));
 
         var tdSym = h("td", "td-sym");
         var main = h("div", "sym-main");
         var a = h("a", "sym-code", shortSym(x.symbol));
-        a.href = linkTo("symbol", { symbol: x.symbol });
+        a.href = linkTo("symbol", { symbol: x.symbol, back: back });
         main.appendChild(a);
         // 共振 ≥2 才标数字，否则留白降噪
         var hit = 0;
@@ -1327,7 +1366,7 @@
 
         tr.addEventListener("click", function (ev) {
           if (ev.target.closest("a")) return;
-          location.href = linkTo("symbol", { symbol: x.symbol });
+          location.href = linkTo("symbol", { symbol: x.symbol, back: back });
         });
         frag.appendChild(tr);
       });
@@ -1350,21 +1389,24 @@
 
   // ---------- 异常清单 ----------
   function anomalySection(d) {
+    var anomalies = Array.isArray(d.anomalies) ? d.anomalies : [];
     var sec = h("section");
+    sec.setAttribute("data-anomaly-section", "1");
+    sec.__sig = JSON.stringify(anomalies);
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "异常清单"));
-    head.appendChild(h("span", "sec-count", (d.anomalies ? d.anomalies.length : 0) + " 项 · 只读展示"));
+    head.appendChild(h("span", "sec-count", anomalies.length + " 项 · 只读展示"));
     sec.appendChild(head);
 
-    if (!d.anomalies || !d.anomalies.length) {
+    if (!anomalies.length) {
       sec.appendChild(h("div", "empty", "无异常记录"));
       return sec;
     }
 
     var wrap = h("div", "tbl-wrap");
     var frag = document.createDocumentFragment();
-    for (var i = 0; i < d.anomalies.length; i++) {
-      var a = d.anomalies[i];
+    for (var i = 0; i < anomalies.length; i++) {
+      var a = anomalies[i];
       var row = h("div", "anomaly-row");
       row.appendChild(h("span", "anomaly-kind", a.kind || "ANOMALY"));
       var desc = (a.symbol ? shortSym(a.symbol) + (a.level ? " · " + a.level : "") + " — " : "") +
@@ -1378,15 +1420,18 @@
   }
 
   // ---------- 维护面板 ----------
+  function opsSubText(n) {
+    return STATIC ? ("异常 " + n + " 项 · 静态快照不执行操作")
+                  : ("行情同步 · 指标扫描 · 异常 " + n + " 项");
+  }
+
   function opsPanel(d, onFinished) {
     var n = (d.anomalies || []).length;
     var box = h("details", "ops-panel");
     var sum = h("summary", "ops-summary");
     sum.appendChild(h("span", "ops-icon", "⚙"));
     sum.appendChild(h("span", "ops-title", "数据维护"));
-    sum.appendChild(h("span", "ops-sub",
-      STATIC ? ("异常 " + n + " 项 · 静态快照不执行操作")
-             : ("行情同步 · 指标扫描 · 异常 " + n + " 项")));
+    sum.appendChild(h("span", "ops-sub", opsSubText(n)));
     box.appendChild(sum);
 
     var body = h("div", "ops-body");
@@ -1418,10 +1463,12 @@
     logBox.hidden = true;
 
     var pollTimer = null;
+    var pollToken = 0;   // 每次 stop 递增：已发出的请求回来后据此判断要不要续 polls
 
     function stopPoll() {
+      pollToken++;
       if (pollTimer) {
-        clearInterval(pollTimer);
+        clearTimeout(pollTimer);
         pollTimer = null;
       }
     }
@@ -1444,13 +1491,19 @@
       logBox.hidden = false;
       logBox.textContent = "";
 
+      // 先捕获 token 再发 POST：POST 在途时若组件被清理（cleanup 递增 token），
+      // 回调里仍拿旧值，迟到结果会被丢弃，不会再续轮询。
+      var myToken = pollToken;
       post("/api/fetch", {}).then(function (res) {
+        if (myToken !== pollToken) return;
         var jobId = res.jobId;
         if (!jobId) throw new Error("未返回 jobId");
         hint.textContent = "任务 " + jobId + " 进行中";
 
-        pollTimer = setInterval(function () {
+        // 串行轮询：上一发回来（或失败）后才排下一发，慢网络不会并发堆叠。
+        function pollOnce() {
           api("/api/job/" + encodeURIComponent(jobId)).then(function (job) {
+            if (myToken !== pollToken) return;   // 已 stop，丢弃迟到结果
             var done = (job.progress && job.progress.done) || 0;
             var total = (job.progress && job.progress.total) || 0;
             var ratio = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
@@ -1473,14 +1526,18 @@
               setBtnState("idle", "同步行情");
               hint.textContent = "同步失败";
               flash("行情同步失败，详见任务日志", false);
+            } else {
+              pollTimer = setTimeout(pollOnce, 1500);
             }
           }).catch(function (err) {
+            if (myToken !== pollToken) return;
             stopPoll();
             setBtnState("idle", "同步行情");
             hint.textContent = "状态查询失败";
             flash("查询任务状态失败：" + err.message, false);
           });
-        }, 1500);
+        }
+        pollOnce();
       }).catch(function (err) {
         stopPoll();
         setBtnState("idle", "同步行情");
@@ -1822,21 +1879,8 @@
     });
   }
 
-  // ---------- 视图 1：每日观察台 / 历史回看 ----------
-  async function renderDaily(date) {
-    var query = date ? "?date=" + encodeURIComponent(date) : "";
-    var d = await api("/api/daily" + query);
-
-    renderStatus(d.g3Passed, d);
-    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf);
-    clear(viewEl);
-
-    datePicker(d);
-
-    var refreshFn = function () { return renderDaily(date); };
-    var frag = document.createDocumentFragment();
-    frag.appendChild(opsPanel(d, refreshFn));
-
+  // 汇总卡：每次都从传入的 overview 数据重算，不沿用旧值。
+  function summaryGrid(d) {
     var watchlist = Array.isArray(d.watchlist) ? d.watchlist : [];
     var positions = Array.isArray(d.positions) ? d.positions : [];
     var anomalies = Array.isArray(d.anomalies) ? d.anomalies : [];
@@ -1858,21 +1902,86 @@
       anomCount ? "见数据维护" : "无异常", anomCount > 0 ? "down" : ""));
     sumGrid.appendChild(statCard("大盘额度", num(d.quotaPct, 0) + "%",
       "破位 " + (d.breachCount ?? "—") + "/4 · 有效破位 " + (d.breachEffective ?? "—")));
+    return sumGrid;
+  }
+
+  // 写操作（开仓 / 移出观察池）后：数据仍从服务端重取，但不推倒整页。
+  // 只就地重建汇总卡、按 data-sym 复用信号池卡片，最后恢复滚动位置和各卡选中周期。
+  async function refreshDailyPools(date, onPoolChange) {
+    var query = date ? "?date=" + encodeURIComponent(date) : "";
+    var d = (await api("/api/overview" + query)).daily;
+
+    var scrollY = window.scrollY;
+    var picked = capturePoolLevels(viewEl);
+
+    renderStatus(d.g3Passed, d);
+    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf);
+
+    var oldSum = viewEl.querySelector(".grid-summary");
+    if (oldSum && oldSum.parentNode) oldSum.parentNode.replaceChild(summaryGrid(d), oldSum);
+
+    // 异常清单也跟数据走：开仓后 held 变化会让 stale_data / position_without_bar 互换。
+    // 用签名判断，变了才替换；只动清单和计数，不重建 opsPanel（保留折叠状态和轮询计时器）。
+    var oldAnom = viewEl.querySelector("[data-anomaly-section]");
+    var anomSig = JSON.stringify(Array.isArray(d.anomalies) ? d.anomalies : []);
+    if (oldAnom && oldAnom.__sig !== anomSig) {
+      if (oldAnom.parentNode) oldAnom.parentNode.replaceChild(anomalySection(d), oldAnom);
+      var opsSub = viewEl.querySelector(".ops-sub");
+      if (opsSub) opsSub.textContent = opsSubText(Array.isArray(d.anomalies) ? d.anomalies.length : 0);
+    }
+
+    var watchSec = viewEl.querySelector("[data-watch-section]");
+    if (watchSec) {
+      var fresh = watchSectionEl(d);
+      var oldGrid = watchSec.querySelector(".pool-grid");
+      var newGrid = fresh.querySelector(".pool-grid");
+      if (oldGrid && newGrid) {
+        reconcilePoolGrid(oldGrid, newGrid);
+        var countEl = watchSec.querySelector(".sec-count");
+        if (countEl) {
+          var watchlist = Array.isArray(d.watchlist) ? d.watchlist : [];
+          countEl.textContent = watchCountText(d, watchlist);
+        }
+        bindWatchActions(watchSec, onPoolChange);
+      } else {
+        watchSec.parentNode.replaceChild(fresh, watchSec);
+        bindWatchActions(fresh, onPoolChange);
+      }
+    }
+
+    restorePoolLevels(viewEl, picked);
+    window.scrollTo(0, scrollY);
+
+    var srcName = (d.market && d.market[0] && d.market[0].source) || "—";
+    footSrcEl.textContent = "数据源 " + srcName + (d.scope ? " · " + d.scope : "");
+  }
+
+  // ---------- 视图 1：每日观察台 / 历史回看 ----------
+  async function renderDaily(date) {
+    var query = date ? "?date=" + encodeURIComponent(date) : "";
+    var d = (await api("/api/overview" + query)).daily;
+
+    renderStatus(d.g3Passed, d);
+    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf);
+    runCleanups(viewEl);
+    clear(viewEl);
+
+    datePicker(d);
+
+    var refreshFn = function () { return renderDaily(date); };
+    // 开仓 / 移出观察池走局部刷新：数据照旧重取，但页面不整体重建。
+    var poolRefresh = function () { return refreshDailyPools(date, poolRefresh); };
+    var frag = document.createDocumentFragment();
+    frag.appendChild(opsPanel(d, refreshFn));
+
     var sumSec = h("section");
-    sumSec.appendChild(sumGrid);
+    sumSec.appendChild(summaryGrid(d));
     frag.appendChild(sumSec);
 
     frag.appendChild(marketSection(d));
 
-    var watchSec = stockTable(watchlist, {
-      heading: "信号池",
-      countText: watchlist.length + " 条 · 日期 " + (d.date || "—"),
-      emptyTitle: d.isToday === false ? "该交易日观察池为空" : "今日观察池为空",
-      emptyText: "CD 触发后进入观察池；当前事件数 " + (d.eventsCount || 0) + "。",
-      emptyWhy: d.archived ? "历史归档视图仅展示已落盘记录，不重算。" : "无信号属于正常状态，并非系统故障。",
-      showActions: true
-    });
-    bindWatchActions(watchSec, refreshFn);
+    var watchSec = watchSectionEl(d);
+    bindWatchActions(watchSec, poolRefresh);
     frag.appendChild(watchSec);
 
     frag.appendChild(conceptSection(d, refreshFn));
@@ -1886,7 +1995,7 @@
 
   // ---------- 视图 2：模拟账本 ----------
   async function renderLedger() {
-    var d = await api("/api/daily");
+    var d = (await api("/api/overview")).daily;
     renderStatus(d.g3Passed, d);
     var acc = d.account || {};
     var positions = Array.isArray(d.positions) ? d.positions : [];
@@ -1894,6 +2003,7 @@
 
     setMeta("持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔", d.asOf);
     clearDatePicker();
+    runCleanups(viewEl);
     clear(viewEl);
 
     var frag = document.createDocumentFragment();
@@ -2067,10 +2177,13 @@
       (sub ? "&sub=" + encodeURIComponent(sub) : ""));
     var d = ov.concept || {};
     var daily = ov.daily || {};
+    // 从概念页点进个股后，"返回"应回到这里，而不是写死回首页。
+    var backHref = linkTo("concept", { name: name, sub: sub });
 
     // 概念名详情页标题里已有，顶部只放全站统一的数据时间。
     setMeta("", daily.asOf || d.asOf);
     clearDatePicker();
+    runCleanups(viewEl);
     clear(viewEl);
 
     var frag = document.createDocumentFragment();
@@ -2115,15 +2228,21 @@
       // 不提前返回：成员表必须始终可见，否则数据没就绪时反而没法移除成员。
     }
 
-    var memberMap = Object.create(null);
-    for (var mi = 0; mi < members.length; mi++) {
-      memberMap[members[mi].symbol] = true;
+    // 成员过滤与周期并集都是读模型的活，服务端已算好；前端只格式化。
+    // 在线接口直接给 d.brief；静态快照为省体积不内嵌，退回按成员过滤 daily.brief。
+    var briefRows;
+    if (Array.isArray(d.brief)) {
+      briefRows = d.brief;
+    } else {
+      var memberSet = Object.create(null);
+      members.forEach(function (m) {
+        if (m && m.symbol) memberSet[m.symbol] = true;
+      });
+      briefRows = ((daily && Array.isArray(daily.brief)) ? daily.brief : [])
+        .filter(function (r) { return r && memberSet[r.symbol]; });
     }
-    var briefRows = (daily.brief || []).filter(function (x) {
-      return !!memberMap[x.symbol];
-    });
     frag.appendChild(multiPeriodTable(briefRows, "板块成员",
-      briefRows.length + " 只 · 多周期", "暂无成员多周期数据"));
+      briefRows.length + " 只 · 多周期", "暂无成员多周期数据", backHref));
 
     var sMat = h("section");
     var hMat = h("div", "sec-head");
@@ -2131,58 +2250,60 @@
     hMat.appendChild(h("span", "sec-count", "近 5 日 · 按方向着色"));
     sMat.appendChild(hMat);
 
-    var wMat = h("div", "tbl-wrap");
-    var tMat = h("table");
-    var thMat = h("thead");
-    var trMatH = h("tr");
-    [["标的", ""], ["CD 周期", "sig-buy"], ["CD 周期", "sig-sell"], ["操作", ""]].forEach(function (c) {
-      trMatH.appendChild(h("th", c[1], c[0]));
-    });
-    thMat.appendChild(trMatH);
-    tMat.appendChild(thMat);
+    // 概念板块要横向比同一周期：周期控制器放右上角，一次切换驱动所有卡片。
+    var matLevels = Array.isArray(d.hitLevels) ? d.hitLevels : [];
+    var matInitial = matLevels.indexOf("daily") >= 0 ? "daily" : (matLevels[0] || "daily");
+    var matCards = [];
+    var matSeg = makePoolSeg(matLevels, function (lv) {
+      for (var i = 0; i < matCards.length; i++) matCards[i].paint(lv);
+    }, matInitial);
+    matSeg.el.classList.add("global-seg");
+    hMat.appendChild(matSeg.el);
 
+    var grid = h("div", "pool-grid");
     var matFrag = document.createDocumentFragment();
-    for (var m = 0; m < members.length; m++) {
-      var item = members[m];
-      var tr = h("tr");
-      var tdS = h("td");
-      var link = h("a", "sym", shortSym(item.symbol));
-      link.href = linkTo("symbol", { symbol: item.symbol });
-      tdS.appendChild(link);
-      tr.appendChild(tdS);
-
-      [["cdBuyLevels", "badge sig-buy"], ["cdSellLevels", "badge sig-sell"]].forEach(function (col) {
-        var td = h("td");
-        var list = item[col[0]] || [];
-        if (list.length) {
-          for (var k = 0; k < list.length; k++) {
-            td.appendChild(h("span", col[1], levelName(list[k])));
+    members.forEach(function (item) {
+      var api = makePoolCard(item, {
+        back: backHref,
+        defaultLevel: matInitial,
+        withSeg: false,
+        meta: function (x) {
+          return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
+            + " · " + ((x.days === null || x.days === undefined) ? "—" : x.days + " 天");
+        },
+        foot: function (x) {
+          var foot = h("div", "mk-foot");
+          foot.appendChild(h("span", "mk-yellow",
+            "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
+          var buys = x.cdBuyLevels || [];
+          var sells = x.cdSellLevels || [];
+          if (buys.length || sells.length) {
+            var cdRow = h("span", "mk-cd");
+            if (buys.length) {
+              cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
+            }
+            if (sells.length) {
+              cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
+            }
+            foot.appendChild(cdRow);
           }
-        } else {
-          td.appendChild(h("span", "faint", "—"));
+          if (!STATIC) {
+            var rmBtn = h("button", "btn btn-xs btn-quiet", "移除");
+            rmBtn.type = "button";
+            rmBtn.addEventListener("click", function () {
+              removeMemberDialog(name, sub || "", x.symbol,
+                function () { return renderConcept(name, sub); });
+            });
+            foot.appendChild(rmBtn);
+          }
+          return foot;
         }
-        tr.appendChild(td);
       });
-
-      var tdOp = h("td");
-      if (!STATIC) {
-        var rmBtn = h("button", "btn btn-xs btn-quiet", "移除");
-        rmBtn.type = "button";
-        rmBtn.addEventListener("click", function () {
-          removeMemberDialog(name, sub || "", item.symbol,
-            function () { return renderConcept(name, sub); });
-        });
-        tdOp.appendChild(rmBtn);
-      }
-      tr.appendChild(tdOp);
-      matFrag.appendChild(tr);
-    }
-
-    var tbMat = h("tbody");
-    tbMat.appendChild(matFrag);
-    tMat.appendChild(tbMat);
-    wMat.appendChild(tMat);
-    sMat.appendChild(wMat);
+      matCards.push(api);
+      matFrag.appendChild(api.card);
+    });
+    grid.appendChild(matFrag);
+    sMat.appendChild(grid);
     frag.appendChild(sMat);
 
     viewEl.appendChild(frag);
@@ -2206,19 +2327,20 @@
     return f;
   }
 
-  async function renderStock(symbol, levels) {
+  async function renderStock(symbol, levels, back) {
     clearDatePicker();
+    runCleanups(viewEl);
     clear(viewEl);
 
-    var health = await api("/api/health");
-    renderStatus(health.g3Passed, {});
+    renderStatus((HEALTH || {}).g3Passed, {});
 
     var frag = document.createDocumentFragment();
 
     var topBar = h("div", "detail-top");
-    var back = h("a", "btn btn-sm", "← 返回观察台");
-    back.href = linkTo("daily", {});
-    topBar.appendChild(back);
+    // 从概念页点进来则回到概念页；其他入口（观察台/账本/跳转）默认回首页。
+    var backBtn = h("a", "btn btn-sm", back ? "← 返回概念" : "← 返回观察台");
+    backBtn.href = back || linkTo("daily", {});
+    topBar.appendChild(backBtn);
     topBar.appendChild(h("span", "stock-title", shortSym(symbol)));
     topBar.appendChild(h("span", "stock-code", symbol));
     frag.appendChild(topBar);
@@ -2245,7 +2367,7 @@
             } else {
               next.push(lv.key);
             }
-            location.href = linkTo("symbol", { symbol: symbol, levels: next.join(",") });
+            location.href = linkTo("symbol", { symbol: symbol, levels: next.join(","), back: back });
           });
         }
         tabs.appendChild(btn);
@@ -2288,13 +2410,17 @@
     var chartMax = multiChart ? 300 : 440;
     var chartRatio = multiChart ? 0.35 : 0.50;
     var grid = h("div", "chart-grid" + (multiChart ? " multi" : ""));
-    var results = await Promise.all(levels.map(function (lv) {
-      return api("/api/stock/" + encodeURIComponent(symbol) + "?levels=" + encodeURIComponent(lv))
-        .catch(function (err) { return { error: err }; });
-    }));
+    // 一次请求拿全部周期：服务端共用一个 ctx，只序列化一次。
+    // 单周期失败按周期记 error，不拖垮整个面板。
+    var payload = await api("/api/stock/" + encodeURIComponent(symbol) +
+      "?levels=" + encodeURIComponent(levels.join(",")));
+    var series = payload.series || {};
+    var results = levels.map(function (lv) {
+      return series[lv] || { error: new Error("该周期无数据") };
+    });
 
     setMeta(shortSym(symbol) + " · " + levels.join(" / "),
-            (results[0] || {}).asOf);
+            payload.asOf || (results[0] || {}).asOf);
 
     var pendingCharts = [];
     for (var idx = 0; idx < levels.length; idx++) {
@@ -2410,6 +2536,7 @@
     try {
       if (STATIC && !SNAPSHOT) throw new Error("静态快照数据缺失");
       var health = await api("/api/health");
+      HEALTH = health;
       LEVELS = Array.isArray(health.levels) ? health.levels : [];
       rebuildLevelMap();
       if (!LEVELS.length) {
@@ -2424,7 +2551,7 @@
       DISCIPLINE = Array.isArray(health.discipline) ? health.discipline : [];
 
       if (symbol) {
-        await renderStock(symbol, sel);
+        await renderStock(symbol, sel, r.params.back);
       } else if (viewName === "concept" && name) {
         await renderConcept(name, sub);
       } else if (viewName === "ledger") {

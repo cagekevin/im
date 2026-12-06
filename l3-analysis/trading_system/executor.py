@@ -588,7 +588,7 @@ def fill_facts(ctx):
     为什么必须在这里做（2026-12-05）：
     以前 run() 只写事件账本，事实表要另跑 CLI（scan.py --fill / store.archive_today）。
     结果前端点「执行扫描」后，事件写了、事实表还是空的，
-    /api/daily 的 watchlist / brief / recentDates 全依赖事实表 → 页面一片空。
+    /api/overview 的 daily 里 watchlist / brief / recentDates 全依赖事实表 → 页面一片空。
     用户在页面上点了按钮，就该在页面上看到结果——不该再让他去命令行补一步。
 
     scan.fill() 自己判断全量/重建/增量/已最新：看事实表有没有历史、

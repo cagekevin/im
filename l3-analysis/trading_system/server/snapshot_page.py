@@ -67,7 +67,10 @@ def _payload(date):
         sub = c.get("sub") or ""
         try:
             detail = read_model.concept_detail(name, sub or None, days=10,
-                                               ctx=ctx)
+                                               ctx=ctx, brief_rows=daily.get("brief"))
+            # 成员逐行数据已由 daily.brief 存一份；这里再内嵌就是同一批行 N+1 份。
+            # 前端静态模式退回按成员过滤 daily.brief，输出与在线接口一致。
+            detail.pop("brief", None)
         except KeyError:
             detail = {"concept": name, "sub": sub, "summary": {}, "members": [],
                       "error": {"message": "快照里没有这个概念"}}

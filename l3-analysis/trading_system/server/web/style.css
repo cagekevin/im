@@ -903,6 +903,16 @@ td.why-cell {
   font-weight: 600;
 }
 
+/* 概念 CD 命中的全局周期控制器：放 sec-head 右侧，一次切换驱动所有卡片 */
+.global-seg {
+  margin-left: auto;
+  margin-top: 0;
+}
+.global-seg .pool-seg {
+  margin-top: 0;
+}
+.global-seg .pool-seg-btn { flex: 0 0 auto; padding: 4px 9px; }
+
 /* 信号池共振周期：分段控制器选项卡（方案 B），带共振绿点 */
 .pool-seg {
   display: flex;
