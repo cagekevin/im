@@ -209,7 +209,6 @@
       "": [
         "US.ACHR",
         "US.JOBY",
-        "US.EVEX",
         "US.AVAV",
         "US.KTOS",
         "US.RCAT",
@@ -234,7 +233,8 @@
         "US.VRT",
         "US.ETN",
         "US.PWR",
-        "US.GEV"
+        "US.GEV",
+        "US.HUBB"
       ]
     }
   },
@@ -248,7 +248,9 @@
         "US.NU",
         "US.BILL",
         "US.TOST",
-        "US.UPST"
+        "US.UPST",
+        "US.V",
+        "US.MA"
       ]
     }
   },
@@ -307,7 +309,8 @@
         "US.COIN",
         "US.HOOD",
         "US.MSTR",
-        "US.GLXY"
+        "US.GLXY",
+        "US.CRCL"
       ]
     }
   },
