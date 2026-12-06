@@ -359,5 +359,81 @@ class TestEtTimezone(unittest.TestCase):
                 self.assertEqual(offset, datetime.timedelta(hours=want))
 
 
+class TestShortHistoryStillProducesFacts(unittest.TestCase):
+    """历史不足 MIN_BARS 也要出事实（有多少算多少），不再整只票不出数。
+
+    真实场景：PLTR 的周线由 370 根日线聚合出 77 根，曾经因为 <90 直接
+    `low_bars:77`，页面上永远"没有周线"。MIN_BARS 只是预热长度，不是准入。
+    """
+
+    def _bars(self, n):
+        import datetime
+        out = []
+        for k in range(n):
+            d = datetime.date(2026, 1, 1) + datetime.timedelta(days=k)
+            out.append({"ts": d.isoformat() + "T16:00:00-05:00",
+                        "open": 100.0 + k, "high": 101.0 + k,
+                        "low": 99.0 + k, "close": 100.5 + k})
+        return out
+
+    def test_scan_history_below_min_bars_returns_all_bars(self):
+        bars = self._bars(scan.MIN_BARS - 13)
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(bars, None)):
+            facts, gap = scan.scan_history("US.X", "weekly")
+        self.assertIsNone(gap)
+        self.assertEqual(len(facts), len(bars), "短历史没有可跳的预热段，整段都要写")
+        self.assertEqual(facts[0].asOf, bars[0]["ts"])
+        self.assertEqual(facts[-1].asOf, bars[-1]["ts"])
+
+    def test_scan_one_below_min_bars_returns_fact(self):
+        bars = self._bars(scan.MIN_BARS - 13)
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(bars, None)):
+            fact, _signals, gap = scan.scan_one("US.X", "daily")
+        self.assertIsNone(gap)
+        self.assertIsNotNone(fact)
+        self.assertEqual(fact.asOf, bars[-1]["ts"])
+
+
+class TestShortHistoryBackfillsOldTable(unittest.TestCase):
+    """旧规则留下的"只有末尾一根"的短历史表，增量时会自动补齐，不用删表重建。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old = l2_out.facts_path
+        l2_out.facts_path = lambda lv, sym: os.path.join(
+            self.tmp, "%s-%s.jsonl" % (lv, sym))
+        self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
+
+    def _bars(self, n):
+        import datetime
+        out = []
+        for k in range(n):
+            d = datetime.date(2026, 1, 1) + datetime.timedelta(days=k)
+            out.append({"ts": d.isoformat() + "T16:00:00-05:00",
+                        "open": 100.0 + k, "high": 101.0 + k,
+                        "low": 99.0 + k, "close": 100.5 + k})
+        return out
+
+    def test_incremental_fill_repairs_one_row_table(self):
+        bars = self._bars(scan.MIN_BARS - 13)
+        path = l2_out.facts_path("daily", "US.X")
+        row = {k: None for k in l2_out.CORE_FIELDS}
+        row["asOf"] = bars[-1]["ts"]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(bars, None)):
+            r = scan.fill("daily", ["US.X"])
+
+        with open(path, encoding="utf-8") as f:
+            written = [json.loads(line) for line in f if line.strip()]
+        self.assertEqual(len(written), len(bars),
+                         "增量要把缺的前面几根补回来，而不是永远只留 1 根")
+        self.assertIn("US.X", r["incr"])
+
+
 if __name__ == "__main__":
     unittest.main()

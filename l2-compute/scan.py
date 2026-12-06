@@ -36,7 +36,8 @@ import timeutil
 # 合法周期名（名字层，不等于"有数据"）。有数据用 l2_in.kline_levels() 探测。
 LEVELS = periods.order(periods.KNOWN)
 
-# 计算黄梯需要 89/90 根，少于这个数结果不可信
+# 预热长度：黄梯要 89/90 根才收敛。**不是准入门槛**——
+# 历史不足这么多根时，用现有全部根预热、有多少算多少，不许整只票不出数。
 MIN_BARS = bar_io.MIN_BARS
 
 
@@ -265,8 +266,8 @@ def scan_one(symbol, level, observed_at=None):
     bars, gap = bar_io.load_bars(symbol, level)
     if gap:
         return None, [], gap
-    if len(bars) < MIN_BARS:
-        return None, [], "low_bars:%d" % len(bars)
+    if not bars:
+        return None, [], "no_bars"
 
     # **梯子和 CD 各算一次，都进 Fact。之后谁都不许再算。**
     # 这是整个系统的唯一计算点：
@@ -297,8 +298,8 @@ def scan_history(symbol, level):
     bars, gap = bar_io.load_bars(symbol, level)
     if gap:
         return [], gap
-    if len(bars) < MIN_BARS:
-        return [], "low_bars:%d" % len(bars)
+    if not bars:
+        return [], "no_bars"
 
     highs = [b["high"] for b in bars]
     lows = [b["low"] for b in bars]
@@ -308,13 +309,16 @@ def scan_history(symbol, level):
 
     out = []
     # 前 MIN_BARS-1 根不产 Fact：梯子和 CD 都还没稳定。
-    # 从 MIN_BARS 开始，每一根都是一个完整的事实。
+    # **历史不足 MIN_BARS 时整段都写**：没有"预热完"的起点可跳，
+    # 再跳就只剩末尾一根（ANT 只有 11 根日线时，页面只画得出 1 根 K 线）。
+    # 短历史用现有全部根预热，有多少写多少。
+    start = MIN_BARS - 1 if len(bars) >= MIN_BARS else 0
     #
     # **不切片**：梯子和 CD 是因果序列（第 i 项只依赖第 i 根及之前），
     # 所以 `lad[k][i]` 就是"截至第 i 根算出来的值"。原来每根都切 6 条数组
     # （`{k: v[:i+1]}`）+ 切一次 bars，1000 根 × 6 周期 × 86 只 = O(n²)。
     # 可选指标需要"截至第 i 根"的收盘序列，`compute_fact` 内部只取末尾 250 根。
-    for i in range(MIN_BARS - 1, len(bars)):
+    for i in range(start, len(bars)):
         out.append(compute_fact(symbol, level, bars, None,
                                 lad=lad, cd=cd, i=i, closes=closes))
     return out, None
@@ -355,17 +359,26 @@ def scan_fill(symbol, level):
         return [], "none", gap
     if not bars:
         return [], "none", "no_bars"
-    if len(bars) < MIN_BARS:
-        return [], "none", "low_bars:%d" % len(bars)
 
     newest = bars[-1]["ts"]
-    latest, missing = l2_out.facts_state(level, symbol)
+    latest, missing, count = l2_out.facts_state(level, symbol)
     if missing:
         facts, gap = scan_history(symbol, level)
         return (facts or []), "rebuild", gap
     if latest is None:
         facts, gap = scan_history(symbol, level)
         return (facts or []), "full", gap
+
+    # 短历史没有"预热完"的起点：每根都该在表里。
+    # 旧规则可能只落过末尾一根（ANT 日线 11 根 → 1 行），这里整段重算，
+    # `append_facts` 按 asOf 去重，只会补缺、不会重复写——不用手动删表重建。
+    # **补全后就 skip**：行数已等于可用根数且最新一根已覆盖，不再每天重算。
+    if len(bars) < MIN_BARS:
+        if latest >= newest and count >= len(bars):
+            return [], "skip", None
+        facts, gap = scan_history(symbol, level)
+        return (facts or []), "incr", gap
+
     if latest >= newest:
         return [], "skip", None
 
@@ -376,8 +389,9 @@ def scan_fill(symbol, level):
     # 机器关机 4 小时会一次补回 8 根，只算第 8 根的话前 7 根永久缺失：
     # 5 日窗口少算、CD 序列断开、回看历史那几根是空的——而且全程不报错，
     # 因为"最新一根"是对的。
-    pending = [i for i, b in enumerate(bars)
-               if b["ts"] > latest and i >= MIN_BARS - 1]
+    # 不再卡 `i >= MIN_BARS-1`：短历史（如 77 根周线）的表从末尾开始，
+    # 之后新增的根可能仍 <90，也必须补进来，否则这只票永远停在一根。
+    pending = [i for i, b in enumerate(bars) if b["ts"] > latest]
     if not pending:
         return [], "skip", None
 

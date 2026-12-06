@@ -25,7 +25,8 @@ import l2_in
 import periods
 import timeutil
 
-# 少于这么多根就算不了：梯子需要 EMA(90)，CD 需要更长的预热。
+# 梯子/ CD 的预热长度（EMA(90) 收敛）。**不是准入门槛**：
+# 历史不足这么多根时，用现有全部根预热、有多少算多少，不做"整只票不出数"。
 MIN_BARS = 90
 
 

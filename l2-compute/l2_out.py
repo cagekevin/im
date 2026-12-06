@@ -236,22 +236,24 @@ def _rows_of(level, symbol):
 
 
 def facts_state(level, symbol):
-    """一次读文件，同时给出 (最新 asOf, 缺失的 core 字段)。
+    """一次读文件，同时给出 (最新 asOf, 缺失的 core 字段, 已有行数)。
 
-    为什么合在一起：scan.fill 要同时问"数据到哪了"和"schema 是不是旧的"。
-    分两次读同一份文件既浪费，又可能在两次之间被写入，得出互相矛盾的结论。
+    为什么合在一起：scan.fill 要同时问"数据到哪了""schema 是不是旧的"
+    "短历史表是不是已经补全"。分几次读同一份文件既浪费，
+    又可能在两次之间被写入，得出互相矛盾的结论。
 
     **不认字段名，只认 CORE_FIELDS。** 以后加任何 core 字段，这里自动认出老表，
     不需要为新字段写补丁函数。可选指标不算缺——没写 = 指标关着，不是数据坏。
     """
     expected = frozenset(CORE_FIELDS)
-    latest, missing = None, frozenset()
+    latest, missing, count = None, frozenset(), 0
     for row in _rows_of(level, symbol):
+        count += 1
         v = row.get("asOf")
         if v and (latest is None or v > latest):
             latest = v
         missing |= expected.difference(row)
-    return latest, missing
+    return latest, missing, count
 
 
 def _write_rows(path, rows):
