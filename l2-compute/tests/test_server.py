@@ -219,7 +219,9 @@ class TestReadModelShape(unittest.TestCase):
 
     def test_scope_is_watchlist(self):
         d = self.d
-        self.assertEqual(d["scope"], "watchlist")
+        # 有持仓时 scope 会带 holdings（补扫持仓防静默卡死），这是对的。
+        # 断言"含 watchlist"而不是写死等于 watchlist——账本有 open 事件时就该变。
+        self.assertIn("watchlist", d["scope"].split("+"))
         # 只看 out_of_scope 这一条的 detail：清单外旧文件汇总成一条，不该逐只刷 stale。
         # 清单内真正落后的票产生 stale_data 是正常的，不在这条断言范围内。
         scope_text = " ".join((a["detail"] or "") for a in d["anomalies"]

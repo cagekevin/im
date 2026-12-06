@@ -299,51 +299,78 @@
     return frag;
   }
 
-  function resonanceCell(levelsList) {
-    var c = h("td", "resonance-cell");
-    c.setAttribute("data-th", "共振");
-    var list = Array.isArray(levelsList) ? levelsList : [];
-    if (!list.length) {
-      c.appendChild(h("span", "faint", "—"));
-      return c;
-    }
-    var frag = document.createDocumentFragment();
-    for (var i = 0; i < list.length; i++) {
-      frag.appendChild(h("span", "res-tag", levelName(list[i])));
-    }
-    c.appendChild(frag);
-    return c;
-  }
-
-  // 信号池每行的迷你走势：从 CD 那天到现在的**该行周期**收盘价。
-  // 后端已经切好序列（最多 80 点），这里只负责画，不重新算、不按默认周期画。
-  function sparkline(vals) {
-    if (!Array.isArray(vals) || vals.length < 2) return null;
+  // 信号池每行的迷你走势：CD 日至今收盘价折线 + 蓝梯带背景 + 上下沿刻度。
+  // 蓝梯带用本行当前的 blueUpper/blueLower（行里已有），折线与带共用 Y 轴。
+  // 后端只给收盘序列，这里不重算指标、不换周期。
+  function sparkline(vals, blueUp, blueDn) {
+    if (!Array.isArray(vals) || vals.length < 1) return null;
+    var hasBand = !isMissing(blueUp) && !isMissing(blueDn) && Number(blueUp) >= Number(blueDn);
     var lo = Math.min.apply(null, vals);
     var hi = Math.max.apply(null, vals);
-    var span = hi - lo || 1;
-    var W = 76, H = 22, pad = 2;
-    var pts = [], y0 = 0;
-    for (var i = 0; i < vals.length; i++) {
-      var x = pad + (W - 2 * pad) * i / (vals.length - 1);
-      var y = H - pad - (H - 2 * pad) * (vals[i] - lo) / span;
-      pts.push(x.toFixed(1) + "," + y.toFixed(1));
-      if (i === 0) y0 = y;
+    if (hasBand) {
+      lo = Math.min(lo, Number(blueDn));
+      hi = Math.max(hi, Number(blueUp));
     }
-    var up = vals[vals.length - 1] >= vals[0];
+    var padY = (hi - lo) * 0.1 || 1;
+    lo -= padY; hi += padY;
+    var span = hi - lo || 1;
+
+    var W = 140, H = 54, L = 4, R = 26, T = 4, B = 4;
+    var plotW = W - L - R, plotH = H - T - B;
+    var y = function (v) { return T + (hi - v) / span * plotH; };
+    // 单点（如刚入池的周线）没有折线可连，圆点放中轴——蓝梯带照样表达位置。
+    var x = function (i) {
+      return vals.length === 1 ? L + plotW * 0.5 : L + plotW * i / (vals.length - 1);
+    };
+
+    // 多点看首尾涨跌；单点看当前价在蓝梯哪一侧（上方绿、下方红、带内灰）。
+    var color;
+    if (vals.length > 1) {
+      color = vals[vals.length - 1] >= vals[0] ? "#15803d" : "#b91c1c";
+    } else if (hasBand) {
+      color = vals[0] > Number(blueUp) ? "#15803d"
+            : (vals[0] < Number(blueDn) ? "#b91c1c" : "#64748b");
+    } else {
+      color = "#64748b";
+    }
     var svg = svgEl("svg", {
       viewBox: "0 0 " + W + " " + H,
-      "class": "spark " + (up ? "up" : "down"),
-      preserveAspectRatio: "none",
-      role: "img"
+      "class": "spark", preserveAspectRatio: "none", role: "img"
     });
-    svg.appendChild(svgEl("polyline", {
-      points: pts.join(" "), fill: "none", stroke: "currentColor",
-      "stroke-width": "1.5", "stroke-linejoin": "round",
-      "stroke-linecap": "round", "vector-effect": "non-scaling-stroke"
-    }));
+
+    if (hasBand) {
+      var yu = y(Number(blueUp)), yd = y(Number(blueDn));
+      svg.appendChild(svgEl("rect", {
+        x: L, y: yu.toFixed(1), width: plotW, height: Math.max(1, yd - yu).toFixed(1),
+        fill: "#eff6ff", stroke: "#bfdbfe", "stroke-width": "1", rx: 2
+      }));
+      // 上下沿数值标在带子右端，复用大盘卡刻度的思路。
+      [[num(blueUp), yu + 3], [num(blueDn), yd + 8]].forEach(function (t) {
+        var tx = svgEl("text", {
+          x: W - R + 3, y: t[1].toFixed(1), "font-size": "8", fill: "#64748b"
+        });
+        tx.textContent = t[0];
+        svg.appendChild(tx);
+      });
+    }
+
+    if (vals.length > 1) {
+      var pts = [];
+      for (var i = 0; i < vals.length; i++) {
+        pts.push(x(i).toFixed(1) + "," + y(vals[i]).toFixed(1));
+      }
+      svg.appendChild(svgEl("polyline", {
+        points: pts.join(" "), fill: "none", stroke: color,
+        "stroke-width": "1.6", "stroke-linejoin": "round", "stroke-linecap": "round",
+        "vector-effect": "non-scaling-stroke"
+      }));
+      svg.appendChild(svgEl("circle", {
+        cx: x(0).toFixed(1), cy: y(vals[0]).toFixed(1), r: "2", fill: "#94a3b8"
+      }));
+    }
     svg.appendChild(svgEl("circle", {
-      cx: pad, cy: y0.toFixed(1), r: "2", fill: "currentColor"
+      cx: x(vals.length - 1).toFixed(1), cy: y(vals[vals.length - 1]).toFixed(1),
+      r: "3", fill: color
     }));
     return svg;
   }
@@ -722,26 +749,65 @@
       return sec;
     }
 
-    var grid = h("div", "grid grid-market");
+    var grid = h("div", "pool-grid");
     var frag = document.createDocumentFragment();
 
     d.market.forEach(function (m) {
-      var c = h("div", "card mk-card");
-      var chgCls = cls4(m.chg);
-      var top = h("div", "mk-top");
-      var link = h("a", "mk-sym", shortSym(m.symbol));
-      link.href = linkTo("symbol", { symbol: m.symbol });
-      top.appendChild(link);
-      // 涨跌是主信息；位置和蓝梯上下沿都交给视觉条，不再重复。
-      top.appendChild(h("span", "mk-chg " + chgCls, pct(m.chg)));
-      c.appendChild(top);
+      var byLevel = m.byLevel || {};
+      var current = m.level || "daily";
 
-      c.appendChild(h("div", "mk-price", num(m.close)));
+      var card = h("div", "pool-card");
+      var symHref = linkTo("symbol", { symbol: m.symbol });
 
-      var ladder = miniLadder(m.close, m.blueUp, m.blueDn);
-      if (ladder) c.appendChild(ladder);
+      var top = h("div", "pool-card-top");
+      var idBox = h("div", "pool-card-id");
+      var link = h("a", "pool-card-sym", shortSym(m.symbol));
+      link.href = symHref;
+      idBox.appendChild(link);
+      idBox.appendChild(h("div", "pool-card-meta", "大盘基准 · 6 周期"));
+      top.appendChild(idBox);
+      var priceBox = h("div", "pool-card-price");
+      // 今日涨跌固定日线口径，不随周期切换。
+      priceBox.appendChild(h("div", "pool-card-chg " + cls4(m.chg), pct(m.chg)));
+      var closeEl = h("div", "pool-card-close", "");
+      priceBox.appendChild(closeEl);
+      top.appendChild(priceBox);
+      card.appendChild(top);
 
-      // 黄梯左、CD 标签右，同一行；没有 CD 就不留空行。
+      // 6 周期分段控制器，默认日线
+      var segWrap = h("div", "pool-card-seg");
+      var seg = h("div", "pool-seg");
+      var pills = [];
+      (m.resonanceLevels || []).forEach(function (lv) {
+        var btn = h("button", "pool-seg-btn", levelName(lv));
+        btn.type = "button";
+        btn.setAttribute("data-level", lv);
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          if (byLevel[lv]) paintLevel(lv);
+        });
+        seg.appendChild(btn);
+        pills.push({ lv: lv, el: btn });
+      });
+      segWrap.appendChild(seg);
+      card.appendChild(segWrap);
+
+      var slice = h("div", "pool-card-slice");
+      var sparkBox = h("div");
+      sparkBox.style.flex = "0 0 auto";
+      slice.appendChild(sparkBox);
+      var stats = h("div", "pool-card-stats");
+      var stat1 = h("div", "pool-card-stat");
+      stat1.appendChild(h("span", null, "距上沿"));
+      var distEl = h("span", "pool-card-dist", "");
+      stat1.appendChild(distEl);
+      stats.appendChild(stat1);
+      var posBox = h("div");
+      stats.appendChild(posBox);
+      slice.appendChild(stats);
+      card.appendChild(slice);
+
+      // 黄梯左、CD 标签右，同一行
       var foot = h("div", "mk-foot");
       foot.appendChild(h("span", "mk-yellow",
         "黄梯 " + num(m.yellowLower) + " ~ " + num(m.yellowUp)));
@@ -757,8 +823,39 @@
         }
         foot.appendChild(cdRow);
       }
-      c.appendChild(foot);
-      frag.appendChild(c);
+      card.appendChild(foot);
+
+      function paintLevel(lv) {
+        current = lv;
+        var v = byLevel[lv] || {};
+        closeEl.textContent = num(v.close);
+        sparkBox.textContent = "";
+        var spark = sparkline(v.spark, v.blueUpper, v.blueLower);
+        sparkBox.appendChild(spark || h("span", "faint", "—"));
+        sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
+        distEl.textContent = pct(v.distBlueUpper);
+        posBox.textContent = "";
+        posBox.appendChild(posBadge(v.position));
+        for (var k = 0; k < pills.length; k++) {
+          pills[k].el.classList.toggle("on", pills[k].lv === lv);
+        }
+      }
+      if (byLevel[current]) {
+        paintLevel(current);
+      } else {
+        // 归档页没有 byLevel：退回默认周期字段
+        closeEl.textContent = num(m.close);
+        var spark0 = sparkline(m.spark, m.blueUp, m.blueDn);
+        sparkBox.appendChild(spark0 || h("span", "faint", "—"));
+        distEl.textContent = pct(m.distBlueUpper);
+        posBox.appendChild(posBadge(m.position));
+      }
+
+      card.addEventListener("click", function (ev) {
+        if (ev.target.closest("button, a")) return;
+        location.href = symHref;
+      });
+      frag.appendChild(card);
     });
 
     grid.appendChild(frag);
@@ -784,114 +881,138 @@
       return sec;
     }
 
-    var cols = [
-      ["标的", ""],
-      ["概念", "hide-sm"],
-      // 周期标签在「标的」旁边（整行的数都属于它）。
-      // 这三列连读：哪天入池 → 进来几天 → 还有几个周期同时确认
-      ["入池日", ""],
-      ["天数", "num hide-sm"],
-      ["共振", ""],
-      ["现价", "num"],
-      ["今日涨跌", "num"],
-      ["走势", ""],
-      ["蓝上沿", "num"],
-      ["距上沿", "num hide-sm"],
-      ["位置", ""],
-      ["状态", ""]
-    ];
-    if (opts.showActions) cols.push(["操作", "act"]);
-
-    var wrap = buildCardTable(cols, rows, function (w) {
-      var tr = h("tr");
+    var grid = h("div", "pool-grid");
+    rows.forEach(function (w) {
       var symHref = linkTo("symbol", { symbol: w.symbol });
+      var byLevel = w.byLevel || {};
+      var current = w.level;   // 默认 = 入池周期；点共振标签只改这一张卡的 current
 
-      var tdSym = h("td");
-      tdSym.setAttribute("data-th", "标的");
-      var symLink = h("a", "sym", shortSym(w.symbol));
+      var card = h("div", "pool-card" + (w.canOpen === true ? " can-open" : ""));
+
+      // 顶部：代码 + 概念 / 入池信息 + 现价 / 今日涨跌
+      var top = h("div", "pool-card-top");
+      var idBox = h("div", "pool-card-id");
+      var symRow = h("div", "pool-card-sym-row");
+      var symLink = h("a", "pool-card-sym", shortSym(w.symbol));
       symLink.href = symHref;
       if (w.name) symLink.title = w.name;
-      tdSym.appendChild(symLink);
-      // 周期标签跟着标的走：整行的价格/上沿/位置/距离都属于这个周期。
-      if (w.level) tdSym.appendChild(h("span", "lvl-tag", levelName(w.level)));
-      tr.appendChild(tdSym);
+      symRow.appendChild(symLink);
+      var conceptFrag = renderConcepts(w.concepts);
+      if (conceptFrag.childNodes.length) symRow.appendChild(conceptFrag);
+      // 星标：灰→黄，置顶只影响页面顺序，不进判定。
+      var starBtn = h("button", "star-btn" + (w.starred ? " on" : ""), "★");
+      starBtn.type = "button";
+      starBtn.title = w.starred ? "取消收藏" : "收藏并置顶";
+      starBtn.setAttribute("data-star-sym", w.symbol);
+      symRow.appendChild(starBtn);
+      idBox.appendChild(symRow);
+      idBox.appendChild(h("div", "pool-card-meta",
+        "入池 " + (w.cdDate ? String(w.cdDate).slice(5) : "—")
+        + " · " + ((w.days === null || w.days === undefined) ? "—" : w.days + " 天")
+        + " · " + ((w.resonanceLevels || []).length) + " 周期"));
+      top.appendChild(idBox);
 
-      var tdConcept = cellOf("概念", "hide-sm");
-      tdConcept.appendChild(renderConcepts(w.concepts));
-      tr.appendChild(tdConcept);
+      var priceBox = h("div", "pool-card-price");
+      // 今日涨跌是主信息，固定日线口径、切周期不变（"今日"是全站一个口径）。
+      priceBox.appendChild(h("div", "pool-card-chg " + cls4(w.chg), pct(w.chg)));
+      var closeEl = h("div", "pool-card-close", "");
+      priceBox.appendChild(closeEl);
+      top.appendChild(priceBox);
+      card.appendChild(top);
 
-      // 周期已经挪到标的旁边，这里只留入池日期。
-      var tdIn = cellOf("入池日", null, w.cdDate ? String(w.cdDate).slice(5) : "—");
-      tdIn.title = (w.level ? levelName(w.level) + " " : "")
-        + "收盘出 CD" + (w.cdDate ? "（" + w.cdDate + "）" : "") + " → 入池";
-      tr.appendChild(tdIn);
+      // 共振周期分段控制器：只有有信号的周期才出现，点了才切这张卡。
+      var segWrap = h("div", "pool-card-seg");
+      var seg = h("div", "pool-seg");
+      var pills = [];
+      (w.resonanceLevels || []).forEach(function (lv) {
+        var btn = h("button", "pool-seg-btn", levelName(lv));
+        btn.type = "button";
+        btn.setAttribute("data-level", lv);
+        btn.title = "切到 " + levelName(lv) + " 的行情（只改这张卡，不影响账本判定）";
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          if (byLevel[lv]) paintLevel(lv);
+        });
+        seg.appendChild(btn);
+        pills.push({ lv: lv, el: btn });
+      });
+      if (!pills.length) seg.appendChild(h("span", "faint", "—"));
+      segWrap.appendChild(seg);
+      card.appendChild(segWrap);
 
-      tr.appendChild(cellOf("天数", "num hide-sm",
-        (w.days === null || w.days === undefined) ? "—" : w.days + " 天"));
-      tr.appendChild(resonanceCell(w.resonanceLevels));
-      // 下面这几个数**都是这一行的周期**算出来的，不是默认周期：
-      // 同一只票在 30m 和日线各占一行，上沿/距上沿本来就不同。
-      var lvText = w.level ? levelName(w.level) : "?";
-      tr.appendChild(cellOf("现价", "num", num(w.close)));
-      tr.appendChild(cellOf("今日涨跌", "num " + cls4(w.chg), pct(w.chg)));
+      // 走势 + 该周期统计
+      var slice = h("div", "pool-card-slice");
+      var sparkBox = h("div");
+      sparkBox.style.flex = "0 0 auto";
+      slice.appendChild(sparkBox);
+      var stats = h("div", "pool-card-stats");
+      var distEl = h("span", "pool-card-dist", "");
+      var posBox = h("div");
+      var stat1 = h("div", "pool-card-stat");
+      stat1.appendChild(h("span", null, "距上沿"));
+      stat1.appendChild(distEl);
+      stats.appendChild(stat1);
+      stats.appendChild(posBox);
+      slice.appendChild(stats);
+      card.appendChild(slice);
 
-      var tdSpark = h("td", "spark-cell");
-      tdSpark.setAttribute("data-th", "走势");
-      var spark = sparkline(w.spark);
-      if (spark) {
-        tdSpark.appendChild(spark);
-        tdSpark.title = "CD 日 " + (w.cdDate || "?") + " 起，" + lvText
-          + " 收盘走势（起点是 CD 那根）";
-      } else {
-        tdSpark.appendChild(h("span", "faint", "—"));
-      }
-      tr.appendChild(tdSpark);
-
-      var upCell = cellOf("蓝上沿", "num", num(w.blueUpper));
-      upCell.title = lvText + " 蓝梯上沿";
-      tr.appendChild(upCell);
-
-      var distCell = cellOf("距上沿", "num hide-sm " + cls4(w.distBlueUpper),
-                            pct(w.distBlueUpper));
-      distCell.title = "收盘距 " + lvText + " 蓝梯上沿";
-      tr.appendChild(distCell);
-
-      var tdPos = cellOf("位置", null, "");
-      tdPos.appendChild(posBadge(w.position));
-      tr.appendChild(tdPos);
-
-      var tdSt = cellOf("状态", null, "");
-      tdSt.appendChild(actionBadge(w.action, w.reasonText, w.reason));
-      tr.appendChild(tdSt);
-
+      // 底部：状态 + 操作按钮（功能原样保留）
+      var foot = h("div", "pool-card-foot");
+      foot.appendChild(actionBadge(w.action, w.reasonText, w.reason));
       if (opts.showActions) {
-        var tdAct = cellOf("操作", "act", "");
+        var acts = h("div", "pool-card-acts");
         if (w.canOpen === true) {
-          var bOpen = h("button", "btn btn-open", "模拟开仓");
+          var bOpen = h("button", "btn btn-open btn-xs", "模拟开仓");
           bOpen.type = "button";
           bOpen.setAttribute("data-open-sym", w.symbol);
           bOpen.setAttribute("data-open-level", w.level);
-          tdAct.appendChild(bOpen);
+          acts.appendChild(bOpen);
         }
-        var bRm = h("button", "btn btn-remove", "人工移出");
+        var bRm = h("button", "btn btn-remove btn-xs", "人工移出");
         bRm.type = "button";
         bRm.setAttribute("data-remove-sym", w.symbol);
         bRm.setAttribute("data-remove-level", w.level);
-        tdAct.appendChild(bRm);
-        tr.appendChild(tdAct);
+        acts.appendChild(bRm);
+        foot.appendChild(acts);
+      }
+      card.appendChild(foot);
+
+      function paintLevel(lv) {
+        current = lv;
+        var v = byLevel[lv] || {};
+        var lvText = levelName(lv);
+        closeEl.textContent = num(v.close);
+        sparkBox.textContent = "";
+        var spark = sparkline(v.spark, v.blueUpper, v.blueLower);
+        sparkBox.appendChild(spark || h("span", "faint", "—"));
+        sparkBox.title = lvText + " · 该周期 CD 日起收盘走势（含蓝梯带）";
+        distEl.textContent = pct(v.distBlueUpper);
+        posBox.textContent = "";
+        posBox.appendChild(posBadge(v.position));
+        for (var k = 0; k < pills.length; k++) {
+          pills[k].el.classList.toggle("on", pills[k].lv === lv);
+        }
       }
 
-      tr.classList.add("row-link");
-      tr.setAttribute("data-href", symHref);
-      tr.addEventListener("click", function (ev) {
+      // 首帧：默认周期；归档页无 byLevel 时退回行自带字段。
+      if (byLevel[current]) {
+        paintLevel(current);
+      } else {
+        closeEl.textContent = num(w.close);
+        var spark0 = sparkline(w.spark, w.blueUpper, w.blueLower);
+        sparkBox.appendChild(spark0 || h("span", "faint", "—"));
+        distEl.textContent = pct(w.distBlueUpper);
+        posBox.appendChild(posBadge(w.position));
+      }
+
+      card.addEventListener("click", function (ev) {
         if (ev.target.closest("button, a")) return;
         location.href = symHref;
       });
-
-      return tr;
+      grid.appendChild(card);
     });
 
-    sec.appendChild(wrap);
+    sec.appendChild(grid);
     return sec;
   }
 
@@ -900,6 +1021,20 @@
       btn.disabled = busy;
       btn.classList.toggle("busy", busy);
     }
+
+    sec.querySelectorAll("button[data-star-sym]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var sym = btn.getAttribute("data-star-sym");
+        var next = !btn.classList.contains("on");
+        setBusy(btn, true);
+        post("/api/starred", { symbol: sym, starred: next }).then(function () {
+          return onRefresh();   // 重新拉一屏：后端已按星标重排
+        }).catch(function (err) {
+          setBusy(btn, false);
+          flash("星标未保存：" + err.message, false);
+        });
+      });
+    });
 
     sec.querySelectorAll("button[data-open-sym]").forEach(function (btn) {
       btn.addEventListener("click", function () {

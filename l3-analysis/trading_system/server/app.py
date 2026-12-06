@@ -597,6 +597,46 @@ def _save_watchlist(path, doc):
     os.replace(tmp, path)
 
 
+@app.post("/api/starred")
+async def api_starred(request: Request):
+    """切信号池星标。**只影响页面排序，不进判定、不产生事件。**
+
+    请求体：{"symbol": "US.NVDA", "starred": true/false}
+    `starred` 必须是 bool——不猜字符串。按 symbol 存（去重后一只票一个星）。
+    """
+    import json as _json
+
+    try:
+        body = await request.json()
+    except Exception:
+        return _err(400, "bad_json", "请求体不是 JSON")
+    symbol = str(body.get("symbol") or "").strip().upper()
+    starred = body.get("starred")
+    if not symbol:
+        return _err(422, "no_symbol", "symbol 不能为空")
+    if not isinstance(starred, bool):
+        return _err(422, "bad_starred", "starred 必须是 true/false")
+
+    path = paths.starred_path()
+    doc = []
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                loaded = _json.load(f)
+            if isinstance(loaded, list):
+                doc = [s for s in loaded if isinstance(s, str)]
+        except (OSError, ValueError):
+            doc = []
+
+    have = symbol in doc
+    if starred and not have:
+        doc.append(symbol)
+    elif not starred and have:
+        doc.remove(symbol)
+    _save_watchlist(path, doc)
+    return {"ok": True, "symbol": symbol, "starred": starred}
+
+
 @app.post("/api/events")
 async def api_events(request: Request):
     """写一条事件。**这是页面唯一的写入口，判断权仍然在 decide。**

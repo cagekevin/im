@@ -127,6 +127,11 @@ def telegram_config_path():
     return os.path.join(config_dir(), "telegram.json")
 
 
+def starred_path():
+    """信号池星标（展示意图）：哪些票置顶。只影响页面顺序，不进判定。"""
+    return os.path.join(config_dir(), "starred.json")
+
+
 def watchlist_path():
     """交易清单：**我要交易哪些票，以及它们属于什么概念。**
 

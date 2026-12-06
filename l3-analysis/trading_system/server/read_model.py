@@ -119,15 +119,46 @@ def levels_view(ctx=None):
 # ---------------------------------------------------------------------------
 
 def _market(ctx, b):
-    """大盘成员的当日状态。成员来自清单的「大盘」概念，不是写死的四只。"""
+    """大盘成员：默认日线 + 6 周期可切（卡片复用信号池样式）。
+
+    成员来自清单的「大盘」概念，不是写死的四只。`byLevel` 的每个周期各有
+    自己的行情和 spark（CD 日起点按该周期自己的命中行），前端只做展示切换。
+    """
+    import periods
+
     out = []
     res = b.get("resonance") or {}
     for sym in executor.indices(ctx):
         f = b["fact_index"].get((sym, "daily"))
         if not f:
             continue
+        by_level = {}
+        for lv in periods.order(periods.KNOWN):
+            lf = b["fact_index"].get((sym, lv))
+            if lf is None:
+                continue
+            buy_row, _ = ctx.window(lv, sym)
+            cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
+            # 大盘基准不一定有 CD 信号，没有 CD 日就取最近 60 根做走势，
+            # 否则卡片上只有蓝梯带、没有折线。
+            spark = _spark(ctx, lv, sym, cd_date)
+            if not spark:
+                rows = ctx.facts(lv, sym)[-60:]
+                spark = [round(float(r["close"]), 4) for r in rows
+                         if r.get("close") is not None]
+            by_level[lv] = {
+                "close": lf.close,
+                "blueUpper": lf.blueUpper,
+                "blueLower": lf.blueLower,
+                "distBlueUpper": lf.distBlueUpper,
+                "position": lf.position,
+                "asOf": lf.asOf,
+                "spark": spark,
+            }
         out.append({
             "symbol": sym, "level": "daily",
+            "resonanceLevels": list(periods.order(periods.KNOWN)),
+            "byLevel": by_level,
             "close": f.close,
             "chg": f.chg,
             "blueUp": f.blueUpper, "blueDn": f.blueLower,
@@ -186,43 +217,126 @@ def _spark(ctx, level, symbol, since, upto=None):
 
 
 def _watchlist(ctx, b):
+    """观察池每一行 + 可切换的各周期行情。
+
+    共振列列出的是「近 5 日窗口内出过同方向 CD」的周期。点某个周期切整行
+    行情时，前端必须用**那个周期自己的数据**，不能拿入池周期的数字改个标签——
+    所以这里把每个共振周期的行情一次给全（`byLevel`），前端只做展示切换。
+
+    `byLevel` 只含有数据的周期：fact_index 是 build_levels 算过的全部周期，
+    没有就是没有，不填 0、不补假数据。
+    """
+    import periods
+
+    ctx = ctx or _ctx()
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
-    out = []
+
+    # 同一只票可能在多个周期各自入池（WDAY 有 4 条）。卡片网格 + 分段控制器
+    # 已经能切周期，再按入池周期各出一张卡就是同一个票显示 4 遍。
+    # 这里按 symbol 合成一行：**判定取首个入池周期**，周期列表合并全部入池周期
+    # + 共振周期，行情各周期独立。（2026-12-06）
+    grouped = {}
+    order = []
     for w in b["state"]["watchlist"]:
-        f = b["fact_index"].get((w["symbol"], w["level"]))
+        sym = w["symbol"]
+        if sym not in grouped:
+            grouped[sym] = []
+            order.append(sym)
+        grouped[sym].append(w)
+
+    out = []
+    for sym in order:
+        entries = grouped[sym]
+        w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
+        entry = w["level"]
+        f = b["fact_index"].get((sym, entry))
         # "今日涨跌"只认日线口径：Fact.chg 是"本根相对前一根"，
         # 30m 行的 chg 只是最后 30 分钟的变化，不是今天（2026-12-06 修）。
-        day_f = b["fact_index"].get((w["symbol"], "daily"))
-        d = dec.get((w["symbol"], w["level"]))
+        day_f = b["fact_index"].get((sym, "daily"))
+        d = dec.get((sym, entry))
+
+        # 可切换周期 = 所有入池周期 ∪ 共振周期，按周期长短排序。
+        levels = set(x["level"] for x in entries if x.get("level"))
+        levels.update(resonance_levels(b, sym))
+        levels = [lv for lv in periods.order(periods.KNOWN) if lv in levels]
+
+        by_level = {}
+        for lv in levels:
+            lf = b["fact_index"].get((sym, lv))
+            if lf is None:
+                continue
+            # 各周期自己的 CD 日：从该周期窗口里命中 buy 的那根取 asOf。
+            # ctx.window 是唯一的 5 日窗口实现，不在这里另切一遍。
+            buy_row, _ = ctx.window(lv, sym)
+            cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
+            # 大盘基准不一定有 CD 信号，没有 CD 日就取最近 60 根做走势，
+            # 否则卡片上只有蓝梯带、没有折线。
+            spark = _spark(ctx, lv, sym, cd_date)
+            if not spark:
+                rows = ctx.facts(lv, sym)[-60:]
+                spark = [round(float(r["close"]), 4) for r in rows
+                         if r.get("close") is not None]
+            by_level[lv] = {
+                "close": lf.close,
+                "blueUpper": lf.blueUpper,
+                "blueLower": lf.blueLower,
+                "distBlueUpper": lf.distBlueUpper,
+                "position": lf.position,
+                "asOf": lf.asOf,
+                "spark": spark,
+            }
+        # 入场周期缺事实表时，用它自己的入池日切一次，保证默认视图有数。
+        if entry not in by_level and f is not None:
+            by_level[entry] = {
+                "close": f.close,
+                "blueUpper": f.blueUpper,
+                "blueLower": f.blueLower,
+                "distBlueUpper": f.distBlueUpper,
+                "position": f.position,
+                "asOf": f.asOf,
+                "spark": _spark(ctx, entry, sym, w.get("cdDate")),
+            }
+
         out.append({
-            "symbol": w["symbol"], "level": w["level"],
-            "concepts": _concept_of(ctx, w["symbol"]),
+            "symbol": sym, "level": entry,
+            "concepts": _concept_of(ctx, sym),
             "cdDate": w.get("cdDate"),
             "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
-            # 周期共振：有几个周期在各自 5 日窗口内出过同方向 CD。
-            # None = 算不出（不许填 1）。前端显示"算不出"，不显示"1 级"。
-            "resonanceLevels": resonance_levels(b, w["symbol"]),
-            "resonanceText": resonance_desc(b, w["symbol"]),
-            # 走势从 CD 那天起，周期 = 这一行的入池周期
-            "spark": _spark(ctx, w["level"], w["symbol"], w.get("cdDate")),
+            # 分段控制器可点的周期（全部入池周期 + 共振周期）
+            "resonanceLevels": levels,
+            "resonanceText": resonance_desc(b, sym),
+            "byLevel": by_level,
+            # 下面这些是默认视图（首个入池周期），前端切换后改用 byLevel。
+            "spark": by_level.get(entry, {}).get("spark") or [],
             "close": f.close if f else None,
             "chg": day_f.chg if day_f else None,
             "blueUpper": f.blueUpper if f else None,
             "blueLower": f.blueLower if f else None,
             "distBlueUpper": f.distBlueUpper if f else None,
-            # 位置 = 收盘在蓝梯的哪一侧（2 站上 / 1 带内 / 0 带下）。
-            # 表格的"位置"列读的就是它；不给就是 undefined，前端只能画横线。
             "position": f.position if f else None,
             "asOf": f.asOf if f else None,
             "action": d.action if d else "none",
             "reason": d.reason if d else None,
             "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
-            # 页面只看这个布尔值决定要不要给"模拟开仓"按钮。
-            # 不给它，前端就得自己认 already_open / quota_insufficient 这些码——
-            # 那就是把判据搬到页面，两套真相（Plan6 G-6a ⑧）。
             "canOpen": bool(d and d.action == "open"),
         })
+
+    # 星标是展示意图（config/starred.json），只影响页面排序，不进判定。
+    # 星标在前、组内保持原顺序（Python sort 稳定）。
+    starred = set()
+    star_path = paths.starred_path()
+    if os.path.exists(star_path):
+        try:
+            with open(star_path, encoding="utf-8") as f:
+                doc = json.load(f)
+            if isinstance(doc, list):
+                starred = {s for s in doc if isinstance(s, str)}
+        except (OSError, ValueError):
+            starred = set()
+    for row in out:
+        row["starred"] = row["symbol"] in starred
+    out.sort(key=lambda r: 0 if r["starred"] else 1)
     return out
 
 
