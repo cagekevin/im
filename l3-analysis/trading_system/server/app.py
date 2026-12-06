@@ -601,24 +601,14 @@ def _save_watchlist(path, doc):
     atomic_json.write_json(path, doc)
 
 
-def _load_starred_symbols():
-    """读星标清单。GET（查询）与 POST（写入）共用这一处，不各读一遍。"""
-    import json as _json
-    path = paths.starred_path()
-    if not os.path.exists(path):
-        return []
-    try:
-        with open(path, encoding="utf-8") as f:
-            doc = _json.load(f)
-        return [s for s in doc if isinstance(s, str)] if isinstance(doc, list) else []
-    except (OSError, ValueError):
-        return []
-
-
 @app.get("/api/starred")
 def api_get_starred():
-    """只读星标清单。**写仍只有 POST 一条路**，这里只回答"哪些已收藏"。"""
-    return {"starredSymbols": _load_starred_symbols()}
+    """只读星标清单。**写仍只有 POST 一条路**，这里只回答"哪些已收藏"。
+
+    解析只有一份，在 `read_model.starred_symbols()`——读模型排序和收藏区
+    用的是同一份，不在这里再 open 一遍。
+    """
+    return {"starredSymbols": read_model.starred_symbols()}
 
 
 @app.post("/api/starred")
@@ -639,7 +629,7 @@ async def api_starred(request: Request):
     if not isinstance(starred, bool):
         return _err(422, "bad_starred", "starred 必须是 true/false")
 
-    doc = _load_starred_symbols()
+    doc = read_model.starred_symbols()
     have = symbol in doc
     if starred and not have:
         doc.append(symbol)

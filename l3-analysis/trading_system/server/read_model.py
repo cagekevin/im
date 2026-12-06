@@ -171,6 +171,34 @@ def _market(ctx, b):
     return out
 
 
+def _starred_rows(ctx, b, starred):
+    """首页收藏区：每只已收藏的票一张卡，字段与大盘卡同构。
+
+    名单来自 `config/starred.json`（顺序即卡片顺序）；行情仍走
+    `quote` + `_card_by_level`——和信号池、概念成员、大盘是同一份，
+    这里不重算任何指标。没有事实表的票跳过，不填 0、不画假卡。
+    """
+    if not starred:
+        return []
+    view = fact_view(ctx, b)
+    res = b.get("resonance") or {}
+    out = []
+    for sym in starred:
+        q = quote(view, sym)
+        if q is None:
+            continue
+        row = q.to_dict()
+        by_level = _card_by_level(ctx, q)
+        row["resonanceLevels"] = list(by_level)
+        row["byLevel"] = by_level
+        row["cdBuyLevels"] = res.get((sym, "buy")) or []
+        row["cdSellLevels"] = res.get((sym, "sell")) or []
+        row["source"] = _source(sym, q.level)
+        row["starred"] = True
+        out.append(row)
+    return out
+
+
 def _concept_of(ctx, symbol):
     """这只票属于哪些概念。反查表挂在 ctx 上，一次请求建一次。"""
     return ctx.concept_of(symbol)
@@ -290,28 +318,37 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
     return row
 
 
-def _watchlist(ctx, b):
+def starred_symbols():
+    """收藏清单（`config/starred.json`）的**唯一读取实现**。
+
+    收藏是展示意图：哪些票进首页收藏区、哪些在信号池置顶。
+    不进判定、不产生事件。`GET /api/starred`、`POST /api/starred` 的读取、
+    观察池排序、收藏区都从这里取，不各自 open 一遍。
+    """
+    path = paths.starred_path()
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [s for s in doc if isinstance(s, str)] if isinstance(doc, list) else []
+
+
+def _watchlist(ctx, b, starred):
     """观察池每一行 + 可切换的各周期行情。
 
     共振列列出的是「近 5 日窗口内出过同方向 CD」的周期。点某个周期切整行
     行情时，前端必须用**那个周期自己的数据**，不能拿入池周期的数字改个标签——
     所以这里把每个共振周期的行情一次给全（`byLevel`），前端只做展示切换。
     `byLevel` 只含有数据的周期：没有就是没有，不填 0、不补假数据。
+
+    `starred` 是已收藏的 symbol 集合，由调用方读一次传进来——星标只影响
+    行序，不进判定。
     """
     ctx = ctx or _ctx()
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
-
-    # 星标是展示意图（config/starred.json），只影响页面排序，不进判定。
-    starred = set()
-    star_path = paths.starred_path()
-    if os.path.exists(star_path):
-        try:
-            with open(star_path, encoding="utf-8") as f:
-                doc = json.load(f)
-            if isinstance(doc, list):
-                starred = {s for s in doc if isinstance(s, str)}
-        except (OSError, ValueError):
-            starred = set()
 
     order, grouped = _group_watchlist_entries(b["state"]["watchlist"])
     view = fact_view(ctx, b)
@@ -606,6 +643,8 @@ def _anomalies(rows):
 
 def _payload(ctx, b):
     breach = b["breach"]
+    # 收藏清单读一次：观察池排序与收藏区用的是同一份。
+    starred = starred_symbols()
     return {
         "date": b["today"],
         "asOf": b["as_of"],
@@ -620,7 +659,8 @@ def _payload(ctx, b):
         "breachEffective": breach["effective"],
         "breachMissing": breach["missing"],
         "quotaPct": round(decide.quota_ratio(breach["effective"], b["params"]) * 100, 4),
-        "watchlist": _watchlist(ctx, b),
+        "watchlist": _watchlist(ctx, b, set(starred)),
+        "starred": _starred_rows(ctx, b, starred),
         "positions": [_with_text(p) for p in b["state"]["positions"]],
         "ledger": [_with_text(x) for x in b["state"]["ledger"]],
         "account": _account(b),

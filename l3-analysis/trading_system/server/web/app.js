@@ -877,6 +877,26 @@
     return c;
   }
 
+  // 大盘 / 收藏共用：黄梯区间 + CD 命中周期，同一行。
+  function ladderFoot(x) {
+    var foot = h("div", "mk-foot");
+    foot.appendChild(h("span", "mk-yellow",
+      "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
+    var buys = x.cdBuyLevels || [];
+    var sells = x.cdSellLevels || [];
+    if (buys.length || sells.length) {
+      var cdRow = h("span", "mk-cd");
+      if (buys.length) {
+        cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
+      }
+      if (sells.length) {
+        cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
+      }
+      foot.appendChild(cdRow);
+    }
+    return foot;
+  }
+
   function marketSection(d) {
     var sec = h("section");
     var head = h("div", "sec-head");
@@ -897,31 +917,50 @@
       var api = makePoolCard(m, {
         defaultLevel: current,
         meta: function () { return "大盘基准 · 6 周期"; },
-        foot: function (x) {
-          // 黄梯左、CD 标签右，同一行
-          var foot = h("div", "mk-foot");
-          foot.appendChild(h("span", "mk-yellow",
-            "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
-          var buys = x.cdBuyLevels || [];
-          var sells = x.cdSellLevels || [];
-          if (buys.length || sells.length) {
-            var cdRow = h("span", "mk-cd");
-            if (buys.length) {
-              cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
-            }
-            if (sells.length) {
-              cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
-            }
-            foot.appendChild(cdRow);
-          }
-          return foot;
-        }
+        foot: ladderFoot
       });
       var seg = makePoolSeg(m.resonanceLevels || [], function (lv) { api.paint(lv); }, current);
       api.segSlot.appendChild(seg.el);
       frag.appendChild(api.card);
     });
 
+    grid.appendChild(frag);
+    sec.appendChild(grid);
+    return sec;
+  }
+
+  // ---------- 收藏区：与大盘同款卡，名单来自 config/starred.json ----------
+  // 行情不是这里算的：每行的 byLevel 由 read_model 走 quote + _card_by_level 组装，
+  // 和信号池 / 概念成员 / 大盘是同一份。前端只按周期切展示。
+  function starredSection(d) {
+    var rows = Array.isArray(d.starred) ? d.starred : [];
+    var sec = h("section");
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "收藏"));
+    head.appendChild(h("span", "sec-count", rows.length + " 只"));
+    sec.appendChild(head);
+
+    if (!rows.length) {
+      var empty = h("div", "empty");
+      empty.appendChild(h("b", null, "还没有收藏的票"));
+      empty.appendChild(h("div", null,
+        "在信号池卡片或个股页点 ★ 收藏，这里会列出它们的多周期行情。"));
+      sec.appendChild(empty);
+      return sec;
+    }
+
+    var grid = h("div", "pool-grid");
+    var frag = document.createDocumentFragment();
+    rows.forEach(function (x) {
+      var api = makePoolCard(x, {
+        defaultLevel: x.level,
+        meta: function () { return "收藏 · " + ((x.resonanceLevels || []).length) + " 周期"; },
+        foot: ladderFoot
+      });
+      var seg = makePoolSeg(x.resonanceLevels || [], function (lv) { api.paint(lv); }, x.level);
+      api.segSlot.appendChild(seg.el);
+      frag.appendChild(api.card);
+    });
     grid.appendChild(frag);
     sec.appendChild(grid);
     return sec;
@@ -2014,6 +2053,9 @@
     frag.appendChild(marketSection(d));
 
     frag.appendChild(conceptSection(d, refreshFn));
+
+    // 收藏是"当前意图"。历史回看没见过那一天的收藏清单，不拿今天的名单冒充。
+    if (d.isToday !== false) frag.appendChild(starredSection(d));
 
     var watchSec = watchSectionEl(d);
     bindWatchActions(watchSec, poolRefresh);
