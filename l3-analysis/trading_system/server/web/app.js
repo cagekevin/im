@@ -1998,11 +1998,12 @@
 
     frag.appendChild(marketSection(d));
 
+    frag.appendChild(conceptSection(d, refreshFn));
+
     var watchSec = watchSectionEl(d);
     bindWatchActions(watchSec, poolRefresh);
     frag.appendChild(watchSec);
 
-    frag.appendChild(conceptSection(d, refreshFn));
     frag.appendChild(allStockSection(d));
 
     viewEl.appendChild(frag);
