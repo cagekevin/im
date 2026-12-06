@@ -9,22 +9,30 @@
 <body>
 
 <header class="topbar">
-  <div class="topbar-inner">
-    <nav class="nav" aria-label="主导航">
+  <div class="topbar-inner tb-left">
+    <nav class="nav seg-nav" aria-label="主导航">
       <a href="/?view=daily" data-nav="daily">观察台</a>
       <a href="/?view=ledger" data-nav="ledger">账本</a>
     </nav>
 
-    <form class="jump" id="jump-form" autocomplete="off">
-      <input id="jump-input" type="text" placeholder="跳转代码，如 US.QQQ" aria-label="跳转股票代码" spellcheck="false">
-      <button class="btn btn-sm" type="submit">查看</button>
+    <form class="jump search-box" id="jump-form" autocomplete="off">
+      <svg class="search-icon" width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="9" cy="9" r="6.5"/><path d="M14 14l4 4" stroke-linecap="round"/>
+      </svg>
+      <input id="jump-input" class="search-input" type="text" placeholder="代码跳转，如 NVDA" aria-label="跳转股票代码" spellcheck="false">
+      <span class="search-kbd">↵</span>
     </form>
 
-    <div class="meta" id="meta" aria-live="polite"></div>
+    <div class="tb-center meta" id="meta" aria-live="polite"></div>
+  </div>
+
+  <div class="topbar-inner tb-right">
     <div id="datepick-slot" class="datepick-slot"></div>
-    <div id="snapshot-slot" class="snapshot-slot"></div>
     <div id="scheduler-slot" class="scheduler-slot"></div>
-    <div id="log-slot" class="log-slot"></div>
+    <div class="util-group">
+      <div id="snapshot-slot" class="snapshot-slot"></div>
+      <div id="log-slot" class="log-slot"></div>
+    </div>
   </div>
 </header>
 

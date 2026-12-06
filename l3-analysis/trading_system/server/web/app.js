@@ -194,13 +194,35 @@
     return String(ts).slice(5, 10) + " " + String(ts).slice(11, 16);
   }
 
-  // 全站数据时间只在顶部显示一次。各视图拿自己的 asOf 传进来，
-  // 卡片/面板/页脚不再重复（2026-12-06）。
+  // 全站数据时间只在顶部显示一次，去框化行内遥测条（2026-12-06）。
+  // status 支持 "标签 值 · 标签 值" 形式，值自动加粗；破位/额度按语义着色。
   function setMeta(status, asOf) {
-    var text = asOf ? ("数据 " + fmtTs(asOf)) : "数据 —";
-    if (status) text += " · " + status;
-    metaEl.textContent = text;
+    metaEl.textContent = "";
     metaEl.style.display = "";
+
+    function stat(label, value, cls) {
+      var sp = h("span", "tb-stat" + (cls ? " " + cls : ""));
+      sp.appendChild(document.createTextNode(label + " "));
+      sp.appendChild(h("b", null, value));
+      return sp;
+    }
+    function sep() { return h("span", "tb-dot-sep", "·"); }
+
+    metaEl.appendChild(stat("数据", (asOf ? fmtTs(asOf) : "—") + " ET"));
+    if (status) {
+      var parts = String(status).split(" · ");
+      for (var i = 0; i < parts.length; i++) {
+        metaEl.appendChild(sep());
+        var seg = parts[i];
+        var m = seg.match(/^(.*?) ([-+0-9—.]+.*)$/);
+        if (m) {
+          var cls = /破位/.test(m[1]) ? "warn" : (/额度/.test(m[1]) ? "good" : "");
+          metaEl.appendChild(stat(m[1], m[2], cls));
+        } else {
+          metaEl.appendChild(h("span", "tb-stat", seg));
+        }
+      }
+    }
   }
 
   function posText(p) {
@@ -1168,6 +1190,10 @@
   }
 
   // ---------- 多周期表（观察台 + 概念页共用） ----------
+  // 9 列复合矩阵：标的 / 最新价 / 今日涨跌 + 6 个周期（位置+距上沿+CD 合一）。
+  // 概念用可折叠通栏头，替代死板的 rowspan。（2026-12-06）
+  var collapsedGroups = Object.create(null);
+
   function multiPeriodTable(rows, heading, countText, emptyText) {
     var sec = h("section");
     var head = h("div", "sec-head");
@@ -1184,40 +1210,25 @@
       return Number(lv.symbols || 0) > 0;
     });
 
-    var wrap = h("div", "tbl-wrap");
-    var scroll = h("div", "tbl-scroll");
-    var tbl = h("table", "multi-tbl");
+    var wrap = h("div", "matrix-wrap");
+    var scroll = h("div", "matrix-scroll");
+    var tbl = h("table", "mp-new");
     var thead = h("thead");
+    var trh = h("tr");
 
-    var tr1 = h("tr", "freeze-head");
-    var thBase = h("th", "grp", "标的");
-    thBase.colSpan = 2;
-    tr1.appendChild(thBase);
-    var thClose = h("th", "grp", "收盘");
-    thClose.colSpan = 2;
-    tr1.appendChild(thClose);
-
-    for (var l = 0; l < activeLevels.length; l++) {
-      var th = h("th", "grp", activeLevels[l].cn || activeLevels[l].key);
-      th.colSpan = 3;
-      tr1.appendChild(th);
-    }
-    thead.appendChild(tr1);
-
-    var tr2 = h("tr", "sub-head");
-    tr2.appendChild(h("th", "hide-sm", "概念"));
-    tr2.appendChild(h("th", null, "代码"));
-    tr2.appendChild(h("th", "num sub lv-start", "最新价"));
-    tr2.appendChild(h("th", "num sub", "今日涨跌"));
-    for (var l2 = 0; l2 < activeLevels.length; l2++) {
-      tr2.appendChild(h("th", "sub lv-start", "位置"));
-      tr2.appendChild(h("th", "num sub", "距上沿"));
-      tr2.appendChild(h("th", "sub", "CD"));
-    }
-    thead.appendChild(tr2);
+    var thSym = h("th", "col-sym", "标的 / 细分");
+    var thPrice = h("th", "col-price", "最新价");
+    var thChg = h("th", "col-chg", "今日涨跌");
+    trh.appendChild(thSym);
+    trh.appendChild(thPrice);
+    trh.appendChild(thChg);
+    activeLevels.forEach(function (lv) {
+      trh.appendChild(h("th", "col-tf", lv.cn || lv.key));
+    });
+    thead.appendChild(trh);
     tbl.appendChild(thead);
 
-    // 按首概念分组（口径不变），概念列合并成一格跨住整组，不再每行重复。
+    // 按首概念分组（口径不变）
     var groups = [];
     for (var gi = 0; gi < rows.length; gi++) {
       var gname = (rows[gi].concepts && rows[gi].concepts[0]) || "";
@@ -1228,69 +1239,99 @@
     }
 
     var frag = document.createDocumentFragment();
-    for (var g = 0; g < groups.length; g++) {
-      var group = groups[g];
-      for (var j = 0; j < group.rows.length; j++) {
-        var x = group.rows[j];
-        var tr = h("tr", "group-" + (g % 2 ? "b" : "a") + (j === 0 ? " group-start" : ""));
-      // 概念列在前、合并成一格；代码列在后。
-      if (j === 0) {
-        var tdC = h("td", "hide-sm concept-group");
-        tdC.rowSpan = group.rows.length;
-        tdC.appendChild(h("span", "concept-group-name", group.name || "—"));
-        tdC.appendChild(h("span", "concept-group-count", group.rows.length + " 只"));
-        tdC.title = "按首概念分组 · " + group.rows.length + " 只";
-        tr.appendChild(tdC);
-      }
-
-      var tdCode = h("td");
-      var a = h("a", "sym", shortSym(x.symbol));
-      a.href = linkTo("symbol", { symbol: x.symbol });
-      tdCode.appendChild(a);
-      // 合并列只显示首概念，完整归属放在代码上悬停，信息不丢。
-      if (x.concepts && x.concepts.length) tdCode.title = "归属：" + x.concepts.join(" / ");
-      tr.appendChild(tdCode);
-
-      tr.appendChild(h("td", "num lv-start", num(x.close)));
-      tr.appendChild(h("td", "num " + cls4(x.chg), pct(x.chg)));
-
-      var periods = x.periods || {};
-      for (var k = 0; k < activeLevels.length; k++) {
-        var lv = activeLevels[k];
-        var p = periods[lv.key] || null;
-        if (!p) {
-          tr.appendChild(h("td", "faint lv-start", "—"));
-          tr.appendChild(h("td", "num faint", "—"));
-          tr.appendChild(h("td", "faint", "—"));
-          continue;
+    groups.forEach(function (group) {
+      // 默认全部折叠：只有显式点开过（记为 false）的组才展开。
+      var collapsed = collapsedGroups[group.name] !== false;
+      var gBuy = 0, gSell = 0;
+      group.rows.forEach(function (x) {
+        var p = x.periods || {};
+        for (var k in p) {
+          if (!p[k]) continue;   // 该周期没数据时后端给 null
+          if (p[k].cd === "buy") gBuy++;
+          else if (p[k].cd === "sell") gSell++;
         }
+      });
 
-        var shortPos = p.pos === 2 ? "上" : (p.pos === 0 ? "下" : "带");
-        var tdPos = h("td", "lv-start");
-        tdPos.appendChild(posBadge(p.pos, shortPos));
-        tr.appendChild(tdPos);
+      // 通栏分组头：可折叠，右侧汇总买卖信号
+      var gtr = h("tr", "grp-header-row" + (collapsed ? " collapsed" : ""));
+      var gtd = h("td");
+      gtd.colSpan = 3 + activeLevels.length;
+      var flex = h("div", "grp-header-flex");
+      var left = h("div", "grp-left");
+      left.appendChild(h("span", "grp-caret", "▼"));
+      left.appendChild(h("span", "grp-name", group.name || "未分类"));
+      left.appendChild(h("span", "grp-count", group.rows.length + " 只"));
+      var summary = h("div", "grp-summary-pills");
+      if (gBuy) summary.appendChild(h("span", "grp-mini-badge buy", "抄底 " + gBuy));
+      if (gSell) summary.appendChild(h("span", "grp-mini-badge sell", "卖出 " + gSell));
+      flex.appendChild(left);
+      flex.appendChild(summary);
+      gtd.appendChild(flex);
+      gtr.appendChild(gtd);
+      gtr.addEventListener("click", function () {
+        // collapsed 是点击前的状态，取反存回去（默认 undefined 视为折叠）
+        collapsedGroups[group.name] = !collapsed;
+        sec.replaceWith(multiPeriodTable(rows, heading, countText, emptyText));
+      });
+      frag.appendChild(gtr);
 
-        tr.appendChild(h("td", "num " + cls4(p.dist), pct(p.dist)));
+      if (collapsed) return;
 
-        var tdCd = h("td");
-        var lvLabel = lv.cn || lv.key;
-        if (p.cd === "buy") {
-          var bBuy = h("span", "badge sig-buy", lvLabel);
-          bBuy.title = lvLabel + " 近 5 日 CD · " + (p.asOf || "");
-          tdCd.appendChild(bBuy);
-        } else if (p.cd === "sell") {
-          var bSell = h("span", "badge sig-sell", lvLabel);
-          bSell.title = lvLabel + " 近 5 日 CD · " + (p.asOf || "");
-          tdCd.appendChild(bSell);
-        } else {
-          tdCd.appendChild(h("span", "faint", "—"));
-        }
-        tr.appendChild(tdCd);
-      }
+      group.rows.forEach(function (x) {
+        var tr = h("tr", "stock-row");
+        tr.setAttribute("data-href", linkTo("symbol", { symbol: x.symbol }));
 
+        var tdSym = h("td", "td-sym");
+        var main = h("div", "sym-main");
+        var a = h("a", "sym-code", shortSym(x.symbol));
+        a.href = linkTo("symbol", { symbol: x.symbol });
+        main.appendChild(a);
+        // 共振 ≥2 才标数字，否则留白降噪
+        var hit = 0;
+        var pv = x.periods || {};
+        for (var kk in pv) { if (pv[kk] && pv[kk].cd) hit++; }
+        if (hit >= 2) main.appendChild(h("span", "sym-res-dot", hit + " 共振"));
+        tdSym.appendChild(main);
+        tdSym.appendChild(h("div", "sym-sub", x.name || ((x.concepts && x.concepts.join(" / ")) || "")));
+        tr.appendChild(tdSym);
+
+        tr.appendChild(h("td", "td-price", num(x.close)));
+        tr.appendChild(h("td", "td-chg " + cls4(x.chg), pct(x.chg)));
+
+        var periods = x.periods || {};
+        activeLevels.forEach(function (lv) {
+          var td = h("td", "td-tf");
+          var p = periods[lv.key];
+          if (!p) {
+            td.appendChild(h("span", "faint", "—"));
+            tr.appendChild(td);
+            return;
+          }
+          var cellCls = "tf-cell" + (p.cd === "buy" ? " has-buy" : (p.cd === "sell" ? " has-sell" : ""));
+          var cell = h("div", cellCls);
+          var top = h("div", "tf-top-line");
+          var glyph = p.pos === 2 ? "▲" : (p.pos === 0 ? "▼" : "■");
+          top.appendChild(h("span", "pos-icon p" + p.pos, glyph));
+          top.appendChild(h("span", "dist-val " + cls4(p.dist), pct(p.dist)));
+          cell.appendChild(top);
+          var lvLabel = lv.cn || lv.key;
+          if (p.cd === "buy" || p.cd === "sell") {
+            var pill = h("span", "cd-pill " + (p.cd === "buy" ? "buy" : "sell"),
+              p.cd === "buy" ? "抄底" : "卖出");
+            pill.title = lvLabel + " 近 5 日 CD · " + (p.asOf || "");
+            cell.appendChild(pill);
+          }
+          td.appendChild(cell);
+          tr.appendChild(td);
+        });
+
+        tr.addEventListener("click", function (ev) {
+          if (ev.target.closest("a")) return;
+          location.href = linkTo("symbol", { symbol: x.symbol });
+        });
         frag.appendChild(tr);
-      }
-    }
+      });
+    });
 
     var tbody = h("tbody");
     tbody.appendChild(frag);
