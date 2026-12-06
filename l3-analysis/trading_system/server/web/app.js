@@ -16,6 +16,7 @@
   var LEVEL_MAP = Object.create(null);
   var UI = { decisionAction: {}, position: {} };
   var DISCIPLINE = [];
+  var SYMBOLS = [];    // 搜索联想用：随 /api/health 下发的 watchlist 清单
   var HEALTH = null;   // boot() 取一次，各视图共用；不再每页重取 /api/health
 
   var STATIC = !!document.getElementById("snapshot-data");
@@ -2624,12 +2625,77 @@
     footSrcEl.textContent = "个股详情 · " + (q ? q.level : "L1/L2") + " · " + levels.join("/");
   }
 
-  // ---------- 顶部代码跳转 ----------
-  document.getElementById("jump-form").addEventListener("submit", function (ev) {
+  // ---------- 顶部代码跳转 + 清单联想 ----------
+  // 清单来自 health.symbols（watchlist 唯一 owner），纯本地子串匹配，不发请求。
+  var jumpForm = document.getElementById("jump-form");
+  var jumpInput = document.getElementById("jump-input");
+  var jumpList = h("div", "search-suggest");
+  jumpForm.appendChild(jumpList);
+  var suggestItems = [];
+  var suggestAt = -1;
+
+  function normSym(v) {
+    var s = String(v || "").trim().toUpperCase();
+    if (s.indexOf("US.") === 0) s = s.slice(3);
+    return s;
+  }
+  function closeSuggest() {
+    jumpList.textContent = "";
+    jumpList.classList.remove("on");
+    suggestItems = [];
+    suggestAt = -1;
+  }
+  function paintSuggestAt() {
+    var nodes = jumpList.children;
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].classList.toggle("on", i === suggestAt);
+    }
+  }
+  function openSuggest() {
+    var q = normSym(jumpInput.value);
+    if (!q) { closeSuggest(); return; }
+    var hits = [];
+    for (var i = 0; i < SYMBOLS.length && hits.length < 8; i++) {
+      var full = SYMBOLS[i];
+      var code = normSym(full);
+      if (code.indexOf(q) >= 0) hits.push(full);
+    }
+    if (!hits.length) { closeSuggest(); return; }
+    suggestItems = hits;
+    suggestAt = -1;
+    jumpList.textContent = "";
+    hits.forEach(function (full) {
+      var it = h("div", "suggest-item", full);
+      it.addEventListener("mousedown", function (ev) {
+        ev.preventDefault();
+        location.href = linkTo("symbol", { symbol: full });
+      });
+      jumpList.appendChild(it);
+    });
+    jumpList.classList.add("on");
+  }
+  jumpInput.addEventListener("input", openSuggest);
+  jumpInput.addEventListener("keydown", function (ev) {
+    if (!suggestItems.length) return;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      suggestAt = ev.key === "ArrowDown"
+        ? (suggestAt + 1) % suggestItems.length
+        : (suggestAt <= 0 ? suggestItems.length - 1 : suggestAt - 1);
+      paintSuggestAt();
+    } else if (ev.key === "Escape") {
+      closeSuggest();
+    }
+  });
+  jumpInput.addEventListener("blur", function () { closeSuggest(); });
+  jumpForm.addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var inp = document.getElementById("jump-input");
-    var sym = (inp.value || "").trim().toUpperCase();
-    if (!sym) return;
+    var sym = (jumpInput.value || "").trim().toUpperCase();
+    if (!sym && suggestAt < 0) return;
+    if (suggestAt >= 0) {
+      location.href = linkTo("symbol", { symbol: suggestItems[suggestAt] });
+      return;
+    }
     if (sym.indexOf(".") < 0) sym = "US." + sym;
     location.href = linkTo("symbol", { symbol: sym });
   });
@@ -2659,6 +2725,7 @@
       var health = await api("/api/health");
       HEALTH = health;
       LEVELS = Array.isArray(health.levels) ? health.levels : [];
+      SYMBOLS = Array.isArray(health.symbols) ? health.symbols : [];
       rebuildLevelMap();
       if (!LEVELS.length) {
         throw new Error("后端 /api/health 未下发周期表（levels 为空）");

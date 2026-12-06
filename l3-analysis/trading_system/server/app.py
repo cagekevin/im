@@ -89,6 +89,7 @@ def health():
         # 周期表：名字 + **实际覆盖数**（L1 探测）。前端据此把没数据的档置灰，
         # 而不是渲染一个点进去空的按钮。
         "levels": read_model.levels_view(),
+        "symbols": read_model.symbols_view(),
         "defaultLevel": decide.default_level(),
         # 六条纪律的文案（判定逻辑还没实现，见 HANDOFF A-3）
         "discipline": decide.discipline_items(),

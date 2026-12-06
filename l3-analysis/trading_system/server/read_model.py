@@ -114,6 +114,17 @@ def levels_view(ctx=None):
     return out
 
 
+def symbols_view(ctx=None):
+    """给搜索框的标的清单（只要 symbol，名字另算、这里不编）。
+
+    和 `levels_view` 一样属于启动数据：一次页面加载随 /api/health 下发。
+    成员来自 `ctx.watch_symbols` —— 清单唯一 owner 是 concepts.all_members()，
+    这里只透传，不另造一份、不从 brief 里挖（brief 是行情摘要，职责不同）。
+    """
+    ctx = ctx or _ctx()
+    return list(ctx.watch_symbols)
+
+
 # ---------------------------------------------------------------------------
 # 由 build() 组装（今天，现算）
 # ---------------------------------------------------------------------------

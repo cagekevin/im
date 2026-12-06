@@ -52,7 +52,8 @@ def _payload(date):
         return daily
 
     health = {
-        "levels": read_model.levels_view(),
+        "levels": read_model.levels_view(ctx),
+        "symbols": read_model.symbols_view(ctx),
         "defaultLevel": decide.default_level(),
         "ui": decide.ui_text(),
         "discipline": decide.discipline_items(),
