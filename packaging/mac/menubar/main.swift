@@ -601,13 +601,9 @@ func buildMenu() -> NSMenu {
   m.addItem(item("执行扫描（写账本）", #selector(MenuController.actScan)))
   m.addItem(.separator())
 
-  let timerItem = NSMenuItem(title: "定时任务", action: nil, keyEquivalent: "")
-  let timerMenu = NSMenu()
-  timerMenu.addItem(item("状态与日志", #selector(MenuController.actTimerStatus)))
-  timerMenu.addItem(item("安装（每分钟敲 tick）", #selector(MenuController.actTimerInstall)))
-  timerMenu.addItem(item("卸载", #selector(MenuController.actTimerUninstall)))
-  timerItem.submenu = timerMenu
-  m.addItem(timerItem)
+  m.addItem(item("定时任务：安装", #selector(MenuController.actTimerInstall)))
+  m.addItem(item("定时任务：卸载", #selector(MenuController.actTimerUninstall)))
+  m.addItem(item("定时任务：状态与日志", #selector(MenuController.actTimerStatus)))
   m.addItem(.separator())
 
   m.addItem(item("查看运行日志", #selector(MenuController.actLog)))
