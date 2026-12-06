@@ -177,6 +177,16 @@ governance/    ADR + 债务账本
 会增长的（`output/` `state/` `snapshots/` `data/`）不进 git 或按月分；不会增长的（代码、`config/`、`rules/`）正常版本管理。
 新加脚本的完成标准：路径全从 `paths_*` 取、新产物目录已在 `.gitignore`、首节测试通过。
 
+**删除单只标的的数据**：用现成工具，不要手写 `rm`。
+
+```
+python3 governance/tools/purge_symbol.py US.ANT --dry-run   # 先看会删什么
+python3 governance/tools/purge_symbol.py US.ANT             # 真删
+```
+
+只删 L1 K 线和 L2 事实表（路径由 `l1_out.kline_path` / `l2_out.facts_path` 拼），
+不动清单成员、事件账本、持仓、快照。删完下次「抓数据 + 执行扫描」会重新生成。
+
 ### 2. 编码准则
 
 - **零正则**：字符串处理用精确匹配 / 包含 / split。正则把判断编进代码，L3 读不到也改不了。
