@@ -129,26 +129,19 @@ def _market(ctx, b):
     out = []
     res = b.get("resonance") or {}
     for sym in executor.indices(ctx):
-        f = b["fact_index"].get((sym, "daily"))
-        if not f:
+        q = quote(ctx, b, sym)
+        if q is None:
             continue
-        by_level = _card_by_level(ctx, b, sym)
-        out.append({
-            "symbol": sym, "level": "daily",
-            "resonanceLevels": list(periods.order(periods.KNOWN)),
-            "byLevel": by_level,
-            "close": f.close,
-            "chg": f.chg,
-            "blueUp": f.blueUpper, "blueDn": f.blueLower,
-            "yellowUp": f.yellowUpper, "yellowDn": f.yellowLower,
-            "position": f.position,
-            "blueOverYellow": bool(f.blueOverYellow),
-            # 哪些周期在最近 5 日窗口内出过 CD（买/卖分开）——直接取 executor
-            # 已算好的共振明细，这里不重新数。
-            "cdBuyLevels": res.get((sym, "buy")) or [],
-            "cdSellLevels": res.get((sym, "sell")) or [],
-            "asOf": f.asOf, "source": _source(sym, "daily"), "bars": f.bars,
-        })
+        f = b["fact_index"][(sym, "daily")]
+        q["level"] = "daily"
+        q["resonanceLevels"] = list(periods.order(periods.KNOWN))
+        q["byLevel"] = _card_by_level(ctx, q)
+        q["blueOverYellow"] = bool(f.blueOverYellow)
+        q["cdBuyLevels"] = res.get((sym, "buy")) or []
+        q["cdSellLevels"] = res.get((sym, "sell")) or []
+        q["source"] = _source(sym, "daily")
+        q["bars"] = f.bars
+        out.append(q)
     return out
 
 
@@ -196,40 +189,22 @@ def _spark(ctx, level, symbol, since, upto=None, rows=None):
     return [round(float(r["close"]), 4) for r in picks]
 
 
-def _fact_slice_payload(lf, spark):
-    """一张卡某个周期的行情切片。三处卡片共用这一份形状。"""
-    return {
-        "close": lf.close,
-        "blueUpper": lf.blueUpper,
-        "blueLower": lf.blueLower,
-        "distBlueUpper": lf.distBlueUpper,
-        "position": lf.position,
-        "asOf": lf.asOf,
-        "spark": spark,
-    }
+def _card_by_level(ctx, q):
+    """卡片投影：quote.periods 的数值原样 + spark。不重算任何指标。
 
-
-def _card_by_level(ctx, b, sym, levels=None):
-    """卡片可切周期的行情切片：每周期自己的 close/梯子/位置/spark。
-
-    大盘卡 / 信号池卡 / 概念页 CD 命中卡共用这一份构造——Fact 只来自
-    fact_index，spark 只从该周期自己的 CD 日起点取（没有 CD 退到最近 60 根）。
-    这里不重算任何指标；没有数据的周期直接跳过，不填 0、不补假走势。
+    spark 只在卡片组装时算，不进 quote、不进 brief；没有数据不补假走势。
     """
-    levels = levels if levels is not None else periods.order(periods.KNOWN)
     out = {}
-    for lv in levels:
-        lf = b["fact_index"].get((sym, lv))
-        if lf is None:
-            continue
-        rows = ctx.facts(lv, sym)
-        buy_row, _ = ctx.window(lv, sym)
+    for lv, v in q["periods"].items():
+        rows = ctx.facts(lv, q["symbol"])
+        # spark 起点仍取该周期自己窗口里 buy 那根的 asOf（口径不变）。
+        buy_row, _ = ctx.window(lv, q["symbol"])
         cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
-        spark = _spark(ctx, lv, sym, cd_date, rows=rows)
+        spark = _spark(ctx, lv, q["symbol"], cd_date, rows=rows)
         if not spark:
             spark = [round(float(r["close"]), 4) for r in rows[-60:]
                      if r.get("close") is not None]
-        out[lv] = _fact_slice_payload(lf, spark)
+        out[lv] = dict(v, spark=spark)
     return out
 
 
@@ -251,51 +226,41 @@ def _group_watchlist_entries(raw_watchlist):
 
 
 def _build_watchlist_row(ctx, b, dec, sym, entries, starred):
-    """观察池一行：判定取首个入池周期，行情各周期独立。"""
+    """观察池行 = quote 摘要 + 池状态 + 卡片切片；不再自己算行情。"""
     w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
     entry = w["level"]
-    f = b["fact_index"].get((sym, entry))
-    # "今日涨跌"只认日线口径：Fact.chg 是"本根相对前一根"，
-    # 30m 行的 chg 只是最后 30 分钟的变化，不是今天（2026-12-06 修）。
-    day_f = b["fact_index"].get((sym, "daily"))
+    q = quote(ctx, b, sym)
+    if q is None:
+        return None
     d = dec.get((sym, entry))
 
     # 可切换周期 = 所有入池周期 ∪ 共振周期，按周期长短排序。
     levels = set(x["level"] for x in entries if x.get("level"))
     levels.update(resonance_levels(b, sym))
     levels = [lv for lv in periods.order(periods.KNOWN) if lv in levels]
+    by_level = _card_by_level(ctx, q)
 
-    by_level = _card_by_level(ctx, b, sym, levels)
-    # 入场周期缺事实表时，用它自己的入池日切一次，保证默认视图有数。
-    if entry not in by_level and f is not None:
-        by_level[entry] = _fact_slice_payload(
-            f, _spark(ctx, entry, sym, w.get("cdDate")))
-
-    return {
-        "symbol": sym, "level": entry,
-        "concepts": _concept_of(ctx, sym),
-        "cdDate": w.get("cdDate"),
-        "days": w.get("days"),
+    # 默认视图取入池周期自己的数值（仍来自 quote.periods，不另算）；
+    # chg 例外：仍是日线口径（quote 的 main 就是 daily）。
+    src = q["periods"].get(entry) or {}
+    q["level"] = entry
+    q.update({
+        "close": src.get("close"), "blueUpper": src.get("blueUpper"),
+        "blueLower": src.get("blueLower"), "position": src.get("position"),
+        "distBlueUpper": src.get("distBlueUpper"), "asOf": src.get("asOf"),
+        "cdDate": w.get("cdDate"), "days": w.get("days"),
         "lifecycleUsed": bool(w.get("lifecycleUsed")),
-        # 分段控制器可点的周期（全部入池周期 + 共振周期）
-        "resonanceLevels": levels,
-        "resonanceText": resonance_desc(b, sym),
+        "resonanceLevels": levels, "resonanceText": resonance_desc(b, sym),
         "byLevel": by_level,
-        # 下面这些是默认视图（首个入池周期），前端切换后改用 byLevel。
         "spark": by_level.get(entry, {}).get("spark") or [],
-        "close": f.close if f else None,
-        "chg": day_f.chg if day_f else None,
-        "blueUpper": f.blueUpper if f else None,
-        "blueLower": f.blueLower if f else None,
-        "distBlueUpper": f.distBlueUpper if f else None,
-        "position": f.position if f else None,
-        "asOf": f.asOf if f else None,
+        "inPool": True,
         "action": d.action if d else "none",
         "reason": d.reason if d else None,
         "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
         "canOpen": bool(d and d.action == "open"),
         "starred": sym in starred,
-    }
+    })
+    return q
 
 
 def _watchlist(ctx, b):
@@ -322,8 +287,9 @@ def _watchlist(ctx, b):
             starred = set()
 
     order, grouped = _group_watchlist_entries(b["state"]["watchlist"])
-    out = [_build_watchlist_row(ctx, b, dec, sym, grouped[sym], starred)
-           for sym in order]
+    rows = [_build_watchlist_row(ctx, b, dec, sym, grouped[sym], starred)
+            for sym in order]
+    out = [r for r in rows if r]
     # 星标在前、组内保持原顺序（Python sort 稳定）。
     out.sort(key=lambda r: 0 if r["starred"] else 1)
     return out
@@ -474,98 +440,58 @@ def _actions(b):
     }
 
 
-class _LastFact(object):
-    """把事实表的一行 dict 包成能用属性访问的对象。
+def quote(ctx, b, sym):
+    """标的摘要：**唯一实体**。身份 + 行情 + 位置 + 距离 + 时间 + 多周期 CD。
 
-    为什么需要：`_brief` 原来直接拿 `Fact` 数据类（`f.close`）。
-    现在数据来源换成事实表的 dict（`f["close"]`）。
-    加这层包装，下游代码一行都不用改——**改数据来源不改调用方**。
+    三个投影（brief 行 / 观察池行 / 概念成员行）都从这里取，不再各自算。
+    只读 ctx 与 b.fact_index，不读盘、不知道页面存在。
+    字段命名全站统一：blueUpper / blueLower（无 blueUp / blueDn 别名）。
     """
+    idx = b["fact_index"]
+    order = periods.order(periods.KNOWN)
+    levels = [lv for lv in order if (sym, lv) in idx]
+    if not levels:
+        return None
+    default = decide.default_level()
+    main_level = default if default in levels else levels[0]
+    main = idx[(sym, main_level)]
+    facts = {lv: idx[(sym, lv)] for lv in levels}
+    per = {}
+    for lv in levels:
+        f = facts[lv]
+        has_buy, has_sell = ctx.window_hits(lv, sym)
+        per[lv] = {
+            "asOf": f.asOf, "close": f.close,
+            "blueUpper": f.blueUpper, "blueLower": f.blueLower,
+            "position": f.position, "distBlueUpper": f.distBlueUpper,
+            "cd": "buy" if has_buy else ("sell" if has_sell else None),
+        }
+    return {
+        "symbol": sym, "name": _name(ctx, sym, main_level),
+        "concepts": _concept_of(ctx, sym), "level": main_level,
+        "close": main.close, "chg": main.chg,
+        "chg20": getattr(main, "chg20", None), "chg60": getattr(main, "chg60", None),
+        "distHigh": getattr(main, "distHigh", None), "pct250": getattr(main, "pct250", None),
+        "blueUpper": main.blueUpper, "blueLower": main.blueLower,
+        "yellowUpper": getattr(main, "yellowUpper", None),
+        "yellowLower": getattr(main, "yellowLower", None),
+        "position": main.position, "distBlueUpper": main.distBlueUpper,
+        "asOf": main.asOf, "periods": per,
+    }
 
-    def __init__(self, row):
-        self._row = row
-        for k, v in row.items():
-            setattr(self, k, v)
 
-    def get(self, k, default=None):
-        return self._row.get(k, default)
-
-
-def _brief_for(ctx, symbols, use_watchlist_order=True):
-    """给定标的集合 → 多周期简表。观察台和概念页共用同一套口径。
-
-    use_watchlist_order=True 时按 watchlist 概念顺序排（观察台）；
-    False 时按传入 symbols 的顺序排（概念页——概念内部的成员顺序就是配置顺序）。
-    """
-    return _brief_impl(ctx, symbols, use_watchlist_order)
-
-
-def _brief(ctx, b):
-    """全量简表：一只票一行，各周期横向铺开。观察台用。"""
-    return _brief_for(ctx, ctx.watch_symbols, use_watchlist_order=True)
-
-
-def _brief_impl(ctx, symbols, use_watchlist_order):
-    """_brief_for 的实现：从给定标的算多周期简表。"""
-    cd_by = {}
-    by_sym = {}
-    all_levels = [lv for lv in periods.order(periods.KNOWN)
-                  if lv in ctx.fact_levels]
-    for lv in all_levels:
-        for sym in symbols:
-            rows = _facts(ctx, lv, sym)
-            if not rows:
-                continue
-            has_buy, has_sell = ctx.window_hits(lv, sym)
-            if has_buy or has_sell:
-                cd_by[(sym, lv)] = "buy" if has_buy else "sell"
-            row = dict(rows[-1])
-            row["level"] = lv
-            row["symbol"] = sym
-            by_sym.setdefault(sym, {})[lv] = _LastFact(row)
-
-    main_level = decide.default_level()
+def _brief(ctx, b, symbols=None, use_watchlist_order=True):
+    """观察台简表 = quote 的列表投影，只负责挑选和排序。"""
+    symbols = symbols if symbols is not None else ctx.watch_symbols
+    rows = [r for sym in symbols for r in [quote(ctx, b, sym)] if r]
     if use_watchlist_order:
-        ordered = []
+        pos = {}
+        i = 0
         for _c, members in ctx.members_by_concept().items():
             for sym in members:
-                if sym in by_sym and sym not in ordered:
-                    ordered.append(sym)
-        ordered += [s for s in sorted(by_sym) if s not in ordered]
-    else:
-        ordered = [s for s in symbols if s in by_sym]
-
-    return _assemble_brief_rows(ctx, ordered, by_sym, cd_by, main_level)
-
-
-def _assemble_brief_rows(ctx, ordered, by_sym, cd_by, main_level):
-    order = periods.order(periods.KNOWN)   # 一次算好，不要在每只票里再问一遍
-    rows = []
-    for sym in ordered:
-        levels = by_sym[sym]
-        main = levels.get(main_level) or next(iter(levels.values()))
-        row = {
-            "symbol": sym,
-            "name": _name(ctx, sym, main.level),
-            "concepts": _concept_of(ctx, sym),
-            "level": main.level,
-            "close": main.close,
-            "chg": main.get("chg"),
-            "blueUp": main.get("blueUpper"), "blueDn": main.get("blueLower"),
-            "position": main.get("position"),
-            "distBlueUpper": main.get("distBlueUpper"),
-            "chg20": main.get("chg20"), "chg60": main.get("chg60"),
-            "distHigh": main.get("distHigh"), "pct250": main.get("pct250"),
-            "asOf": main.asOf,
-            "periods": {},
-        }
-        for lv in order:
-            f = levels.get(lv)
-            row["periods"][lv] = ({
-                "pos": f.position, "dist": f.distBlueUpper,
-                "cd": cd_by.get((sym, lv)), "asOf": f.asOf,
-            } if f else None)
-        rows.append(row)
+                pos.setdefault(sym, i)
+                i += 1
+        rows.sort(key=lambda r: pos.get(r["symbol"], i))
     return rows
 
 
@@ -703,8 +629,8 @@ def _payload_from_archive(ctx, date):
         market.append({
             "symbol": sym, "level": "daily",
             "close": f["close"],
-            "blueUp": f["blueUpper"], "blueDn": f["blueLower"],
-            "yellowUp": f["yellowUpper"], "yellowDn": f["yellowLower"],
+            "blueUpper": f["blueUpper"], "blueLower": f["blueLower"],
+            "yellowUpper": f["yellowUpper"], "yellowLower": f["yellowLower"],
             "position": f["position"],
             "blueOverYellow": bool(f["blueOverYellow"]),
             # 历史页当时没落盘 CD 周期明细，留空不编。
@@ -790,42 +716,49 @@ def _resolve_concept_members(ctx, name, sub=None):
     return all_members
 
 
+# 概念成员行的行情字段表：正常路径由 quote 覆盖，空路径派生为 None。
+# 两边共用这一张表——以后加字段只改这里一处，不用再抄一份 null 行。
+_MEMBER_ROW_FIELDS = ("close", "chg", "blueUpper", "blueLower",
+                      "yellowUpper", "yellowLower", "position",
+                      "distBlueUpper", "asOf")
+
+
+def _empty_member_row(sym, name):
+    """没有数据的成员也要有一行（否则页面没法移除它）——同一张字段表派生 None。"""
+    row = {"symbol": sym, "name": name, "haveData": False}
+    row.update({k: None for k in _MEMBER_ROW_FIELDS})
+    row.update({
+        "inPool": False, "cdDate": None, "days": None,
+        "cdBuyLevels": [], "cdSellLevels": [],
+        "resonanceLevels": [], "byLevel": {},
+        "action": "none", "reason": None,
+        "reasonText": "仅观察", "canOpen": False,
+    })
+    return row
+
+
 def _build_concept_member_row(ctx, b, dec, pool, sym, level):
-    """概念页一行成员：梯子位置 + 近 5 日全周期 CD 命中 + 入池状态。"""
-    facts = _facts(ctx, level, sym)
+    """概念成员行 = quote 摘要 + 归属（入池/CD）+ 卡片切片。"""
+    row = _empty_member_row(sym, _name(ctx, sym, level))
+    q = quote(ctx, b, sym)
+    if q is None:
+        return row
     w = pool.get((sym, level)) or {}
     d = dec.get((sym, level))
-    # CD 命中卡复用大盘/信号池卡片：需要各周期行情切片 + 今日涨跌。
-    # byLevel 只含有数据的周期；分段可点周期就是这几种，不列空周期。
-    # chg 统一日线口径（Fact.chg 是本根相对前一根），不随卡片切周期变。
-    by_level = _card_by_level(ctx, b, sym)
-    day_f = b["fact_index"].get((sym, "daily"))
-
-    last = facts[-1] if facts else {}
-    return {
-        "symbol": sym, "name": _name(ctx, sym, level),
-        "haveData": bool(facts),
-        "position": last.get("position"),
-        "close": last.get("close"),
-        "blueUpper": last.get("blueUpper"),
-        "blueLower": last.get("blueLower"),
-        "yellowUpper": last.get("yellowUpper"),
-        "yellowLower": last.get("yellowLower"),
-        "distBlueUpper": last.get("distBlueUpper"),
-        "asOf": last.get("asOf"),
-        "inPool": bool(w),
-        "cdDate": w.get("cdDate"),
-        "days": w.get("days"),
+    by_level = _card_by_level(ctx, q)
+    row.update(q)
+    row["haveData"] = True
+    row.update({
+        "inPool": bool(w), "cdDate": w.get("cdDate"), "days": w.get("days"),
         "cdBuyLevels": resonance_levels(b, sym, "buy"),
         "cdSellLevels": resonance_levels(b, sym, "sell"),
-        "resonanceLevels": [lv for lv in periods.order(periods.KNOWN) if lv in by_level],
-        "byLevel": by_level,
-        "chg": day_f.chg if day_f else None,
+        "resonanceLevels": list(by_level), "byLevel": by_level,
         "action": d.action if d else "none",
         "reason": d.reason if d else None,
         "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
         "canOpen": bool(d and d.action == "open"),
-    }
+    })
+    return row
 
 
 def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
@@ -877,7 +810,7 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
     # 板块成员多周期表 + CD 命中的周期并集都在服务端算好（前端只格式化）。
     # brief_rows 由 overview 把 daily 里已算好的那份传进来，不重复算第二遍。
     if brief_rows is None:
-        brief_rows = _brief_for(ctx, all_members, use_watchlist_order=False)
+        brief_rows = _brief(ctx, b, all_members, use_watchlist_order=False)
     member_set = set(all_members)
     brief = [r for r in brief_rows if r.get("symbol") in member_set]
     hit_levels = []
@@ -982,7 +915,7 @@ def stock_facts(symbol, level="daily", ctx=None):
         "ts": last.get("asOf"),
         "o": last.get("open"), "h": last.get("high"),
         "l": last.get("low"), "c": last.get("close"), "chg": last.get("chg"),
-        "blueUp": last.get("blueUpper"), "blueDn": last.get("blueLower"),
+        "blueUpper": last.get("blueUpper"), "blueLower": last.get("blueLower"),
         # CD 次数要扫全序列，但只扫一遍、只累加，不另存数组
         "cdBuyCount": sum(1 for f in facts if f.get("cdBuy")),
         "cdSellCount": sum(1 for f in facts if f.get("cdSell")),
@@ -1037,6 +970,18 @@ def stock(symbol, level="daily", ctx=None):
     }
 
 
+def company_profile(symbol):
+    """标的业务简介（静态知识，不进 quote 实体）。没有就返回 None，不编。"""
+    path = paths.company_profiles_path()
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get(symbol)
+    except (OSError, ValueError):
+        return None
+
+
 def stock_multi(symbol, levels, ctx=None):
     """多周期序列：**一个 ctx、一次读盘、一次序列化**。
 
@@ -1060,7 +1005,11 @@ def stock_multi(symbol, levels, ctx=None):
         series[lv] = data
         if as_of is None and data.get("asOf"):
             as_of = data["asOf"]
-    return {"symbol": symbol, "levels": levels, "series": series, "asOf": as_of}
+    # 抬头卡与跨周期速览读同一份 quote 摘要（唯一实体），不另算。
+    b = ctx.build()
+    q = quote(ctx, b, symbol)
+    return {"symbol": symbol, "levels": levels, "series": series,
+            "asOf": as_of, "quote": q, "profile": company_profile(symbol)}
 
 
 def overview(date=None, concept=None, sub=None, anomalies=False):

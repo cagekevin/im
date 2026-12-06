@@ -92,10 +92,11 @@ def _payload(date):
             "facts": {
                 "ts": s["ts"], "o": s["o"], "h": s["h"],
                 "l": s["l"], "c": s["c"], "chg": s["chg"],
-                "blueUp": s["blueUp"], "blueDn": s["blueDn"],
+                "blueUpper": s["blueUpper"], "blueLower": s["blueLower"],
                 "cdBuyCount": s["cdBuyCount"], "cdSellCount": s["cdSellCount"],
             },
             "asOf": s["asOf"], "source": s["source"],
+            "profile": read_model.company_profile(sym),
         }
 
     sources = sorted({m.get("source") for m in (daily.get("market") or [])

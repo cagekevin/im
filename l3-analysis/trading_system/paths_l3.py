@@ -132,6 +132,11 @@ def starred_path():
     return os.path.join(config_dir(), "starred.json")
 
 
+def company_profiles_path():
+    """标的业务简介：静态业务知识（谁干什么、催化剂、风险），不是行情事实。"""
+    return os.path.join(config_dir(), "company_profiles.json")
+
+
 def watchlist_path():
     """交易清单：**我要交易哪些票，以及它们属于什么概念。**
 

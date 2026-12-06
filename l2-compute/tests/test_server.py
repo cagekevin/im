@@ -8,6 +8,8 @@ import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 L3 = os.path.abspath(os.path.join(L2, "..", "l3-analysis", "trading_system"))
@@ -22,6 +24,7 @@ import executor    # noqa: E402
 import l2_in       # noqa: E402
 import l2_out      # noqa: E402
 import paths       # noqa: E402
+import periods     # noqa: E402
 import read_model  # noqa: E402
 import store       # noqa: E402
 import writer      # noqa: E402
@@ -293,6 +296,123 @@ class TestSpark(unittest.TestCase):
                  "close": float(i)} for i in range(200)]
         self.assertEqual(len(read_model._spark(self.Ctx(rows), "30m", "US.X",
                                                 "2026-12-01")), 80)
+
+
+class _FakeCtx(object):
+    """只实现 read_model 要的几个入口：facts / window / symbol_name / concept_of。
+
+    窗口口径照 data_ctx 的 5 日窗口实现，免得测试自己造出第二套语义。
+    """
+
+    def __init__(self, rows_by_level, name="测试票", concepts=None):
+        self._rows = rows_by_level
+        self._name = name
+        self._concepts = concepts or ["测试概念"]
+
+    def facts(self, level, symbol):
+        return self._rows.get(level, [])
+
+    def window(self, level, symbol):
+        rows = self.facts(level, symbol)
+        window = rows[-periods.bars_per_5_days(level):]
+        buy = next((r for r in reversed(window) if r.get("cdBuy")), None)
+        sell = next((r for r in reversed(window) if r.get("cdSell")), None)
+        return buy, sell
+
+    def window_hits(self, level, symbol):
+        buy, sell = self.window(level, symbol)
+        return buy is not None, sell is not None
+
+    def symbol_name(self, level, symbol):
+        return self._name
+
+    def concept_of(self, symbol):
+        return list(self._concepts)
+
+
+def _quote_fixture():
+    """一只只挂了日线、有数据的票 + 一份最小 build 结果。"""
+    fact = SimpleNamespace(
+        symbol="US.X", level="daily",
+        asOf="2026-12-04T16:00:00-05:00",
+        close=12.34, chg=1.23,
+        blueUpper=13.0, blueLower=11.0,
+        yellowUpper=14.0, yellowLower=10.0,
+        position=1, distBlueUpper=-5.0,
+    )
+    rows = [
+        {"asOf": "2026-12-02", "close": 11.5, "cdBuy": True, "cdSell": False},
+        {"asOf": "2026-12-03", "close": 12.0, "cdBuy": False, "cdSell": False},
+        {"asOf": "2026-12-04", "close": 12.34, "cdBuy": False, "cdSell": False},
+    ]
+    ctx = _FakeCtx({"daily": rows})
+    b = {
+        "fact_index": {("US.X", "daily"): fact},
+        "state": {"watchlist": [{"symbol": "US.X", "level": "daily",
+                                 "cdDate": "2026-12-02", "days": 2}]},
+        "decisions": [],
+        "resonance": {},
+    }
+    return ctx, b, fact
+
+
+class TestQuoteIsSingleSource(unittest.TestCase):
+    """brief 行 / 观察池行 / 概念成员行都必须是 quote 的投影。
+
+    `quote()` 是摘要的唯一实体（read_model.py:443），三个入口只挑选和排序。
+    这条测试把每个字段都钉在**事实值**上，而不只是钉"三者相等"——
+    否则把 quote 里任一字段改成常量，三个投影仍然彼此相等，测试就抓不到。
+    """
+
+    def setUp(self):
+        self.ctx, self.b, self.fact = _quote_fixture()
+
+    def test_three_projections_share_quote_fields(self):
+        expected = {
+            "close": self.fact.close,
+            "blueUpper": self.fact.blueUpper,
+            "blueLower": self.fact.blueLower,
+            "position": self.fact.position,
+            "distBlueUpper": self.fact.distBlueUpper,
+        }
+        brief = read_model._brief(self.ctx, self.b, ["US.X"],
+                                  use_watchlist_order=False)[0]
+        watch = read_model._watchlist(self.ctx, self.b)[0]
+        member = read_model._build_concept_member_row(
+            self.ctx, self.b, {}, {}, "US.X", "daily")
+        for key, want in expected.items():
+            self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
+            self.assertEqual(watch[key], want, "观察池行的 %s 不是 quote 的值" % key)
+            self.assertEqual(member[key], want, "概念成员行的 %s 不是 quote 的值" % key)
+
+    def test_no_second_implementation_behind_quote(self):
+        """quote 一挂，三个入口必须全挂；只挂一个说明还有另一份自己算的。"""
+        boom = RuntimeError("quote 被绕过")
+        with mock.patch.object(read_model, "quote", side_effect=boom):
+            with self.assertRaises(RuntimeError):
+                read_model._brief(self.ctx, self.b, ["US.X"],
+                                  use_watchlist_order=False)
+            with self.assertRaises(RuntimeError):
+                read_model._watchlist(self.ctx, self.b)
+            with self.assertRaises(RuntimeError):
+                read_model._build_concept_member_row(
+                    self.ctx, self.b, {}, {}, "US.X", "daily")
+
+    def test_card_slice_does_not_recompute(self):
+        """byLevel 除 spark 外必须原样来自 quote.periods，不许二次计算。"""
+        q = read_model.quote(self.ctx, self.b, "US.X")
+        cards = read_model._card_by_level(self.ctx, q)
+        self.assertEqual(set(cards), set(q["periods"]))
+        for lv, cell in cards.items():
+            for key, want in q["periods"][lv].items():
+                self.assertEqual(cell[key], want,
+                                 "byLevel[%s].%s 不是 quote.periods 的原值" % (lv, key))
+            self.assertIn("spark", cell)
+
+    def test_brief_row_has_no_spark(self):
+        row = read_model._brief(self.ctx, self.b, ["US.X"],
+                                use_watchlist_order=False)[0]
+        self.assertNotIn("spark", row, "spark 只能出现在卡片切片里")
 
 
 if __name__ == "__main__":

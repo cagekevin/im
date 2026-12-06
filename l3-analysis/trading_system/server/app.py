@@ -574,15 +574,33 @@ def _save_watchlist(path, doc):
     os.replace(tmp, path)
 
 
+def _load_starred_symbols():
+    """读星标清单。GET（查询）与 POST（写入）共用这一处，不各读一遍。"""
+    import json as _json
+    path = paths.starred_path()
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = _json.load(f)
+        return [s for s in doc if isinstance(s, str)] if isinstance(doc, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+@app.get("/api/starred")
+def api_get_starred():
+    """只读星标清单。**写仍只有 POST 一条路**，这里只回答"哪些已收藏"。"""
+    return {"starredSymbols": _load_starred_symbols()}
+
+
 @app.post("/api/starred")
 async def api_starred(request: Request):
-    """切信号池星标。**只影响页面排序，不进判定、不产生事件。**
+    """切星标。**只影响页面排序，不进判定、不产生事件。**
 
     请求体：{"symbol": "US.NVDA", "starred": true/false}
     `starred` 必须是 bool——不猜字符串。按 symbol 存（去重后一只票一个星）。
     """
-    import json as _json
-
     try:
         body = await request.json()
     except Exception:
@@ -594,23 +612,13 @@ async def api_starred(request: Request):
     if not isinstance(starred, bool):
         return _err(422, "bad_starred", "starred 必须是 true/false")
 
-    path = paths.starred_path()
-    doc = []
-    if os.path.exists(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                loaded = _json.load(f)
-            if isinstance(loaded, list):
-                doc = [s for s in loaded if isinstance(s, str)]
-        except (OSError, ValueError):
-            doc = []
-
+    doc = _load_starred_symbols()
     have = symbol in doc
     if starred and not have:
         doc.append(symbol)
     elif not starred and have:
         doc.remove(symbol)
-    _save_watchlist(path, doc)
+    _save_watchlist(paths.starred_path(), doc)
     # 返回改动本身 + 全量星标顺序：前端据此局部重排卡片，不再整屏重取。
     # 星标只影响页面排序，不进判定——顺序是这次写操作的直接结果，不是新真相。
     return {"ok": True, "symbol": symbol, "starred": starred, "starredSymbols": doc}
