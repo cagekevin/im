@@ -51,14 +51,7 @@ def _payload(date):
     if "error" in daily:
         return daily
 
-    health = {
-        "levels": read_model.levels_view(ctx),
-        "symbols": read_model.symbols_view(ctx),
-        "defaultLevel": decide.default_level(),
-        "ui": decide.ui_text(),
-        "discipline": decide.discipline_items(),
-        "g3Passed": read_model.g3_passed(),
-    }
+    health = read_model.health_payload(ctx)
 
     concepts = {}
     for c in daily.get("concepts") or []:

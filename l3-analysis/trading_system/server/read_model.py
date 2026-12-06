@@ -18,6 +18,8 @@
 import json
 import os
 import sys
+from dataclasses import asdict, dataclass
+from typing import Any
 
 # 直接运行本文件时 sys.path[0] 是 server/，找不到上一级的 _boot_trading。
 # 只加这一行（父目录），加完立刻交给 _boot_trading——路径规则仍只有一处。
@@ -49,10 +51,8 @@ def _ctx(date=None):
     return data_ctx.RoundContext(date)
 
 
-# "被放弃的"三个原因码：钱不够 / 概念满 / 现金不足。
-# 与 executor 的 SKIP_WRITE_REASONS 同一口径——那边是"要落盘留痕的放弃"，
-# 这边是"要在快照上列名字的放弃"。改一处必须改两处，测试钉住它。
-DECISION_REASONS = ("quota_insufficient", "concept_limit", "no_cash")
+# "被放弃的"三个原因码只有 executor.SKIP_WRITE_REASONS 一份。
+# 快照要列名字的口径和落盘留痕的口径是同一件事，直接引用，不另抄一份。
 
 
 def _name(ctx, symbol, level):
@@ -125,6 +125,23 @@ def symbols_view(ctx=None):
     return list(ctx.watch_symbols)
 
 
+def health_payload(ctx=None):
+    """启动数据的前端公共字段。**live 与静态快照共用这一份。**
+
+    只放前端页面要用的六个字段；诊断字段（路径/账本大小/是否隔离）
+    只加在 live 路由里，不写进可分享的快照。
+    """
+    ctx = ctx or _ctx()
+    return {
+        "levels": levels_view(ctx),
+        "symbols": symbols_view(ctx),
+        "defaultLevel": decide.default_level(),
+        "ui": decide.ui_text(),
+        "discipline": decide.discipline_items(),
+        "g3Passed": g3_passed(),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 由 build() 组装（今天，现算）
 # ---------------------------------------------------------------------------
@@ -139,20 +156,22 @@ def _market(ctx, b):
 
     out = []
     res = b.get("resonance") or {}
+    view = fact_view(ctx, b)
     for sym in executor.indices(ctx):
-        q = quote(ctx, b, sym)
+        q = quote(view, sym)
         if q is None:
             continue
         f = b["fact_index"][(sym, "daily")]
-        q["level"] = "daily"
-        q["resonanceLevels"] = list(periods.order(periods.KNOWN))
-        q["byLevel"] = _card_by_level(ctx, q)
-        q["blueOverYellow"] = bool(f.blueOverYellow)
-        q["cdBuyLevels"] = res.get((sym, "buy")) or []
-        q["cdSellLevels"] = res.get((sym, "sell")) or []
-        q["source"] = _source(sym, "daily")
-        q["bars"] = f.bars
-        out.append(q)
+        row = q.to_dict()
+        row["level"] = "daily"
+        row["resonanceLevels"] = list(periods.order(periods.KNOWN))
+        row["byLevel"] = _card_by_level(ctx, q)
+        row["blueOverYellow"] = bool(f.blueOverYellow)
+        row["cdBuyLevels"] = res.get((sym, "buy")) or []
+        row["cdSellLevels"] = res.get((sym, "sell")) or []
+        row["source"] = _source(sym, "daily")
+        row["bars"] = f.bars
+        out.append(row)
     return out
 
 
@@ -236,11 +255,11 @@ def _group_watchlist_entries(raw_watchlist):
     return order, grouped
 
 
-def _build_watchlist_row(ctx, b, dec, sym, entries, starred):
+def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
     """观察池行 = quote 摘要 + 池状态 + 卡片切片；不再自己算行情。"""
     w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
     entry = w["level"]
-    q = quote(ctx, b, sym)
+    q = quote(view, sym)
     if q is None:
         return None
     d = dec.get((sym, entry))
@@ -253,9 +272,10 @@ def _build_watchlist_row(ctx, b, dec, sym, entries, starred):
 
     # 默认视图取入池周期自己的数值（仍来自 quote.periods，不另算）；
     # chg 例外：仍是日线口径（quote 的 main 就是 daily）。
-    src = q["periods"].get(entry) or {}
-    q["level"] = entry
-    q.update({
+    row = q.to_dict()
+    src = row["periods"].get(entry) or {}
+    row["level"] = entry
+    row.update({
         "close": src.get("close"), "blueUpper": src.get("blueUpper"),
         "blueLower": src.get("blueLower"), "position": src.get("position"),
         "distBlueUpper": src.get("distBlueUpper"), "asOf": src.get("asOf"),
@@ -271,7 +291,7 @@ def _build_watchlist_row(ctx, b, dec, sym, entries, starred):
         "canOpen": bool(d and d.action == "open"),
         "starred": sym in starred,
     })
-    return q
+    return row
 
 
 def _watchlist(ctx, b):
@@ -298,7 +318,8 @@ def _watchlist(ctx, b):
             starred = set()
 
     order, grouped = _group_watchlist_entries(b["state"]["watchlist"])
-    rows = [_build_watchlist_row(ctx, b, dec, sym, grouped[sym], starred)
+    view = fact_view(ctx, b)
+    rows = [_build_watchlist_row(ctx, b, view, dec, sym, grouped[sym], starred)
             for sym in order]
     out = [r for r in rows if r]
     # 星标在前、组内保持原顺序（Python sort 稳定）。
@@ -421,7 +442,8 @@ def _actions(b):
     只搬 Decision，不重新判。skip 分两层给：
     - `skipped`：按原因汇总（扫一眼用）
     - `skippedDetail`：逐只列（`reason + symbol + level + rank + quotaRemain`），
-      以 reason ∈ DECISION_REASONS（被放弃的那三个）为口径，PRD「放弃了哪几只」靠它。
+      以 reason ∈ executor.SKIP_WRITE_REASONS（被放弃的那三个）为口径，
+      PRD「放弃了哪几只」靠它。
     L3 / 快照页只渲染，不许在这里二次筛。
     """
     opens, closes, skip_by, skip_detail = [], [], {}, []
@@ -436,7 +458,7 @@ def _actions(b):
                            "detail": d.detail})
         else:
             skip_by[d.reason] = skip_by.get(d.reason, 0) + 1
-            if d.reason in DECISION_REASONS:
+            if d.reason in executor.SKIP_WRITE_REASONS:
                 skip_detail.append({
                     "symbol": d.symbol, "level": d.level, "reason": d.reason,
                     "rank": d.rank, "quotaRemain": d.quotaRemain,
@@ -451,50 +473,115 @@ def _actions(b):
     }
 
 
-def quote(ctx, b, sym):
+@dataclass(frozen=True)
+class FactView:
+    """quote 的唯一输入：某时点的事实索引 + 三个取值来源。
+
+    今天和归档都必须构造它；`quote` 不再接受 `(ctx, b)`，
+    所以“另写一套行”没有入口。
+    """
+    index: dict
+    window_hits: Any
+    name_of: Any
+    concepts_of: Any
+    default_level: str
+
+
+def fact_view(ctx, b):
+    """今天的事实视图：索引来自本轮 build，窗口/名字/概念来自 ctx。"""
+    return FactView(index=b["fact_index"], window_hits=ctx.window_hits,
+                    name_of=ctx.symbol_name, concepts_of=ctx.concept_of,
+                    default_level=decide.default_level())
+
+
+@dataclass(frozen=True)
+class Quote:
+    """行情摘要的唯一实体。
+
+    frozen：谁都不能原地改共享对象；投影要加字段，先 `to_dict()` 复制。
+    唯一构造器是 `quote()`——第二份实现没有入口。
+    """
+    symbol: str
+    name: str
+    concepts: Any
+    level: str
+    close: Any
+    chg: Any
+    chg20: Any
+    chg60: Any
+    distHigh: Any
+    pct250: Any
+    blueUpper: Any
+    blueLower: Any
+    yellowUpper: Any
+    yellowLower: Any
+    position: Any
+    distBlueUpper: Any
+    asOf: Any
+    periods: dict
+
+    def to_dict(self):
+        return asdict(self)
+
+    # 只读的 dict 兼容：老代码可以继续 q["periods"]，但 q["x"] = ... 会直接报错。
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+    def keys(self):
+        return asdict(self).keys()
+
+
+def quote(view, sym):
     """标的摘要：**唯一实体**。身份 + 行情 + 位置 + 距离 + 时间 + 多周期 CD。
 
     三个投影（brief 行 / 观察池行 / 概念成员行）都从这里取，不再各自算。
-    只读 ctx 与 b.fact_index，不读盘、不知道页面存在。
+    唯一输入是 `FactView`——今天和归档走同一个入口。
     字段命名全站统一：blueUpper / blueLower（无 blueUp / blueDn 别名）。
     """
-    idx = b["fact_index"]
+    idx = view.index
     order = periods.order(periods.KNOWN)
     levels = [lv for lv in order if (sym, lv) in idx]
     if not levels:
         return None
-    default = decide.default_level()
+    default = view.default_level
     main_level = default if default in levels else levels[0]
     main = idx[(sym, main_level)]
     facts = {lv: idx[(sym, lv)] for lv in levels}
     per = {}
     for lv in levels:
         f = facts[lv]
-        has_buy, has_sell = ctx.window_hits(lv, sym)
+        has_buy, has_sell = view.window_hits(lv, sym)
         per[lv] = {
             "asOf": f.asOf, "close": f.close,
             "blueUpper": f.blueUpper, "blueLower": f.blueLower,
             "position": f.position, "distBlueUpper": f.distBlueUpper,
             "cd": "buy" if has_buy else ("sell" if has_sell else None),
         }
-    return {
-        "symbol": sym, "name": _name(ctx, sym, main_level),
-        "concepts": _concept_of(ctx, sym), "level": main_level,
-        "close": main.close, "chg": main.chg,
-        "chg20": getattr(main, "chg20", None), "chg60": getattr(main, "chg60", None),
-        "distHigh": getattr(main, "distHigh", None), "pct250": getattr(main, "pct250", None),
-        "blueUpper": main.blueUpper, "blueLower": main.blueLower,
-        "yellowUpper": getattr(main, "yellowUpper", None),
-        "yellowLower": getattr(main, "yellowLower", None),
-        "position": main.position, "distBlueUpper": main.distBlueUpper,
-        "asOf": main.asOf, "periods": per,
-    }
+    return Quote(
+        symbol=sym, name=view.name_of(main_level, sym),
+        concepts=view.concepts_of(sym), level=main_level,
+        close=main.close, chg=main.chg,
+        chg20=getattr(main, "chg20", None), chg60=getattr(main, "chg60", None),
+        distHigh=getattr(main, "distHigh", None), pct250=getattr(main, "pct250", None),
+        blueUpper=main.blueUpper, blueLower=main.blueLower,
+        yellowUpper=getattr(main, "yellowUpper", None),
+        yellowLower=getattr(main, "yellowLower", None),
+        position=main.position, distBlueUpper=main.distBlueUpper,
+        asOf=main.asOf, periods=per,
+    )
 
 
-def _brief(ctx, b, symbols=None, use_watchlist_order=True):
-    """观察台简表 = quote 的列表投影，只负责挑选和排序。"""
+def brief(ctx, b, symbols=None, use_watchlist_order=True):
+    """观察台简表 = quote 的列表投影，只负责挑选和排序。
+
+    **唯一列表投影**：全部标的摘要只从这里出；侧边栏/表格只做字段选择。
+    """
     symbols = symbols if symbols is not None else ctx.watch_symbols
-    rows = [r for sym in symbols for r in [quote(ctx, b, sym)] if r]
+    view = fact_view(ctx, b)
+    rows = [r for sym in symbols for r in [quote(view, sym)] if r]
     if use_watchlist_order:
         pos = {}
         i = 0
@@ -503,7 +590,7 @@ def _brief(ctx, b, symbols=None, use_watchlist_order=True):
                 pos.setdefault(sym, i)
                 i += 1
         rows.sort(key=lambda r: pos.get(r["symbol"], i))
-    return rows
+    return [r.to_dict() for r in rows]
 
 
 def _anomalies(rows):
@@ -544,7 +631,7 @@ def _payload(ctx, b):
         "concepts": _concepts(ctx),
         "actions": _actions(b),
         "anomalies": _anomalies(b["anomalies"]),
-        "brief": _brief(ctx, b),
+        "brief": brief(ctx, b),
         "gaps": _gaps(b),
         # 日期条：最近 10 个交易日（最新在前）。前端据此渲染"回看"按钮。
         "recentDates": recent_dates(ctx, 10),
@@ -620,16 +707,34 @@ def _payload_from_archive(ctx, date):
     # 每只票在 date 当天（或之前最近一根）的事实。
     # 记下结果而不是重算：指数在 market 里查过一遍，breachMissing 又要问一次，
     # 观察池的票也可能和指数重叠。None 也要记住（"确认没有"也是结论）。
-    fact_at = {}
+    fact_index = {}
+    archive_gaps = []
 
     def _fact_at(symbol, level):
         key = (symbol, level)
-        if key in fact_at:
-            return fact_at[key]
+        if key in fact_index:
+            return fact_index[key]
         rows = [r for r in ctx.facts(level, symbol)
                 if (r.get("asOf") or "")[:10] <= date]
-        fact_at[key] = rows[-1] if rows else None
-        return fact_at[key]
+        row = rows[-1] if rows else None
+        fact = None
+        if row is not None:
+            try:
+                fact = ctx.as_fact(level, symbol, row)
+            except (TypeError, KeyError, ValueError):
+                # 老行缺字段：如实报缺口，不抛 500。
+                archive_gaps.append("%s %s 的事实行缺字段（%s）"
+                                    % (symbol, level, row.get("asOf") or "?"))
+        fact_index[key] = fact
+        return fact
+
+    # 历史页的 CD 当时没落盘：窗口来源明确返回空，不拿今天的信号冒充。
+    # 行情字段仍走唯一的 quote 实体，和今日页同口径。
+    view = FactView(index=fact_index,
+                    window_hits=lambda _lv, _sym: (False, False),
+                    name_of=ctx.symbol_name,
+                    concepts_of=ctx.concept_of,
+                    default_level="daily")
 
     # 大盘：成员来自清单的「大盘」概念
     market = []
@@ -637,45 +742,50 @@ def _payload_from_archive(ctx, date):
         f = _fact_at(sym, "daily")
         if not f:
             continue
-        market.append({
-            "symbol": sym, "level": "daily",
-            "close": f["close"],
-            "blueUpper": f["blueUpper"], "blueLower": f["blueLower"],
-            "yellowUpper": f["yellowUpper"], "yellowLower": f["yellowLower"],
-            "position": f["position"],
-            "blueOverYellow": bool(f["blueOverYellow"]),
+        row = quote(view, sym).to_dict()
+        row.update({
+            "level": "daily",
+            "blueOverYellow": bool(f.blueOverYellow),
             # 历史页当时没落盘 CD 周期明细，留空不编。
             "cdBuyLevels": [], "cdSellLevels": [],
-            "asOf": f["asOf"], "source": _source(sym, "daily"),
-            "bars": f.get("bars"),
+            "source": _source(sym, "daily"),
+            "bars": f.bars,
         })
+        market.append(row)
 
     watchlist = []
     for w in st["watchlist"]:
-        f = _fact_at(w["symbol"], w["level"])
-        # 今日涨跌取日线，和观察台当天口径一致（历史页取该日的日线）。
-        day_f = _fact_at(w["symbol"], "daily")
-        watchlist.append({
-            "symbol": w["symbol"], "level": w["level"],
-            "concepts": _concept_of(ctx, w["symbol"]),
-            "cdDate": w.get("cdDate"),
-            "days": w.get("days"),
+        sym, entry = w["symbol"], w["level"]
+        _fact_at(sym, entry)
+        day_f = _fact_at(sym, "daily")   # 涨跌取日线，和观察台当天口径一致
+        q = quote(view, sym)
+        if q is None:
+            # 没数据也要有行（否则页面没法移除它）——只给身份字段。
+            row = {"symbol": sym, "level": entry,
+                   "concepts": _concept_of(ctx, sym),
+                   "close": None, "chg": None,
+                   "blueUpper": None, "blueLower": None,
+                   "distBlueUpper": None, "position": None, "asOf": None}
+        else:
+            row = q.to_dict()
+            src = row["periods"].get(entry) or {}
+            row.update({
+                "level": entry, "chg": day_f.chg if day_f else None,
+                "close": src.get("close"), "blueUpper": src.get("blueUpper"),
+                "blueLower": src.get("blueLower"), "position": src.get("position"),
+                "distBlueUpper": src.get("distBlueUpper"),
+                "asOf": src.get("asOf"),
+            })
+        row.update({
+            "cdDate": w.get("cdDate"), "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
             "resonance": w.get("resonance"),
-            "spark": _spark(ctx, w["level"], w["symbol"], w.get("cdDate"), upto=date),
-            "close": f["close"] if f else None,
-            "chg": day_f.get("chg") if day_f else None,
-            "blueUpper": f["blueUpper"] if f else None,
-            "blueLower": f["blueLower"] if f else None,
-            "distBlueUpper": f.get("distBlueUpper") if f else None,
-            "position": f.get("position") if f else None,
-            "asOf": f["asOf"] if f else None,
+            "spark": _spark(ctx, entry, sym, w.get("cdDate"), upto=date),
             # 判定当时没落盘 → 留空，不补
-            "action": "none",
-            "reason": None,
-            "reasonText": "该日判定未落盘",
-            "canOpen": False,
+            "action": "none", "reason": None,
+            "reasonText": "该日判定未落盘", "canOpen": False,
         })
+        watchlist.append(row)
 
     return {
         "date": date,
@@ -709,8 +819,10 @@ def _payload_from_archive(ctx, date):
         "actions": {"open": [], "close": [], "skipped": []},
         "anomalies": st.get("anomalies") or [],
         "brief": [],
-        "gaps": ["历史页 = 截断到该日的事件流 + 事实表里 asOf ≤ 该日的最后一根",
-                 "action/reason 当时未落盘，历史页留空，不补判"],
+        "gaps": archive_gaps + [
+            "历史页 = 截断到该日的事件流 + 事实表里 asOf ≤ 该日的最后一根",
+            "action/reason 当时未落盘，历史页留空，不补判",
+        ],
         "recentDates": recent_dates(ctx, 10),
         "isToday": False,
     }
@@ -748,16 +860,16 @@ def _empty_member_row(sym, name):
     return row
 
 
-def _build_concept_member_row(ctx, b, dec, pool, sym, level):
+def _build_concept_member_row(ctx, b, view, dec, pool, sym, level):
     """概念成员行 = quote 摘要 + 归属（入池/CD）+ 卡片切片。"""
     row = _empty_member_row(sym, _name(ctx, sym, level))
-    q = quote(ctx, b, sym)
+    q = quote(view, sym)
     if q is None:
         return row
     w = pool.get((sym, level)) or {}
     d = dec.get((sym, level))
     by_level = _card_by_level(ctx, q)
-    row.update(q)
+    row.update(q.to_dict())
     row["haveData"] = True
     row.update({
         "inPool": bool(w), "cdDate": w.get("cdDate"), "days": w.get("days"),
@@ -800,9 +912,10 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
     # CD 视图统一 5 日窗口、全周期，直接取 executor 已算好的 resonance_map。
     # 不再单独算 10 日 daily 矩阵——那是重复计算，且口径和共振不一致。
     b = ctx.build()
+    view = fact_view(ctx, b)
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
     pool = {(w["symbol"], w["level"]): w for w in b["state"]["watchlist"]}
-    rows_out = [_build_concept_member_row(ctx, b, dec, pool, sym, level)
+    rows_out = [_build_concept_member_row(ctx, b, view, dec, pool, sym, level)
                 for sym in all_members]
 
     have = [r for r in rows_out if r["haveData"]]
@@ -821,7 +934,7 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
     # 板块成员多周期表 + CD 命中的周期并集都在服务端算好（前端只格式化）。
     # brief_rows 由 overview 把 daily 里已算好的那份传进来，不重复算第二遍。
     if brief_rows is None:
-        brief_rows = _brief(ctx, b, all_members, use_watchlist_order=False)
+        brief_rows = brief(ctx, b, all_members, use_watchlist_order=False)
     member_set = set(all_members)
     brief = [r for r in brief_rows if r.get("symbol") in member_set]
     hit_levels = []
@@ -993,11 +1106,31 @@ def company_profile(symbol):
         return None
 
 
-def stock_multi(symbol, levels, ctx=None):
+@dataclass(frozen=True)
+class StockPage:
+    """个股详情页的完整读模型契约。
+
+    字段必填：少一个块（比如列表）构造时就 TypeError，
+    不可能再返回一份“只完成一半”的响应。
+    """
+    symbol: str
+    levels: list
+    series: dict
+    quote: object
+    brief: list
+    profile: object
+    asOf: object
+    reason: object
+
+
+def stock_page(symbol, levels, ctx=None):
     """多周期序列：**一个 ctx、一次读盘、一次序列化**。
 
     原来是前端按周期各发一次 `/api/stock`，每个请求各造 ctx、各读一遍事实表。
     这里复用 `stock()` 做单周期组装（公式与来源只有一处），只把 ctx 提出来共用。
+
+    响应必须带齐 `StockPage` 的所有块：当前票 quote、多周期 series、
+    全部标的 brief（列表块）、profile。少一块就构造失败。
     """
     levels = list(levels or [])
     for lv in levels:
@@ -1005,9 +1138,19 @@ def stock_multi(symbol, levels, ctx=None):
             raise ValueError("未知级别: %s（合法：%s）" % (lv, ", ".join(scan.LEVELS)))
 
     ctx = ctx or _ctx()
-    # 完全没有这个标的 → 404；只是一次判断，不为每个周期重复问。
+    # 完全没有这个标的 → 404；在清单里只是没数据 → 200 + reason=no_data。
     if not ctx.has_kline(symbol, "daily"):
-        raise KeyError(symbol)
+        if symbol not in ctx.watch_symbols:
+            raise KeyError(symbol)
+        empty = {lv: {"symbol": symbol, "level": lv, "bars": [],
+                      "reason": "no_data", "asOf": None, "lastBarAt": None,
+                      "lagging": False, "dailyAsOf": None}
+                 for lv in levels}
+        page = StockPage(symbol=symbol, levels=levels, series=empty,
+                         quote=None, brief=brief(ctx, ctx.build()),
+                         profile=company_profile(symbol), asOf=None,
+                         reason="no_data")
+        return asdict(page)
 
     series = {}
     as_of = None
@@ -1016,11 +1159,15 @@ def stock_multi(symbol, levels, ctx=None):
         series[lv] = data
         if as_of is None and data.get("asOf"):
             as_of = data["asOf"]
-    # 抬头卡与跨周期速览读同一份 quote 摘要（唯一实体），不另算。
+    # 抬头卡、列表块、跨周期速览读同一份 build / quote / brief，不另算。
     b = ctx.build()
-    q = quote(ctx, b, symbol)
-    return {"symbol": symbol, "levels": levels, "series": series,
-            "asOf": as_of, "quote": q, "profile": company_profile(symbol)}
+    view = fact_view(ctx, b)
+    q = quote(view, symbol)
+    page = StockPage(symbol=symbol, levels=levels, series=series,
+                     quote=q, brief=brief(ctx, b),
+                     profile=company_profile(symbol), asOf=as_of,
+                     reason=None)
+    return asdict(page)
 
 
 def overview(date=None, concept=None, sub=None, anomalies=False):

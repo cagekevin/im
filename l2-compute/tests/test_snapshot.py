@@ -37,7 +37,15 @@ def shared_page():
     if not _SHARED:
         tmp = tempfile.mkdtemp()
         old = paths.snapshots_dir
+        old_render = snapshot_page.render
+        captured = {}
+
+        def _capture(payload):
+            captured["payload"] = payload
+            return old_render(payload)
+
         paths.snapshots_dir = lambda: tmp
+        snapshot_page.render = _capture
         try:
             info = snapshot_page.generate()
             today = timeutil.today()
@@ -45,9 +53,10 @@ def shared_page():
             html = open(page, encoding="utf-8").read() if os.path.exists(page) else ""
             index = open(paths.snapshot_index(), encoding="utf-8").read()
         finally:
+            snapshot_page.render = old_render
             paths.snapshots_dir = old
         _SHARED.update(tmp=tmp, info=info, html=html, index=index,
-                       today=today)
+                       today=today, payload=captured.get("payload"))
     return _SHARED
 
 
@@ -146,17 +155,24 @@ class TestIndex(unittest.TestCase):
         self.assertIn(shared["today"], shared["index"])
 
 
-class TestSkippedNames(unittest.TestCase):
+class TestHealthPayload(unittest.TestCase):
+    """启动数据只有一个公共来源；诊断字段只出现在 live。"""
 
-    def test_decision_reasons_match_executor(self):
-        """放弃名单的口径必须和落盘 skipped 的口径一致。
+    PUBLIC = {"levels", "symbols", "defaultLevel", "ui", "discipline", "g3Passed"}
+    DIAG = {"ok", "today", "eventsPath", "eventsBytes", "stateIsolated"}
 
-        executor 改了 SKIP_WRITE_REASONS 而 read_model 没跟上，
-        就会出现"账本里留痕了、快照上却看不到"——这条测试钉住它。
-        """
-        import executor
-        self.assertEqual(tuple(read_model.DECISION_REASONS),
-                         tuple(executor.SKIP_WRITE_REASONS))
+    def test_public_fields_shared_diagnostics_live_only(self):
+        import app
+
+        pub = read_model.health_payload()
+        self.assertEqual(set(pub), self.PUBLIC)
+
+        live = app.health()
+        self.assertEqual(set(live) - self.PUBLIC, self.DIAG)
+        self.assertEqual({k: live[k] for k in self.PUBLIC}, pub)
+
+        snap = shared_page()["payload"]["health"]
+        self.assertEqual(snap, pub)
 
 
 if __name__ == "__main__":

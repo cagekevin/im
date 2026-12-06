@@ -691,7 +691,7 @@ class TestFactKeepsOptionalMetrics(unittest.TestCase):
         row = {k: None for k in l2_out.CORE_FIELDS}
         row.update(asOf="2026-12-04T16:00:00-05:00", close=100.0,
                    distBlueUpper=-1.5, pct250=88.5)
-        f = data_ctx.RoundContext()._as_fact("daily", "US.X", row)
+        f = data_ctx.RoundContext().as_fact("daily", "US.X", row)
 
         self.assertEqual(f.close, 100.0)
         self.assertEqual(f.distBlueUpper, -1.5)

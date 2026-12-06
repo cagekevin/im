@@ -242,7 +242,7 @@ class RoundContext(object):
         buy, sell = self.window(level, symbol)
         return (buy is not None, sell is not None)
 
-    def _as_fact(self, level, symbol, row):
+    def as_fact(self, level, symbol, row):
         """事实表的一行 → `Fact`。
 
         **这是"Fact 从哪来"的唯一实现。** 判断层要的 Fact 只能是落盘的这一份：
@@ -284,8 +284,8 @@ class RoundContext(object):
                 # 老 schema：缺 core 字段。补表要整表重建，这里如实报缺，不猜默认值。
                 gaps[sym] = "schema_old:%s" % ",".join(sorted(lack)[:3])
                 continue
-            cur = self._as_fact(level, sym, cur_row)
-            prev = self._as_fact(level, sym, rows[-2]) if len(rows) > 1 else None
+            cur = self.as_fact(level, sym, cur_row)
+            prev = self.as_fact(level, sym, rows[-2]) if len(rows) > 1 else None
             pairs[sym] = (prev, cur)
         return pairs, gaps
 

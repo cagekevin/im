@@ -153,27 +153,28 @@ def _delay_minutes():
 
 
 def _round(trigger, now_et, slot):
-    # **ctx 在这里构造，补表之前只准读清单 / 参数 / 账户状态。**
-    # 它的 facts/bars 是内存缓存：补表前读一次，判定用的就是补表前的表，
-    # P1 的"补全部"白修。
-    ctx = data_ctx.RoundContext()
+    # 两阶段 ctx：意图 ctx 只读清单/参数/账户状态；补表后新建读取 ctx。
+    # facts/bars 是内存缓存，复用补表前的 ctx 就可能读到旧表——
+    # 这里用结构（新对象）保证顺序，不靠"记得别提前读"。
+    intent_ctx = data_ctx.RoundContext()
 
     levels = SLOT_LEVELS[slot] if slot else MANUAL_LEVELS
 
     # 标的 = 清单全部 ∪ 持仓。持仓票即使被移出清单也必须盯，否则永远平不掉。
-    symbols = list(ctx.watch_symbols)
-    for p in ctx.state["positions"]:
+    symbols = list(intent_ctx.watch_symbols)
+    for p in intent_ctx.state["positions"]:
         if p["symbol"] not in symbols:
             symbols.append(p["symbol"])
 
     fetched = fetch(symbols, levels)
 
     # 先补表再判定。build 读的是事实表，所以顺序不能反。
-    facts_written = executor.fill_facts(ctx)
-    store.clear_cache()          # 同一进程里（网页按钮）也保证读到新表
+    facts_written = executor.fill_facts(intent_ctx)
+    store.clear_cache()             # 同一进程里（网页按钮）也保证读到新表
 
-    b = ctx.build()              # 整轮只 build 一次，通知用同一份
-    events = executor.commit(b, ctx)
+    read_ctx = data_ctx.RoundContext()   # 补表后新建，杜绝旧缓存
+    b = read_ctx.build()                 # 整轮只 build 一次，通知用同一份
+    events = executor.commit(b, read_ctx)
     messages = notify.generate(b)
 
     # 快照要先于推送生成：收盘档那条消息的附件就是它。

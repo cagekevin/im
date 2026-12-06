@@ -77,24 +77,16 @@ def health():
     """
     path = events.EVENTS_PATH
     size = os.path.getsize(path) if os.path.exists(path) else 0
+    payload = read_model.health_payload()
     return {
+        # 诊断字段只出现在 live，不写进可分享的快照。
         "ok": True,
         "today": timeutil.today(),
         "eventsPath": _display_path(path),
         "eventsBytes": size,
         "stateIsolated": bool(os.environ.get("TRADING_STATE_DIR")),
-        "g3Passed": read_model.g3_passed(),
-        # 下面三样都由后端下发，前端不再自己写一份。
-        # 前端硬编码 = 改配置要改 .js 并重启，那就不叫"配置"了。
-        # 周期表：名字 + **实际覆盖数**（L1 探测）。前端据此把没数据的档置灰，
-        # 而不是渲染一个点进去空的按钮。
-        "levels": read_model.levels_view(),
-        "symbols": read_model.symbols_view(),
-        "defaultLevel": decide.default_level(),
-        # 六条纪律的文案（判定逻辑还没实现，见 HANDOFF A-3）
-        "discipline": decide.discipline_items(),
-        # 展示词：action / position 的中文名
-        "ui": decide.ui_text(),
+        # 前端公共字段只有 health_payload() 一处来源。
+        **payload,
     }
 
 
@@ -179,7 +171,7 @@ def api_stock(symbol: str, levels: str = "daily"):
         return _err(422, "bad_levels", "未知周期：" + ", ".join(bad),
                     {"levels": list(read_model.scan.LEVELS)})
     try:
-        return read_model.stock_multi(symbol, lv_list)
+        return read_model.stock_page(symbol, lv_list)
     except KeyError:
         return _err(404, "unknown_symbol", "该标的没有 K 线文件，不在标的池",
                     {"symbol": symbol})

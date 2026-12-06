@@ -375,11 +375,12 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             "position": self.fact.position,
             "distBlueUpper": self.fact.distBlueUpper,
         }
-        brief = read_model._brief(self.ctx, self.b, ["US.X"],
-                                  use_watchlist_order=False)[0]
+        brief = read_model.brief(self.ctx, self.b, ["US.X"],
+                                 use_watchlist_order=False)[0]
         watch = read_model._watchlist(self.ctx, self.b)[0]
         member = read_model._build_concept_member_row(
-            self.ctx, self.b, {}, {}, "US.X", "daily")
+            self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
+            {}, {}, "US.X", "daily")
         for key, want in expected.items():
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
             self.assertEqual(watch[key], want, "观察池行的 %s 不是 quote 的值" % key)
@@ -390,17 +391,18 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         boom = RuntimeError("quote 被绕过")
         with mock.patch.object(read_model, "quote", side_effect=boom):
             with self.assertRaises(RuntimeError):
-                read_model._brief(self.ctx, self.b, ["US.X"],
-                                  use_watchlist_order=False)
+                read_model.brief(self.ctx, self.b, ["US.X"],
+                                 use_watchlist_order=False)
             with self.assertRaises(RuntimeError):
                 read_model._watchlist(self.ctx, self.b)
             with self.assertRaises(RuntimeError):
                 read_model._build_concept_member_row(
-                    self.ctx, self.b, {}, {}, "US.X", "daily")
+                    self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
+                    {}, {}, "US.X", "daily")
 
     def test_card_slice_does_not_recompute(self):
         """byLevel 除 spark 外必须原样来自 quote.periods，不许二次计算。"""
-        q = read_model.quote(self.ctx, self.b, "US.X")
+        q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
         cards = read_model._card_by_level(self.ctx, q)
         self.assertEqual(set(cards), set(q["periods"]))
         for lv, cell in cards.items():
@@ -410,8 +412,8 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             self.assertIn("spark", cell)
 
     def test_brief_row_has_no_spark(self):
-        row = read_model._brief(self.ctx, self.b, ["US.X"],
-                                use_watchlist_order=False)[0]
+        row = read_model.brief(self.ctx, self.b, ["US.X"],
+                               use_watchlist_order=False)[0]
         self.assertNotIn("spark", row, "spark 只能出现在卡片切片里")
 
 
