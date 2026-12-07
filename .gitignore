@@ -66,6 +66,9 @@ l3-analysis/trading_system/snapshots/
 # 打包产物：由 packaging/mac/menubar/build.sh 从 main.swift 编译，可重建
 packaging/mac/Review.app/
 
+# 打包产物：由 packaging/windows/build-exe.ps1 把 launch-all.ps1 编译成 exe，可重建
+packaging/windows/复盘终端.exe
+
 # 服务运行时状态
 l3-analysis/trading_system/state/server.pid
 l3-analysis/trading_system/state/scheduler.json
