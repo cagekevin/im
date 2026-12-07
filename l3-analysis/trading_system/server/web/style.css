@@ -341,16 +341,10 @@ section:last-child { margin-bottom: 0; }
 }
 .sched-btn:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
 .sched-btn:disabled { opacity: .6; cursor: progress; }
-.sched-btn .sched-dot {
-  width: 6px; height: 6px; border-radius: 50%; background: currentColor;
-}
 .sched-btn.is-on {
   border-color: var(--up-line);
   background: var(--up-bg);
   color: var(--up);
-}
-.sched-btn.is-on .sched-dot {
-  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.14);
 }
 /* 系统日志面板 */
 .log-slot { display: inline-flex; align-items: center; }

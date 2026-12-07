@@ -1870,19 +1870,14 @@
   // ---------- 定时开关（右上角） ----------
   // 这个按钮只改"定时要不要敲门"，不改判定口径：
   // 暂停之后到点不抓数、不判定；手动点"抓数据/计算"照样能跑。
-  var SCHED = { enabled: false };
-
   function paintScheduler(btn, s) {
     var on = !!(s && s.enabled);
-    SCHED.enabled = on;
     btn.classList.toggle("is-on", on);
     btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.title = on
-      ? "定时已开启：到点自动抓数并判定。点一下暂停"
-      : "定时已暂停：到点不抓数、不判定（手动点按钮不受影响）。点一下开启";
-    clear(btn);
-    btn.appendChild(h("span", "sched-dot"));
-    btn.appendChild(h("span", null, on ? "定时中" : "已暂停"));
+      ? "定时已开启：到点自动抓数并判定。点一下关闭"
+      : "定时已关闭：到点不抓数、不判定（手动点按钮不受影响）。点一下开启";
+    btn.textContent = on ? "定时开" : "定时关";
   }
 
   function mountSchedulerButton() {
@@ -1903,12 +1898,12 @@
     });
 
     btn.addEventListener("click", async function () {
-      var want = !SCHED.enabled;
+      var want = !btn.classList.contains("is-on");
       btn.disabled = true;
       try {
         var s = await post("/api/scheduler", { enabled: want });
         paintScheduler(btn, s);
-        flash(want ? "定时已开启" : "定时已暂停：到点不再抓数或判定", true);
+        flash(want ? "定时已开启" : "定时已关闭：到点不再抓数或判定", true);
       } catch (err) {
         flash("切换定时失败：" + err.message, false);
       } finally {
@@ -1918,9 +1913,6 @@
 
     slot.appendChild(btn);
   }
-
-  // 顶部常驻：OpenD 盘中开关。显示归显示，判定仍认已收盘事实（B 方案）。
-
 
   // ---------- 系统日志（右上角） ----------
   // 定时"跑没跑"和"没信号"在页面上长得一样。日志里每次真的跑一轮都有一行，
