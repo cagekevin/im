@@ -238,19 +238,16 @@ def check_coverage(ctx, want):
 
         if (capable.get(lv) or {}).get("symbols", 0) == 0:
             # 对账问的是"该有的有没有"，不是"数据从哪来"。
-            # 周线 L1 没有原始文件，但 L2 从日线聚合出了事实表、页面能看——
-            # 这叫"有"，报异常就是谎。（2026-12-06 修）
+            # 事实表有数据就算"有"，报异常就是谎。
             if facts.get(lv, 0) > 0:
                 continue
-            # 事实表也没有，才是真缺口：周线能聚合但还没算出来。
-            if lv == "weekly" and (capable.get("daily") or {}).get("symbols", 0) > 0:
-                out.append({
-                    "kind": "level_derived", "level": lv,
-                    "detail": "L1 未提供 %s 原始 K 线，L2 可从日线聚合，但事实表还没有 %s 数据" % (lv, lv)})
-            else:
-                out.append({
-                    "kind": "level_missing", "level": lv,
-                    "detail": "L3 要 %s，但 L1 没给、L2 也没有可加工的元数据" % lv})
+            # L1 没给、事实表也没有 = 真缺口。
+            # 曾经这里对 weekly 特判成 level_derived（"L2 可从日线聚合"），
+            # 但聚合从来没实现过——weekly 一直是 L1 用 ktype:3 直接抓的。
+            # 那个特判把真缺口降级成 info 级"不是故障"，人就不会去补数。
+            out.append({
+                "kind": "level_missing", "level": lv,
+                "detail": "L3 要 %s，但 L1 没给、L2 也没有可加工的元数据" % lv})
             continue
 
         if syms:

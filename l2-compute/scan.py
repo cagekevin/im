@@ -511,11 +511,7 @@ def main():
         return
 
     if not facts:
-        if args.level == "weekly":
-            print("周线未实现：PRD 要求由日线聚合，本阶段只跑日线。")
-            print("这不是数据缺口，是功能还没做。")
-        else:
-            print("没有算出任何标的。缺口：%s" % (gaps or "该周期目录为空"))
+        print("没有算出任何标的。缺口：%s" % (gaps or "该周期目录为空"))
         return
 
     as_of = max(f.asOf for f in facts)

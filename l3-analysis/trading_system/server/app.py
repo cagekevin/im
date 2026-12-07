@@ -47,8 +47,9 @@ WEB = os.path.join(HERE, "web")
 # 默认抓哪些周期：**从周期表派生，不抄一份**。
 # 抄一份的下场是：加了一个新周期，这里不会跟着变，那个周期就永远没人抓、
 # 事实表里永远没有它的行，而系统不会报错。
-# 周线不在默认里：要抓就在请求里显式写 "weekly"。
-DEFAULT_FETCH = tuple(p for p in scan.LEVELS if p != "weekly")
+# 六个周期一视同仁，不再排除 weekly——周线由 L1 用 ktype:3 直接抓，
+# 排除它等于让 weekly 永远停在旧数据上，且删一次就再也回不来。
+DEFAULT_FETCH = tuple(scan.LEVELS)
 
 app = FastAPI(title="蓝黄梯子 · 读模型", version="0.1")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
@@ -392,7 +393,7 @@ def _watchlist_symbols():
     return data_ctx.RoundContext().watch_symbols
 
 
-def _run_kline(periods, months, years, jid):
+def _run_kline(periods, jid):
     """真的去跑 kline.mjs。跑在后台线程里，日志写进 job。"""
     import json as _json
     import subprocess
@@ -423,11 +424,10 @@ def _run_kline(periods, months, years, jid):
     try:
         for period in periods:
             _job_log(jid, "=== %s ===" % period)
+            # 所有周期同一个命令行：不给任何周期单独设定。
+            # 窗口参数（--years/--months）不在这里分叉——L1 的 periods.mjs
+            # 已经按周期声明了自己的窗口，L3 再按周期名挑一次，就成了两处判断。
             cmd = ["node", script, "--list", list_path, "--period", period]
-            if period in ("daily", "weekly"):
-                cmd += ["--years", str(years)]
-            else:
-                cmd += ["--months", str(months)]
             proc = subprocess.Popen(
                 cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1)
@@ -468,10 +468,13 @@ async def api_fetch(request: Request):
     """**抓 K 线数据**（前端「抓数据」按钮）。立即返回 jobId，进度靠轮询。
 
     请求体（全部可选）：
-        {"periods": ["daily","4h","2h","60m","30m"], "months": 3, "years": 2}
+        {"periods": ["weekly","daily","4h","2h","60m","30m"]}
 
     抓谁：**交易清单里的全部成员**，不是富途自选的 434 只。
     清单是意图，抓数是执行意图——抓一堆不交易的票只是浪费额度和磁盘。
+
+    **不给周期单独设参数**：窗口、根数都由 L1 的 periods.mjs 声明，
+    这里只传周期名，六个周期走同一条命令。
     """
     try:
         body = await request.json()
@@ -482,11 +485,9 @@ async def api_fetch(request: Request):
     if not periods:
         return _err(422, "no_periods", "没有合法的周期",
                     {"levels": list(scan.LEVELS)})
-    months = int(body.get("months") or 3)
-    years = int(body.get("years") or 2)
 
     jid = _new_job("fetch")
-    threading.Thread(target=_run_kline, args=(periods, months, years, jid),
+    threading.Thread(target=_run_kline, args=(periods, jid),
                      daemon=True).start()
     return {"ok": True, "jobId": jid, "periods": periods,
             "symbols": len(_watchlist_symbols())}

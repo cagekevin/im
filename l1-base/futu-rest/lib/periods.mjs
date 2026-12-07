@@ -13,14 +13,17 @@
 //   · pct250 需要 250 根。
 //   取三者最大并留余量 -> 370（也是接口单页上限，正好一次请求）。
 // **所有周期都是 370，一页。不许按周期调大**（调大只会多一页、多一次请求）。
-// winDefault 是旧的时间窗口参数，`--bars 0` 时才用它。
+//
+// **六个周期的抓数方式完全一致**：同样 370 根、同样的翻页停止条件、都不设时间窗口。
+// 没有"周线看 2 年、分钟线看 3 个月"这种按周期各设一套窗口的做法——
+// 那会让六个周期变成六套抓数规则，改一处漏五处。
 export const PERIODS = {
-  daily: { ktype: 2, label: '日线', intraday: false, winArg: 'years', winDefault: 2, barsDefault: 370 },
-  '30m': { ktype: 8, label: '30分钟', intraday: true, winArg: 'months', winDefault: 3, barsDefault: 370 },
-  '60m': { ktype: 9, label: '60分钟', intraday: true, winArg: 'months', winDefault: 3, barsDefault: 370 },
-  '2h': { ktype: 14, label: '2小时', intraday: true, winArg: 'months', winDefault: 3, barsDefault: 370 },
-  '4h': { ktype: 15, label: '4小时', intraday: true, winArg: 'months', winDefault: 3, barsDefault: 370 },
-  weekly: { ktype: 3, label: '周线', intraday: false, winArg: 'years', winDefault: 2, barsDefault: 370 },
+  daily: { ktype: 2, label: '日线', intraday: false, barsDefault: 370 },
+  '30m': { ktype: 8, label: '30分钟', intraday: true, barsDefault: 370 },
+  '60m': { ktype: 9, label: '60分钟', intraday: true, barsDefault: 370 },
+  '2h': { ktype: 14, label: '2小时', intraday: true, barsDefault: 370 },
+  '4h': { ktype: 15, label: '4小时', intraday: true, barsDefault: 370 },
+  weekly: { ktype: 3, label: '周线', intraday: false, barsDefault: 370 },
 };
 
 export const PERIOD_NAMES = Object.keys(PERIODS);

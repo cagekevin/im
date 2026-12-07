@@ -451,11 +451,10 @@ def build_levels(levels=None, date=None, ctx=None):
         # 逐周期异常保留，但 level_* 类由 check_coverage 统一报（避免每周期重复一遍）。
         # 其余按 (kind, symbol, level) 去重——同一个事实不该在清单里出现两次。
         for a in b["anomalies"]:
-            if a.get("kind") in ("level_partial", "level_derived", "level_missing"):
+            if a.get("kind") in ("level_partial", "level_missing"):
                 continue
             # 按 (kind, symbol) 去重，**不带 level**：
-            # weekly 是从 daily 派生的，daily 落后时 weekly 必然也落后，
-            # 同一只票同一件事报两次只是噪音。周期信息在 detail 里能看出来。
+            # 同一只票同一件事在多个周期各报一次只是噪音，周期信息在 detail 里能看出来。
             key = (a.get("kind"), a.get("symbol"))
             if key not in seen_anomaly:
                 seen_anomaly.add(key)
@@ -603,8 +602,7 @@ def fill_facts(ctx):
 
     2026-12-06 起两侧对齐了：判定也是全部周期，不再有白名单。
     """
-    # L1 实际有 K 线的周期（事实），不是意图。weekly 是 L2 从日线聚合的，
-    # kline_levels() 里没有它——判定要它，所以并进来。
+    # L1 实际有 K 线的周期（事实），不是意图。
     capable = ctx.capable_levels
     want = [lv for lv in periods.order(periods.KNOWN)
             if (capable.get(lv) or {}).get("symbols", 0) > 0]

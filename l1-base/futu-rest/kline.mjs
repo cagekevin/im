@@ -1,14 +1,18 @@
-// 批量拉 K 线并落盘（支持日线 / 30 分钟 / 60 分钟）—— 增量优先，只拉「空白部分」
+// 批量拉 K 线并落盘（周线 / 日线 / 4 小时 / 2 小时 / 60 分钟 / 30 分钟）—— 增量优先，只拉「空白部分」
 //
 // 用法：
 //   node fetch/rest/kline.mjs                          默认：日线，增量
-//   node fetch/rest/kline.mjs --period 30m --months 3  拉 30 分钟，回看 3 个月
-//   node fetch/rest/kline.mjs --period 60m --months 3  拉 60 分钟
+//   node fetch/rest/kline.mjs --period 30m             拉 30 分钟
+//   node fetch/rest/kline.mjs --period weekly          拉周线
 //   node fetch/rest/kline.mjs --period 30m --only US.AAPL,US.TSLA
 //   node fetch/rest/kline.mjs --mode full              强制全量重拉（等价 --force）
 //   node fetch/rest/kline.mjs --budget 240             跑满 240 秒优雅退出，可反复续跑
 //   node fetch/rest/kline.mjs --gap 1000               加大请求间隔（被限流时）
 //   node fetch/rest/kline.mjs --check                  只体检不下载（三个周期一起查，纯本地）
+//
+// **六个周期用同一套抓数规则**：都抓 370 根、都按根数停、都不设时间窗口。
+// 周期之间只差两件数据源本身决定的事：`ktype`（富途的编号）和 `intraday`
+// （决定去重键与翻页方式）。
 //
 // 增量算法（三层，从便宜到贵）：
 //   ① 交易日闸门：用交易日历算出各市场「最近一个交易日」。已有文件的 last_date 已到该日
@@ -21,10 +25,9 @@
 // 限频：实测比 60 次/30 秒更紧，**日内多页翻页时容易被限流**；默认间隔 700ms，
 //       futu-client 已内置 ret_code -11 自动退避（按服务端给的 retry after 等待）。
 //
-// ⚠️ 日内 K 线（30m/60m）与日线的三个关键差异：
+// ⚠️ 日内 K 线（30m/60m/2h/4h）与日线/周线的两个关键差异（数据源语义，非配置）：
 //   1. 同一天有多根 ⇒ 去重键必须用 **time_key**，不能用 date（会把一天压成一根）
 //   2. 翻页时 end 取「本页最早那根的日期」**不减 1 天**，否则同日后半段会被跳过
-//   3. 时间窗口用 `--months`，不用 `--years`
 //
 // 产物：
 //   l1-base/data/kline/<period>/<SYMBOL>.json   每只一个文件（内容变化才重写）
@@ -52,13 +55,14 @@ mkdirSync(OUT_DIR, { recursive: true });
 
 const FORCE = flag('force');
 const MODE = FORCE ? 'full' : arg('mode', 'incr'); // incr | full
-const WINDOW = Number(arg(CFG.winArg, CFG.winDefault));
-// 目标根数。传 0 才退回"按时间窗口翻页"（旧行为）。
+// 目标根数。**六个周期同一个值，不按周期区分。**
 // **硬上限 370：所有周期一页抓完，不许超过。**
 // 370 是接口单次 num 的上限，也已经覆盖 EMA(89) 收敛和 pct250。
 // 传 390 不会多抓，只会被夹到 370 —— 多一页就是多一次请求。
 const BARS_MAX = 370;
-const BARS = Math.min(Number(arg('bars', CFG.barsDefault ?? 0)) || 0, BARS_MAX);
+// 传 0 / 非法值都退回周期默认（370），**不再有"按时间窗口翻页"的回退路径**。
+// 时间窗口是旧的抓数方式，六个周期各设一套，和"统一按根数抓"是两套规则。
+const BARS = Math.min(Number(arg('bars', CFG.barsDefault)) || CFG.barsDefault, BARS_MAX);
 const ONLY = arg('only', '') ? arg('only').split(',') : null;
 const TYPES = arg('types', '') ? arg('types').split(',') : null;
 const GAP_MS = Number(arg('gap', 700));
@@ -69,15 +73,12 @@ const MAX_PAGES = 60;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const daysAgoISO = (n) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
-const yearsAgoISO = (n) => new Date(Date.now() - n * 365.25 * 86400_000).toISOString().slice(0, 10);
-const monthsAgoISO = (n) => new Date(Date.now() - n * 30.44 * 86400_000).toISOString().slice(0, 10);
 const ymdToISO = (d) => `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`;
 const prevDayISO = (ymd) => {
   const dt = new Date(`${ymdToISO(ymd)}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() - 1);
   return dt.toISOString().slice(0, 10);
 };
-const windowSinceISO = () => (CFG.intraday ? monthsAgoISO(WINDOW) : yearsAgoISO(WINDOW));
 
 /** 去重/排序键（日线 date / 分钟线 time_key）—— 定义在 lib/periods.mjs */
 const barKey = barKeyFn(PERIOD);
@@ -102,10 +103,10 @@ async function pull(symbol, sinceISO) {
   let prevEarliest = null;
 
   for (let p = 0; p < MAX_PAGES; p++) {
-    // 够根数就停：这是 `--bars` 生效的地方，不等时间窗口
-    if (BARS && bars.size >= BARS) break;
+    // 够根数就停。**六个周期同一个停止条件**，不看时间窗口。
+    if (bars.size >= BARS) break;
     // num 是"这次要几根"（上限 370），不是页大小——差多少要多少
-    const want = BARS ? Math.min(370, BARS - bars.size) : 370;
+    const want = Math.min(370, BARS - bars.size);
     const r = await historyKline(symbol, { end, num: want, ktype: CFG.ktype });
     if (r.ret_code !== 0) return { ok: false, error: `${r.ret_code} ${r.ret_msg}` };
 
@@ -123,7 +124,7 @@ async function pull(symbol, sinceISO) {
       bars.set(barKey(b), b);
     }
 
-    if (BARS && bars.size >= BARS) break;   // 本页拿够就不再看窗口
+    if (bars.size >= BARS) break;   // 本页拿够就停
 
     const earliest = list[0];
     if (ymdToISO(earliest.date) <= sinceISO) break;
@@ -182,14 +183,20 @@ function save(s, bars, volumePrecision = 0) {
 
 /**
  * 重拉（全量 / 复权重拉 / 精度重拉）时的起始日期。
- * 取「已有文件最早日期」与「窗口起点」的**更早者** —— 否则用 --months 3 重拉一份 1 年的文件，
- * 会把前面 9 个月直接砍掉（数据丢失）。
+ *
+ * **只看已有文件，不按周期设窗口。** 已有文件就从头重拉，
+ * 没有就从"够抓满 BARS 根"的地方开始。
+ *
+ * 原来这里按周期取"年前/月前"当起点，于是六个周期各有一套起点规则；
+ * 而且"窗口起点"和"已有文件更早者"取 min 的判断，让同一个 --period
+ * 在不同周期上得到不同的历史长度。现在统一：**按根数决定抓多深**。
  */
 function refreshSince(existing) {
-  const byWindow = windowSinceISO();
-  if (!existing?.first_date) return byWindow;
-  const byFile = ymdToISO(existing.first_date);
-  return byFile < byWindow ? byFile : byWindow;
+  if (existing?.first_date) return ymdToISO(existing.first_date);
+  // 没有已有文件：给一个足够覆盖 BARS 根的起点。
+  // 按"最慢的周期也要抓够"取——370 根 30m ≈ 29 个交易日 ≈ 42 自然日。
+  // 多给一点不浪费：pull() 拿到 BARS 根就停，起点更早只是兜底。
+  return daysAgoISO(Math.ceil(BARS / 13) * 7 + 30);
 }
 
 // ---------------------------------------------------------------- 标的清单
@@ -316,7 +323,7 @@ for (const m of markets) {
 console.log(`交易日闸门: ${markets.map((m) => `${m}=${latestTradingDay[m] ?? 'n/a'}`).join('  ')}`);
 console.log(
   `周期 ${CFG.label}(${PERIOD}) | 标的 ${symbols.length} 只 | 模式 ${MODE} | ` +
-  `${BARS ? `目标 ${BARS} 根` : `回看 ${WINDOW} ${CFG.intraday ? '个月' : '年'}`} | 间隔 ${GAP_MS}ms\n`
+  `目标 ${BARS} 根 | 间隔 ${GAP_MS}ms\n`
 );
 
 // ---------------------------------------------------------------- 主循环
@@ -423,7 +430,7 @@ for (const [i, s] of symbols.entries()) {
 writeFileSync(
   join(OUT_DIR, '_manifest.json'),
   JSON.stringify(
-    { fetched_at: new Date().toISOString(), period: PERIOD, ktype: CFG.ktype, mode: MODE, window: WINDOW, bars: BARS, latest_trading_day: latestTradingDay, stat, items: manifest },
+    { fetched_at: new Date().toISOString(), period: PERIOD, ktype: CFG.ktype, mode: MODE, bars: BARS, latest_trading_day: latestTradingDay, stat, items: manifest },
     null,
     2
   )
