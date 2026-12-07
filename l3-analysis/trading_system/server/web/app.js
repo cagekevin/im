@@ -1618,46 +1618,10 @@
       });
     });
 
-    // OpenD 盘中开关：显示归显示，判定仍认已收盘事实（B 方案）
-    var opBtn = h("button", "btn", "OpenD 盘中：关");
-    opBtn.type = "button";
-    var opHint = h("span", "op-hint",
-      "只更新收藏且标了 useOpenD 的票；每分钟一轮；重启即清空");
-    // 初始化查后端真实状态（页面刷新后按钮不脱节）
-    api("/api/opend").then(function (r) {
-      opBtn.textContent = "OpenD 盘中：" + (r.running ? "开" : "关");
-      opHint.textContent = r.running
-        ? "盘中价已叠加显示；判定/账本仍认已收盘事实"
-        : "只更新收藏且标了 useOpenD 的票；每分钟一轮；重启即清空";
-    }).catch(function () {});
-    opBtn.addEventListener("click", function () {
-      var running = opBtn.textContent.indexOf("：开") >= 0;
-      var action = running ? "stop" : "start";
-      opBtn.disabled = true;
-      post("/api/fetch", { source: "opend", action: action }).then(function (r) {
-        opBtn.disabled = false;
-        opBtn.textContent = "OpenD 盘中：" + (r.running ? "开" : "关");
-        opHint.textContent = r.running
-          ? "盘中价已叠加显示；判定/账本仍认已收盘事实"
-          : "已停止，页面退回 REST 收盘事实";
-      }).catch(function (err) {
-        opBtn.disabled = false;
-        opHint.textContent = "切换失败：" + err.message;
-      });
-    });
-    registerCleanup(function () {
-      if (opBtn.textContent.indexOf("：开") >= 0) {
-        post("/api/fetch", { source: "opend", action: "stop" }).catch(function () {});
-      }
-    });
-
     wrap.appendChild(btn);
     wrap.appendChild(hint);
     wrap.appendChild(progWrap);
     wrap.appendChild(logBox);
-    wrap.appendChild(h("div", "op-bar"));
-    wrap.lastChild.appendChild(opBtn);
-    wrap.lastChild.appendChild(opHint);
     return wrap;
   }
 
@@ -1860,6 +1824,49 @@
     slot.appendChild(btn);
   }
 
+  // 顶部常驻：OpenD 盘中开关。显示归显示，判定仍认已收盘事实（B 方案）。
+  function mountOpenDButton() {
+    var slot = document.getElementById("opend-slot");
+    if (!slot || STATIC || slot.childNodes.length) return;
+
+    var btn = h("button", "sched-btn");
+    btn.type = "button";
+    btn.disabled = true;
+
+    function paint(running) {
+      btn.textContent = running ? "OpenD 盘中" : "OpenD 关";
+      btn.classList.toggle("is-on", !!running);
+      btn.title = running
+        ? "盘中价已叠加显示（梯子/CD/位置随盘中动）；判定与账本仍认已收盘事实。点一下关闭"
+        : "只更新收藏且标了 useOpenD 的票；每分钟一轮，重启即清空。点一下开启";
+    }
+
+    api("/api/opend").then(function (r) {
+      paint(r.running);
+      btn.disabled = false;
+    }).catch(function (err) {
+      btn.textContent = "OpenD ?";
+      btn.title = "读不到 OpenD 状态：" + err.message;
+      btn.disabled = false;
+    });
+
+    btn.addEventListener("click", async function () {
+      var want = btn.classList.contains("is-on") ? "stop" : "start";
+      btn.disabled = true;
+      try {
+        var r = await post("/api/fetch", { source: "opend", action: want });
+        paint(r.running);
+        flash(r.running ? "OpenD 盘中已开启" : "OpenD 已关闭，页面退回 REST 收盘事实", true);
+      } catch (err) {
+        flash("切换 OpenD 失败：" + err.message, false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    slot.appendChild(btn);
+  }
+
   // ---------- 定时开关（右上角） ----------
   // 这个按钮只改"定时要不要敲门"，不改判定口径：
   // 暂停之后到点不抓数、不判定；手动点"抓数据/计算"照样能跑。
@@ -1911,6 +1918,9 @@
 
     slot.appendChild(btn);
   }
+
+  // 顶部常驻：OpenD 盘中开关。显示归显示，判定仍认已收盘事实（B 方案）。
+
 
   // ---------- 系统日志（右上角） ----------
   // 定时"跑没跑"和"没信号"在页面上长得一样。日志里每次真的跑一轮都有一行，
@@ -3171,6 +3181,7 @@
       a.classList.toggle("on", a.getAttribute("data-nav") === activeNav);
     });
     mountSnapshotButton();
+    mountOpenDButton();
     mountSchedulerButton();
     mountLogButton();
 
