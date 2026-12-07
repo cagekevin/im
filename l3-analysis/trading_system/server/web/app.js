@@ -1623,6 +1623,13 @@
     opBtn.type = "button";
     var opHint = h("span", "op-hint",
       "只更新收藏且标了 useOpenD 的票；每分钟一轮；重启即清空");
+    // 初始化查后端真实状态（页面刷新后按钮不脱节）
+    api("/api/opend").then(function (r) {
+      opBtn.textContent = "OpenD 盘中：" + (r.running ? "开" : "关");
+      opHint.textContent = r.running
+        ? "盘中价已叠加显示；判定/账本仍认已收盘事实"
+        : "只更新收藏且标了 useOpenD 的票；每分钟一轮；重启即清空";
+    }).catch(function () {});
     opBtn.addEventListener("click", function () {
       var running = opBtn.textContent.indexOf("：开") >= 0;
       var action = running ? "stop" : "start";
@@ -2977,24 +2984,13 @@
       sec.appendChild(lab);
     });
 
-    var look = h("input");
-    look.type = "number";
-    look.min = "1";
-    look.max = "60";
-    look.value = String(cfg && cfg.lookback ? cfg.lookback : 10);
-    var lookLab = h("label", "opend-period");
-    lookLab.appendChild(document.createTextNode("回看根数 "));
-    lookLab.appendChild(look);
-    sec.appendChild(lookLab);
-
     var save = h("button", "btn btn-primary", "保存 OpenD 设置");
     save.type = "button";
     var result = h("div", "set-result");
     save.addEventListener("click", function () {
       var ps = all.filter(function (p) { return boxes[p].checked; });
-      var n = parseInt(look.value, 10);
       save.disabled = true;
-      post("/api/settings", { section: "opend", payload: { periods: ps, lookback: n } })
+      post("/api/settings", { section: "opend", payload: { periods: ps } })
         .then(function (r) {
           save.disabled = false;
           result.textContent = "已保存 · " + (r.diff || []).length + " 项变更";

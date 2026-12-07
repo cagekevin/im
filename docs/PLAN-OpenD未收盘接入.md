@@ -606,7 +606,20 @@ REST 收盘 K 线 → data/kline/ → L2 Facts → L3 判定 → 账本
 
 ---
 
-## 十、遗留的债（记录，不在这轮解决）
+## 十、实施后自查发现的 bug（2026-12-07，已全部修复并验证）
+
+**验证**：`GET /api/opend` start→running:true / stop→running:false / 2 秒后仍 false；
+190 tests OK；JS/Python 语法 OK。
+
+| # | 问题 | 修法 |
+|---|---|---|
+| 1 | `lookback` 读了但没用——全历史 merge 后这个参数悬空，设置页显示无效项 | 删掉设置页的 `lookback` 项、配置字段、adapter/app 里相关读取；只留 `periods` |
+| 2 | 前端按钮状态不持久——页面刷新后服务在轮询、按钮却显示"关" | 加 `GET /api/opend` 返回 `{running}`，前端初始化时查一次；stop 按钮也用它 |
+| 3 | 周末也会跑——时段判断只比 09:30-16:00，周六 10:00 在窗口内 | 加 `datetime.weekday() >= 5` 判断，周末直接跳过 |
+| 4 | stop 后轮询可能复活——`_opend_loop` 在 tick 后重新拿锁设新 Timer，恰好用户点了 stop 会把新 Timer 设回去 | Timer 回调里带 generation token：stop 时递增，`_opend_loop` 检查 token 不匹配就不设下一个 |
+| 5 | `_opend_start()` 立即 `_opend_tick()` 在锁外——快速连点可能并发两个 tick | start 时把 tick 和 Timer 设置放在同一个锁内，并用 token 防重入 |
+
+## 十一、遗留的债（记录，不在这轮解决）
 
 1. **本机 futu SDK 环境** —— 写 Plan 时不猜，第一步实施时实测：装在哪、能否 import、OpenD 是否返回所需 bar。
 2. **OpenD GUI 需用户自己启动登录** —— 机器管不了，如实记录。

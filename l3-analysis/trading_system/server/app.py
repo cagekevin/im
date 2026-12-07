@@ -540,10 +540,10 @@ def _opend_tick():
         periods = _poll_periods()
         if not codes or not periods:
             return
-        import opend_config
-        lookback = opend_config.read()["lookback"]
-
-        # 盘外不跑：now_iso() 返回美东时刻，直接比时段常量（L3 直用 L2 真相常量）
+        # 盘外不跑：周末 + 时段窗口外。now_iso() 返回美东时刻。
+        import datetime as _dt
+        if _dt.datetime.now(timeutil.et_tz()).weekday() >= 5:
+            return
         now_hm = timeutil.now_iso()[11:16]
         open_hm = "%02d:%02d" % (periods_mod.US_EQUITY_OPEN_MIN // 60,
                                  periods_mod.US_EQUITY_OPEN_MIN % 60)
@@ -609,34 +609,49 @@ def _log_opend(msg):
     print("[OpenD盘中] " + str(msg), file=sys.stderr)
 
 
+_opend_gen = 0   # generation：stop / 重新 start 都递增，旧 Timer 回调失效
+
+
 def _opend_start():
-    global _opend_timer
+    global _opend_timer, _opend_gen
     with _opend_lock:
         if _opend_timer is not None:
             return
-        _opend_tick()
-        _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop)
+        _opend_gen += 1
+        gen = _opend_gen
+        _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop, args=(gen,))
+        _opend_timer.daemon = True
+        _opend_timer.start()
+    _opend_tick()   # 首轮立即跑，在锁外（tick 可能耗时几秒）
+
+
+def _opend_loop(gen):
+    global _opend_timer
+    with _opend_lock:
+        if gen != _opend_gen or _opend_timer is None:
+            return   # 已被 stop 或重启，旧回调作废
+    _opend_tick()
+    with _opend_lock:
+        if gen != _opend_gen or _opend_timer is None:
+            return
+        _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop, args=(gen,))
         _opend_timer.daemon = True
         _opend_timer.start()
 
 
-def _opend_loop():
-    global _opend_timer
-    _opend_tick()
-    with _opend_lock:
-        if _opend_timer is not None:
-            _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop)
-            _opend_timer.daemon = True
-            _opend_timer.start()
-
-
 def _opend_stop():
-    global _opend_timer
+    global _opend_timer, _opend_gen
     with _opend_lock:
+        _opend_gen += 1
         if _opend_timer is not None:
             _opend_timer.cancel()
             _opend_timer = None
     live_state.clear()
+
+
+def _opend_status():
+    with _opend_lock:
+        return _opend_timer is not None
 
 
 @app.post("/api/fetch")
@@ -667,7 +682,13 @@ async def api_fetch(request: Request):
         else:
             return _err(422, "bad_action", "action 必须是 start / stop")
         return {"ok": True, "source": "opend",
-                "running": _opend_timer is not None}
+                "running": _opend_status()}
+
+
+@app.get("/api/opend")
+def api_opend_status():
+    """OpenD 轮询当前状态。前端初始化时查，避免按钮文字与服务实际状态脱节。"""
+    return {"ok": True, "running": _opend_status()}
 
     # 收藏追加的周期（如 15m）不在 scan.LEVELS 里——那是 L2 认识的**默认**周期。
     # 追加周期由 L1 的 periods.mjs 声明能抓，所以合法性要两边都认。

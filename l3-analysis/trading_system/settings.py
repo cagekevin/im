@@ -124,12 +124,9 @@ def _write_opend(payload):
     ps = payload.get("periods")
     if not isinstance(ps, list) or not ps or any(not isinstance(p, str) for p in ps):
         raise ValueError("periods 必须是非空字符串数组")
-    n = payload.get("lookback")
-    if not isinstance(n, int) or isinstance(n, bool) or n < 1 or n > 60:
-        raise ValueError("lookback 必须是 1-60 的整数")
     path = paths.opend_path()
     old = opend_config.read()
-    doc = {"periods": ps, "lookback": n}
+    doc = {"periods": ps, "lookback": old["lookback"]}
     if doc == old:
         return {"ok": True, "diff": []}
     atomic_json.write_json(path, doc)
