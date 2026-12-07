@@ -2699,9 +2699,13 @@
     toolbar.appendChild(picker);
 
     var presets = h("div", "preset-group toolbar-right");
+    // 预设按**实际可用的周期**取，不写死名字（2026-12-07 改）。
+    // 原来"四宫格"写死 ["weekly","daily","2h","30m"]，追加周期（收藏票的 15m）
+    // 永远进不来；而 allLevels 已经按 symbols>0 过滤过，直接用它。
     [["日线专注", ["daily"]],
-     ["四宫格", ["weekly", "daily", "2h", "30m"]],
-     ["六宫格", allLevels]].forEach(function (p) {
+     ["四宫格", allLevels.slice(0, 4)],
+     ["全部", allLevels]].forEach(function (p) {
+      if (!p[1].length) return;             // 没有可用周期就不出这个按钮
       var btn = h("button", "preset-btn", p[0]);
       btn.type = "button";
       btn.addEventListener("click", function () { apply(p[1]); });

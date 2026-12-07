@@ -91,6 +91,36 @@ def _main_level(level):
     return level or decide.default_level()
 
 
+def known_levels(ctx=None):
+    """**页面该认哪些周期** = 默认集 ∪ 事实表里实际有数据的周期。
+
+    为什么不是只有 `periods.KNOWN`（2026-12-07 改）：
+    `KNOWN` 是"默认抓哪些"，不是"页面上有哪些"。收藏的票可以追加周期
+    （如 15m），那些周期只有少数票有数据——用 `KNOWN` 决定显示，
+    15m 就永远不出现。
+
+    **有才显示，没有就不显示。** 15m 只在抓过它的票上出现，
+    不会给 163 只没数据的票画一个空面板。
+
+    排序仍走 `periods.order()`：它按分钟数排，不认识的周期名会被
+    `minutes()` 拒绝——但这里的来源是事实表目录，只可能是真抓过的周期。
+    """
+    ctx = ctx or _ctx()
+    names = set(periods.KNOWN)
+    # `fact_levels` 是"事实表里有哪些周期"。取不到就退回默认集——
+    # 这是展示层的兜底，不是判断，缺了不影响对错，只是少显示几个周期。
+    names.update(getattr(ctx, "fact_levels", None) or {})
+    # 只保留能认出名字的（事实表目录是磁盘来的，防一手脏目录名）
+    ok = []
+    for name in names:
+        try:
+            periods.minutes(name)
+        except ValueError:
+            continue
+        ok.append(name)
+    return periods.order(ok)
+
+
 def levels_view(ctx=None):
     """给页面看的周期表：**名字合法 + 实际有多少只**。
 
@@ -99,12 +129,15 @@ def levels_view(ctx=None):
     原来只看 l2_in.kline_levels() 就把它标成 symbols=0 →
     前端详情页把周线置灰、显示"未接入"，可事实表里明明有 86 只。
     能看的是事实表，不是原始文件——用事实表判可用才对。
+
+    2026-12-07：遍历范围从 `KNOWN` 改为 `known_levels()`（含追加周期），
+    否则收藏票的 15m 抓了也不会出现在页面上。
     """
     ctx = ctx or _ctx()
     capable = ctx.capable_levels
     facts = ctx.fact_levels
     out = []
-    for key in periods.order(periods.KNOWN):
+    for key in known_levels(ctx):
         n = max((capable.get(key) or {}).get("symbols", 0), facts.get(key, 0))
         out.append({"key": key, "cn": periods.cn(key), "symbols": n})
     return out
@@ -160,7 +193,7 @@ def _market(ctx, b):
         f = b["fact_index"][(sym, "daily")]
         row = q.to_dict()
         row["level"] = "daily"
-        row["resonanceLevels"] = list(periods.order(periods.KNOWN))
+        row["resonanceLevels"] = known_levels(ctx)
         row["byLevel"] = _card_by_level(ctx, q)
         row["blueOverYellow"] = bool(f.blueOverYellow)
         row["cdBuyLevels"] = res.get((sym, "buy")) or []
@@ -291,7 +324,7 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
     # 可切换周期 = 所有入池周期 ∪ 共振周期，按周期长短排序。
     levels = set(x["level"] for x in entries if x.get("level"))
     levels.update(resonance_levels(b, sym))
-    levels = [lv for lv in periods.order(periods.KNOWN) if lv in levels]
+    levels = [lv for lv in known_levels(ctx) if lv in levels]
     by_level = _card_by_level(ctx, q)
 
     # 默认视图取入池周期自己的数值（仍来自 quote.periods，不另算）；
@@ -434,7 +467,7 @@ def _concepts(ctx=None):
     窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
     """
     ctx = ctx or _ctx()
-    levels = periods.order(periods.KNOWN)
+    levels = known_levels(ctx)
     out = []
     for cname, sub, syms in ctx.by_subconcept():
         hits, have, avg_chg = _subconcept_stats(ctx, syms, levels)
@@ -632,8 +665,12 @@ def quote(view, sym):
     字段命名全站统一：blueUpper / blueLower（无 blueUp / blueDn 别名）。
     """
     idx = view.index
-    order = periods.order(periods.KNOWN)
-    levels = [lv for lv in order if (sym, lv) in idx]
+    # **这只票实际有哪些周期，就显示哪些**（2026-12-07 改）。
+    #
+    # 原来按 `periods.order(periods.KNOWN)` 遍历再过滤，于是追加周期
+    # （收藏票的 15m）永远进不来——它不在 KNOWN 里。
+    # 现在从 idx 里取这只票真实有的周期：有才显示，没有就不显示。
+    levels = periods.order(lv for (s, lv) in idx if s == sym)
     if not levels:
         return None
     default = view.default_level
