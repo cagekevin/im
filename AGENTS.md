@@ -134,7 +134,10 @@ Owner 是"错了该谁负责的那一处"，不是"最顺手改的地方"。
 | `Fact` 的读取与重建 | `trading_system/data_ctx.py` |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |
 | 屏幕读模型（一屏一口） | `server/read_model.py`（`overview` / `stock_page`） |
-| 周期语法 | `l2-compute/periods.py` |
+| 周期语法（多少分钟、中文名） | `l2-compute/periods.py` |
+| 周期能力（富途支持哪些 ktype） | `l1-base/futu-rest/lib/periods.mjs` 的 `FUTU_KTYPE` |
+| 页面显示哪些周期 | `server/read_model.py` 的 `known_levels()` |
+| 默认抓哪些周期 | `l2-compute/periods.py` 的 `KNOWN` |
 | 路径 | 各层 `paths*` / `l1_out` / `l2_out` |
 | 账本 | `ledger/events.py`（推导）+ `ledger/writer.py`（写） |
 | 交易成本 | `ledger/money.py` |
@@ -239,7 +242,7 @@ cd l2-compute && python -m unittest discover -s tests
 | 事件账本、通知、快照、读模型行为 | `tests/test_engine.py` 等 |
 | 测试本身是不是摆设 | `tests/mutation_check.py` |
 
-### 3. 抓数硬上限：370 根
+### 4. 抓数硬上限：370 根
 
 **每周期 370 根，不许超过。** 370 是富途单次 `num` 上限、一页抓完的最大值；多要一根就多一页请求，而它已覆盖 EMA(89) 收敛（残留 0.025%）和 `pct250`。
 
@@ -248,7 +251,29 @@ cd l2-compute && python -m unittest discover -s tests
 `periods.mjs` 的 `barsDefault` 各周期都是 370，不按周期调大；`kline.mjs` 把超额参数夹到 370、不分页。
 具体写法按关键词查代码，不在这里复述。
 
-### 4. 只有这六件事机器管不了
+**数据不够不拦。** 短周期（5m/1m）的 5 日窗口装不进 370 根，就按实际根数算——
+有多少算多少，不许填、不许补、不许因为"不满"就拒绝抓。
+唯一要求是**不假装数据够**：窗口按公式算根数，实际有几根取几根。
+
+### 5. 加周期：先分清是数据还是秩序
+
+| 问题 | 归谁 | 加的时候 |
+|---|---|---|
+| 富途支持哪些周期（ktype） | `periods.mjs` 的 `FUTU_KTYPE`（数据商事实） | 富途新增类型才加一行 |
+| 默认抓哪些（所有票） | `periods.py` 的 `KNOWN` | 要全清单都抓才改 |
+| 页面显示哪些 | `read_model.known_levels()` = `KNOWN` ∪ 事实表周期 | **不用改**，有数据就显示 |
+| 只给收藏的票加 | `starred.json` 的 `extraPeriods` | **不用改代码** |
+
+**最常用的是最后一行**：`5m` / `15m` / `1m` / `120m` / `monthly` 都已在
+`FUTU_KTYPE` 枚举里，直接写 `{"code":"US.LITE","extraPeriods":["5m"]}` 就行。
+
+**不许**在 `periods.py` 里再维护一份周期白名单——语法层认任意 `<数字>m`/`<数字>h`，
+"富途支持哪些"只有 `FUTU_KTYPE` 一份。
+
+**核对 ktype 以实测为准**：仓库文档的枚举不全（漏了 `4h=15`），
+看 `l1-base/data/kline/<周期>/_manifest.json` 的 `ktype` 字段。
+
+### 6. 只有这六件事机器管不了
 
 1. **判断只在 L3。** L1 搬数据，L2 算数。判断 = 开不开仓、谁强谁弱、算不算信号。
 2. **代码抓数，模型判断。** 规则用中文写在文档里由模型执行，不编译进代码。
