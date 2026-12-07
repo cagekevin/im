@@ -404,12 +404,36 @@ def _run_kline(periods, jid):
         _job_done(jid, "failed", "交易清单是空的，没有可抓的标的")
         return
 
+    # 每个周期一份清单。
+    #
+    # **默认周期抓全部成员；追加周期只抓声明了它的收藏票。**
+    # 这是"大多数按默认秩序，少数按我的秩序"的落点：
+    # 15m 只给收藏的票，不给全清单——否则加一个短周期就是全市场翻倍请求。
+    #
+    # **"谁该抓哪个周期"在这里一次算完**，L1 收到什么抓什么、不做判断。
+    extra = read_model.starred_extra_periods()
+    # 只把**不在默认集里**的周期当追加。用户在 extraPeriods 里写了默认周期
+    # （如 ["30m"]）是冗余，不能因此把 30m 变成"只抓收藏的票"。
+    extra_periods = {p for ps in extra.values() for p in ps if p not in scan.LEVELS}
+    lists = {}
+    for p in periods:
+        if p in extra_periods:
+            # 追加周期：只抓收藏里声明了它的票，且必须在交易清单内
+            codes = [c for c in syms if p in extra.get(c, ())]
+        else:
+            # 默认周期：全部成员
+            codes = list(syms)
+        lists[p] = codes
+
     # 清单文件：从交易清单现生成，**不落库**（它是 L3 意图的一次性投影）。
     # 用临时文件，跑完就删——留一份静态清单在仓库里必然和 watchlist.json 分叉。
     tmpdir = tempfile.mkdtemp(prefix="kline-list-")
-    list_path = os.path.join(tmpdir, "list.json")
-    with open(list_path, "w", encoding="utf-8") as f:
-        _json.dump({"symbols": [{"code": s} for s in syms]}, f)
+    list_paths = {}
+    for p, codes in lists.items():
+        path = os.path.join(tmpdir, "list-%s.json" % p)
+        with open(path, "w", encoding="utf-8") as f:
+            _json.dump({"symbols": [{"code": s} for s in codes]}, f)
+        list_paths[p] = path
 
     # 路径从 L1 的 owner 取（`l2_in.adapter_dir` → `l1_out.adapter_dir`），
     # 不在这里拼 'l1-base/futu-rest'——那是 L1 的目录结构，L3 不该知道。
@@ -419,15 +443,19 @@ def _run_kline(periods, jid):
 
     with _JOB_LOCK:
         if jid in _RUN_JOBS:
-            _RUN_JOBS[jid]["progress"]["total"] = len(syms) * len(periods)
+            _RUN_JOBS[jid]["progress"]["total"] = sum(len(c) for c in lists.values())
 
     try:
         for period in periods:
             _job_log(jid, "=== %s ===" % period)
+            n = len(lists[period])
+            if n != len(syms):
+                _job_log(jid, "   （%d 只，其中 %d 只是收藏追加的）"
+                         % (n, n - len(syms)))
             # 所有周期同一个命令行：不给任何周期单独设定。
             # 窗口参数（--years/--months）不在这里分叉——L1 的 periods.mjs
             # 已经按周期声明了自己的窗口，L3 再按周期名挑一次，就成了两处判断。
-            cmd = ["node", script, "--list", list_path, "--period", period]
+            cmd = ["node", script, "--list", list_paths[period], "--period", period]
             proc = subprocess.Popen(
                 cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1)
@@ -442,7 +470,9 @@ def _run_kline(periods, jid):
                         done = int(line[1:line.index("/")].strip())
                         with _JOB_LOCK:
                             if jid in _RUN_JOBS:
-                                base = periods.index(period) * len(syms)
+                                # 每个周期的标的数可能不同（收藏追加），
+                                # 用前面各周期的实际数量累加，不用 index×总数。
+                                base = sum(len(lists[x]) for x in periods[:periods.index(period)])
                                 _RUN_JOBS[jid]["progress"]["done"] = base + done
                     except (ValueError, IndexError):
                         pass
@@ -451,7 +481,9 @@ def _run_kline(periods, jid):
                 _job_log(jid, "!! %s 失败，退出码 %d" % (period, proc.returncode))
         # 抓完 K 线就清掉事实表的解析缓存，下一次读一定重新解析。
         store.clear_cache()
-        _job_done(jid, "done", "抓完了 %d 个周期 × %d 只" % (len(periods), len(syms)))
+        _job_done(jid, "done", "抓完了 %d 个周期 × %d 只（收藏追加 %d 只次）"
+                  % (len(periods), len(syms),
+                     sum(len(c) for c in lists.values()) - len(syms) * len(periods)))
     except Exception as exc:                      # noqa: BLE001
         _job_log(jid, "!! 异常：%s" % exc)
         _job_done(jid, "failed", str(exc))
@@ -480,11 +512,15 @@ async def api_fetch(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    periods = body.get("periods") or list(DEFAULT_FETCH)
-    periods = [p for p in periods if p in scan.LEVELS]
+    # 收藏追加的周期（如 15m）不在 scan.LEVELS 里——那是 L2 认识的**默认**周期。
+    # 追加周期由 L1 的 periods.mjs 声明能抓，所以合法性要两边都认。
+    extra_periods = {p for ps in read_model.starred_extra_periods().values() for p in ps}
+    known = set(scan.LEVELS) | extra_periods
+    periods = body.get("periods") or (list(DEFAULT_FETCH) + sorted(extra_periods))
+    periods = [p for p in periods if p in known]
     if not periods:
         return _err(422, "no_periods", "没有合法的周期",
-                    {"levels": list(scan.LEVELS)})
+                    {"levels": sorted(known)})
 
     jid = _new_job("fetch")
     threading.Thread(target=_run_kline, args=(periods, jid),
@@ -625,16 +661,20 @@ async def api_starred(request: Request):
     if not isinstance(starred, bool):
         return _err(422, "bad_starred", "starred 必须是 true/false")
 
-    doc = read_model.starred_symbols()
-    have = symbol in doc
+    # **读原始文档再改，不能用 starred_symbols() 写回**：
+    # 那会把 `{"code":..., "extraPeriods":[...]}` 压成纯字符串，追加周期就丢了。
+    doc = read_model.starred_doc()
+    have = symbol in read_model.starred_symbols()
     if starred and not have:
         doc.append(symbol)
     elif not starred and have:
-        doc.remove(symbol)
+        # 删掉这个 code 的全部条目（字符串或对象都要删，可能不止一条）
+        doc = [it for it in doc if read_model.starred_code(it) != symbol]
     _save_watchlist(paths.starred_path(), doc)
     # 返回改动本身 + 全量星标顺序：前端据此局部重排卡片，不再整屏重取。
     # 星标只影响页面排序，不进判定——顺序是这次写操作的直接结果，不是新真相。
-    return {"ok": True, "symbol": symbol, "starred": starred, "starredSymbols": doc}
+    return {"ok": True, "symbol": symbol, "starred": starred,
+            "starredSymbols": read_model.starred_symbols()}
 
 
 @app.post("/api/events")

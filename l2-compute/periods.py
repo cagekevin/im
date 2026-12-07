@@ -24,7 +24,14 @@
 #
 # 加一个周期名（比如 15m），如果名字符合 `<数字>m` / `<数字>h` 的语法，
 # 直接进这里即可，不用改别的；只有 weekly/daily 这种单词形式需要单独列。
+#
+# **加一个默认周期要同时改两处**（分层边界的必然代价）：
+#   1. `l1-base/futu-rest/lib/periods.mjs` —— L1 声明"数据源能抓这个"（ktype）
+#   2. 这里 —— L2 声明"我认识这个"
+# 不需要再改 `bars_per_day`：它从时段推导，新周期自动有值。
 KNOWN = ("weekly", "daily", "4h", "2h", "60m", "30m")
+
+import math
 
 
 def minutes(name):
@@ -66,8 +73,12 @@ def order(names):
     return sorted(names, key=minutes, reverse=True)
 
 
-# 美股交易时段（美东）。日线 16:00 收盘；盘中周期每 30 分钟一根。
-SESSION_CLOSE_MIN = 16 * 60           # 16:00，日线收盘
+# **美股股票的常规交易时段（美东）。这是 US_EQUITY 的，不是所有品种的。**
+#
+# 加期货时在这里按品种类型分，别在这两个常量上打补丁——期货收盘不是 16:00，
+# 而且有夜盘。那时候 `bars_per_day()` 要按品种类型取不同的 span。
+US_EQUITY_OPEN_MIN = 9 * 60 + 30      # 09:30
+US_EQUITY_CLOSE_MIN = 16 * 60         # 16:00，日线收盘
 INTRADAY_FIRST_CLOSE_MIN = 10 * 60    # 10:00，盘中周期最早的一根收盘
 
 
@@ -88,7 +99,7 @@ def close_minutes(name):
         raise ValueError("认不出周期名：%r" % name)
     out = []
     t = INTRADAY_FIRST_CLOSE_MIN
-    while t <= SESSION_CLOSE_MIN:
+    while t <= US_EQUITY_CLOSE_MIN:
         out.append("%02d:%02d" % (t // 60, t % 60))
         t += 30
     return tuple(out)
@@ -113,40 +124,46 @@ def close_minutes(name):
 # 预留系数：给极端行情（连续单向无交叉）、数据缺口、公式微调留余量。
 
 
+def bars_per_day(name):
+    """该周期**每个交易日**几根。**推导，不查表。**
+
+    唯一的输入是交易时段（`US_EQUITY_*`）和周期长度（`minutes()`），
+    两者都是"名字/品种"的事实，不需要再存一份"每天几根"。
+
+    为什么是 `ceil` 而不是 `floor`（2026-12-07 修）：
+    旧的硬编码表用实测值（30m 13 / 60m 7 / 2h 4 / 4h 2），
+    而 `ceil(390/分钟)` 算出来的和实测**完全一致**：
+        30m 13 · 60m 7 · 2h 4 · 4h 2
+    当初那条"不能用分钟推"的注释，是因为用了 floor（4h → 1 根）才出错。
+    4h 跨了午间和收盘边界，最后一根不满 240 分钟也算一根 —— 这正是 ceil。
+
+    周线不按天，返回 None；日线一天一根。
+    """
+    if name == "weekly":
+        return None
+    if name == "daily":
+        return 1
+    m = minutes(name)
+    span = US_EQUITY_CLOSE_MIN - US_EQUITY_OPEN_MIN
+    return max(1, math.ceil(span / m))
+
+
 def bars_per_5_days(name):
-    """该级别 "5 个交易日" 是多少根。
+    """该级别 "5 个交易日" 是多少根。**推导，不查表。**
 
     PRD 2.4 定死：周 1 / 日 5 / 4h 10 / 2h 20 / 30m 65。
+    这些值都能从 `bars_per_day() × 5` 算出来，所以不再存一份表。
 
-    ⚠️ 不能用"6.5 小时 ÷ 周期分钟数"去推（2026-12-05 修）：
-    按分钟推，4h 一天只有 1.6 根 → 5 天 8 根；但**实测 Futu 每天给 2 根**
-    （4h 的切分不严格对齐 9:30–16:00，盘前盘后和跨日边界都算）。
-    2h 同理：分钟推 3.25 根/天 → 16 根，实测每天 4 根 → 5 天 20 根。
+    旧的实现存了一张 `per_day` 表，和 `SESSION_CLOSE_MIN` 是同一个事实的
+    两个版本——改一个不改另一个就静默分叉。**已经分叉了**：
+    `bars_per_5_days("60m")` 走表得 35，`bars_per_5_days("1h")` 走估算得 32，
+    而 60m 和 1h 是同一种周期。
 
-    实测（2026-12-05，l1-base/data/kline 真实数据）：
-        30m 每天 13 根 · 2h 每天 4 根 · 4h 每天 2 根 · 60m 每天 7 根
-
-    所以这里用**实测根数 × 5**，不用分钟数推。分钟数只用来认名字
-    （`minutes()` 仍然是"这个名字是几分钟"的唯一来源）。
+    **抓数硬上限 370（AGENTS）**：窗口不可能比手上的数据更长。
+    比如 5m 的 5 个交易日是 390 根，实际只抓 370 根，窗口就是 370。
     """
-    # 实测每个交易日几根（Futu REST 实际返回的根数）
-    per_day = {
-        "weekly": None,      # 周线不按天
-        "daily": 1,
-        "4h": 2,
-        "2h": 4,
-        "60m": 7,
-        "30m": 13,
-    }
     if name == "weekly":
         return 1
-    n = per_day.get(name)
-    if n is None:
-        # 未知周期：退回按分钟估算，但要能被看见（不静默给个看似合理的数）
-        m = minutes(name)
-        n5 = max(1, int(5 * 6.5 * 60 // m))
-    else:
-        n5 = n * 5
-    # **抓数硬上限 370（AGENTS）**：窗口不可能比手上的数据更长。
-    # 比如 5m 的 5 个交易日是 390 根，实际只抓 370 根，窗口就是 370。
-    return min(n5, 370)
+    n = bars_per_day(name)
+    # **抓数硬上限 370**：窗口不可能比手上的数据更长。
+    return min(n * 5, 370)

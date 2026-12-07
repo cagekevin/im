@@ -318,12 +318,16 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
     return row
 
 
-def starred_symbols():
-    """收藏清单（`config/starred.json`）的**唯一读取实现**。
+def starred_doc():
+    """收藏清单的**原始文档**（`config/starred.json` 的完整内容）。
 
-    收藏是展示意图：哪些票进首页收藏区、哪些在信号池置顶。
-    不进判定、不产生事件。`GET /api/starred`、`POST /api/starred` 的读取、
-    观察池排序、收藏区都从这里取，不各自 open 一遍。
+    条目有两种写法：
+
+        "US.ISRG"                                   收藏，抓默认周期集
+        {"code": "US.LITE", "extraPeriods": ["15m"]} 收藏 + 多看一层
+
+    **写操作要拿这一份再存回去**，不能用 `starred_symbols()` 的结果写回——
+    那会把对象条目压成纯字符串，`extraPeriods` 就丢了。
     """
     path = paths.starred_path()
     if not os.path.exists(path):
@@ -333,7 +337,60 @@ def starred_symbols():
             doc = json.load(f)
     except (OSError, ValueError):
         return []
-    return [s for s in doc if isinstance(s, str)] if isinstance(doc, list) else []
+    return doc if isinstance(doc, list) else []
+
+
+def starred_code(item):
+    """收藏条目 → 代码。字符串直接返回，对象取 code，认不出返回 None。"""
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        code = item.get("code")
+        return code if isinstance(code, str) else None
+    return None
+
+
+def starred_symbols():
+    """收藏清单（`config/starred.json`）的**唯一读取实现**。
+
+    收藏是展示意图：哪些票进首页收藏区、哪些在信号池置顶。
+    不进判定、不产生事件。`GET /api/starred`、`POST /api/starred` 的读取、
+    观察池排序、收藏区都从这里取，不各自 open 一遍。
+
+    **两种条目都认**（2026-12-07 改）：
+    原来这里是 `[s for s in doc if isinstance(s, str)]`，会把对象条目
+    静默丢掉——收藏了 `{"code": "US.LITE", ...}` 的票，页面上星标消失，
+    而且不报错。现在统一取 `code`，两种写法都能收藏。
+    """
+    out = []
+    for item in starred_doc():
+        code = starred_code(item)
+        if code and code not in out:
+            out.append(code)
+    return out
+
+
+def starred_extra_periods():
+    """收藏票额外要抓的周期 → `{code: [周期]}`。**多数票没有条目。**
+
+    这是"少数按我的秩序来"的入口：只有收藏的票能追加周期，
+    没收藏的票一律抓默认周期集。
+
+    只能追加、不能替换——替换会让那只票少一层周期，
+    共振判定会静默变成"没信号"。
+    """
+    out = {}
+    for item in starred_doc():
+        if not isinstance(item, dict):
+            continue
+        code = starred_code(item)
+        extra = item.get("extraPeriods")
+        if not code or not isinstance(extra, list):
+            continue
+        got = [p for p in extra if isinstance(p, str)]
+        if got:
+            out[code] = got
+    return out
 
 
 def _watchlist(ctx, b, starred):
