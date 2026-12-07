@@ -2969,7 +2969,7 @@
     sec.appendChild(h("p", "set-subtitle",
       "轮询周期与回看根数。只对收藏且标了 useOpenD 的票生效；不改判定与账本。"));
 
-    var all = ["1m", "5m", "15m", "30m", "60m", "2h", "4h"];
+    var all = ["daily", "1m", "5m", "15m", "30m", "60m", "2h", "4h"];
     var chosen = {};
     (cfg && cfg.periods ? cfg.periods : []).forEach(function (p) { chosen[p] = true; });
     var boxes = {};

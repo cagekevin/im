@@ -29,9 +29,9 @@ ET_TZ = ZoneInfo("America/New_York")
 from futu_common import connect, check_login
 from futu import RET_OK, KLType, AuType, Session
 
-BARS_MAX = 370
+BARS_MAX = 370        # 最终保留多少根（跟 REST 同口径，给 EMA(89) 预热）
+SDK_MAX_COUNT = 1000  # SDK 单次上限：按 skill get_kline.py 的 page_size=min(num,1000)
 TRADING_MINUTES_PER_DAY = 390
-START_DAYS_FACTOR = 1.8
 
 # 周期名 → 富途分钟数。由名字推导，不手写名单（跟 futu-rest/lib/periods.mjs 同一口径）。
 _MINUTES = {
@@ -67,9 +67,14 @@ def _resolve(name):
 
 
 def _start_date(name):
-    """首次抓 370 根要覆盖的起始日。按周期分钟数推，够用即可，不精确对齐交易日。"""
+    """start 往前多少天：让窗口内约有 370 根，SDK 一次拿全，取最后 370 就是最近的。
+
+    SDK 的 max_count 是"从 start 往后最多几根"，不是"最近的几根"——
+    start 太早会取到半年前的数据（实测踩过）。公式按周期分钟数推交易日，+5 天余量。
+    日线单独按交易日数算（370 交易日 ≈ 518 自然日）。
+    """
     minutes = _MINUTES[name]
-    days = max(3, int(minutes * BARS_MAX / TRADING_MINUTES_PER_DAY * START_DAYS_FACTOR) + 3)
+    days = max(3, int(minutes * BARS_MAX / TRADING_MINUTES_PER_DAY) + 5)
     return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
 
 
@@ -179,14 +184,17 @@ def main():
         for code in symbols:
             for p in periods:
                 kl_type = resolved[p]
+                # SDK 的 max_count 是"这次最多给几根"，从 start 往后取——
+                # 设 370 只会拿到最早的 370 根，不是最近的。按 skill get_kline.py 的用法：
+                # max_count 用 SDK 上限 1000、start 往前 400 天，再从返回里取最后 370 根。
                 start = _start_date(p)
                 ret, data, _page = ctx.request_history_kline(
                     code, start=start, end=today, ktype=kl_type,
-                    autype=AuType.QFQ, max_count=BARS_MAX, session=Session.NONE)
+                    autype=AuType.QFQ, max_count=SDK_MAX_COUNT, session=Session.NONE)
                 if ret != RET_OK:
                     _log("%s %s 抓取失败: %s" % (code, p, data))
                     continue
-                bars = _bars(data)
+                bars = _bars(data)[-BARS_MAX:]   # 最近 370 根，跟 REST 同口径
                 if bars:
                     _emit(code, p, bars)
     finally:

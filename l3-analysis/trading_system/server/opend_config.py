@@ -17,7 +17,9 @@ import paths_l3 as paths
 
 def _default_periods():
     import periods
-    return [p for p in periods.KNOWN if p not in ("daily", "weekly")]
+    # daily 默认在：观察台首页卡片就是日线，盘中不抓日线等于 OpenD 白接。
+    # weekly 排除：周线由 REST 从日线聚合，盘中看周线没有独立意义。
+    return [p for p in periods.KNOWN if p != "weekly"]
 
 
 def read():
