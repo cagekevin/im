@@ -38,6 +38,8 @@ import scheduler   # noqa: E402
 import settings    # noqa: E402
 import store       # noqa: E402
 import scan        # noqa: E402
+import l2_in       # noqa: E402
+import periods as periods_mod  # noqa: E402
 import snapshot_page  # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
@@ -495,6 +497,148 @@ def _run_kline(periods, jid):
             pass
 
 
+# ---------------------------------------------------------------------------
+# OpenD 盘中 live：纯内存，不落盘。判定/账本不碰（build 后再注入 ctx）。
+# ---------------------------------------------------------------------------
+import json as _json  # noqa: E402
+import subprocess as _subprocess  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+import dataclasses as _dc  # noqa: E402
+
+import live_state  # noqa: E402  OpenD 盘中内存 store 的唯一 owner
+
+_opend_timer = None
+_opend_lock = threading.Lock()
+OPEND_INTERVAL = 60  # 秒，写死（用户口径：不做多档频率）
+
+
+def _poll_periods():
+    """轮询周期 = 设置页 ∪ 收藏票 extraPeriods（唯一入口，收口项 6）。"""
+    import opend_config
+    return list(dict.fromkeys(
+        opend_config.read()["periods"]
+        + [p for ps in read_model.starred_extra_periods().values() for p in ps]))
+
+
+def _to_internal_bars(live_bars, level):
+    """adapter 的 L1 富 JSON bars → L2 内部形状（有 ts），复用 bar_as_of，不做第二套转换。"""
+    import bars as bars_mod
+    out = []
+    for b in live_bars:
+        ts = bars_mod.bar_as_of(b, level)
+        if ts is None:
+            continue
+        out.append({"ts": ts, "open": b.get("open"), "high": b.get("high"),
+                    "low": b.get("low"), "close": b.get("close")})
+    return out
+
+
+def _opend_tick():
+    """一轮：起一次 adapter 进程抓所有 (票,周期)，merge 进内存，算 LiveFact。"""
+    try:
+        codes = read_model.starred_opend()
+        periods = _poll_periods()
+        if not codes or not periods:
+            return
+        import opend_config
+        lookback = opend_config.read()["lookback"]
+
+        # 盘外不跑：now_iso() 返回美东时刻，直接比时段常量（L3 直用 L2 真相常量）
+        now_hm = timeutil.now_iso()[11:16]
+        open_hm = "%02d:%02d" % (periods_mod.US_EQUITY_OPEN_MIN // 60,
+                                 periods_mod.US_EQUITY_OPEN_MIN % 60)
+        close_hm = "%02d:%02d" % (periods_mod.US_EQUITY_CLOSE_MIN // 60,
+                                  periods_mod.US_EQUITY_CLOSE_MIN % 60)
+        if now_hm < open_hm or now_hm > close_hm:
+            return
+
+        tmpdir = _tempfile.mkdtemp(prefix="opend-list-")
+        try:
+            lpath = os.path.join(tmpdir, "list.json")
+            with open(lpath, "w", encoding="utf-8") as f:
+                _json.dump({"symbols": [{"code": c} for c in codes]}, f)
+            script = os.path.join(l2_in.adapter_dir("futu-opend"), "adapter.py")
+            cmd = ["uv", "run", "--with", "futu-api", "python", script,
+                   "--list", lpath, "--periods", ",".join(periods)]
+            proc = _subprocess.run(cmd, capture_output=True, text=True,
+                                   cwd=os.path.dirname(os.path.dirname(os.path.dirname(HERE))),
+                                   timeout=120)
+            if proc.returncode != 0:
+                _log_opend("adapter 失败: " + proc.stderr[-300:])
+                return
+
+            nxt = dict(live_state.snapshot())
+            for line in proc.stdout.splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = _json.loads(line)
+                except ValueError:
+                    continue
+                sym, lv = rec.get("symbol"), rec.get("period")
+                if sym not in codes or lv not in periods:
+                    continue
+                cur = dict(nxt.get((sym, lv), {}))
+                raw_bars = dict(cur.get("raw") or {})
+                # merge：按 time_key 去重，同 key 覆盖
+                for b in rec.get("bars") or []:
+                    if b.get("time_key") is not None:
+                        raw_bars[b["time_key"]] = b
+                bars_l1 = sorted(raw_bars.values(), key=lambda x: x["time_key"])[-370:]
+                internal = _to_internal_bars(bars_l1, lv)
+                if not internal:
+                    continue
+                fact, _signals, gap = scan.scan_one(sym, lv, bars=internal)
+                if gap or fact is None:
+                    continue
+                fact = _dc.replace(fact, asOf=rec.get("fetched_at") or fact.asOf)
+                nxt[(sym, lv)] = {"raw": raw_bars, "fact": fact,
+                                  "fetched_at": rec.get("fetched_at")}
+            live_state.set_snapshot(nxt)
+        finally:
+            try:
+                import shutil
+                shutil.rmtree(tmpdir, ignore_errors=True)
+            except OSError:
+                pass
+    except Exception as e:
+        _log_opend("轮询异常: %s" % e)
+
+
+def _log_opend(msg):
+    print("[OpenD盘中] " + str(msg), file=sys.stderr)
+
+
+def _opend_start():
+    global _opend_timer
+    with _opend_lock:
+        if _opend_timer is not None:
+            return
+        _opend_tick()
+        _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop)
+        _opend_timer.daemon = True
+        _opend_timer.start()
+
+
+def _opend_loop():
+    global _opend_timer
+    _opend_tick()
+    with _opend_lock:
+        if _opend_timer is not None:
+            _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop)
+            _opend_timer.daemon = True
+            _opend_timer.start()
+
+
+def _opend_stop():
+    global _opend_timer
+    with _opend_lock:
+        if _opend_timer is not None:
+            _opend_timer.cancel()
+            _opend_timer = None
+    live_state.clear()
+
+
 @app.post("/api/fetch")
 async def api_fetch(request: Request):
     """**抓 K 线数据**（前端「抓数据」按钮）。立即返回 jobId，进度靠轮询。
@@ -512,6 +656,19 @@ async def api_fetch(request: Request):
         body = await request.json()
     except Exception:
         body = {}
+
+    # OpenD 盘中：开关语义，不是一次性 job（Plan 第三步）
+    if body.get("source") == "opend":
+        action = body.get("action")
+        if action == "start":
+            _opend_start()
+        elif action == "stop":
+            _opend_stop()
+        else:
+            return _err(422, "bad_action", "action 必须是 start / stop")
+        return {"ok": True, "source": "opend",
+                "running": _opend_timer is not None}
+
     # 收藏追加的周期（如 15m）不在 scan.LEVELS 里——那是 L2 认识的**默认**周期。
     # 追加周期由 L1 的 periods.mjs 声明能抓，所以合法性要两边都认。
     extra_periods = {p for ps in read_model.starred_extra_periods().values() for p in ps}

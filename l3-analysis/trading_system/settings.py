@@ -38,6 +38,7 @@ def read():
             "scheduleChangedAt": sked.get("changedAt"),
         },
         "notify": _read_notify(),
+        "opend": _read_opend(),
     }
 
 
@@ -68,7 +69,9 @@ def write(section, payload):
         return _write_schedule(payload)
     if section == "notify":
         return _write_notify(payload)
-    raise ValueError("没有这个 section：%r（可选 schedule / notify）" % (section,))
+    if section == "opend":
+        return _write_opend(payload)
+    raise ValueError("没有这个 section：%r（可选 schedule / notify / opend）" % (section,))
 
 
 def _write_schedule(payload):
@@ -107,6 +110,31 @@ def _write_schedule(payload):
     doc["schedule"]["changedAt"] = timeutil.now_iso()
     atomic_json.write_json(path, doc)
     return {"ok": True, "diff": diff}
+
+
+def _read_opend():
+    """OpenD 盘中配置。读原样，不派生、不碰事实表。"""
+    import opend_config
+    return opend_config.read()
+
+
+def _write_opend(payload):
+    """写 OpenD 盘中配置（周期数组 + lookback）。只写 config/opend.json。"""
+    import opend_config
+    ps = payload.get("periods")
+    if not isinstance(ps, list) or not ps or any(not isinstance(p, str) for p in ps):
+        raise ValueError("periods 必须是非空字符串数组")
+    n = payload.get("lookback")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1 or n > 60:
+        raise ValueError("lookback 必须是 1-60 的整数")
+    path = paths.opend_path()
+    old = opend_config.read()
+    doc = {"periods": ps, "lookback": n}
+    if doc == old:
+        return {"ok": True, "diff": []}
+    atomic_json.write_json(path, doc)
+    return {"ok": True, "diff": [{"field": k, "from": old[k], "to": doc[k]}
+                                 for k in doc if old[k] != doc[k]]}
 
 
 def _write_notify(payload):

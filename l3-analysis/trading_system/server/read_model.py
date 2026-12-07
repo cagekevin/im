@@ -426,6 +426,22 @@ def starred_extra_periods():
     return out
 
 
+def starred_opend():
+    """开了 OpenD 盘中的收藏票 code 列表（对象条目的 `useOpenD: true`）。
+
+    跟 `starred_symbols()` / `starred_extra_periods()` 同一模具：收藏清单是唯一来源。
+    只挂收藏——没收藏的票不许开 OpenD。
+    """
+    out = []
+    for item in starred_doc():
+        if not isinstance(item, dict) or not item.get("useOpenD"):
+            continue
+        code = starred_code(item)
+        if code and code not in out:
+            out.append(code)
+    return out
+
+
 def _watchlist(ctx, b, starred):
     """观察池每一行 + 可切换的各周期行情。
 
@@ -1127,7 +1143,27 @@ def daily(date=None, ctx=None):
     if date and date < timeutil.today():
         return _payload_from_archive(ctx, date)
 
-    return _payload(ctx, ctx.build())
+    b = ctx.build()          # 判定/账本在这里算完，此刻还是纯 REST
+    _inject_live(ctx, b)     # build 后才注入 live：除账本外全部全局替换
+    return _payload(ctx, b)
+
+
+def _inject_live(ctx, b):
+    """build 后打开 live overlay（全局生效）+ 覆盖 fact_index。不写盘。
+
+    ctx.facts() 在 overlay 开时自动把末行换成 live（CD/spark/详情页/日期轴全跟着动）；
+    fact_index 换成 live Fact（quote 的显示字段）。账本/判定已在 build 时算完，不受影响。
+    """
+    import live_state
+    live = live_state.snapshot()
+    if not live:
+        return
+    # ctx.facts() 默认已开 overlay，build() 内临时关、build 后自动恢复；
+    # 这里只需覆盖 fact_index（executor 从 REST facts 构造的独立结构）。
+    for (sym, lv), entry in live.items():
+        fact = entry.get("fact")
+        if fact is not None:
+            b.setdefault("fact_index", {})[(sym, lv)] = fact
 
 
 def _lag_vs_daily(ctx, symbol, level, as_of):

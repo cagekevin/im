@@ -258,14 +258,18 @@ def detect_signals(symbol, level, bars, observed_at=None, lad=None, cd=None):
     return signals_between(symbol, level, prev, cur, observed_at)
 
 
-def scan_one(symbol, level, observed_at=None):
+def scan_one(symbol, level, observed_at=None, bars=None):
     """单标的扫描。返回 (fact, signals, gap)。
 
+    bars: 可选的**内部形状** bars（有 ts/open/high/low/close），由调用方传入。
+          传了就不读盘——用于 OpenD 盘中 live Fact；不传照旧 load_bars。
+          调用方负责把 L1 富 JSON 转成内部形状（复用 bars.bar_as_of），这里不重复转换。
     gap 不为空表示这只票没算出来，必须如实上报，不许静默跳过。
     """
-    bars, gap = bar_io.load_bars(symbol, level)
-    if gap:
-        return None, [], gap
+    if bars is None:
+        bars, gap = bar_io.load_bars(symbol, level)
+        if gap:
+            return None, [], gap
     if not bars:
         return None, [], "no_bars"
 

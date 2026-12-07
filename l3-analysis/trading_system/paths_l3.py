@@ -132,6 +132,11 @@ def starred_path():
     return os.path.join(config_dir(), "starred.json")
 
 
+def opend_path():
+    """OpenD 盘中抓取配置：哪些周期轮询、merge 回看根数。只影响显示，不进判定。"""
+    return os.path.join(config_dir(), "opend.json")
+
+
 def company_profiles_path():
     """标的业务简介：静态业务知识（谁干什么、催化剂、风险），不是行情事实。"""
     return os.path.join(config_dir(), "company_profiles.json")

@@ -10,7 +10,33 @@
 > - **live 是纯盘中临时数据，只放内存、不落盘**。重启即空，页面退回 REST 收盘事实。
 >
 > **四步走：① 改造旧 futu-opend 输出契约 → ② starred 例外 → ③ 1 分钟轮询 + 按钮 → ④ 前端显示。**
-> 写代码前须用户确认；本轮只动 `docs/`。
+
+## 实施记录（2026-12-07）
+
+**已落地**。实现与 Plan 的差异：
+
+1. **live store 从 app.py 挪到独立模块 `server/live_state.py`** —— app.py 持有生命周期、
+   read_model 也要读，放 app.py 会造成循环 import。owner 仍是 app.py 的轮询线程写。
+2. **全局注入改成 `ctx.live_overlay` 开关**（而非 build 后一次性覆盖）——
+   `RoundContext` 默认开、`build()` 内部临时关（判定/账本纯 REST）、build 后自动恢复。
+   这样 `stock()`/`stock_facts()`/`recent_dates()` 等**所有**读模型入口天然全局生效，
+   不漏入口；`fact_index` 仍需 `_inject_live()` 手动覆盖（它是 executor 从 REST facts 构造的独立结构）。
+3. **增量路径最终改回全历史**（见 §9.3-7）：历史额度一次性成本、订阅额度持续占用；
+   实测 3 票×6 周期并发 0.47 秒。`--lookback` 只作 merge 范围参数。
+
+**改动文件**：`adapter.py`（重写）、`scan.py`（加 `bars=None`）、`data_ctx.py`（overlay）、
+`read_model.py`（`starred_opend` + `_inject_live`）、`app.py`（轮询 + 开关接口）、
+`live_state.py`/`opend_config.py`（新增）、`paths_l3.py`/`settings.py`（路径 + section）、
+`web/app.js`（OpenD 按钮 + 设置页）。
+
+**验证结果**：
+- L2 测试 190 全过（改前改后都是 190 OK）。
+- adapter 实测：3 收藏票 × 6 周期全部 370 根，stdout JSON 干净。
+- overlay 单元验证：`byLevel["30m"].close` 从 REST 421.63 → live 999.99、asOf=13:47、
+  CD 从无到 buy、spark 末根=999.99；底层缓存仍 421.63。
+- 服务端到端：`/api/fetch source=opend` start/stop 正常；盘前 `_opend_tick` 正确跳过。
+- 账本隔离：`/api/run` 前后 facts 文件 sha1 一致，events 行数不变。
+- 历史额度：实测前 2 已用/298 剩余；3 收藏票全量抓取不重复扣。
 
 ---
 
@@ -81,16 +107,16 @@ stdout 每行一个 JSON（跟单周期输出同构，每行自带 `period` 字�
   370 根的作用：给 EMA(89) 预热（89 根之后才收敛）+ 作为后续补洞的基线。
   只有一根的话前面的 K 线全看不到，梯子/CD 没法看。
   **新增的周期（5m/15m）跟默认 6 个一视同仁**，首次都抓完整，没有"6 个周期特殊对待"。
-- **之后每轮**：`request_history_kline(num=N)` 取**最近 N 根**（不是 1 根）→ merge 进内存：
+- **之后每轮**：同样走 `request_history_kline` 请求足量（370 上限）→ app.py 端 merge 进内存：
   按 `time_key` 去重，同 key 覆盖、新 key 追加、排序。前面的 bar 不动。
-  **同样只算最后一根 LiveFact**——首次和增量计算量一样，都是几毫秒，不是"首次算 370 根、之后算 1 根"。
+  **同样只算最后一根 LiveFact**——首次和增量计算量一样，都是几毫秒。
 
-**为什么 N 不是 1**：`num=1` 假设"每轮都成功、每轮只跨一根"。一旦某轮失败（OpenD 断线/超时/机器休眠），
-下一轮只拿最新一根，中间跳过的几根就**永久丢失**，序列出现空洞，梯子/CD 全错。
-取最近 N 根（默认 10，按最短周期能覆盖约 10 分钟中断）→ 正常轮次只是重复覆盖最近几根，开销很小；
-中断后自动补齐中间的洞。N 进设置页可配（见 §3.1）。
+**为什么每轮全量而不是只取 N 根**（2026-12-07 改回）：历史额度是"30 天内同票不重复扣、
+同票不同周期只占 1 个"的一次性成本——多请求几根不额外扣。实测 3 票×6 周期全量 18 请求
+并发 8 路 **0.47 秒**，一分钟一轮毫无压力。每轮全量彻底消除"中断丢 bar"的风险，
+不需要 N 补洞。`--lookback` 保留给 merge 范围用（默认 10），但 SDK 侧统一全量。
 
-merge 放 `app.py`（内存 owner），adapter 只负责输出这一轮拿到的数据。每轮 370 根太浪费。
+merge 放 `app.py`（内存 owner），adapter 只负责输出这一轮拿到的数据。
 
 > **决策门（第一步动手第一件事）**：先实测 `request_history_kline` 能否返回 OHLC 齐全的**完整 bar 序列**（接近 370 根）。
 > - 能 → 按本 Plan 往下做。
@@ -128,8 +154,8 @@ merge 放 `app.py`（内存 owner），adapter 只负责输出这一轮拿到的
 | 4 | 标的来自 `--list`，脚本自身不读 `config.json` 决定抓谁 | 删 config 标的仍能按 list 抓 |
 | 5 | 输出里没有 null 假字段、没有状态标记 | 看输出 |
 | 6 | 首次 `bars` 是完整序列（接近 370 根）；**输出里没有 `count` 字段** | 数根数、看字段 |
-| 7 | 增量轮：最近 N 根的字段更新，更早的 bar 逐根不变，同 `time_key` 不重复 | 两轮输出对比 |
-| 8 | **补洞能力**：人为跳过几轮（模拟中断），下一轮 num=N 能把中间缺的 bar 补回来，序列无空洞 | 中断几轮后看 time_key 连续性 |
+| 7 | 增量轮：最新根的字段更新，更早的 bar 逐根不变，同 `time_key` 不重复 | 两轮输出对比 |
+| 8 | **补洞能力**：人为跳过几轮（模拟中断），下一轮全量请求能把中间缺的 bar 补回来，序列无空洞 | 中断几轮后看 time_key 连续性 |
 
 ---
 
@@ -185,7 +211,7 @@ merge 放 `app.py`（内存 owner），adapter 只负责输出这一轮拿到的
 | 项 | 默认值 | 为什么进设置 |
 |---|---|---|
 | 参与轮询的周期 | REST 默认的 6 个日内周期 | 用户可加减：只盯 5m/30m 可以，加 15m/5m 也可以。`FUTU_KTYPE` 校验，在枚举里就不用改代码 |
-| 增量回看根数 N | 10，软上限 60 | 每轮取最近 N 根补洞；太小（=1）中断会丢 bar，太大浪费/退化成全量。软上限 60 防乱配 |
+| 增量回看根数 N | 10，软上限 60 | SDK 每轮全量（历史额度不重复扣）；N 只决定 app.py merge 时覆盖末尾几根。保留此参数供调 merge 范围 |
 
 **轮询间隔不进设置**：写死 60 秒一行常量。§七 已定"不做多档频率"，把间隔塞进设置页就是
 "为可配而可配"——真要改，改代码一行，比重建一个 section 便宜。
@@ -224,7 +250,7 @@ host/port/单实例锁（运行时）；未连接检测/超时重试/多档频�
    adapter 内部 for period: request_history_kline(...) → 每行一个 JSON 打到 stdout
    ↓
 app.py 读 stdout 逐行解析 → merge 进内存 store
-   （首次完整 370 根；之后 num=N 取最近 N 根按 time_key 去重）
+   （每轮都请求 370 根上限，按 time_key 去重 merge；历史额度同票不重复扣）
    ↓
 【轮询线程】用完整序列调 L2 公式算 LiveFact（梯子/CD/位置），只取最后一根 → 存内存
    ↓
@@ -247,7 +273,7 @@ app.py 读 stdout 逐行解析 → merge 进内存 store
 | 关注点 | 量级 | 做法 |
 |---|---|---|
 | **内存占用** | 只抓 `useOpenD` 的收藏票。20 只 × 6 周期 × 370 根 ≈ 4.4 万根，紧凑结构 15-20MB | 可控；极端全收藏 166 只约 200MB，也能扛 |
-| **抓数请求量** | 首次 票×周期 个 API 调用；之后每轮仍是 票×周期 个，只是每个返回 N 根 | **一轮一个进程、一次连接**（不是每周期一个进程），进程内线程池并发 8 路，压到 20 秒内；N 根/请求约 3-5KB |
+| **抓数请求量** | 每轮 票×周期 个 API 调用，每个 max_count=370 | **一轮一个进程、一次连接**，线程池并发 8 路；**实测 3 票×6 周期=18 请求，0.47 秒**（最慢 0.28 秒）。历史额度同票不重复扣，全量不额外花钱 |
 | **前端传输（真瓶颈）** | 4.4 万根 JSON 好几 MB，塞进 `/api/overview` 浏览器解析会卡 | **overview 只带算好的 LiveFact**（Fact 形状，一根的投影），完整 bars 留内存 |
 | **增量 merge** | `num=1→N` 是唯一实质变化：每轮每 (票,周期) merge N 根 | 内存用 `dict[time_key]`，N 次赋值 O(N)（N≤60），同 key 覆盖、新 key 追加；**不用 list 线性查** |
 | **LiveFact 计算（新增）** | 每轮每 (票,周期) 用完整序列算一次梯子/CD | 在**轮询线程**算，不在 HTTP 请求里算；20 只 × 6 周期 = 120 次/分钟 ≈ 每秒 2 次，每次几毫秒 |
@@ -387,7 +413,7 @@ build 完成后：把 live fact 注入 ctx._facts[(sym,level)] 的最终行（�
         ↓ 每 60 秒，盘内才跑；先清掉不在当前集合里的内存键（防旧值冻结）
         ↓ 周期集合 = 设置页勾选 ∪ 收藏票 extraPeriods（唯一来源，不留空）
 一轮一进程：adapter.py --list --periods 30m,60m,...,15m → stdout 每行一个 JSON
-        ↓ 首次完整 370 根；之后 num=N 取最近 N 根按 time_key 去重补洞
+        ↓ 每轮都请求 370 根上限（历史额度同票不重复扣），按 time_key 去重 merge
 app.py 内存 store  dict[(sym, period)] = {bars, liveFact, fetched_at} （不落盘、无标记）
         ↓ 轮询线程调 scan_one(..., bars=bars) 算 LiveFact，只取最后一根
         ↓ 关按钮 / 取消收藏 / 重启 → 对应内存键即删，页面退回 REST
@@ -406,7 +432,7 @@ REST 收盘 K 线 → data/kline/ → L2 Facts → L3 判定 → 账本
 ## 六、端到端总判据
 
 1. **决策门先过**：`request_history_kline` 确实返回 OHLC 齐全的完整序列（接近 370 根）；拿不到就停在第一步。
-2. 收藏票标 `useOpenD`（**不要求已有 REST 事实**）→ 开按钮 → 首轮内存有完整序列、之后每轮取最近 N 根补洞 → 页面显示 live；新增周期同样首轮抓完整。
+2. 收藏票标 `useOpenD`（**不要求已有 REST 事实**）→ 开按钮 → 每轮都抓完整序列（370 上限）merge → 页面显示 live；新增周期同样抓完整。
 3. 未标记的票全程无 live 数据，页面与现在一致。
 4. 任何时刻 facts / 账本不被 OpenD 数据改写（跑 `/api/run` 前后 facts 字节一致）。
 5. 关按钮 / 取消收藏 / 移出周期 → **对应内存键立即删**，页面退回纯 REST；重启内存天然为空。没有"停了但留着旧盘中价"的状态。
@@ -534,6 +560,14 @@ REST 收盘 K 线 → data/kline/ → L2 Facts → L3 判定 → 账本
 |---|---|---|
 | 1 | **ktype 从哪来**（开工第一步就卡住） | **周期名是唯一真相；两套编码各自由名字推导，不互相 import**：REST 的 `periods.mjs` 用 `FUTU_KTYPE` 数字表（API 要数字）；OpenD 的 `adapter.py` 用 SDK 的 `KLType` 常量，按名字推导（`30m`→`K_30M`、`2h`→`K_120M`、`4h`→`K_240M`、`daily`→`K_DAY`…），**不手写第二张名单、不读 JS 文件**。映射不了就报错。已核实 SDK 自带完整 `KLType`（含 K_120M/K_240M），skill 脚本 `get_kline.py` 就是这么用的 |
 | 2 | adapter 拿不到数字的"富途支持哪些周期"名单 | **不需要**——名单归 L3（设置页 ∪ extraPeriods），adapter 只校验"名字能否映射成 KLType"。L1 不挑周期、不挑票，跟 REST 的"收到什么抓什么"一致 |
+| 3 | **SDK 调用签名**（开工看 skill 脚本才发现） | `request_history_kline(code, start, end, ktype, autype, max_count, session, page_req_key)` → **三元组** `(ret, data, page_req_key)`；参数名是 **`max_count` 不是 `num`**；历史模式必须带 `start`/`end`（Plan 里写的 `num=N`/`num=370` 全部按此更正）。复权 `autype=AuType.QFQ`（跟 REST 一致），`session=Session.NONE`。返回 DataFrame 字段 `time_key/open/high/low/close/volume/turnover` |
+| 4 | **`start` 怎么算**（首次要 370 根） | 按周期覆盖天数算：用 `periods.minutes(level)` × 370 ÷ 390（每天交易分钟）× 1.8（周末/节假日余量），够覆盖即可；`end` = 今天。拿到多少算多少，不够不补。不去精确对齐交易日——尽力而为，跟 REST 口径一致 |
+| 5 | **OpenD 历史 K 线稀缺额度** ⚠️ | AGENTS.md：新标的首次查历史 K 线扣 1 额度（总 300、约一月恢复）。开工前实测用 `US.AAPL` 查了两次历史（是否已扣未知）。**用户 2026-12-07 已授权查收藏里的票**（`US.ISRG`/`US.COHR`/`US.LITE`），实测标的只用这三只，不加新的 |
+| 6 | **N 怎么传给 adapter**（开工又发现的参数缺口） | `--lookback <N>`（整数，默认 10，软上限 60，跟设置页 `lookback` 同一个值）。app.py 每轮从 `config/opend.json` 读 `lookback` 传进去。**改回 A 后语义**：不再是 SDK 拉几根（SDK 统一拉 370），而是 app.py merge 时覆盖末尾 N 根补洞用——adapter 可以不要这个参数，但保留给 app.py 决定 merge 范围 |
+| 7 | **增量轮走哪条 SDK 路径** —— **最终改回 A（全历史）** | 曾定 B（实时订阅），研究 skill 官方口径后推翻：**统一走 `request_history_kline`**，首次和增量都用同一路径，每轮请求足量（370 上限），app.py 端 merge 取需要的部分。理由：① 历史额度是**一次性成本**（30 天内同票重复请求不累计、同票不同周期只占 1 个）——实测 3 票 6 周期 = 3 个额度，剩余 298；② 订阅额度**持续占用**（每票每 SubType 占 1 个，不足 1 分钟关连接不释放）——我们一轮一进程每轮重订阅会叠加，3 票×6 周期=18 个常驻；③ 每轮全量彻底消除"中断丢 bar"。**性能实测**：3 票×6 周期=18 请求，并发 8 路，**0.47 秒**（最慢 0.28 秒），一分钟一轮毫无压力。`--lookback` 不再是 SDK 拉几根，改成 app.py merge 时覆盖末尾几根补洞用 |
+| 8 | **官方口径**（skill 文档） | `get_kline.py` 给了 `--start`/`--end` 就走历史、没给才走订阅；API_LIMITS 明写"调用 `request_history_kline` 前先 `get_history_kl_quota` 检查"。历史=一次性额度，订阅=持续额度——这是选 A 的官方依据 |
+| 9 | **time_key 形状差异**（改 adapter 时实测发现） | REST 富 JSON 的 `time_key` = **UTC 毫秒整数**（实测 `1785864600000`、`time_zone:-4`）；OpenD SDK 返回的 `time_key` = **美东本地时间字符串**（`'2026-12-04 16:00:00'`）。`bar_as_of`（L2）按毫秒做 `ms/1000`，传字符串会炸。**归一化归 L1**：adapter 用 `zoneinfo.ZoneInfo("America/New_York")` 把美东字符串转 UTC 毫秒，输出跟 REST 同形；L2 不改、不 import L1 |
+| 10 | **bars 内部形状**（`scan_one` 加 bars 时） | `compute_fact` 要 `ts` 字段（`bars[-1]["ts"]`），而 L1 富 JSON 只有 `time_key`。`bars.load_bars()` 经 `bar_as_of` 生成 `ts`。**app.py 调 `scan_one(bars=...)` 前要先把 adapter 的 bars 转成内部形状**——复用 `bar_as_of`（L2 owner，L3 可直用）：`{"ts": bar_as_of(b, level), "open/high/low/close": ...}`，不做第二套转换 |
 
 **为什么这不是分叉**：两套编码是数据商自己两套接口的产物（REST 数字 ktype / OpenD SDK 字符串 KLType），
 不是我们造的两份判断。共同上游是周期名，两边都从名字推导、都不手写名单。

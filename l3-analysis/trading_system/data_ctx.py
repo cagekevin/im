@@ -62,6 +62,9 @@ class RoundContext(object):
         self._build = None
 
         self._facts = {}        # {(level, symbol): [row, ...]}
+        # live overlay：默认开（所有页面读模型全局带 live 末行）。
+        # 只有 build() 内部临时关——判定/账本必须读纯 REST。
+        self.live_overlay = True
         self._bars = {}         # {(level, symbol): (bars, gap)}
         self._names = {}        # {(level, symbol): 名称}
         self._hits = {}         # {(level, symbol): (has_buy, has_sell)}
@@ -201,6 +204,24 @@ class RoundContext(object):
         if got is None:
             got = store.read_facts(level, symbol)
             self._facts[key] = got
+        if self.live_overlay and got:
+            # 只替换返回给读方的末行副本，不改缓存本身——
+            # window()/facts() 的其他消费者仍看到同一份 REST 历史，判定不受污染。
+            import live_state
+            # live_state 的 key 是 (symbol, level)；ctx._facts 是 (level, symbol)
+            entry = live_state.snapshot().get((symbol, level))
+            if entry and entry.get("fact") is not None:
+                fact = entry["fact"]
+                out = list(got)
+                out[-1] = dict(out[-1])
+                out[-1].update({
+                    "asOf": fact.asOf, "close": fact.close,
+                    "open": fact.open, "high": fact.high, "low": fact.low,
+                    "blueUpper": fact.blueUpper, "blueLower": fact.blueLower,
+                    "position": fact.position, "distBlueUpper": fact.distBlueUpper,
+                    "cdBuy": fact.cdBuy, "cdSell": fact.cdSell,
+                })
+                return out
         return got
 
     def has_facts(self, level, symbol):
@@ -313,8 +334,18 @@ class RoundContext(object):
     # ------------------------------------------------------------------
 
     def build(self, levels=None):
-        """跑一轮判定。同一份 ctx 上只跑一次——这就是"页面各块共用一份判断"。"""
+        """跑一轮判定。同一份 ctx 上只跑一次——这就是"页面各块共用一份判断"。
+
+        判定/账本必须读纯 REST，所以这里临时关 live overlay，build 完恢复。
+        """
         if self._build is None:
             import executor     # 延迟 import：executor 也要 import 本模块
-            self._build = executor.build_levels(ctx=self, levels=levels)
+            old = self.live_overlay
+            try:
+                self.live_overlay = False
+                self._hits.clear()   # build 前的窗口缓存不能带 live
+                self._build = executor.build_levels(ctx=self, levels=levels)
+            finally:
+                self.live_overlay = old
+                self._hits.clear()   # build 后让 CD 按 overlay 重算
         return self._build

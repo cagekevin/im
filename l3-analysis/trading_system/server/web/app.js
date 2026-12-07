@@ -1618,10 +1618,39 @@
       });
     });
 
+    // OpenD 盘中开关：显示归显示，判定仍认已收盘事实（B 方案）
+    var opBtn = h("button", "btn", "OpenD 盘中：关");
+    opBtn.type = "button";
+    var opHint = h("span", "op-hint",
+      "只更新收藏且标了 useOpenD 的票；每分钟一轮；重启即清空");
+    opBtn.addEventListener("click", function () {
+      var running = opBtn.textContent.indexOf("：开") >= 0;
+      var action = running ? "stop" : "start";
+      opBtn.disabled = true;
+      post("/api/fetch", { source: "opend", action: action }).then(function (r) {
+        opBtn.disabled = false;
+        opBtn.textContent = "OpenD 盘中：" + (r.running ? "开" : "关");
+        opHint.textContent = r.running
+          ? "盘中价已叠加显示；判定/账本仍认已收盘事实"
+          : "已停止，页面退回 REST 收盘事实";
+      }).catch(function (err) {
+        opBtn.disabled = false;
+        opHint.textContent = "切换失败：" + err.message;
+      });
+    });
+    registerCleanup(function () {
+      if (opBtn.textContent.indexOf("：开") >= 0) {
+        post("/api/fetch", { source: "opend", action: "stop" }).catch(function () {});
+      }
+    });
+
     wrap.appendChild(btn);
     wrap.appendChild(hint);
     wrap.appendChild(progWrap);
     wrap.appendChild(logBox);
+    wrap.appendChild(h("div", "op-bar"));
+    wrap.lastChild.appendChild(opBtn);
+    wrap.lastChild.appendChild(opHint);
     return wrap;
   }
 
@@ -2923,7 +2952,62 @@
     if (footStatusEl) footStatusEl.textContent = "设置";
     var frag = document.createDocumentFragment();
     frag.appendChild(scheduleSection(d.schedule));
+    frag.appendChild(opendSection(d.opend));
     viewEl.appendChild(frag);
+  }
+
+  function opendSection(cfg) {
+    var sec = h("section", "set-section");
+    sec.appendChild(h("h1", "set-title", "OpenD 盘中"));
+    sec.appendChild(h("p", "set-subtitle",
+      "轮询周期与回看根数。只对收藏且标了 useOpenD 的票生效；不改判定与账本。"));
+
+    var all = ["1m", "5m", "15m", "30m", "60m", "2h", "4h"];
+    var chosen = {};
+    (cfg && cfg.periods ? cfg.periods : []).forEach(function (p) { chosen[p] = true; });
+    var boxes = {};
+    all.forEach(function (p) {
+      var lab = h("label", "opend-period");
+      var cb = h("input");
+      cb.type = "checkbox";
+      cb.checked = !!chosen[p];
+      boxes[p] = cb;
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(" " + p));
+      sec.appendChild(lab);
+    });
+
+    var look = h("input");
+    look.type = "number";
+    look.min = "1";
+    look.max = "60";
+    look.value = String(cfg && cfg.lookback ? cfg.lookback : 10);
+    var lookLab = h("label", "opend-period");
+    lookLab.appendChild(document.createTextNode("回看根数 "));
+    lookLab.appendChild(look);
+    sec.appendChild(lookLab);
+
+    var save = h("button", "btn btn-primary", "保存 OpenD 设置");
+    save.type = "button";
+    var result = h("div", "set-result");
+    save.addEventListener("click", function () {
+      var ps = all.filter(function (p) { return boxes[p].checked; });
+      var n = parseInt(look.value, 10);
+      save.disabled = true;
+      post("/api/settings", { section: "opend", payload: { periods: ps, lookback: n } })
+        .then(function (r) {
+          save.disabled = false;
+          result.textContent = "已保存 · " + (r.diff || []).length + " 项变更";
+        }).catch(function (err) {
+          save.disabled = false;
+          result.textContent = "保存失败：" + err.message;
+        });
+    });
+    var actions = h("div", "set-actions");
+    actions.appendChild(result);
+    actions.appendChild(save);
+    sec.appendChild(actions);
+    return sec;
   }
 
   function scheduleSection(s) {
