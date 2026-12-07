@@ -287,24 +287,23 @@ app.py 读 stdout 逐行解析 → merge 进内存 store
   + `web/app.js`（显示）。
 - **走哪条路**：一屏读模型 `/api/overview` 一次出齐；**不新增接口**；L3 不重算指标，只按状态选值展示。
 
-**★ 接入点已核实（2026-12-07）：改 `fact_index`，不改 `quote()`。**
-
-`FactView.index = b["fact_index"]`，`quote()` 的所有显示字段（close/blueUpper/position/asOf/…）
-都从它取。所以 LiveFact 的接法是：
+**★ 接入点（最终版，2026-12-07）：build 后注入 `ctx._facts` 缓存，全局生效。**
 
 ```
-ctx.build() → b（含 REST 的 b["fact_index"]）
+页面请求造 ctx → ctx.build()  ← 此刻 _facts 是纯 REST，判定/账本照常算（B 方案）
    ↓
-在组装 payload 之前：用内存里的 LiveFact 覆盖 b["fact_index"][(sym, level)]
+build 完成后：把 live fact 注入 ctx._facts[(sym,level)] 的最终行（只改内存行，不写盘）
    ↓
-quote() / brief() / _watchlist() / _card_by_level() 全自动用 live —— 一行都不用改
+之后所有 ctx.facts() 调用自动拿到 live：
+   fact_index（→ quote 的 close/蓝梯/位置/asOf）、cd（ctx.window）、
+   spark（_card_by_level）、详情页 stock()/stock_facts()、日期轴、lag —— 全部跟着动
 ```
 
-B 方案自动成立：`action` / `reason` / `canOpen` 来自 `dec`（`decide` 判定，§read_model:344-348），
-**跟 `fact_index` 无关**，覆盖 fact_index 不会碰它们。所以"显示取 live、判定恒取 REST"是结构自带的，
-不是靠在 `quote()` 里写 if。
+**账本那根筋不碰**：判定在 build 时已算完（纯 REST），注入发生在 build 之后；
+`store.write_facts` / 账本写入走的是 build 产物，不是注入后的缓存。
 
-**这是收口项 3（payload 结构）的定值**：`row.live` 不单独加——直接覆盖 index，payload 形状不变。
+**收口项 3 更新**：不新增 `row.live`、不局部覆盖 `fact_index`——payload 形状完全不变，
+改的是 ctx 缓存本身。这是"除账本外全部全局"的唯一实现，没有第二套。
 - **什么形态**：同名周期下，**live 有值就用 live，没有就用 REST**。live 是**跟 `Fact` 同形的 `LiveFact`**：
   梯子、CD、位置、距离都跟着盘中价动。否则 OpenD 等于白接，页面只是多了个跳动的数字。
 
@@ -529,7 +528,47 @@ REST 收盘 K 线 → data/kline/ → L2 Facts → L3 判定 → 账本
 | 6 | 判定日期从哪取 | `Decision.date`（`decide.py:47`）就有，判定栏直接显示 `d.date`，不用从 fact 拼。无判定时显示"无判定"、不标日期 |
 | 7 | app.py 起子进程命令 | 写死 `uv run --with futu-api python <adapter_dir>/adapter.py --list <tmp> --periods <...>`；路径经 `l2_in.adapter_dir("futu-opend")` 取，不硬编码。uv 首次装包几秒（已缓存则秒起），每分钟一轮可接受 |
 
-**全部定死，可以开工。**
+### 9.3 第三轮补定（开工时撞到的前置遗漏）
+
+| # | 之前漏的 | **定值** |
+|---|---|---|
+| 1 | **ktype 从哪来**（开工第一步就卡住） | **周期名是唯一真相；两套编码各自由名字推导，不互相 import**：REST 的 `periods.mjs` 用 `FUTU_KTYPE` 数字表（API 要数字）；OpenD 的 `adapter.py` 用 SDK 的 `KLType` 常量，按名字推导（`30m`→`K_30M`、`2h`→`K_120M`、`4h`→`K_240M`、`daily`→`K_DAY`…），**不手写第二张名单、不读 JS 文件**。映射不了就报错。已核实 SDK 自带完整 `KLType`（含 K_120M/K_240M），skill 脚本 `get_kline.py` 就是这么用的 |
+| 2 | adapter 拿不到数字的"富途支持哪些周期"名单 | **不需要**——名单归 L3（设置页 ∪ extraPeriods），adapter 只校验"名字能否映射成 KLType"。L1 不挑周期、不挑票，跟 REST 的"收到什么抓什么"一致 |
+
+**为什么这不是分叉**：两套编码是数据商自己两套接口的产物（REST 数字 ktype / OpenD SDK 字符串 KLType），
+不是我们造的两份判断。共同上游是周期名，两边都从名字推导、都不手写名单。
+
+### 9.4 第四轮排查（顺着执行路径逐项核对代码才发现）
+
+| # | 之前假设错的 | **定值** |
+|---|---|---|
+| 1 | **bars 形状**：内存定了 `dict[time_key]`，但 `compute_fact` 用 `bars[i]`、`bars[-1]["ts"]`、`closes[max(0,i+1-250):i+1]`——要的是**有序 list**，dict 传进去会炸 | 内存结构改成 `{"bars": [bar,...]有序list, "index": {time_key: pos}}`。merge 时按 index 覆盖或 append（O(N)）；**传给 `scan_one(bars=...)` 的是有序 list**，dict 只做去重索引 |
+| 2 | **CD 字段来源**：`quote()` 的 `per[lv]["cd"]` 来自 `ctx.window_hits()` → `ctx.window()` → `ctx.facts()` 最后 `bars_per_5_days` 根（data_ctx.py:209-243），**不是 fact_index** | **作废局部补丁**，走下方"全局缓存注入"——注入后 `ctx.window()` 自动读到 live 最后一根，CD 跟盘中动，窗口口径仍是 `bars_per_5_days` 唯一实现 |
+| 3 | **spark 来源**：`_card_by_level()` 的 spark 来自 `ctx.facts(lv,sym)` 的最后 N 根收盘（read_model.py:279-295），也不在 fact_index 里 | **用户定 B + 全局注入**：作废 `_card_by_level` 局部补丁，走缓存注入后 spark 自动跟 live 动，详情页图/快照页也一起动——这就是用户要的"除账本外全部全局" |
+
+**替换范围铁律（用户 2026-12-07 定）：除账本/判定写入外，全部全局替换。**
+
+- **全局生效**：`ctx.facts()` 读到的任何地方都拿 live——观察台/信号池卡片、`fact_index`、
+  CD（`ctx.window()`/`window_hits()`）、spark、详情页 `stock()`/`stock_facts()`、快照页、日期轴、lag。
+  只有 `useOpenD` 的收藏票有 live 数据，所以替换天然只发生在那些票上，不需要范围判断。
+- **不碰**：`executor.build()` → `decide()` → `store.write_facts` / 账本写入。
+- **实现（零分支）**：`ctx.build()` **先**跑完判定/写账本（此刻 `_facts` 还是纯 REST），
+  **build 完**再把 live fact 注入 `ctx._facts` 缓存（覆盖最后一根）。
+  之后所有 `ctx.facts()` 调用自动拿到 live——不再需要 §9.4 第 2/3 条里那些"在 quote 里包一层"、
+  "在 _card_by_level 里换 rows 最后一行"的局部补丁，**全部作废**。
+- **注入要改两处形状**（核实 `data_ctx.py:193-204` / `executor.py:389`）：
+  1. `ctx._facts[(sym,level)][-1]` → 换成 live 的 **dict 行**（`ctx.facts()` 返回 dict 列表，
+     docstring 明写"不许原地改"，用新 dict 替换列表末元素、不要原地赋值）
+  2. `b["fact_index"][(sym,level)]` → 换成 live 的 **`Fact` dataclass**（`scan_one(..., bars=bars)` 返回的那个，
+     asOf 用 `dataclasses.replace(fact, asOf=fetched_at)`）
+  只改一处会漏：`fact_index` 管 quote 的显示字段，`_facts` 管 CD/spark/详情页/日期轴。
+- 只改内存、不写盘。
+
+**教训**：第九节前三轮是"按 Plan 自查"，这轮是"顺着代码执行路径核对数据实际从哪来"——
+才发现 `fact_index` 只覆盖显示字段的一部分，`cd` / `spark` 走的是 `ctx.facts()` 另一条路。
+**以后前置排查的标准：逐个字段追到它的真实数据源，不是看它在哪一层被组装。**
+
+---
 
 ---
 
