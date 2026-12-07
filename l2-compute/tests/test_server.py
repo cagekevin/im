@@ -272,6 +272,10 @@ class TestSpark(unittest.TestCase):
         def facts(self, level, symbol):
             return self.rows
 
+        # 假 ctx 没有 live：显示出口等同 REST（真 ctx 的 with_live=False 语义）
+        def display_facts(self, level, symbol):
+            return self.facts(level, symbol)
+
     def test_starts_at_cd_date(self):
         import read_model
         rows = [
@@ -291,9 +295,10 @@ class TestSpark(unittest.TestCase):
 
 
 class _FakeCtx(object):
-    """只实现 read_model 要的几个入口：facts / window / symbol_name / concept_of。
+    """只实现 read_model 要的几个入口：facts / display_* / window / name / concept。
 
     窗口口径照 data_ctx 的 5 日窗口实现，免得测试自己造出第二套语义。
+    假 ctx 没有 live：display_* 等同 REST（真 ctx 的 with_live=False 语义）。
     """
 
     def __init__(self, rows_by_level, name="测试票", concepts=None):
@@ -303,6 +308,15 @@ class _FakeCtx(object):
 
     def facts(self, level, symbol):
         return self._rows.get(level, [])
+
+    def display_facts(self, level, symbol):
+        return self.facts(level, symbol)
+
+    def display_index(self, b):
+        return b["fact_index"]
+
+    def live_entries(self):
+        return {}
 
     def window(self, level, symbol):
         rows = self.facts(level, symbol)

@@ -1824,6 +1824,43 @@
     slot.appendChild(btn);
   }
 
+  // ---------- OpenD 自动刷新 ----------
+  // 触发与渲染解耦：这里只判断"该不该刷"，刷就是调唯一的 renderDaily。
+  // 用户上下文（滚动 / 折叠 / 卡片周期）由 renderDaily 自己读—恢复，这里不碰。
+  var AUTO_REFRESH_MS = 60000;
+  var autoRefreshTimer = null;
+  var autoRefreshGen = 0;
+
+  function autoRefreshAllowed() {
+    if (STATIC) return false;
+    if (document.visibilityState !== "visible") return false;
+    if (document.querySelector(".modal-mask")) return false;
+    if (viewEl.querySelector(".ops-panel .busy")) return false;  // 同步/扫描 job 进行中
+    var r = routeInfo();
+    return r.view === "daily" && !r.params.date;  // 历史回看走归档，不刷
+  }
+
+  function scheduleAutoRefresh() {
+    if (autoRefreshTimer !== null) clearTimeout(autoRefreshTimer);
+    var gen = autoRefreshGen;
+    autoRefreshTimer = setTimeout(async function () {
+      autoRefreshTimer = null;
+      if (gen !== autoRefreshGen) return;
+      try {
+        if (autoRefreshAllowed()) await renderDaily("");
+      } catch (e) {}
+      if (gen === autoRefreshGen) scheduleAutoRefresh();
+    }, AUTO_REFRESH_MS);
+  }
+
+  function stopAutoRefresh() {
+    autoRefreshGen++;
+    if (autoRefreshTimer !== null) {
+      clearTimeout(autoRefreshTimer);
+      autoRefreshTimer = null;
+    }
+  }
+
   // 顶部常驻：OpenD 盘中开关。显示归显示，判定仍认已收盘事实（B 方案）。
   function mountOpenDButton() {
     var slot = document.getElementById("opend-slot");
@@ -1844,6 +1881,7 @@
     api("/api/opend").then(function (r) {
       paint(r.running);
       btn.disabled = false;
+      if (r.running) scheduleAutoRefresh();
     }).catch(function (err) {
       btn.textContent = "OpenD ?";
       btn.title = "读不到 OpenD 状态：" + err.message;
@@ -1856,7 +1894,9 @@
       try {
         var r = await post("/api/fetch", { source: "opend", action: want });
         paint(r.running);
-        flash(r.running ? "OpenD 盘中已开启" : "OpenD 已关闭，页面退回 REST 收盘事实", true);
+        if (r.running) scheduleAutoRefresh(); else stopAutoRefresh();
+        flash(r.running ? "OpenD 盘中已开启 · 观察台每分钟自动更新"
+                        : "OpenD 已关闭，页面退回 REST 收盘事实", true);
       } catch (err) {
         flash("切换 OpenD 失败：" + err.message, false);
       } finally {
@@ -2077,6 +2117,14 @@
     var query = date ? "?date=" + encodeURIComponent(date) : "";
     var d = (await api("/api/overview" + query)).daily;
 
+    // 重画观察台时保住用户上下文。DOM 自己就是 owner（浏览器 scrollY、<details>.open、
+    // .pool-seg-btn.on），这里只在 clear 前读、append 后写回，不新增状态源。
+    var wasDaily = !!viewEl.querySelector("[data-watch-section]");
+    var scrollY = window.scrollY;
+    var opsEl = viewEl.querySelector(".ops-panel");
+    var opsOpen = opsEl ? opsEl.open : null;
+    var picked = wasDaily ? capturePoolLevels(viewEl) : null;
+
     renderStatus(d.g3Passed, d);
     setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf);
     runCleanups(viewEl);
@@ -2108,6 +2156,13 @@
     frag.appendChild(allStockSection(d));
 
     viewEl.appendChild(frag);
+
+    if (picked) restorePoolLevels(viewEl, picked);
+    if (opsOpen !== null) {
+      var freshOps = viewEl.querySelector(".ops-panel");
+      if (freshOps) freshOps.open = opsOpen;
+    }
+    if (wasDaily) window.scrollTo(0, scrollY);
 
     var srcName = (d.market && d.market[0] && d.market[0].source) || "—";
     footSrcEl.textContent = "数据源 " + srcName + (d.scope ? " · " + d.scope : "");

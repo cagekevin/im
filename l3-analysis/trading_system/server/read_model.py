@@ -46,9 +46,13 @@ import timeutil   # noqa: E402
 
 
 def _ctx(date=None):
-    """给没传 ctx 的调用者现造一个。**一次请求内应该由调用方造好传进来。**"""
+    """给没传 ctx 的调用者现造一个。**一次请求内应该由调用方造好传进来。**
+
+    显式 with_live=True：显示要 live。判定/写路径的 ctx 默认不要，
+    由 RoundContext 默认值控制——不在这里给所有 ctx 白取 live 快照。
+    """
     import data_ctx
-    return data_ctx.RoundContext(date)
+    return data_ctx.RoundContext(date, with_live=True)
 
 
 # "被放弃的"三个原因码只有 executor.SKIP_WRITE_REASONS 一份。
@@ -67,8 +71,8 @@ def _source(symbol, level):
 
 
 def _facts(ctx, level, symbol):
-    """这只票这个周期的事实。**从 ctx 取，不自己读盘。**"""
-    return ctx.facts(level, symbol)
+    """这只票这个周期的显示事实。**从 ctx 的显示出口取，不自己读盘。**"""
+    return ctx.display_facts(level, symbol)
 
 
 def g3_passed():
@@ -110,6 +114,11 @@ def known_levels(ctx=None):
     # `fact_levels` 是"事实表里有哪些周期"。取不到就退回默认集——
     # 这是展示层的兜底，不是判断，缺了不影响对错，只是少显示几个周期。
     names.update(getattr(ctx, "fact_levels", None) or {})
+    # live 里实际有数据的周期（收藏票只勾了 OpenD 的 15m 等 REST 没有的周期）。
+    # 取实际出现的而不是配置声明的——配置是意图，有数据才显示。
+    live_entries = getattr(ctx, "live_entries", None)
+    if live_entries:
+        names.update(lv for (_sym, lv) in live_entries())
     # 只保留能认出名字的（事实表目录是磁盘来的，防一手脏目录名）
     ok = []
     for name in names:
@@ -190,7 +199,7 @@ def _market(ctx, b):
         q = quote(view, sym)
         if q is None:
             continue
-        f = b["fact_index"][(sym, "daily")]
+        f = view.index[(sym, "daily")]   # 显示索引（live），不读判定索引
         row = q.to_dict()
         row["level"] = "daily"
         row["resonanceLevels"] = known_levels(ctx)
@@ -263,7 +272,7 @@ def _spark(ctx, level, symbol, since, upto=None, rows=None):
     if not since:
         return []
     if rows is None:
-        rows = ctx.facts(level, symbol)
+        rows = ctx.display_facts(level, symbol)
     picks = [r for r in rows
              if r.get("asOf") and r["asOf"][:10] >= since
              and (upto is None or r["asOf"][:10] <= upto)
@@ -283,7 +292,7 @@ def _card_by_level(ctx, q):
     """
     out = {}
     for lv, v in q["periods"].items():
-        rows = ctx.facts(lv, q["symbol"])
+        rows = ctx.display_facts(lv, q["symbol"])
         # spark 起点仍取该周期自己窗口里 buy 那根的 asOf（口径不变）。
         buy_row, _ = ctx.window(lv, q["symbol"])
         cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
@@ -627,8 +636,11 @@ class FactView:
 
 
 def fact_view(ctx, b):
-    """今天的事实视图：索引来自本轮 build，窗口/名字/概念来自 ctx。"""
-    return FactView(index=b["fact_index"], window_hits=ctx.window_hits,
+    """今天的事实视图：索引走 display 出口，窗口/名字/概念来自 ctx。
+
+    索引 live（价格随盘中动），窗口 CD 恒 REST（离散事件和账本同源）。
+    """
+    return FactView(index=ctx.display_index(b), window_hits=ctx.window_hits,
                     name_of=ctx.symbol_name, concepts_of=ctx.concept_of,
                     default_level=decide.default_level())
 
@@ -1143,27 +1155,8 @@ def daily(date=None, ctx=None):
     if date and date < timeutil.today():
         return _payload_from_archive(ctx, date)
 
-    b = ctx.build()          # 判定/账本在这里算完，此刻还是纯 REST
-    _inject_live(ctx, b)     # build 后才注入 live：除账本外全部全局替换
+    b = ctx.build()          # 判定/账本纯 REST；显示出口在 fact_view 里派生 live
     return _payload(ctx, b)
-
-
-def _inject_live(ctx, b):
-    """build 后打开 live overlay（全局生效）+ 覆盖 fact_index。不写盘。
-
-    ctx.facts() 在 overlay 开时自动把末行换成 live（CD/spark/详情页/日期轴全跟着动）；
-    fact_index 换成 live Fact（quote 的显示字段）。账本/判定已在 build 时算完，不受影响。
-    """
-    import live_state
-    live = live_state.snapshot()
-    if not live:
-        return
-    # ctx.facts() 默认已开 overlay，build() 内临时关、build 后自动恢复；
-    # 这里只需覆盖 fact_index（executor 从 REST facts 构造的独立结构）。
-    for (sym, lv), entry in live.items():
-        fact = entry.get("fact")
-        if fact is not None:
-            b.setdefault("fact_index", {})[(sym, lv)] = fact
 
 
 def _lag_vs_daily(ctx, symbol, level, as_of):
@@ -1193,7 +1186,7 @@ def stock_facts(symbol, level="daily", ctx=None):
     """
     level = _main_level(level)
     ctx = ctx or _ctx()
-    facts = ctx.facts(level, symbol)
+    facts = ctx.display_facts(level, symbol)
     if not facts:
         return None
     last = facts[-1]
@@ -1225,7 +1218,7 @@ def stock(symbol, level="daily", ctx=None):
     # 事实表里每根 Bar 的梯子和 CD 都已经算好了（L2 算一次存永久）。
     # 这里再调 indicators 就是第五个数据源——同一个公式五处实现，必然分叉。
     ctx = ctx or _ctx()
-    facts = ctx.facts(level, symbol)
+    facts = ctx.display_facts(level, symbol)
     if not facts:
         # 完全没有这个标的 → 404；只是这个周期没算 → 200 + not_ingested
         if not ctx.has_kline(symbol, "daily"):

@@ -160,6 +160,15 @@ def _row(f, enabled=None):
     return out
 
 
+def row_of(fact, enabled=None):
+    """公开：Fact → 事实表的一行。供 L3 展示层把 live Fact 裁成落盘形状。
+
+    只是 `_row` 的导出——"一行长什么样"只有 `_row` 一处实现，
+    展示层不许自己按字段清单拼（那就是第二份口径）。
+    """
+    return _row(fact, enabled)
+
+
 def fact_levels():
     """事实表里有数据的周期。**只读目录，不读内容。**
 

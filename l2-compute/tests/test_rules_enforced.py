@@ -218,5 +218,46 @@ class TestNoEmptyPromises(unittest.TestCase):
             "空头承诺要写成 TODO(owner) 并留债务单：\n  " + "\n  ".join(bad))
 
 
+class TestFetchEndpointReturnsJob(unittest.TestCase):
+    """POST /api/fetch 的正常分支必须返回 jobId。
+
+    历史 bug（2026-12-08）：OpenD 分支插入后，抓数逻辑被落到了
+    `@app.get("/api/opend")` 的函数体里、return 之后，成了死代码。
+    普通抓数请求返回 None → 前端 `res.jobId` 抛 TypeError。
+    注释和文档挡不住这种错位，AST 能。
+    """
+
+    def test_api_fetch_has_reachable_jobid_return(self):
+        path = os.path.join(L3, "trading_system", "server", "app.py")
+        tree = tree_of(path)
+        fn = next((n for n in tree.body
+                   if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and n.name == "api_fetch"), None)
+        self.assertIsNotNone(fn, "api_fetch 不见了")
+
+        def has_jobid_return(body):
+            for node in body:
+                if isinstance(node, ast.Return) and isinstance(node.value, ast.Dict):
+                    keys = [k.value for k in node.value.keys
+                            if isinstance(k, ast.Constant)]
+                    if "jobId" in keys:
+                        return True
+            return False
+
+        self.assertTrue(has_jobid_return(fn.body),
+                        "api_fetch 函数体（不在分支里）必须直接 return 含 jobId 的 dict")
+
+    def test_api_opend_status_has_no_fetch_logic(self):
+        path = os.path.join(L3, "trading_system", "server", "app.py")
+        tree = tree_of(path)
+        fn = next((n for n in tree.body
+                   if isinstance(n, ast.FunctionDef)
+                   and n.name == "api_opend_status"), None)
+        self.assertIsNotNone(fn)
+        src = ast.dump(fn)
+        self.assertNotIn("_new_job", src, "/api/opend 不许藏抓数逻辑")
+        self.assertNotIn("jobId", src, "/api/opend 不许返回 jobId")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 [
-  "US.ISRG",
-  "US.COHR",
-  "US.LITE"
+  {"code": "US.ISRG", "useOpenD": true},
+  {"code": "US.COHR", "useOpenD": true},
+  {"code": "US.LITE", "useOpenD": true}
 ]

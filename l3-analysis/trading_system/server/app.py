@@ -684,12 +684,6 @@ async def api_fetch(request: Request):
         return {"ok": True, "source": "opend",
                 "running": _opend_status()}
 
-
-@app.get("/api/opend")
-def api_opend_status():
-    """OpenD 轮询当前状态。前端初始化时查，避免按钮文字与服务实际状态脱节。"""
-    return {"ok": True, "running": _opend_status()}
-
     # 收藏追加的周期（如 15m）不在 scan.LEVELS 里——那是 L2 认识的**默认**周期。
     # 追加周期由 L1 的 periods.mjs 声明能抓，所以合法性要两边都认。
     extra_periods = {p for ps in read_model.starred_extra_periods().values() for p in ps}
@@ -705,6 +699,12 @@ def api_opend_status():
                      daemon=True).start()
     return {"ok": True, "jobId": jid, "periods": periods,
             "symbols": len(_watchlist_symbols())}
+
+
+@app.get("/api/opend")
+def api_opend_status():
+    """OpenD 轮询当前状态。前端初始化时查，避免按钮文字与服务实际状态脱节。"""
+    return {"ok": True, "running": _opend_status()}
 
 
 @app.get("/api/job/{job_id}")
@@ -844,10 +844,16 @@ async def api_starred(request: Request):
     doc = read_model.starred_doc()
     have = symbol in read_model.starred_symbols()
     if starred and not have:
-        doc.append(symbol)
+        # 收藏即开盘中：新条目直接写对象，不再写纯字符串——
+        # 否则用户点完收藏还得手动编辑配置加 useOpenD。
+        doc.append({"code": symbol, "useOpenD": True})
     elif not starred and have:
         # 删掉这个 code 的全部条目（字符串或对象都要删，可能不止一条）
         doc = [it for it in doc if read_model.starred_code(it) != symbol]
+    # 老的字符串条目一并升级成对象，避免"有的收藏能盘中、有的不能"。
+    # 已有对象条目原样保留（extraPeriods / 用户手动设的 useOpenD 都不动）。
+    doc = [{"code": it, "useOpenD": True} if isinstance(it, str) else it
+           for it in doc]
     _save_watchlist(paths.starred_path(), doc)
     # 返回改动本身 + 全量星标顺序：前端据此局部重排卡片，不再整屏重取。
     # 星标只影响页面排序，不进判定——顺序是这次写操作的直接结果，不是新真相。
