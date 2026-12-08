@@ -14,5 +14,13 @@
   {
     "code": "US.META",
     "useOpenD": true
+  },
+  {
+    "code": "US.NVDA",
+    "useOpenD": true
+  },
+  {
+    "code": "US.GOOGL",
+    "useOpenD": true
   }
 ]

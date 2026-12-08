@@ -1384,7 +1384,8 @@
       // 展开时只留组名 + 数量，不重复汇总。
       var gtr = h("tr", "grp-header-row" + (collapsed ? " collapsed" : ""));
       var gtd = h("td");
-      gtd.colSpan = 3 + activeLevels.length;
+      // 折叠时只跨前三列，后面 N 个汇总格各占一个周期列；展开时没有汇总格，跨满整行。
+      gtd.colSpan = collapsed ? 3 : 3 + activeLevels.length;
       var flex = h("div", "grp-header-flex");
       var left = h("div", "grp-left");
       left.appendChild(h("span", "grp-caret", "▼"));
@@ -1395,7 +1396,7 @@
       gtr.appendChild(gtd);
 
       if (collapsed) {
-        // 每列一个汇总格，和表头 col-tf 对齐；用独立 tr，不影响折叠头的点击。
+        // 汇总格跟在组名格后面，各占一个 col-tf 列，和表头对齐；同一行点击照常生效。
         activeLevels.forEach(function (lv) {
           var buy = 0, sell = 0;
           group.rows.forEach(function (x) {
