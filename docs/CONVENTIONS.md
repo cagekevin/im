@@ -119,6 +119,7 @@
 | `Fact` 读取与重建 | `trading_system/data_ctx.py` |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |
 | 屏幕读模型（一屏一口） | `server/read_model.py`（`overview` / `stock_page`） |
+| 信号池隐藏（展示意图） | `server/read_model.py` 的 `hidden_ids()`（唯一读）+ `visible_watch_entries()`（唯一过滤）；写 `app.api_hidden()`。设计理由只写在 `hidden_ids()` |
 | 周期语法（分钟数、中文名） | `l2-compute/periods.py` |
 | 周期能力（富途支持的 `ktype`） | `l1-base/futu-rest/lib/periods.mjs` 中的 `FUTU_KTYPE` |
 | 页面显示周期 | `server/read_model.py` 的 `known_levels()` |

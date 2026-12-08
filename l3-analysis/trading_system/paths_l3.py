@@ -132,6 +132,15 @@ def starred_path():
     return os.path.join(config_dir(), "starred.json")
 
 
+def hidden_path():
+    """信号池隐藏（展示意图）：藏掉哪几次入池信号。只影响显示，不进判定。
+
+    存的是 eventId 数组。为什么按 eventId 不按 symbol、为什么不写账本：
+    理由只写在 `read_model.hidden_ids()`，这里不重复。
+    """
+    return os.path.join(config_dir(), "hidden.json")
+
+
 def opend_path():
     """OpenD 盘中抓取配置：哪些周期轮询、merge 回看根数。只影响显示，不进判定。"""
     return os.path.join(config_dir(), "opend.json")

@@ -1926,6 +1926,16 @@ td.td-tf:last-child { border-right: 0; }
   margin-bottom: 8px;
 }
 
+.modal-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
 .modal-input {
   width: 100%;
   padding: 8px 10px;

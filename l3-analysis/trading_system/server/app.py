@@ -869,6 +869,42 @@ async def api_starred(request: Request):
             "starredSymbols": read_model.starred_symbols()}
 
 
+@app.post("/api/hidden")
+async def api_hidden(request: Request):
+    """信号池显隐。**只影响显示，不进判定、不产生事件。**
+
+    请求体：{"eventIds": ["evt-...", ...], "hidden": true/false}
+    按 eventId（这次入池信号的身份）存，不按 symbol：下一次 CD 是新事件、
+    新编号，自动回到信号池。二选一弹窗（全部周期 / 当前周期）由前端把要
+    藏的编号一次交齐。
+
+    `eventIds` 必须是非空字符串数组，`hidden` 必须是 bool——不猜。
+
+    为什么不走 `/api/events` 的 `watch_remove`：那是账本操作，会终结入池
+    生命周期、影响开仓；这里只是藏显示。完整理由见 `read_model.hidden_ids()`。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        return _err(400, "bad_json", "请求体不是 JSON")
+    event_ids = body.get("eventIds")
+    hidden = body.get("hidden")
+    if (not isinstance(event_ids, list) or not event_ids
+            or any(not isinstance(x, str) or not x.strip() for x in event_ids)):
+        return _err(422, "bad_event_ids", "eventIds 必须是非空编号数组")
+    if not isinstance(hidden, bool):
+        return _err(422, "bad_hidden", "hidden 必须是 true/false")
+
+    ids = read_model.hidden_ids()
+    if hidden:
+        ids.update(x.strip() for x in event_ids)
+    else:
+        ids.difference_update(x.strip() for x in event_ids)
+    _save_watchlist(paths.hidden_path(), sorted(ids))
+    return {"ok": True, "hidden": hidden, "eventIds": sorted(set(x.strip() for x in event_ids)),
+            "hiddenEventIds": sorted(ids)}
+
+
 @app.post("/api/events")
 async def api_events(request: Request):
     """写一条事件。**这是页面唯一的写入口，判断权仍然在 decide。**

@@ -636,34 +636,49 @@
     return close;
   }
 
-  function removeWatchDialog(sym, level, onDone) {
+  function removeWatchDialog(sym, level, events, onDone) {
+    // events 是这张卡的全部入池信号 [{level, eventId}]。
+    // 只藏显示、不写账本：下一次 CD 是新 eventId，会自动回到信号池。
+    // 为什么不写 watch_remove / 为什么不填原因：理由只写在后端 read_model.hidden_ids()，
+    // 前端不重复——改这里前先读那段，别把"暂时不看"改回"彻底放弃"。
+    var current = null;
+    for (var i = 0; i < events.length; i++) {
+      if (events[i].level === level) { current = events[i].eventId; break; }
+    }
+    if (!current) return Promise.reject(new Error("这条入池信号没有编号，无法隐藏"));
+
+    var allIds = events.map(function (e) { return e.eventId; }).filter(Boolean);
     var wrap = h("div");
     wrap.appendChild(h("div", "modal-label",
-      "移出 " + shortSym(sym) + "（" + level + "）的原因（必填）："));
-    var input = h("input", "modal-input");
-    input.type = "text";
-    input.placeholder = "例如：跌破蓝梯下沿 / 盘后财报不确定性";
-    wrap.appendChild(input);
+      "把 " + shortSym(sym) + " 从信号池隐藏："));
+    var allLabel = h("label", "modal-radio");
+    var rAll = h("input");
+    rAll.type = "radio";
+    rAll.name = "hide-scope";
+    rAll.checked = true;
+    allLabel.appendChild(rAll);
+    allLabel.appendChild(document.createTextNode(
+      "全部周期（" + allIds.length + " 条信号）"));
+    wrap.appendChild(allLabel);
+    var oneLabel = h("label", "modal-radio");
+    var rOne = h("input");
+    rOne.type = "radio";
+    rOne.name = "hide-scope";
+    oneLabel.appendChild(rOne);
+    oneLabel.appendChild(document.createTextNode("仅当前周期 " + level));
+    if (events.length < 2) oneLabel.hidden = true;
+    wrap.appendChild(oneLabel);
     wrap.appendChild(h("div", "modal-note",
-      "人工移出只影响后续开仓判定，不影响已有持仓的蓝梯下沿平仓规则。"));
+      "仅从信号池隐藏，不影响账本和开仓判定；该票以后再出 CD 会自动回来。"));
 
-    openModal("人工移出观察池", wrap, function () {
-      var reason = (input.value || "").trim();
-      if (!reason) return Promise.reject(new Error("请填写移出原因"));
-      return postEvent({
-        type: "watch_remove",
-        symbol: sym,
-        level: level,
-        reason: reason
-      }).then(function (r) {
-        flash(r.deduped
-          ? "该标的已不在观察池（未重复记账）"
-          : "已人工移出 " + shortSym(sym) + "：" + reason, true);
+    openModal("移出信号池", wrap, function () {
+      var ids = rAll.checked ? allIds : [current];
+      return post("/api/hidden", { eventIds: ids, hidden: true }).then(function () {
+        flash("已从信号池隐藏 " + shortSym(sym) +
+          "（" + ids.length + " 条信号）", true);
         return onDone();
       });
-    }, "确认移出");
-
-    input.focus();
+    }, "确认隐藏");
   }
 
   function addMemberDialog(concept, sub, onDone) {
@@ -1016,10 +1031,11 @@
               bOpen.setAttribute("data-open-level", x.level);
               acts.appendChild(bOpen);
             }
-            var bRm = h("button", "btn btn-remove btn-xs", "人工移出");
+            var bRm = h("button", "btn btn-remove btn-xs", "移出信号池");
             bRm.type = "button";
             bRm.setAttribute("data-remove-sym", x.symbol);
             bRm.setAttribute("data-remove-level", x.level);
+            bRm.setAttribute("data-remove-events", JSON.stringify(x.entryEvents || []));
             acts.appendChild(bRm);
             foot.appendChild(acts);
           }
@@ -1191,7 +1207,10 @@
       btn.addEventListener("click", function () {
         var sym = btn.getAttribute("data-remove-sym");
         var level = btn.getAttribute("data-remove-level");
-        removeWatchDialog(sym, level, onRefresh);
+        var events = [];
+        try { events = JSON.parse(btn.getAttribute("data-remove-events") || "[]"); }
+        catch (e) { events = []; }
+        removeWatchDialog(sym, level, events, onRefresh);
       });
     });
   }
@@ -2794,11 +2813,12 @@
     toolbar.appendChild(picker);
 
     var presets = h("div", "preset-group toolbar-right");
-    // 预设按**实际可用的周期**取，不写死名字（2026-12-07 改）。
-    // 原来"四宫格"写死 ["weekly","daily","2h","30m"]，追加周期（收藏票的 15m）
-    // 永远进不来；而 allLevels 已经按 symbols>0 过滤过，直接用它。
+    // 四宫格是固定周期组合（2026-12-08 改）：之前取 allLevels.slice(0, 4)，
+    // 追加周期（收藏票的 15m）会混进宫格。没数据的周期由 apply() 过滤，照实显示。
+    // "全部"仍用 allLevels（已按 symbols>0 过滤过）。
     [["日线专注", ["daily"]],
-     ["四宫格", allLevels.slice(0, 4)],
+     ["四宫格01", ["weekly", "daily", "2h", "30m"]],
+     ["四宫格02", ["weekly", "daily", "4h", "1h"]],
      ["全部", allLevels]].forEach(function (p) {
       if (!p[1].length) return;             // 没有可用周期就不出这个按钮
       var btn = h("button", "preset-btn", p[0]);

@@ -347,6 +347,10 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
         "distBlueUpper": src.get("distBlueUpper"), "asOf": src.get("asOf"),
         "cdDate": w.get("cdDate"), "days": w.get("days"),
         "lifecycleUsed": bool(w.get("lifecycleUsed")),
+        # 这次入池的身份 + 该卡全部周期的身份：展示层按 eventId 隐藏，不按 symbol。
+        "eventId": w.get("eventId"),
+        "entryEvents": [{"level": x["level"], "eventId": x.get("eventId")}
+                        for x in entries],
         "resonanceLevels": levels, "resonanceText": resonance_desc(b, sym),
         "byLevel": by_level,
         "spark": by_level.get(entry, {}).get("spark") or [],
@@ -380,6 +384,40 @@ def starred_doc():
     except (OSError, ValueError):
         return []
     return doc if isinstance(doc, list) else []
+
+
+def hidden_ids():
+    """信号池隐藏清单（`config/hidden.json`）的**唯一读取实现**。
+
+    **为什么是展示意图、不写 `watch_remove`（2026-12-08 定案；后来人别改回去）**
+
+    用户要的是"界面上不想看到它"，不是"不再跟踪这只票"。这两件事在账本上
+    后果完全不同：
+
+    - `watch_remove` 是 PRD 4.6 的账本操作：终结 `watch_add` 生命周期、决定
+      "能不能开新仓"、必须填 reason 留痕（架构 6.2）。那是"彻底放弃"，不是
+      "暂时不看"。它一行没删，仍在 `/api/events`，供真正不再跟踪时用。
+    - 按 **eventId** 记、不是按 symbol：按 symbol = 永久拉黑；下一次 CD 是新的
+      watch_add、新编号，不在名单里 → 信号池自己回来（用户明确要求"不能永远
+      回不来"）。新信号 = 新一天的 CD（writer 幂等键含 date），同一天同票同周期
+      本来就不会写第二条，这是既有口径，不是这次引入的。
+    - 不进 `starred.json`：置顶排序和显隐过滤正交，一个文件两个职责迟早分叉。
+    - 不放浏览器本地：换设备就丢，且页面数据必须从读模型出（分层边界）。
+
+    完整契约见 `tests/test_hidden_api.py`；过滤实现见 `visible_watch_entries()`，
+    写入口见 `app.api_hidden()`。
+    """
+    path = paths.hidden_path()
+    if not os.path.exists(path):
+        return set()
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(doc, list):
+        return set()
+    return set(x for x in doc if isinstance(x, str) and x)
 
 
 def starred_code(item):
@@ -451,6 +489,17 @@ def starred_opend():
     return out
 
 
+def visible_watch_entries(entries, hidden):
+    """按 eventId 过滤掉被隐藏的入池信号。
+
+    藏的是"这一次信号"，不是这只票：下一次 CD 是新的 watch_add、新编号，
+    不在 hidden 里 → 自动回到信号池。这是展示层口径，不碰账本。
+    为什么不写 `watch_remove`：理由只写在 `hidden_ids()`，不在这里重复。
+    """
+    return [w for w in entries
+            if not (w.get("eventId") and w["eventId"] in hidden)]
+
+
 def _watchlist(ctx, b, starred):
     """观察池每一行 + 可切换的各周期行情。
 
@@ -461,11 +510,15 @@ def _watchlist(ctx, b, starred):
 
     `starred` 是已收藏的 symbol 集合，由调用方读一次传进来——星标只影响
     行序，不进判定。
+
+    隐藏按 eventId 过滤入池记录：藏掉的是"这一次信号"，不是这只票。
+    下一次 CD 是新入池事件、新编号，自然不在此列 → 信号池自己回来。
     """
     ctx = ctx or _ctx()
     dec = {(d.symbol, d.level): d for d in b["decisions"]}
 
-    order, grouped = _group_watchlist_entries(b["state"]["watchlist"])
+    raw = visible_watch_entries(b["state"]["watchlist"], hidden_ids())
+    order, grouped = _group_watchlist_entries(raw)
     view = fact_view(ctx, b)
     rows = [_build_watchlist_row(ctx, b, view, dec, sym, grouped[sym], starred)
             for sym in order]

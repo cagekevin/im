@@ -267,6 +267,10 @@ def derive(events=None, as_of=None, watch_symbols=None):
         watchlist.append({
             "symbol": sym,
             "level": level,
+            # 这次入池的身份（事件自带字段，只是透出来，derive 不藏只给身份）。
+            # 消费方是 read_model 的信号池隐藏：按 eventId 藏、新编号自动回来。
+            # 为什么这样设计只写在 read_model.hidden_ids()，不在这里重复。
+            "eventId": ev.get("eventId"),
             "cdDate": ev.get("cdDate") or ev.get("date"),
             "direction": ev.get("direction", "buy"),
             "source": ev.get("source", "cd"),
