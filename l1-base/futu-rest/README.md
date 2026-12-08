@@ -7,7 +7,7 @@
 |---|---|
 | `lib/futu-client.mjs` | 唯一签名/请求出口（Ed25519 签名、apiGet/apiPost/historyKline/syncTime） |
 | `lib/periods.mjs` | 周期枚举（1分/5分/…/日/周/月）与 barKey 去重函数 |
-| `kline.mjs` | 批量拉 K 线落盘，增量优先 |
+| `kline.mjs` | 批量拉 K 线落盘，每次全量 370 根（闸门跳过已最新） |
 | `watchlist.mjs` | 所有自选分组 → 标的并集落盘 |
 | `fundamentals.mjs` | 基本面（ROE/PE/PB/分析师预期/分红/拆合股） |
 | `depth.mjs` | 探测某周期历史深度 |
