@@ -31,7 +31,7 @@ def _sample_b():
         "breach": {"effective": 2, "total": 4},
         "state": {
             "watchlist": [{"symbol": "US.QQQ", "level": "daily",
-                           "cdDate": "2026-12-02", "resonanceLevels": ["daily"]}],
+                           "cdDate": "2026-12-02"}],
             "positions": [],
             "ledger": [], "anomalies": [],
         },

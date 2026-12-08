@@ -853,15 +853,31 @@
     return { card: card, paint: paint, segSlot: segSlot };
   }
 
-  // 公共周期分段控制器：点哪个周期由 onPick 决定影响范围（本卡 or 全部卡）。
-  function makePoolSeg(levels, onPick, initial) {
+  // 公共周期 Tab。全站只认 byLevel 一种数据形状：
+  //   keys   = 这个视图有数据的全部周期（不是"有信号的周期"）
+  //   value  = 该周期切片，cdBuy/cdSell 画底部三态线（绿/红/各半）
+  // 点哪个周期由 onPick 决定影响范围（本卡 or 全部卡）。
+  // 概念页传的是板块级 byLevel（任一成员命中即 true），形状相同。
+  function makePoolSeg(byLevel, onPick, initial) {
     var wrap = h("div", "pool-card-seg");
     var seg = h("div", "pool-seg");
     var pills = [];
-    levels.forEach(function (lv) {
-      var btn = h("button", "pool-seg-btn", levelName(lv));
+    Object.keys(byLevel || {}).forEach(function (lv) {
+      var v = byLevel[lv] || {};
+      var buy = !!v.cdBuy, sell = !!v.cdSell;
+      // 状态也挂在按钮上：文字颜色跟 CD 走（绿字/红字/都有=黑字），
+      // 线只负责画在按钮底边。两处读同一对布尔，不另造数据。
+      var sig = buy && sell ? "both" : (buy ? "buy" : (sell ? "sell" : ""));
+      var btn = h("button", "pool-seg-btn" + (sig ? " seg-" + sig : ""));
       btn.type = "button";
       btn.setAttribute("data-level", lv);
+      btn.appendChild(h("span", "seg-label", levelName(lv)));
+      if (buy || sell) {
+        var bar = h("i", "cd-bar " + sig);
+        bar.title = levelName(lv) + " 近 5 日 " +
+          (buy && sell ? "抄底 + 卖出" : (buy ? "抄底" : "卖出"));
+        btn.appendChild(bar);
+      }
       btn.title = "切到 " + levelName(lv) + " 的行情（只改展示，不影响判定）";
       btn.addEventListener("click", function (ev) {
         ev.stopPropagation();
@@ -934,7 +950,7 @@
         meta: function () { return "大盘基准 · 6 周期"; },
         foot: ladderFoot
       });
-      var seg = makePoolSeg(m.resonanceLevels || [], function (lv) { api.paint(lv); }, current);
+      var seg = makePoolSeg(m.byLevel || {}, function (lv) { api.paint(lv); }, current);
       api.segSlot.appendChild(seg.el);
       frag.appendChild(api.card);
     });
@@ -969,10 +985,10 @@
     rows.forEach(function (x) {
       var api = makePoolCard(x, {
         defaultLevel: x.level,
-        meta: function () { return "收藏 · " + ((x.resonanceLevels || []).length) + " 周期"; },
+        meta: function () { return "收藏 · " + Object.keys(x.byLevel || {}).length + " 周期"; },
         foot: ladderFoot
       });
-      var seg = makePoolSeg(x.resonanceLevels || [], function (lv) { api.paint(lv); }, x.level);
+      var seg = makePoolSeg(x.byLevel || {}, function (lv) { api.paint(lv); }, x.level);
       api.segSlot.appendChild(seg.el);
       frag.appendChild(api.card);
     });
@@ -1016,7 +1032,7 @@
         meta: function (x) {
           return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
             + " · " + ((x.days === null || x.days === undefined) ? "—" : x.days + " 天")
-            + " · " + ((x.resonanceLevels || []).length) + " 周期";
+            + " · " + Object.keys(x.byLevel || {}).length + " 周期";
         },
         foot: function (x) {
           // 底部：状态 + 操作按钮（功能原样保留）
@@ -1042,7 +1058,7 @@
           return foot;
         }
       });
-      var seg = makePoolSeg(w.resonanceLevels || [], function (lv) { api.paint(lv); }, w.level);
+      var seg = makePoolSeg(w.byLevel || {}, function (lv) { api.paint(lv); }, w.level);
       api.segSlot.appendChild(seg.el);
       // 内容签名：局部刷新时据此判断这张卡要不要重建（选中周期不算内容）。
       api.card.__sig = JSON.stringify(w);
@@ -1376,8 +1392,9 @@
         var p = x.periods || {};
         for (var k in p) {
           if (!p[k]) continue;   // 该周期没数据时后端给 null
-          if (p[k].cd === "buy") gBuy++;
-          else if (p[k].cd === "sell") gSell++;
+          // both 时两个方向各计一次：原来只读 cd 单值会漏掉 sell。
+          if (p[k].cdBuy) gBuy++;
+          if (p[k].cdSell) gSell++;
         }
       });
 
@@ -1418,7 +1435,8 @@
         // 共振 ≥2 才标数字，否则留白降噪
         var hit = 0;
         var pv = x.periods || {};
-        for (var kk in pv) { if (pv[kk] && pv[kk].cd) hit++; }
+        // 数的是"有信号的周期数"，both 仍算一个周期，不是两次。
+        for (var kk in pv) { if (pv[kk] && (pv[kk].cdBuy || pv[kk].cdSell)) hit++; }
         if (hit >= 2) main.appendChild(h("span", "sym-res-dot", hit + " 共振"));
         tdSym.appendChild(main);
         tdSym.appendChild(h("div", "sym-sub", x.name || ((x.concepts && x.concepts.join(" / ")) || "")));
@@ -1436,7 +1454,8 @@
             tr.appendChild(td);
             return;
           }
-          var cellCls = "tf-cell" + (p.cd === "buy" ? " has-buy" : (p.cd === "sell" ? " has-sell" : ""));
+          var cellCls = "tf-cell" + (p.cdBuy ? " has-buy" : "")
+            + (p.cdSell ? " has-sell" : "");
           var cell = h("div", cellCls);
           var top = h("div", "tf-top-line");
           var pos = p.position;
@@ -1445,13 +1464,16 @@
           top.appendChild(h("span", "dist-val p" + pos, pct(p.distBlueUpper)));
           cell.appendChild(top);
           var lvLabel = lv.cn || lv.key;
-          if (p.cd === "buy" || p.cd === "sell") {
-            // 买绿卖红不变；文字写周期，不用回头看表头。
-            var pill = h("span", "cd-pill " + (p.cd === "buy" ? "buy" : "sell"),
-              levelName(lv.key));
-            pill.title = lvLabel + " 近 5 日 " + (p.cd === "buy" ? "抄底" : "卖出") +
-              " · " + (p.asOf || "");
-            cell.appendChild(pill);
+          // 既有抄底又有卖出时两个 pill 都出，不再吞掉 sell。
+          if (p.cdBuy) {
+            var pillB = h("span", "cd-pill buy", levelName(lv.key));
+            pillB.title = lvLabel + " 近 5 日 抄底 · " + (p.asOf || "");
+            cell.appendChild(pillB);
+          }
+          if (p.cdSell) {
+            var pillS = h("span", "cd-pill sell", levelName(lv.key));
+            pillS.title = lvLabel + " 近 5 日 卖出 · " + (p.asOf || "");
+            cell.appendChild(pillS);
           }
           td.appendChild(cell);
           tr.appendChild(td);
@@ -2446,10 +2468,12 @@
     sMat.appendChild(hMat);
 
     // 概念板块要横向比同一周期：周期控制器放右上角，一次切换驱动所有卡片。
-    var matLevels = Array.isArray(d.hitLevels) ? d.hitLevels : [];
+    // 用板块级 byLevel：全部有数据的周期都出 Tab，CD 线=任一成员命中。
+    var segByLevel = d.segByLevel || {};
+    var matLevels = Object.keys(segByLevel);
     var matInitial = matLevels.indexOf("daily") >= 0 ? "daily" : (matLevels[0] || "daily");
     var matCards = [];
-    var matSeg = makePoolSeg(matLevels, function (lv) {
+    var matSeg = makePoolSeg(segByLevel, function (lv) {
       for (var i = 0; i < matCards.length; i++) matCards[i].paint(lv);
     }, matInitial);
     matSeg.el.classList.add("global-seg");
@@ -2800,10 +2824,13 @@
     allLevels.forEach(function (lv) {
       var btn = h("button", "tf-btn", levelName(lv));
       btn.type = "button";
-      var cd = q && q.periods && q.periods[lv] && q.periods[lv].cd;
-      if (cd === "buy" || cd === "sell") {
-        btn.insertBefore(h("i", "tf-dot " + cd), btn.firstChild);
-        btn.title = "近 5 日 " + (cd === "buy" ? "抄底" : "卖出");
+      var pv0 = q && q.periods && q.periods[lv];
+      var buy0 = !!(pv0 && pv0.cdBuy), sell0 = !!(pv0 && pv0.cdSell);
+      if (buy0 || sell0) {
+        btn.insertBefore(h("i", "tf-dot " +
+          (buy0 && sell0 ? "both" : (buy0 ? "buy" : "sell"))), btn.firstChild);
+        btn.title = "近 5 日 " + (buy0 && sell0 ? "抄底 + 卖出"
+          : (buy0 ? "抄底" : "卖出"));
       } else {
         btn.title = "近 5 日无 CD 信号";
       }
@@ -2851,8 +2878,8 @@
       pl.appendChild(h("span", "panel-name", levelName(lv)));
       var pv = q && q.periods && q.periods[lv];
       if (pv) pl.appendChild(posDist(pv.position, pv.distBlueUpper));
-      if (pv && pv.cd === "buy") pl.appendChild(h("span", "badge sig-buy", "抄底"));
-      if (pv && pv.cd === "sell") pl.appendChild(h("span", "badge sig-sell", "卖出"));
+      if (pv && pv.cdBuy) pl.appendChild(h("span", "badge sig-buy", "抄底"));
+      if (pv && pv.cdSell) pl.appendChild(h("span", "badge sig-sell", "卖出"));
       ph.appendChild(pl);
       var pr = h("div", "panel-head-right");
       if (pv) {

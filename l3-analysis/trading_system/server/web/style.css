@@ -929,7 +929,7 @@ td.why-cell {
 }
 .global-seg .pool-seg-btn { flex: 0 0 auto; padding: 4px 9px; }
 
-/* 信号池共振周期：分段控制器选项卡（方案 B），带共振绿点 */
+/* 公共周期 Tab：文字在上，CD 状态线在下（绿=抄底 红=卖出 各半=两者都有） */
 .pool-seg {
   display: flex;
   gap: 2px;
@@ -943,10 +943,11 @@ td.why-cell {
   flex: 1 1 0;
   min-width: 0;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 4px 5px;
+  gap: 2px;
+  padding: 4px 5px 0;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -964,6 +965,22 @@ td.why-cell {
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
 }
+.seg-label { line-height: 1.2; font-weight: 700; }
+/* 文字颜色跟 CD 走：绿=抄底 红=卖出 两者都有=黑 */
+.pool-seg-btn.seg-buy .seg-label { color: var(--up); }
+.pool-seg-btn.seg-sell .seg-label { color: var(--down); }
+.pool-seg-btn.seg-both .seg-label { color: var(--ink); }
+/* CD 线贴按钮底边，占满整格当底线；无 CD 的周期不出线 */
+.cd-bar {
+  display: block;
+  align-self: stretch;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  flex: 0 0 auto;
+}
+.cd-bar.buy { background: var(--up); }
+.cd-bar.sell { background: var(--down); }
+.cd-bar.both { background: linear-gradient(to right, var(--up) 50%, var(--down) 50%); }
 
 /* 信号池卡片网格：与大盘卡同样自适应，正常一排 4 个 */
 .pool-grid {

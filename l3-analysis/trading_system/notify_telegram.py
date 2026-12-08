@@ -84,8 +84,11 @@ def compose(b, slot=None):
             if f is None:
                 rows.append("· %s（无数据）" % _esc(w["symbol"]))
                 continue
-            res = w.get("resonanceLevels")
-            res_txt = (" · 共振 %d" % len(res)) if res else ""
+            # 共振级由 executor.build_levels 回填在 watchlist 行的 resonance（数字）。
+            # 原来读的是 resonanceLevels（列表），账本行从来没有这个字段 →
+            # 通知里的"共振 N"从没显示过。收口时改成读真字段。
+            res = w.get("resonance")
+            res_txt = (" · 共振 %d" % res) if res else ""
             rows.append("· <b>%s</b> %s %s · 距上沿 %s · CD %s%s"
                         % (_esc(w["symbol"].replace("US.", "")), _num(f.close),
                            _pct(f.chg), _pct(getattr(f, "distBlueUpper", None)),

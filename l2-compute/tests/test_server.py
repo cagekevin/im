@@ -373,7 +373,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
     # 概念成员行只允许存成员状态 + 卡片切片；行情摘要按 symbol 从 daily.brief 取。
     MEMBER_KEYS = {
         "symbol", "haveData", "inPool", "cdDate", "days",
-        "cdBuyLevels", "cdSellLevels", "resonanceLevels", "byLevel",
+        "cdBuyLevels", "cdSellLevels", "byLevel",
         "action", "reason", "reasonText", "canOpen",
     }
     QUOTE_KEYS = {

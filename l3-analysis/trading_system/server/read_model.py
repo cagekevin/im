@@ -202,7 +202,6 @@ def _market(ctx, b):
         f = view.index[(sym, "daily")]   # 显示索引（live），不读判定索引
         row = q.to_dict()
         row["level"] = "daily"
-        row["resonanceLevels"] = known_levels(ctx)
         row["byLevel"] = _card_by_level(ctx, q)
         row["blueOverYellow"] = bool(f.blueOverYellow)
         row["cdBuyLevels"] = res.get((sym, "buy")) or []
@@ -231,7 +230,6 @@ def _starred_rows(ctx, b, starred):
             continue
         row = q.to_dict()
         by_level = _card_by_level(ctx, q)
-        row["resonanceLevels"] = list(by_level)
         row["byLevel"] = by_level
         row["cdBuyLevels"] = res.get((sym, "buy")) or []
         row["cdSellLevels"] = res.get((sym, "sell")) or []
@@ -330,10 +328,9 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
         return None
     d = dec.get((sym, entry))
 
-    # 可切换周期 = 所有入池周期 ∪ 共振周期，按周期长短排序。
-    levels = set(x["level"] for x in entries if x.get("level"))
-    levels.update(resonance_levels(b, sym))
-    levels = [lv for lv in known_levels(ctx) if lv in levels]
+    # 周期列表 = byLevel 的 keys（有数据的全部周期）。
+    # 原来另算 resonanceLevels（入池 ∪ 共振），Tab 现在统一只读 byLevel，
+    # 那个字段只剩文案计数用，已收口删除——不再维护第二份周期列表。
     by_level = _card_by_level(ctx, q)
 
     # 默认视图取入池周期自己的数值（仍来自 quote.periods，不另算）；
@@ -351,7 +348,7 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
         "eventId": w.get("eventId"),
         "entryEvents": [{"level": x["level"], "eventId": x.get("eventId")}
                         for x in entries],
-        "resonanceLevels": levels, "resonanceText": resonance_desc(b, sym),
+        "resonanceText": resonance_desc(b, sym),
         "byLevel": by_level,
         "spark": by_level.get(entry, {}).get("spark") or [],
         "inPool": True,
@@ -766,7 +763,12 @@ def quote(view, sym):
             "asOf": f.asOf, "close": f.close,
             "blueUpper": f.blueUpper, "blueLower": f.blueLower,
             "position": f.position, "distBlueUpper": f.distBlueUpper,
-            "cd": "buy" if has_buy else ("sell" if has_sell else None),
+            # CD 状态只有这一对布尔，不再有 cd 单值（2026-12-08 收口）。
+            # 同周期既有抄底又有卖出时两个都真——各消费方按三态展示，
+            # 不许再压成一个值把 sell 吞掉。
+            # 和 cdBuyLevels/cdSellLevels 同源（ctx.window_hits），但形状不同：
+            # 这里是"这个周期的状态"，那边是"这只票哪些周期命中"。
+            "cdBuy": bool(has_buy), "cdSell": bool(has_sell),
         }
     return Quote(
         symbol=sym, name=view.name_of(main_level, sym),
@@ -1057,8 +1059,7 @@ def _empty_member_row(sym):
     return {
         "symbol": sym, "haveData": False,
         "inPool": False, "cdDate": None, "days": None,
-        "cdBuyLevels": [], "cdSellLevels": [],
-        "resonanceLevels": [], "byLevel": {},
+        "cdBuyLevels": [], "cdSellLevels": [], "byLevel": {},
         "action": "none", "reason": None,
         "reasonText": "仅观察", "canOpen": False,
     }
@@ -1082,7 +1083,7 @@ def _build_concept_member_row(ctx, b, view, dec, pool, sym, level):
         "inPool": bool(w), "cdDate": w.get("cdDate"), "days": w.get("days"),
         "cdBuyLevels": resonance_levels(b, sym, "buy"),
         "cdSellLevels": resonance_levels(b, sym, "sell"),
-        "resonanceLevels": list(by_level), "byLevel": by_level,
+        "byLevel": by_level,
         "action": d.action if d else "none",
         "reason": d.reason if d else None,
         "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
@@ -1150,19 +1151,24 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
         "sellHits": sum(1 for r in have if r["cdSellLevels"]),
     }
 
-    # 板块成员多周期表 + CD 命中的周期并集都在服务端算好（前端只格式化）。
-    # 成员行情统一从 `daily.brief` 取，不再随概念详情复制一份。
-    hit_levels = []
+    # 全局周期 Tab 的数据：板块级 byLevel。
+    # keys = 所有成员有数据的周期并集（不是"有信号的周期"——用户按住什么都没出的
+    # 周期也要能切过去看），值里的 cdBuy/cdSell = 任一成员在该周期命中即 true。
+    # 形状和单个卡片的 byLevel 相同，前端 Tab 组件全站只认这一种。
+    seg_by_level = {}
     for r in rows_out:
-        for lv in r.get("resonanceLevels") or []:
-            if lv not in hit_levels:
-                hit_levels.append(lv)
+        for lv, v in (r.get("byLevel") or {}).items():
+            cell = seg_by_level.setdefault(
+                lv, {"cdBuy": False, "cdSell": False})
+            cell["cdBuy"] = cell["cdBuy"] or bool(v.get("cdBuy"))
+            cell["cdSell"] = cell["cdSell"] or bool(v.get("cdSell"))
+    seg_by_level = {lv: seg_by_level[lv] for lv in periods.order(seg_by_level)}
 
     return {
         "concept": name, "sub": sub, "level": level,
         "summary": summary,
         "members": rows_out,
-        "hitLevels": hit_levels,
+        "segByLevel": seg_by_level,
         "isToday": True,
     }
 
