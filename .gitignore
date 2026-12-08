@@ -52,6 +52,7 @@ l1-base/data/kline/
 
 # 富途自选同步产物：每次同步都变，且能重拉
 l1-base/data/futu-watchlist/
+l1-base/data/futu-watchlist.rar
 
 # 交易账本是本地状态，不进 git（TRADING_STATE_DIR 可覆盖到别处）
 l3-analysis/trading_system/state/events.jsonl
