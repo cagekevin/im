@@ -895,23 +895,16 @@ td.why-cell {
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
 }
+.concept-tag:hover { border-color: var(--blue); color: var(--blue); }
 .concept-more {
   margin-left: 4px;
   font-size: 10.5px;
   color: var(--faint);
   font-weight: 600;
 }
-
-/* 概念 CD 命中的全局周期控制器：放 sec-head 右侧，一次切换驱动所有卡片 */
-.global-seg {
-  margin-left: auto;
-  margin-top: 0;
-}
-.global-seg .pool-seg {
-  margin-top: 0;
-}
-.global-seg .pool-seg-btn { flex: 0 0 auto; padding: 4px 9px; }
 
 /* 公共周期 Tab：文字在上，CD 状态线在下（绿=抄底 红=卖出 各半=两者都有） */
 .pool-seg {
@@ -1076,8 +1069,13 @@ tr.grp-header-row:hover td { background: #e8eef5; }
 tr.grp-header-row.collapsed .grp-caret { transform: rotate(-90deg); }
 .grp-name { font-size: 12.5px; font-weight: 700; color: var(--ink); }
 .grp-count { font-size: 11px; color: var(--muted); }
-.grp-summary-pills { display: inline-flex; gap: 6px; }
-.grp-mini-badge { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+/* 折叠分组头：首格跨前三列，后面每格对齐一个 col-tf 周期列 */
+tr.grp-header-row td.grp-col-sum {
+  text-align: center;
+  padding: 6px 4px;
+  white-space: nowrap;
+}
+.grp-mini-badge { font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 999px; }
 .grp-mini-badge.buy { background: var(--up-bg); color: var(--up); border: 1px solid var(--up-line); }
 .grp-mini-badge.sell { background: var(--down-bg); color: var(--down); border: 1px solid var(--down-line); }
 

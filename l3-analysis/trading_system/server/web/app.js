@@ -297,8 +297,11 @@
       frag.appendChild(h("span", "faint", "—"));
       return frag;
     }
-    var cb = h("span", "concept-tag", list[0]);
-    if (list.length > 1) cb.title = list.join(" · ");
+    // 概念标签可点：直接进该概念页（和首页概念卡同一路由）。
+    // 行里的 concepts 只有名字、不带子类，点进去就是概念主页面——不猜 sub。
+    var cb = h("a", "concept-tag", list[0]);
+    cb.href = linkTo("concept", { name: list[0] });
+    if (list.length > 1) cb.title = list.join(" · ") + "（点进第一个）";
     frag.appendChild(cb);
     if (list.length > 1) {
       frag.appendChild(h("span", "concept-more", "+" + (list.length - 1)));
@@ -787,8 +790,8 @@
   // 一只票 + 一个周期 = 一张卡，每卡自带周期 Tab（概念页点一张卡会联动全部）。
   // opts:
   //   meta(x)      副标题文字
-  //   idExtra(row,x) 代码行附加节点（概念标签；星标由本组件内置）
   //   foot(x)      footer 节点（黄梯 / 操作按钮 / 移除）
+  // 概念标签、星标、周期 Tab、折线、位置都内置——全站卡片同款。
   //   defaultLevel 首帧周期
   //   chgOf(x)     今日涨跌的来源；默认 x.chg，概念成员行注入 brief 查询
   //                （成员行不带行情字段，守卫守的就是这条）
@@ -817,7 +820,9 @@
       bindStarButton(starBtn, x.symbol, opts.onStarChanged);
       symRow.appendChild(starBtn);
     }
-    if (opts.idExtra) opts.idExtra(symRow, x);
+    // 概念标签所有卡都显示（有才出，没有不出）——和星标一样内置。
+    var conceptFrag = renderConcepts(x.concepts);
+    if (conceptFrag.childNodes.length) symRow.appendChild(conceptFrag);
     idBox.appendChild(symRow);
     idBox.appendChild(h("div", "pool-card-meta", opts.meta ? opts.meta(x) : ""));
     top.appendChild(idBox);
@@ -1035,10 +1040,6 @@
     rows.forEach(function (w) {
       var api = makePoolCard(w, {
         defaultLevel: w.level,
-        idExtra: function (symRow, x) {
-          var conceptFrag = renderConcepts(x.concepts);
-          if (conceptFrag.childNodes.length) symRow.appendChild(conceptFrag);
-        },
         meta: function (x) {
           return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
             + " · " + ((x.days === null || x.days === undefined) ? "—" : x.days + " 天")
@@ -1377,18 +1378,10 @@
     groups.forEach(function (group) {
       // 默认全部折叠：只有显式点开过（记为 false）的组才展开。
       var collapsed = collapsedGroups[group.name] !== false;
-      var gBuy = 0, gSell = 0;
-      group.rows.forEach(function (x) {
-        var p = x.periods || {};
-        for (var k in p) {
-          if (!p[k]) continue;   // 该周期没数据时后端给 null
-          // both 时两个方向各计一次：原来只读 cd 单值会漏掉 sell。
-          if (p[k].cdBuy) gBuy++;
-          if (p[k].cdSell) gSell++;
-        }
-      });
 
-      // 通栏分组头：可折叠，右侧汇总买卖信号
+      // 分组头：可折叠。
+      // 折叠时按**列**汇总——每个周期列显示该周期在本组的买/卖数（和明细同列）；
+      // 展开时只留组名 + 数量，不重复汇总。
       var gtr = h("tr", "grp-header-row" + (collapsed ? " collapsed" : ""));
       var gtd = h("td");
       gtd.colSpan = 3 + activeLevels.length;
@@ -1397,13 +1390,31 @@
       left.appendChild(h("span", "grp-caret", "▼"));
       left.appendChild(h("span", "grp-name", group.name || "未分类"));
       left.appendChild(h("span", "grp-count", group.rows.length + " 只"));
-      var summary = h("div", "grp-summary-pills");
-      if (gBuy) summary.appendChild(h("span", "grp-mini-badge buy", "抄底 " + gBuy));
-      if (gSell) summary.appendChild(h("span", "grp-mini-badge sell", "卖出 " + gSell));
       flex.appendChild(left);
-      flex.appendChild(summary);
       gtd.appendChild(flex);
       gtr.appendChild(gtd);
+
+      if (collapsed) {
+        // 每列一个汇总格，和表头 col-tf 对齐；用独立 tr，不影响折叠头的点击。
+        activeLevels.forEach(function (lv) {
+          var buy = 0, sell = 0;
+          group.rows.forEach(function (x) {
+            var p = (x.periods || {})[lv.key];
+            if (!p) return;
+            // both 时两个方向各计一次：和明细列一致，不吞 sell。
+            if (p.cdBuy) buy++;
+            if (p.cdSell) sell++;
+          });
+          var pill = h("td", "grp-col-sum");
+          if (buy || sell) {
+            if (buy) pill.appendChild(h("span", "grp-mini-badge buy", "买" + buy));
+            if (sell) pill.appendChild(h("span", "grp-mini-badge sell", "卖" + sell));
+          } else {
+            pill.appendChild(h("span", "faint", "—"));
+          }
+          gtr.appendChild(pill);
+        });
+      }
       gtr.addEventListener("click", function () {
         // collapsed 是点击前的状态，取反存回去（默认 undefined 视为折叠）
         collapsedGroups[group.name] = !collapsed;
@@ -2852,7 +2863,7 @@
     // "全部"仍用 allLevels（已按 symbols>0 过滤过）。
     [["日线专注", ["daily"]],
      ["四宫格01", ["weekly", "daily", "2h", "30m"]],
-     ["四宫格02", ["weekly", "daily", "4h", "1h"]],
+     ["四宫格02", ["weekly", "daily", "4h", "60m"]],
      ["全部", allLevels]].forEach(function (p) {
       if (!p[1].length) return;             // 没有可用周期就不出这个按钮
       var btn = h("button", "preset-btn", p[0]);
