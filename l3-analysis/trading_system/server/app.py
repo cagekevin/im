@@ -538,9 +538,17 @@ def _opend_tick():
     try:
         codes = read_model.starred_opend()
         periods = _poll_periods()
+
+        # **先按当前收藏/周期裁剪 live，再判盘外**。
+        # 取消收藏就得让那票的盘中价立刻消失，不管现在是不是盘中——
+        # 否则盘后/周末取消收藏，旧 live 会残留到下一个交易日开盘。
+        nxt = {(sym, lv): v for (sym, lv), v in live_state.snapshot().items()
+               if sym in codes and lv in periods}
+        live_state.set_snapshot(nxt)
         if not codes or not periods:
             return
-        # 盘外不跑：周末 + 时段窗口外。now_iso() 返回美东时刻。
+
+        # 盘外不抓新数据：周末 + 时段窗口外。now_iso() 返回美东时刻。
         import datetime as _dt
         if _dt.datetime.now(timeutil.et_tz()).weekday() >= 5:
             return
@@ -567,7 +575,7 @@ def _opend_tick():
                 _log_opend("adapter 失败: " + proc.stderr[-300:])
                 return
 
-            nxt = dict(live_state.snapshot())
+            # `nxt` 已在闸门之前按当前收藏/周期裁剪过，这里直接往里写新数据。
             for line in proc.stdout.splitlines():
                 if not line.strip():
                     continue
