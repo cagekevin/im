@@ -371,6 +371,40 @@ def build(level="daily", date=None, ctx=None, coverage=True):
     latest = decide_mod.market_latest(facts)
     mstale = decide_mod.market_stale(latest, observed_at, params)
 
+    # 补"CD 与穿出挤在同一根"的时序缺口（2026-12-08）：
+    # 入池看 5 日窗口，买入信号只看最新两根。若某票的 CD 命中那根本身就同时
+    # 穿出上沿，那根作为 cur 出现时它还没入池；等入池后最新两根已经后移，
+    # 穿出再也不会出现 → 永远买不到（META 30m 就是这样）。
+    # 处理：对在池票，若 CD 命中那根本身也穿出，就取它的**下一根**做确认——
+    # 下一根仍站在上沿之上才补 cross_up。买点由数据本身决定（穿出那根的第二根），
+    # 不用"当前最新一根"——那取决于用户什么时候跑，同一份数据会得到不同结果。
+    # 穿出判定仍走唯一规则 scan.signal_rules，不在 L3 重写公式。
+    watched_here = {w["symbol"] for w in state["watchlist"] if w["level"] == level}
+    for sym in watched_here:
+        buy_hit, _sell = ctx.window(level, sym)
+        if not buy_hit:
+            continue
+        rows = ctx.facts(level, sym)
+        idx = next((i for i, r in enumerate(rows)
+                    if r.get("asOf") == buy_hit["asOf"]), None)
+        if not idx or idx + 1 >= len(rows):   # 没有前一根/下一根，判不了
+            continue
+        hit_prev = ctx.as_fact(level, sym, rows[idx - 1])
+        hit_cur = ctx.as_fact(level, sym, rows[idx])
+        if not any(k == "cross_up" for k, _a, _b in
+                   scan.signal_rules(hit_prev, hit_cur)):
+            continue
+        # 确认根 = 穿出那根的下一根；仍站上才买。数据决定，与运行时刻无关。
+        nxt = ctx.as_fact(level, sym, rows[idx + 1])
+        if nxt.position != 2:
+            continue
+        signals.append(scan.Signal(
+            symbol=sym, level=level, asOf=nxt.asOf, kind="cross_up",
+            prevClose=round(hit_cur.close, 4), curClose=round(nxt.close, 4),
+            prevLevelValue=round(hit_cur.blueUpper, 4),
+            curLevelValue=round(nxt.blueUpper, 4),
+            observedAt=observed_at))
+
     # 0. CD 入池**不在这里做**（2026-12-05 改）。
     # 入池要看"该周期 5 个交易日窗口内有没有 CD"，而 build() 只算一个周期、
     # 看不到别的周期。入池统一由 build_levels() 在所有周期算完之后做一次。

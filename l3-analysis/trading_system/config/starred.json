@@ -1,5 +1,18 @@
 [
-  {"code": "US.ISRG", "useOpenD": true},
-  {"code": "US.COHR", "useOpenD": true},
-  {"code": "US.LITE", "useOpenD": true}
+  {
+    "code": "US.ISRG",
+    "useOpenD": true
+  },
+  {
+    "code": "US.COHR",
+    "useOpenD": true
+  },
+  {
+    "code": "US.LITE",
+    "useOpenD": true
+  },
+  {
+    "code": "US.META",
+    "useOpenD": true
+  }
 ]

@@ -18,6 +18,7 @@
   var DISCIPLINE = [];
   var SYMBOLS = [];    // 搜索联想用：随 /api/health 下发的 watchlist 清单
   var HEALTH = null;   // boot() 取一次，各视图共用；不再每页重取 /api/health
+  var STARRED_SYMBOLS = []; // 收藏清单：所有卡片星标状态共用；POST /api/starred 后更新
   var STOCK_LEVELS = []; // 当前个股页的周期视图；切股票时保持宫格
   var STOCK_LINK = null; // 当前个股页的图表联动窗口；切股票时保持缩放
 
@@ -489,11 +490,21 @@
   }
 
   // ---------- 星标：唯一的写入口 ----------
-  // 信号池卡片和个股详情页都调这一个，不在两处各写一遍 POST /api/starred。
-  // onChanged(res) 给调用方做局部动作（信号池重排卡片；详情页无需）。
+  // 所有卡片和个股详情页都调这一个，不在多处各写一遍 POST /api/starred。
+  // 收藏只决定进不进收藏区，不置顶（2026-12-08 取消）。
+  // onChanged(res) 给调用方做局部动作（收藏区移除卡片；详情页无需）。
+  // 收藏状态全站只有一份：STARRED_SYMBOLS。任何按钮写成功后更新它，
+  // 再把页面上所有同 symbol 的按钮重画——卡片、个股页不会不同步。
+  function paintAllStarButtons(symbol, on) {
+    document.querySelectorAll(".star-btn[data-star-sym]").forEach(function (b) {
+      if (b.getAttribute("data-star-sym") === symbol) paintStarButton(b, on);
+    });
+  }
+
   function bindStarButton(btn, symbol, onChanged) {
     if (btn.__starBound) return;
     btn.__starBound = true;
+    btn.setAttribute("data-star-sym", symbol);
     function setBusy(v) {
       btn.disabled = v;
       btn.classList.toggle("busy", v);
@@ -502,8 +513,8 @@
       var next = !btn.classList.contains("on");
       setBusy(true);
       post("/api/starred", { symbol: symbol, starred: next }).then(function (res) {
-        btn.classList.toggle("on", next);
-        btn.title = next ? "取消收藏" : "收藏并置顶";
+        if (Array.isArray(res.starredSymbols)) STARRED_SYMBOLS = res.starredSymbols;
+        paintAllStarButtons(symbol, next);
         setBusy(false);
         if (onChanged) onChanged(res);
       }).catch(function (err) {
@@ -515,7 +526,7 @@
 
   function paintStarButton(btn, on) {
     btn.classList.toggle("on", on);
-    btn.title = on ? "取消收藏" : "收藏并置顶";
+    btn.title = on ? "取消收藏" : "收藏";
   }
 
   function copyText(txt) {
@@ -772,18 +783,19 @@
     return wrap;
   }
 
-  // ---------- 公共卡片骨架（大盘 / 信号池 / 概念 CD 命中共用） ----------
-  // 一只票 + 一个周期 = 一张卡。卡片只负责画自己；周期控制器的摆放由调用方决定：
-  // 大盘/信号池是「每卡内嵌一个」，概念 CD 命中是「全页一个驱动所有卡」——
-  // 概念板块要横向比同一周期，不能各切各的。
+  // ---------- 公共卡片骨架（大盘 / 收藏 / 信号池 / 概念成员共用） ----------
+  // 一只票 + 一个周期 = 一张卡，每卡自带周期 Tab（概念页点一张卡会联动全部）。
   // opts:
   //   meta(x)      副标题文字
-  //   idExtra(row,x) 代码行附加节点（概念标签 / 星标）
-  //   foot(x)      footer 节点（CD 标签 / 操作按钮 / 移除）
+  //   idExtra(row,x) 代码行附加节点（概念标签；星标由本组件内置）
+  //   foot(x)      footer 节点（黄梯 / 操作按钮 / 移除）
   //   defaultLevel 首帧周期
-  //   withSeg      false 时不占位，周期控制器放别处
+  //   chgOf(x)     今日涨跌的来源；默认 x.chg，概念成员行注入 brief 查询
+  //                （成员行不带行情字段，守卫守的就是这条）
   function makePoolCard(x, opts) {
     opts = opts || {};
+    var chgOf = opts.chgOf || function (row) { return row.chg; };
+    var chg = chgOf(x);
     var byLevel = x.byLevel || {};
     var symHref = linkTo("symbol", { symbol: x.symbol, back: opts.back });
     var card = h("div", "pool-card" + (x.canOpen === true ? " can-open" : ""));
@@ -796,21 +808,31 @@
     symLink.href = symHref;
     if (x.name) symLink.title = x.name;
     symRow.appendChild(symLink);
+    // 收藏按钮所有卡都有：收藏 = 进收藏区，不置顶。静态快照只读不写。
+    if (!STATIC && x.symbol) {
+      var starBtn = h("button", "star-btn", "★");
+      starBtn.type = "button";
+      var isStarred = STARRED_SYMBOLS.indexOf(x.symbol) >= 0;
+      paintStarButton(starBtn, isStarred);
+      bindStarButton(starBtn, x.symbol, opts.onStarChanged);
+      symRow.appendChild(starBtn);
+    }
     if (opts.idExtra) opts.idExtra(symRow, x);
     idBox.appendChild(symRow);
     idBox.appendChild(h("div", "pool-card-meta", opts.meta ? opts.meta(x) : ""));
     top.appendChild(idBox);
     var priceBox = h("div", "pool-card-price");
-    // 今日涨跌固定日线口径，切周期不变。
-    priceBox.appendChild(h("div", "pool-card-chg " + cls4(x.chg), pct(x.chg)));
+    // 今日涨跌固定日线口径，切周期不变——创建时设一次，paint 不碰。
+    // 行级 chg（quote 顶层投影），和折线颜色同源。
+    priceBox.appendChild(h("div", "pool-card-chg " + cls4(chg), pct(chg)));
     var closeEl = h("div", "pool-card-close", "");
     priceBox.appendChild(closeEl);
     top.appendChild(priceBox);
     card.appendChild(top);
 
-    // 周期控制器插槽：由调用方塞入 makePoolSeg(el)。全局切换时留空。
+    // 周期控制器插槽：由调用方塞入 makePoolSeg(el)。
     var segSlot = h("div", "pool-card-seg");
-    if (opts.withSeg !== false) card.appendChild(segSlot);
+    card.appendChild(segSlot);
 
     var slice = h("div", "pool-card-slice");
     var sparkBox = h("div");
@@ -828,7 +850,7 @@
       var v = byLevel[lv] || {};
       closeEl.textContent = num(v.close);
       sparkBox.textContent = "";
-      sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower, x.chg) || h("span", "faint", "—"));
+      sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower, chg) || h("span", "faint", "—"));
       sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
       posBox.textContent = "";
       posBox.appendChild(posDist(v.position, v.distBlueUpper));
@@ -840,7 +862,7 @@
       paint(first);
     } else {
       closeEl.textContent = num(x.close);
-      sparkBox.appendChild(sparkline(x.spark, x.blueUpper, x.blueLower, x.chg) || h("span", "faint", "—"));
+      sparkBox.appendChild(sparkline(x.spark, x.blueUpper, x.blueLower, chg) || h("span", "faint", "—"));
       posBox.appendChild(posDist(x.position, x.distBlueUpper));
     }
 
@@ -974,7 +996,13 @@
       var api = makePoolCard(x, {
         defaultLevel: x.level,
         meta: function () { return "收藏 · " + Object.keys(x.byLevel || {}).length + " 周期"; },
-        foot: ladderFoot
+        foot: ladderFoot,
+        // 收藏区点★取消收藏 → 这张卡立刻移除（不整页刷新，保住滚动位置）。
+        onStarChanged: function (res) {
+          if (res && res.starred === false && api.card.parentNode) {
+            api.card.parentNode.removeChild(api.card);
+          }
+        }
       });
       var seg = makePoolSeg(x.byLevel || {}, function (lv) { api.paint(lv); }, x.level);
       api.segSlot.appendChild(seg.el);
@@ -1010,12 +1038,6 @@
         idExtra: function (symRow, x) {
           var conceptFrag = renderConcepts(x.concepts);
           if (conceptFrag.childNodes.length) symRow.appendChild(conceptFrag);
-          // 星标：灰→黄，置顶只影响页面顺序，不进判定。
-          var starBtn = h("button", "star-btn" + (x.starred ? " on" : ""), "★");
-          starBtn.type = "button";
-          starBtn.title = x.starred ? "取消收藏" : "收藏并置顶";
-          starBtn.setAttribute("data-star-sym", x.symbol);
-          symRow.appendChild(starBtn);
         },
         meta: function (x) {
           return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
@@ -1158,27 +1180,7 @@
       btn.classList.toggle("busy", busy);
     }
 
-    // 星标只影响排序。写接口已返回全量星标顺序，这里只切按钮 + 局部重排卡片，
-    // 不重取整屏（不会丢滚动位置、不重置卡片上的周期选择）。
-    function reorderStars(grid, starredSymbols) {
-      var starred = {};
-      for (var i = 0; i < starredSymbols.length; i++) starred[starredSymbols[i]] = true;
-      var cards = [].slice.call(grid.querySelectorAll(".pool-card"));
-      cards.sort(function (a, b) {
-        var sa = starred[a.getAttribute("data-sym")] ? 0 : 1;
-        var sb = starred[b.getAttribute("data-sym")] ? 0 : 1;
-        return sa - sb;   // 星标在前，组内保持原顺序（稳定排序）
-      });
-      for (var k = 0; k < cards.length; k++) grid.appendChild(cards[k]);
-    }
-
-    sec.querySelectorAll("button[data-star-sym]").forEach(function (btn) {
-      var sym = btn.getAttribute("data-star-sym");
-      bindStarButton(btn, sym, function (res) {
-        var grid = sec.querySelector(".pool-grid");
-        if (grid && res && res.starredSymbols) reorderStars(grid, res.starredSymbols);
-      });
-    });
+    // 收藏按钮由 makePoolCard 内置，收藏不置顶（2026-12-08），这里不再重排卡片。
 
     sec.querySelectorAll("button[data-open-sym]").forEach(function (btn) {
       if (btn.__watchActionBound) return;
@@ -2207,6 +2209,20 @@
     var positions = Array.isArray(d.positions) ? d.positions : [];
     var ledger = Array.isArray(d.ledger) ? d.ledger : [];
 
+    // 浮动盈亏按日线当前价算（brief 全屏只存一份）：(现价 − 成本) × 数量 − 买入费。
+    // 账本不存这个实时数，按 symbol 查行情现算，标"随行情变"。
+    var briefBySym = Object.create(null);
+    (Array.isArray(d.brief) ? d.brief : []).forEach(function (r) {
+      if (r && r.symbol) briefBySym[r.symbol] = r;
+    });
+    function floatPnl(p) {
+      var row = briefBySym[p.symbol];
+      if (!row || isMissing(row.close) ||
+          isMissing(p.entry) || isMissing(p.qty)) return null;
+      return (Number(row.close) - Number(p.entry)) * Number(p.qty)
+        - (Number(p.fee) || 0);
+    }
+
     setMeta("持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔", d.asOf);
     clearDatePicker();
     runCleanups(viewEl);
@@ -2238,8 +2254,8 @@
     } else {
       sPos.appendChild(buildCardTable([
         ["标的", ""], ["级别", ""], ["开仓日", ""], ["成本价", "num"],
-        ["数量", "num"], ["买入理由", ""],
-        ["信号 → 成交", ""], ["买入成本", "num"], ["谁写的", ""]
+        ["数量", "num"], ["浮动盈亏", "num"],
+        ["买入理由", ""], ["信号 → 成交", ""], ["买入成本", "num"], ["谁写的", ""]
       ], positions, function (p) {
         var tr = h("tr");
         var tdSym = h("td");
@@ -2254,6 +2270,12 @@
         tr.appendChild(cellOf("成本价", "num", num(p.entry)));
         tr.appendChild(cellOf("数量", "num",
           (p.qty === null || p.qty === undefined) ? "—" : num(p.qty, 2)));
+        var fp = floatPnl(p);
+        var fpCell = cellOf("浮动盈亏", "num",
+          fp === null ? "—" : money(fp));
+        if (fp !== null) fpCell.className += " " + cls4(fp);
+        fpCell.title = "按日线最新价现算，随行情变：(现价 − 成本) × 数量 − 买入费";
+        tr.appendChild(fpCell);
         tr.appendChild(cellOf("买入理由", "why-cell", buyText(p)));
         tr.appendChild(cellOf("信号 → 成交", "why-cell", flowText(p)));
         tr.appendChild(cellOf("买入成本", "num", costText(p)));
@@ -2449,31 +2471,40 @@
     frag.appendChild(multiPeriodTable(briefRows, "板块成员",
       briefRows.length + " 只 · 多周期", "暂无成员多周期数据", backHref));
 
+    // 成员行不带行情字段（守卫守的就是这条）：卡片要显示今日涨跌、折线要着色，
+    // 按 symbol 从 daily.brief 查那一份，注入给 makePoolCard。
+    var briefBySym = Object.create(null);
+    briefRows.forEach(function (r) {
+      if (r && r.symbol) briefBySym[r.symbol] = r;
+    });
+    var chgFromBrief = function (row) {
+      return (briefBySym[row.symbol] || {}).chg;
+    };
+
     var sMat = h("section");
     var hMat = h("div", "sec-head");
     hMat.appendChild(h("h2", "sec-title", "各周期 CD 命中"));
     hMat.appendChild(h("span", "sec-count", "近 5 日"));
     sMat.appendChild(hMat);
 
-    // 概念板块要横向比同一周期：周期控制器放右上角，一次切换驱动所有卡片。
-    // 用板块级 byLevel：全部有数据的周期都出 Tab，CD 线=任一成员命中。
-    var segByLevel = d.segByLevel || {};
-    var matLevels = Object.keys(segByLevel);
-    var matInitial = matLevels.indexOf("daily") >= 0 ? "daily" : (matLevels[0] || "daily");
+    // 每只成员卡自带周期 Tab：谁在哪个周期 CD 看自己卡的绿红线。
+    // 点任一 Tab，所有成员卡一起切到该周期——保留横向对比，不需要全局 Tab。
     var matCards = [];
-    var matSeg = makePoolSeg(segByLevel, function (lv) {
+    var matSegs = [];
+    function applyMatLevel(lv) {
       for (var i = 0; i < matCards.length; i++) matCards[i].paint(lv);
-    }, matInitial);
-    matSeg.el.classList.add("global-seg");
-    hMat.appendChild(matSeg.el);
+      for (var j = 0; j < matSegs.length; j++) matSegs[j].setActive(lv);
+    }
 
     var grid = h("div", "pool-grid");
     var matFrag = document.createDocumentFragment();
     members.forEach(function (item) {
+      var ownLevels = Object.keys(item.byLevel || {});
+      var ownInitial = ownLevels.indexOf("daily") >= 0 ? "daily" : (ownLevels[0] || "daily");
       var api = makePoolCard(item, {
         back: backHref,
-        defaultLevel: matInitial,
-        withSeg: false,
+        defaultLevel: ownInitial,
+        chgOf: chgFromBrief,
         meta: function (x) {
           return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
             + " · " + ((x.days === null || x.days === undefined) ? "—" : x.days + " 天");
@@ -2482,7 +2513,7 @@
           var foot = h("div", "mk-foot");
           foot.appendChild(h("span", "mk-yellow",
             "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
-          // CD 命中已由右上角全局 Tab 的绿/红线表达，底部不再重复列周期名。
+          // CD 命中由本卡自带的周期 Tab 绿/红线表达，底部不重复列。
           if (!STATIC) {
             var rmBtn = h("button", "btn btn-xs btn-quiet", "移除");
             rmBtn.type = "button";
@@ -2495,6 +2526,10 @@
           return foot;
         }
       });
+      // 本卡的 Tab 读自己的 byLevel（周期列表 + CD 线都是这只票的）。
+      var seg = makePoolSeg(item.byLevel || {}, applyMatLevel, ownInitial);
+      api.segSlot.appendChild(seg.el);
+      matSegs.push(seg);
       matCards.push(api);
       matFrag.appendChild(api.card);
     });
@@ -2576,13 +2611,8 @@
     hero.appendChild(right);
 
     if (starBtn) {
-      api("/api/starred").then(function (r) {
-        paintStarButton(starBtn, (r.starredSymbols || []).indexOf(symbol) >= 0);
-        bindStarButton(starBtn, symbol);
-      }).catch(function (err) {
-        starBtn.hidden = true;
-        flash("收藏状态读取失败：" + err.message, false);
-      });
+      paintStarButton(starBtn, STARRED_SYMBOLS.indexOf(symbol) >= 0);
+      bindStarButton(starBtn, symbol);
     }
     return hero;
   }
@@ -3260,6 +3290,10 @@
 
     try {
       if (STATIC && !SNAPSHOT) throw new Error("静态快照数据缺失");
+      if (!STATIC) {
+        var sr = await api("/api/starred");
+        STARRED_SYMBOLS = Array.isArray(sr.starredSymbols) ? sr.starredSymbols : [];
+      }
       var health = await api("/api/health");
       HEALTH = health;
       LEVELS = Array.isArray(health.levels) ? health.levels : [];

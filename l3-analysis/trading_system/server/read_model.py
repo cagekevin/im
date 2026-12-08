@@ -190,10 +190,7 @@ def _market(ctx, b):
     成员来自清单的「大盘」概念，不是写死的四只。`byLevel` 的每个周期各有
     自己的行情和 spark（CD 日起点按该周期自己的命中行），前端只做展示切换。
     """
-    import periods
-
     out = []
-    res = b.get("resonance") or {}
     view = fact_view(ctx, b)
     for sym in executor.indices(ctx):
         q = quote(view, sym)
@@ -204,8 +201,6 @@ def _market(ctx, b):
         row["level"] = "daily"
         row["byLevel"] = _card_by_level(ctx, q)
         row["blueOverYellow"] = bool(f.blueOverYellow)
-        row["cdBuyLevels"] = res.get((sym, "buy")) or []
-        row["cdSellLevels"] = res.get((sym, "sell")) or []
         row["source"] = _source(sym, "daily")
         row["bars"] = f.bars
         out.append(row)
@@ -222,7 +217,6 @@ def _starred_rows(ctx, b, starred):
     if not starred:
         return []
     view = fact_view(ctx, b)
-    res = b.get("resonance") or {}
     out = []
     for sym in starred:
         q = quote(view, sym)
@@ -231,10 +225,7 @@ def _starred_rows(ctx, b, starred):
         row = q.to_dict()
         by_level = _card_by_level(ctx, q)
         row["byLevel"] = by_level
-        row["cdBuyLevels"] = res.get((sym, "buy")) or []
-        row["cdSellLevels"] = res.get((sym, "sell")) or []
         row["source"] = _source(sym, q.level)
-        row["starred"] = True
         out.append(row)
     return out
 
@@ -251,12 +242,6 @@ def resonance_levels(b, symbol, direction="buy"):
     级别数字没有信息量，周期组合才告诉你信号从哪来。
     """
     return (b.get("resonance") or {}).get((symbol, direction)) or []
-
-
-def resonance_desc(b, symbol, n=None):
-    """周期组合文案，供账本买入理由等纯文本处使用。"""
-    hit = resonance_levels(b, symbol)
-    return " + ".join(periods.cn(x) for x in hit) if hit else "—"
 
 
 def _spark(ctx, level, symbol, since, upto=None, rows=None):
@@ -319,7 +304,7 @@ def _group_watchlist_entries(raw_watchlist):
     return order, grouped
 
 
-def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
+def _build_watchlist_row(ctx, b, view, dec, sym, entries):
     """观察池行 = quote 摘要 + 池状态 + 卡片切片；不再自己算行情。"""
     w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
     entry = w["level"]
@@ -348,7 +333,6 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
         "eventId": w.get("eventId"),
         "entryEvents": [{"level": x["level"], "eventId": x.get("eventId")}
                         for x in entries],
-        "resonanceText": resonance_desc(b, sym),
         "byLevel": by_level,
         "spark": by_level.get(entry, {}).get("spark") or [],
         "inPool": True,
@@ -356,7 +340,6 @@ def _build_watchlist_row(ctx, b, view, dec, sym, entries, starred):
         "reason": d.reason if d else None,
         "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
         "canOpen": bool(d and d.action == "open"),
-        "starred": sym in starred,
     })
     return row
 
@@ -398,7 +381,7 @@ def hidden_ids():
       watch_add、新编号，不在名单里 → 信号池自己回来（用户明确要求"不能永远
       回不来"）。新信号 = 新一天的 CD（writer 幂等键含 date），同一天同票同周期
       本来就不会写第二条，这是既有口径，不是这次引入的。
-    - 不进 `starred.json`：置顶排序和显隐过滤正交，一个文件两个职责迟早分叉。
+    - 不进 `starred.json`：收藏和显隐过滤正交，一个文件两个职责迟早分叉。
     - 不放浏览器本地：换设备就丢，且页面数据必须从读模型出（分层边界）。
 
     完整契约见 `tests/test_hidden_api.py`；过滤实现见 `visible_watch_entries()`，
@@ -430,8 +413,9 @@ def starred_code(item):
 def starred_symbols():
     """收藏清单（`config/starred.json`）的**唯一读取实现**。
 
-    收藏是展示意图：哪些票进首页收藏区、哪些在信号池置顶。
-    不进判定、不产生事件。`GET /api/starred`、`POST /api/starred` 的读取、
+    收藏是展示意图：哪些票进首页收藏区。不进判定、不产生事件、**不置顶**
+    （2026-12-08 取消）。
+    `GET /api/starred`、`POST /api/starred` 的读取、
     观察池排序、收藏区都从这里取，不各自 open 一遍。
 
     **两种条目都认**（2026-12-07 改）：
@@ -497,7 +481,7 @@ def visible_watch_entries(entries, hidden):
             if not (w.get("eventId") and w["eventId"] in hidden)]
 
 
-def _watchlist(ctx, b, starred):
+def _watchlist(ctx, b):
     """观察池每一行 + 可切换的各周期行情。
 
     共振列列出的是「近 5 日窗口内出过同方向 CD」的周期。点某个周期切整行
@@ -505,8 +489,8 @@ def _watchlist(ctx, b, starred):
     所以这里把每个共振周期的行情一次给全（`byLevel`），前端只做展示切换。
     `byLevel` 只含有数据的周期：没有就是没有，不填 0、不补假数据。
 
-    `starred` 是已收藏的 symbol 集合，由调用方读一次传进来——星标只影响
-    行序，不进判定。
+    收藏状态不在行内——前端从全局收藏清单读（2026-12-08 取消收藏置顶，
+    收藏只决定进不进收藏区，不影响行序、不进判定）。
 
     隐藏按 eventId 过滤入池记录：藏掉的是"这一次信号"，不是这只票。
     下一次 CD 是新入池事件、新编号，自然不在此列 → 信号池自己回来。
@@ -517,12 +501,9 @@ def _watchlist(ctx, b, starred):
     raw = visible_watch_entries(b["state"]["watchlist"], hidden_ids())
     order, grouped = _group_watchlist_entries(raw)
     view = fact_view(ctx, b)
-    rows = [_build_watchlist_row(ctx, b, view, dec, sym, grouped[sym], starred)
+    rows = [_build_watchlist_row(ctx, b, view, dec, sym, grouped[sym])
             for sym in order]
-    out = [r for r in rows if r]
-    # 星标在前、组内保持原顺序（Python sort 稳定）。
-    out.sort(key=lambda r: 0 if r["starred"] else 1)
-    return out
+    return [r for r in rows if r]
 
 
 def _concepts(ctx=None):
@@ -819,7 +800,7 @@ def _anomalies(rows):
 
 def _payload(ctx, b):
     breach = b["breach"]
-    # 收藏清单读一次：观察池排序与收藏区用的是同一份。
+    # 收藏清单读一次：信号池卡片按钮状态与收藏区用的是同一份。
     starred = starred_symbols()
     return {
         "date": b["today"],
@@ -835,7 +816,7 @@ def _payload(ctx, b):
         "breachEffective": breach["effective"],
         "breachMissing": breach["missing"],
         "quotaPct": round(decide.quota_ratio(breach["effective"], b["params"]) * 100, 4),
-        "watchlist": _watchlist(ctx, b, set(starred)),
+        "watchlist": _watchlist(ctx, b),
         "starred": _starred_rows(ctx, b, starred),
         "positions": [_with_text(p) for p in b["state"]["positions"]],
         "ledger": [_with_text(x) for x in b["state"]["ledger"]],
@@ -958,8 +939,6 @@ def _payload_from_archive(ctx, date):
         row.update({
             "level": "daily",
             "blueOverYellow": bool(f.blueOverYellow),
-            # 历史页当时没落盘 CD 周期明细，留空不编。
-            "cdBuyLevels": [], "cdSellLevels": [],
             "source": _source(sym, "daily"),
             "bars": f.bars,
         })
@@ -1151,24 +1130,12 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
         "sellHits": sum(1 for r in have if r["cdSellLevels"]),
     }
 
-    # 全局周期 Tab 的数据：板块级 byLevel。
-    # keys = 所有成员有数据的周期并集（不是"有信号的周期"——用户按住什么都没出的
-    # 周期也要能切过去看），值里的 cdBuy/cdSell = 任一成员在该周期命中即 true。
-    # 形状和单个卡片的 byLevel 相同，前端 Tab 组件全站只认这一种。
-    seg_by_level = {}
-    for r in rows_out:
-        for lv, v in (r.get("byLevel") or {}).items():
-            cell = seg_by_level.setdefault(
-                lv, {"cdBuy": False, "cdSell": False})
-            cell["cdBuy"] = cell["cdBuy"] or bool(v.get("cdBuy"))
-            cell["cdSell"] = cell["cdSell"] or bool(v.get("cdSell"))
-    seg_by_level = {lv: seg_by_level[lv] for lv in periods.order(seg_by_level)}
-
+    # 每张成员卡自带周期 Tab，读自己的 byLevel；不需要板块级聚合字段
+    # （原 segByLevel 在改成每卡 Tab 后无人消费，已删）。
     return {
         "concept": name, "sub": sub, "level": level,
         "summary": summary,
         "members": rows_out,
-        "segByLevel": seg_by_level,
         "isToday": True,
     }
 

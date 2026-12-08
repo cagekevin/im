@@ -128,7 +128,7 @@ def telegram_config_path():
 
 
 def starred_path():
-    """信号池星标（展示意图）：哪些票置顶。只影响页面顺序，不进判定。"""
+    """收藏清单（展示意图）：哪些票进收藏区。只影响显示，不进判定、不置顶。"""
     return os.path.join(config_dir(), "starred.json")
 
 

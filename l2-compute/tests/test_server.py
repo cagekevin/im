@@ -253,9 +253,8 @@ class TestWatchlistTodayChange(unittest.TestCase):
         }
         with mock.patch.object(read_model, "_concept_of", return_value=[]), \
                 mock.patch.object(read_model, "resonance_levels", return_value=[]), \
-                mock.patch.object(read_model, "resonance_desc", return_value=""), \
                 mock.patch.object(read_model, "_spark", return_value=[]):
-            rows = read_model._watchlist(None, b, set())
+            rows = read_model._watchlist(None, b)
 
         self.assertEqual(rows[0]["chg"], -3.66)
         self.assertEqual(rows[0]["distBlueUpper"], -9.0,
@@ -394,7 +393,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             "distBlueUpper": self.fact.distBlueUpper,
         }
         brief = read_model.brief(self.ctx, self.b, ["US.X"])[0]
-        watch = read_model._watchlist(self.ctx, self.b, set())[0]
+        watch = read_model._watchlist(self.ctx, self.b)[0]
         for key, want in expected.items():
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
             self.assertEqual(watch[key], want, "观察池行的 %s 不是 quote 的值" % key)
@@ -422,7 +421,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 read_model.brief(self.ctx, self.b, ["US.X"])
             with self.assertRaises(RuntimeError):
-                read_model._watchlist(self.ctx, self.b, set())
+                read_model._watchlist(self.ctx, self.b)
             with self.assertRaises(RuntimeError):
                 read_model._build_concept_member_row(
                     self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
