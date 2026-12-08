@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-04.2",
-  "effectiveFrom": "2026-12-04",
+  "version": "2026-12-08.1",
+  "effectiveFrom": "2026-12-08",
   "params": {
-    "capital": 100000,
+    "capital": 10000000,
     "positionSize": 10000,
     "maxPerConcept": 2,
     "quotaByBreach": [
@@ -24,6 +24,12 @@
   },
   "_version说明": "版本号只在「会影响判断的参数」变了才加一。改什么时候跑不会动它——那些搬到 intent.json 了。",
   "changelog": [
+    {
+      "version": "2026-12-08.1",
+      "date": "2026-12-08",
+      "change": "本金 10万 → 1000万：用户要看机器人纯按交易规则能不能赚钱，不让本金上限先挡住。单笔1万/破位比例/同概念2笔/现金约束都保留。",
+      "by": "用户"
+    },
     {
       "version": "2026-12-04.1",
       "date": "2026-12-04",

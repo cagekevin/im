@@ -404,32 +404,6 @@ def market_stale(latest, observed_at, params):
     return (b - a).days > limit
 
 
-def signal_expired(s, observed_at):
-    """PRD 4.5：信号在本级别下一根收盘时失效。
-
-    **只对日内级别按"时长"判**：30m 的信号过了 30 分钟，下一根就该收盘了，
-    手里那句话已经是旧理由。这条补的是 `lagging()` 和 `market_stale()` 之间的空档——
-    全市场一起停在周五 16:00 时，相对判定说"没落后"，绝对判定要 3 天才拦，
-    而周五的 30m 信号在周六仍会被当成"现在就开"。
-
-    日线/周线不走这里：
-      · "下一根"是下一个交易日 / 下一周，用 24h / 7 天算会在跨周末时误杀
-        （周五 16:00 的日线信号，PRD 允许到下一个交易日收盘前）；
-      · 而且扫描每个周期只取最新一根，更早的日线根本不会进 decide。
-    """
-    import periods
-
-    if observed_at is None:
-        return False
-    minutes = periods.minutes(s.level)
-    if minutes >= 24 * 60:          # 日线及以上：交给"只扫最新一根" + market_stale
-        return False
-    a, b = _dt(s.asOf), _dt(observed_at)
-    if a is None or b is None:
-        return False
-    return (b - a).total_seconds() >= minutes * 60
-
-
 def _resonance_of(w):
     """共振级。**取不到就是 None**，不填 1。"""
     v = (w or {}).get("resonance")
@@ -536,25 +510,15 @@ def decide(date, facts, signals, state, params, breach_count,
         key = (s.symbol, s.level)
         w = in_pool.get(key, {})
 
-        # 陈旧信号先拦：它是"数据没到"，不是"没资格"。混进 not_in_pool 会被淹没
-        if mstale or lagging(s, latest):
-            why = ("全市场数据停在 %s，整体判过期" % (latest or "?")[:10]) if mstale \
-                else ("最后一根 Bar %s，落后于全市场 %s"
-                      % (s.asOf[:10], (latest or "")[:10]))
-            decisions.append(Decision(
-                date=date, symbol=s.symbol, level=s.level, action="skip",
-                reason="expired", price=s.curClose, signalAt=s.asOf, detail=why))
-            continue
-
-        # 信号作废（PRD 4.5）：数据是新的，但这句话已经过期。
-        # 和上面那条是两件事：上面管"数据没到"，这里管"理由没了"。
-        if signal_expired(s, observed_at):
-            import periods
+        # 全场数据停摆才拦（数据源整体挂了，不是策略问题）。
+        # 单信号的 lagging / signal_expired 已取消（2026-12-08 用户定）：
+        # 信号时间只记"什么时候达标"，成交价用当前最新 Bar——旧信号也能买，
+        # 机器人按规则跑，看策略本身能不能赚钱。
+        if mstale:
             decisions.append(Decision(
                 date=date, symbol=s.symbol, level=s.level, action="skip",
                 reason="expired", price=s.curClose, signalAt=s.asOf,
-                detail="%s 信号，已过 %s 有效期（观测 %s）"
-                       % (s.asOf[:16], periods.cn(s.level), observed_at[:16])))
+                detail="全市场数据停在 %s，整体判过期" % (latest or "?")[:10]))
             continue
         if key not in in_pool:
             decisions.append(Decision(date=date, symbol=s.symbol, level=s.level,
@@ -622,11 +586,15 @@ def decide(date, facts, signals, state, params, breach_count,
                 detail="概念 %s 已占 %d 笔" % (blocked, per_concept.get(blocked, 0))))
             continue
 
+        # 成交价用该级别当前最新已收盘 Bar 的 close，不用信号那根的价格：
+        # 信号时间只记"什么时候达标"（signalAt），买是按现在的价格买。
+        cur_fact = fact_index.get(key)
+        fill_price = cur_fact.close if cur_fact and cur_fact.close is not None else s.curClose
         decisions.append(Decision(
             date=date, symbol=s.symbol, level=s.level, action="open",
             reason="cross_up",
             rank=i + 1, quotaRemain=round(remaining, 2),
-            resonance=_resonance_of(w), price=s.curClose,
+            resonance=_resonance_of(w), price=fill_price,
             signalAt=s.asOf, concept=concept,
             detail="CD %s · %s" % (w.get("cdDate"), _resonance_text(w))))
         remaining -= size
