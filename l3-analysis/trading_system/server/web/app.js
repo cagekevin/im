@@ -308,7 +308,7 @@
   // 信号池每行的迷你走势：CD 日至今收盘价折线 + 蓝梯带背景 + 上下沿刻度。
   // 蓝梯带用本行当前的 blueUpper/blueLower（行里已有），折线与带共用 Y 轴。
   // 后端只给收盘序列，这里不重算指标、不换周期。
-  function sparkline(vals, blueUpper, blueLower) {
+  function sparkline(vals, blueUpper, blueLower, chg) {
     if (!Array.isArray(vals) || vals.length < 1) return null;
     var hasBand = !isMissing(blueUpper) && !isMissing(blueLower) && Number(blueUpper) >= Number(blueLower);
     var lo = Math.min.apply(null, vals);
@@ -329,15 +329,14 @@
       return vals.length === 1 ? L + plotW * 0.5 : L + plotW * i / (vals.length - 1);
     };
 
-    // 多点看首尾涨跌；单点看当前价在蓝梯哪一侧（上方绿、下方红、带内灰）。
+    // 线色只认今日涨跌（日线口径，切周期不变），和 CD 信号的绿红分开：
+    // 涨绿、跌红、平或无数据灰。走势本身只画形状，不再自己定颜色。
     var color;
-    if (vals.length > 1) {
-      color = vals[vals.length - 1] >= vals[0] ? "#15803d" : "#b91c1c";
-    } else if (hasBand) {
-      color = vals[0] > Number(blueUpper) ? "#15803d"
-            : (vals[0] < Number(blueLower) ? "#b91c1c" : "#64748b");
-    } else {
+    if (isMissing(chg)) {
       color = "#64748b";
+    } else {
+      var c = Number(chg);
+      color = c > 0 ? "#15803d" : (c < 0 ? "#b91c1c" : "#64748b");
     }
     var svg = svgEl("svg", {
       viewBox: "0 0 " + W + " " + H,
@@ -829,7 +828,7 @@
       var v = byLevel[lv] || {};
       closeEl.textContent = num(v.close);
       sparkBox.textContent = "";
-      sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower) || h("span", "faint", "—"));
+      sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower, x.chg) || h("span", "faint", "—"));
       sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
       posBox.textContent = "";
       posBox.appendChild(posDist(v.position, v.distBlueUpper));
@@ -841,7 +840,7 @@
       paint(first);
     } else {
       closeEl.textContent = num(x.close);
-      sparkBox.appendChild(sparkline(x.spark, x.blueUpper, x.blueLower) || h("span", "faint", "—"));
+      sparkBox.appendChild(sparkline(x.spark, x.blueUpper, x.blueLower, x.chg) || h("span", "faint", "—"));
       posBox.appendChild(posDist(x.position, x.distBlueUpper));
     }
 
@@ -908,23 +907,12 @@
     return c;
   }
 
-  // 大盘 / 收藏共用：黄梯区间 + CD 命中周期，同一行。
+  // 大盘 / 收藏共用：黄梯区间。
+  // CD 命中已由周期 Tab 底部的绿/红线表达，这里不再重复列一遍周期名。
   function ladderFoot(x) {
     var foot = h("div", "mk-foot");
     foot.appendChild(h("span", "mk-yellow",
       "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
-    var buys = x.cdBuyLevels || [];
-    var sells = x.cdSellLevels || [];
-    if (buys.length || sells.length) {
-      var cdRow = h("span", "mk-cd");
-      if (buys.length) {
-        cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
-      }
-      if (sells.length) {
-        cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
-      }
-      foot.appendChild(cdRow);
-    }
     return foot;
   }
 
@@ -2494,18 +2482,7 @@
           var foot = h("div", "mk-foot");
           foot.appendChild(h("span", "mk-yellow",
             "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
-          var buys = x.cdBuyLevels || [];
-          var sells = x.cdSellLevels || [];
-          if (buys.length || sells.length) {
-            var cdRow = h("span", "mk-cd");
-            if (buys.length) {
-              cdRow.appendChild(h("span", "mk-cd-tag sig-buy", buys.map(levelName).join(" / ")));
-            }
-            if (sells.length) {
-              cdRow.appendChild(h("span", "mk-cd-tag sig-sell", sells.map(levelName).join(" / ")));
-            }
-            foot.appendChild(cdRow);
-          }
+          // CD 命中已由右上角全局 Tab 的绿/红线表达，底部不再重复列周期名。
           if (!STATIC) {
             var rmBtn = h("button", "btn btn-xs btn-quiet", "移除");
             rmBtn.type = "button";
