@@ -729,22 +729,21 @@ def quote(view, sym):
     )
 
 
-def brief(ctx, b, symbols=None, use_watchlist_order=True):
+def brief(ctx, b, symbols=None):
     """观察台简表 = quote 的列表投影，只负责挑选和排序。
 
     **唯一列表投影**：全部标的摘要只从这里出；侧边栏/表格只做字段选择。
+    按站上蓝梯的周期数降序；判据是 `periods[lv].position == 2`（来自 L2 Fact）。
+    同数保持清单顺序（稳定排序）。
     """
     symbols = symbols if symbols is not None else ctx.watch_symbols
     view = fact_view(ctx, b)
     rows = [r for sym in symbols for r in [quote(view, sym)] if r]
-    if use_watchlist_order:
-        pos = {}
-        i = 0
-        for _c, members in ctx.members_by_concept().items():
-            for sym in members:
-                pos.setdefault(sym, i)
-                i += 1
-        rows.sort(key=lambda r: pos.get(r["symbol"], i))
+
+    def above_count(r):
+        return sum(1 for v in r["periods"].values() if v and v["position"] == 2)
+
+    rows.sort(key=lambda r: -above_count(r))
     return [r.to_dict() for r in rows]
 
 
@@ -1076,7 +1075,7 @@ def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
     # 成员行情只有 `daily.brief` 一份。调用方（overview / 快照）把本轮已经
     # 算好的 brief 传进来，这里按成员过滤；独立调用时自己取一次，口径相同。
     if brief_rows is None:
-        brief_rows = brief(ctx, b, all_members, use_watchlist_order=False)
+        brief_rows = brief(ctx, b, all_members)
     member_set = set(all_members)
     member_brief = [r for r in brief_rows if r.get("symbol") in member_set]
     brief_by_sym = {r["symbol"]: r for r in member_brief}

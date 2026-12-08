@@ -393,8 +393,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             "position": self.fact.position,
             "distBlueUpper": self.fact.distBlueUpper,
         }
-        brief = read_model.brief(self.ctx, self.b, ["US.X"],
-                                 use_watchlist_order=False)[0]
+        brief = read_model.brief(self.ctx, self.b, ["US.X"])[0]
         watch = read_model._watchlist(self.ctx, self.b, set())[0]
         for key, want in expected.items():
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
@@ -421,8 +420,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         boom = RuntimeError("quote 被绕过")
         with mock.patch.object(read_model, "quote", side_effect=boom):
             with self.assertRaises(RuntimeError):
-                read_model.brief(self.ctx, self.b, ["US.X"],
-                                 use_watchlist_order=False)
+                read_model.brief(self.ctx, self.b, ["US.X"])
             with self.assertRaises(RuntimeError):
                 read_model._watchlist(self.ctx, self.b, set())
             with self.assertRaises(RuntimeError):
@@ -442,8 +440,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             self.assertIn("spark", cell)
 
     def test_brief_row_has_no_spark(self):
-        row = read_model.brief(self.ctx, self.b, ["US.X"],
-                               use_watchlist_order=False)[0]
+        row = read_model.brief(self.ctx, self.b, ["US.X"])[0]
         self.assertNotIn("spark", row, "spark 只能出现在卡片切片里")
 
 
@@ -501,6 +498,55 @@ class TestBriefIsSingleOwner(unittest.TestCase):
                     ("概念详情", lambda: read_model.concept_detail(name))):
                 with self.assertRaises(RuntimeError, msg="%s 没走 brief()" % label):
                     call()
+
+
+class TestBriefSortByAboveCount(unittest.TestCase):
+    """brief 按站上蓝梯的周期数降序；同数保持清单顺序。
+
+    契约：返回行的顺序是读模型对外承诺的一部分。谁把排序键改回清单顺序，
+    这个测试必须红——否则页面全乱但测试全绿。
+    """
+
+    class _FakeQuote(dict):
+        def to_dict(self):
+            return {"symbol": self["symbol"], "periods": self["periods"]}
+
+    @classmethod
+    def _quote(cls, sym, positions):
+        return cls._FakeQuote(
+            symbol=sym,
+            periods={lv: {"position": p} for lv, p in positions.items()},
+        )
+
+    def test_sorted_by_above_count_desc_within_tie_keeps_watchlist_order(self):
+        ctx = SimpleNamespace(watch_symbols=["US.A", "US.B", "US.C", "US.D"])
+        # A/B 同为 2（并列，保持 A 在 B 前）；C 为 3；D 为 0。
+        quotes = {
+            "US.A": self._quote("US.A", {"daily": 2, "4h": 2}),
+            "US.B": self._quote("US.B", {"daily": 2, "4h": 2}),
+            "US.C": self._quote("US.C", {"daily": 2, "4h": 2, "30m": 2}),
+            "US.D": self._quote("US.D", {"daily": 0}),
+        }
+        with mock.patch.object(read_model, "fact_view"), \
+                mock.patch.object(read_model, "quote", side_effect=lambda v, s: quotes[s]):
+            rows = read_model.brief(ctx, {})
+
+        self.assertEqual([r["symbol"] for r in rows],
+                         ["US.C", "US.A", "US.B", "US.D"])
+
+    def test_missing_period_data_is_not_counted_as_above(self):
+        """没有数据的周期（position 缺失/None）不计数，不假装站上。"""
+        ctx = SimpleNamespace(watch_symbols=["US.A", "US.B"])
+        quotes = {
+            "US.A": self._quote("US.A", {"daily": 2, "4h": None}),
+            "US.B": self._quote("US.B", {"daily": 2}),
+        }
+        with mock.patch.object(read_model, "fact_view"), \
+                mock.patch.object(read_model, "quote", side_effect=lambda v, s: quotes[s]):
+            rows = read_model.brief(ctx, {})
+
+        self.assertEqual([r["symbol"] for r in rows], ["US.A", "US.B"],
+                         "同为 1 个站上（None 不算），保持清单顺序")
 
 
 @unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),

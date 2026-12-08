@@ -1336,14 +1336,16 @@
     thead.appendChild(trh);
     tbl.appendChild(thead);
 
-    // 按首概念分组（口径不变）
+    // 按首概念聚合：组间按最强成员的位置，组内保持 brief 的传入顺序。
     var groups = [];
+    var groupByName = Object.create(null);
     for (var gi = 0; gi < rows.length; gi++) {
       var gname = (rows[gi].concepts && rows[gi].concepts[0]) || "";
-      if (!groups.length || groups[groups.length - 1].name !== gname) {
-        groups.push({ name: gname, rows: [] });
+      if (!groupByName[gname]) {
+        groupByName[gname] = { name: gname, rows: [] };
+        groups.push(groupByName[gname]);
       }
-      groups[groups.length - 1].rows.push(rows[gi]);
+      groupByName[gname].rows.push(rows[gi]);
     }
 
     var frag = document.createDocumentFragment();

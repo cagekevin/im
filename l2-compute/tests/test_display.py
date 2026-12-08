@@ -240,7 +240,7 @@ class TestDataAssertionGuard(unittest.TestCase):
                 view = read_model.fact_view(ctx, b)
                 q = read_model.quote(view, "US.X")
                 self.assertEqual(q.close, 99.0, "quote 的价格必须是 live")
-                brief = read_model.brief(ctx, b, ["US.X"], use_watchlist_order=False)
+                brief = read_model.brief(ctx, b, ["US.X"])
                 self.assertEqual(brief[0]["close"], 99.0, "brief 的价格必须是 live")
 
 
