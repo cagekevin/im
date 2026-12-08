@@ -101,7 +101,9 @@ class RoundContext(object):
     def state(self):
         """观察池 / 持仓 / 账本。从事件推导，**一轮只推一次**。"""
         if self._state is None:
-            self._state = events.derive(self.events)
+            # 观察池按当前清单过滤：从清单删掉的票不在观察池/扫描/异常里出现。
+            self._state = events.derive(self.events,
+                                        watch_symbols=self.watch_symbols)
         return self._state
 
     def derive(self, evs, as_of=None):
@@ -110,7 +112,8 @@ class RoundContext(object):
         这和 `state` 是两件事：`state` 是"现在"，这个函数是"某一天"。
         但读盘都不该发生在调用方手里，所以入口仍然收在这里。
         """
-        return events.derive(evs, as_of=as_of)
+        return events.derive(evs, as_of=as_of,
+                             watch_symbols=self.watch_symbols)
 
     # ------------------------------------------------------------------
     # 配置

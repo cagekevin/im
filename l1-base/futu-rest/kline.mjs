@@ -29,6 +29,33 @@
 //   1. 同一天有多根 ⇒ 去重键必须用 **time_key**，不能用 date（会把一天压成一根）
 //   2. 翻页时 end 取「本页最早那根的日期」**不减 1 天**，否则同日后半段会被跳过
 //
+// ⚠️ end 是**不含**边界（2026-12-08 实测）：
+//   30m end=12-07 → 最新 12-04；end=12-08 → 最新 12-07。
+//   所以日内第一页 end 必须传「明天」，否则当天整天的 K 线被排除。
+//   日线/周线数据源语义不同（end=今天能拿到今天），保持 todayISO() 不动。
+//
+//   改这里前必须过三遍边界（2026-12-08 修 bug 时逐条推演过）：
+//   ① 盘中拉、盘后修正：盘中拿到的是当天半成品 bar（OHLCV 是当前值）。
+//      盘后再拉同一 time_key，值变了 → 下方 merge 的 revised 分支覆盖。
+//      闸门也不会误跳过：last_date=今天 ⇒ lastISO < marketToday 为 false。
+//      结论：半成品会被盘后定稿覆盖，不会停留在盘中值。
+//   ② 漏拉一两天：last_date 落后于 gate ⇒ 闸门不跳过；
+//      pull(since=last_date) 从明天往前翻页，翻到最早 bar ≤ last_date 才停，
+//      中间缺的天数全部补进来（370 根对 30m 约覆盖 12 个交易日，漏一周也够）。
+//      结论：翻页补齐，不是只补最后一根。
+//   ③ 复权基准校验不受影响：oldProbe 取「历史已收盘」那根（date < todayYmd），
+//      改 end 只影响第一页起点，370 根窗口仍包含它 ⇒ newProbe 找得到、校验照样生效。
+//      结论：不会因为 end 改了就把复权变化当正常数据。
+//
+//   用户常见变形（两种，实测过）：
+//   ④ 同一天重复点同步（定时 + 手动各一次）：第二次抓回来和已存一致 ⇒
+//      added=0/revised=0 ⇒ unchanged，0 次写入。实测连跑两次：370 根、time_key 全唯一，
+//      没有重复 bar。盘中半成品值变了才走 revised 覆盖（见 ①）。
+//   ⑤ 周末 / 长假后第一次拉：周五 last=12-04、gate=周一 ⇒ 闸门不跳过；
+//      end=明天从周一往前翻，补齐周末后第一天的 13 根（实测 357→370）。
+//      周末本身不产生假 bar：实测 end=12-05/06/07 都只返回周五最后一根。
+//      跨月/跨年/闰年由 nextDayISO 的 setUTCDate 处理（12-31→01-01、02-28→02-29 实测）。
+//
 // 产物：
 //   l1-base/data/kline/<period>/<SYMBOL>.json   每只一个文件（内容变化才重写）
 //   l1-base/data/kline/<period>/_manifest.json  汇总索引
@@ -79,6 +106,11 @@ const prevDayISO = (ymd) => {
   dt.setUTCDate(dt.getUTCDate() - 1);
   return dt.toISOString().slice(0, 10);
 };
+const nextDayISO = (iso) => {
+  const dt = new Date(`${iso}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+};
 
 /** 去重/排序键（日线 date / 分钟线 time_key）—— 定义在 lib/periods.mjs */
 const barKey = barKeyFn(PERIOD);
@@ -96,7 +128,10 @@ function loadExisting(symbol) {
 /** 从 today 往前翻页，直到最早日期 <= sinceISO */
 async function pull(symbol, sinceISO) {
   const bars = new Map();
-  let end = todayISO();
+  // 富途 historyKline 的 end 是**不含**边界：传今天拿不到今天的 bar。
+  // 日线/周线实测传今天能拿到今天（数据源语义不同），但日内周期必须传明天。
+  // 2026-12-08 实测：30m end=12-07 → 最新 12-04；end=12-08 → 最新 12-07。
+  let end = CFG.intraday ? nextDayISO(todayISO()) : todayISO();
   let pages = 0;
   let firstPage = null;
   let volumePrecision = 0;
@@ -146,7 +181,9 @@ async function pull(symbol, sinceISO) {
 }
 
 function save(s, bars, volumePrecision = 0) {
-  const sorted = [...bars.values()].sort((a, b) => barKey(a) - barKey(b));
+  // 增量 merge 后可能超过 370（existing 370 + 今日新增 13）——
+  // 硬上限是每周期 370 根，多余的从**头部**丢最早的根，保留最近 370。
+  const sorted = [...bars.values()].sort((a, b) => barKey(a) - barKey(b)).slice(-BARS);
   // 名字从 **bar 里取**，不是从清单取。
   // 清单只给 code（"我要抓谁"是调用方的决定），名字是富途返回的元数据。
   // 富途每根 bar 都带 name（英文）/ sc_name（简体）/ tc_name（繁体），
@@ -402,9 +439,17 @@ for (const [i, s] of symbols.entries()) {
           }
         }
         if (added === 0 && revised === 0) {
-          stat.unchanged++;
-          manifest.push({ ...s, action: 'unchanged', count: existing.count, last: existing.last_date });
-          process.stdout.write(`${tag} · 无新增\n`);
+          // 内容没变但历史遗留的根数超限（如修复前增量 merge 留下的 383）→ 裁剪落盘
+          if (existing.bars.length > BARS) {
+            const sorted = save(s, new Map(existing.bars.map((b) => [barKey(b), b])), r.volumePrecision);
+            stat.updated++;
+            manifest.push({ ...s, action: 'trimmed', count: sorted.length, last: sorted.at(-1)?.date });
+            process.stdout.write(`${tag} ⟳ 裁剪至 ${sorted.length} 根（原 ${existing.bars.length}）\n`);
+          } else {
+            stat.unchanged++;
+            manifest.push({ ...s, action: 'unchanged', count: existing.count, last: existing.last_date });
+            process.stdout.write(`${tag} · 无新增\n`);
+          }
         } else {
           const sorted = save(s, merged, r.volumePrecision);
           stat.updated++;

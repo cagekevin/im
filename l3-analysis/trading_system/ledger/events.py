@@ -198,8 +198,14 @@ def _pair(op, cl):
     return row
 
 
-def derive(events=None, as_of=None):
-    """从事件推导当前状态。纯函数：给同样的事件必得同样的结果。"""
+def derive(events=None, as_of=None, watch_symbols=None):
+    """从事件推导当前状态。纯函数：给同样的事件必得同样的结果。
+
+    `watch_symbols` = 当前交易清单（L3 意图）。给了就按它过滤观察池：
+    从清单删掉的票，即使事件流里还有 watch_add 且没有 watch_remove，
+    也不再出现在观察池、扫描范围、异常清单和判定里。
+    **只过滤观察池，不碰持仓/账本**——持仓票即使被移出清单也必须继续盯到平仓。
+    """
     if events is None:
         events = load_events()
     if as_of is None and events:
@@ -271,6 +277,11 @@ def derive(events=None, as_of=None):
                 _stamp(o) >= _stamp(ev) for o in open_all.get((sym, level), [])
             ),
         })
+    # 观察池 = 事件真相 ∩ 当前清单。删了清单就从所有下游消失（判定/扫描/异常/显示）。
+    # 注意 positions / ledger 不过滤——持仓票移出清单后还得继续盯到平仓。
+    if watch_symbols is not None:
+        keep = set(watch_symbols)
+        watchlist = [w for w in watchlist if w["symbol"] in keep]
     watchlist.sort(key=lambda x: (x["cdDate"] or ""))
 
     pos_list = []

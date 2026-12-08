@@ -290,6 +290,29 @@ class TestStarredImpliesOpenD(unittest.TestCase):
             read_model.starred_symbols = old_syms
 
 
+class TestWatchlistDeletion(unittest.TestCase):
+    def test_deleted_from_watchlist_disappears_everywhere(self):
+        """从清单删掉的票，观察池不该再有——异常/扫描/显示都跟着消失。
+        但持仓票即使不在清单也必须保留（否则平不掉）。
+        """
+        import events as ledger_events
+
+        evs = [
+            {"type": "watch_add", "symbol": "US.DEL", "level": "daily",
+             "date": "2026-12-05", "cdDate": "2026-12-05"},
+            {"type": "watch_add", "symbol": "US.KEEP", "level": "daily",
+             "date": "2026-12-05", "cdDate": "2026-12-05"},
+            {"type": "open", "symbol": "US.HELD", "level": "daily",
+             "date": "2026-12-06", "tradeId": "t1", "price": 10, "qty": 1},
+        ]
+        st = ledger_events.derive(evs, watch_symbols=["US.KEEP", "US.HELD"])
+        watched = [w["symbol"] for w in st["watchlist"]]
+        held = [p["symbol"] for p in st["positions"]]
+        self.assertNotIn("US.DEL", watched, "清单删了就不该在观察池")
+        self.assertIn("US.KEEP", watched)
+        self.assertIn("US.HELD", held, "持仓票不在清单也必须保留")
+
+
 class TestKnownLevels(unittest.TestCase):
     def test_live_only_period_is_visible(self):
         ctx = SimpleNamespace(fact_levels={},

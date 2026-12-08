@@ -425,18 +425,29 @@ class TestRunBehaviour(BaseCase):
     def _patch(self):
         from unittest import mock
         import data_ctx
+        import timeutil
+
+        # 假事实必须用「今天」的 asOf。写死绝对日期会让测试随时间腐坏：
+        # 2026-12-07 之后再跑，12-03 的假数据被 market_stale 判为过期，
+        # 所有信号变 expired，quota_insufficient 永远出不来 —— 测试假失败。
+        today_iso = "%sT16:00:00-05:00" % timeutil.today()
 
         def pair(sym, cur_close=10.0, lower=9.0, upper=9.5):
             """前一根在带内、这一根穿出上沿 → cross_up 信号。"""
-            return (make_fact(sym, close=9.0, lower=lower, upper=upper),
-                    make_fact(sym, close=cur_close, lower=lower, upper=upper))
+            return (make_fact(sym, close=9.0, lower=lower, upper=upper,
+                              as_of=today_iso),
+                    make_fact(sym, close=cur_close, lower=lower, upper=upper,
+                              as_of=today_iso))
 
         pairs = {
             "US.SPY": (None, make_fact("US.SPY", close=100, lower=101,
-                                       position=0)),
-            "US.QQQ": (None, make_fact("US.QQQ", close=100, lower=101, position=0)),
-            "US.DIA": (None, make_fact("US.DIA", close=100, lower=101, position=0)),
-            "US.IWM": (None, make_fact("US.IWM", close=100, lower=101, position=0)),
+                                       position=0, as_of=today_iso)),
+            "US.QQQ": (None, make_fact("US.QQQ", close=100, lower=101,
+                                      position=0, as_of=today_iso)),
+            "US.DIA": (None, make_fact("US.DIA", close=100, lower=101,
+                                      position=0, as_of=today_iso)),
+            "US.IWM": (None, make_fact("US.IWM", close=100, lower=101,
+                                      position=0, as_of=today_iso)),
             "US.INPOOL": pair("US.INPOOL"),
             "US.OUTPOOL": pair("US.OUTPOOL"),
         }
