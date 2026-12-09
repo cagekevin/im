@@ -1,7 +1,12 @@
-"""OpenD K 线 → stdout 每行一个富 JSON。只抓数转换，不判断、不落盘。
+"""OpenD K 线 / 实时快照 → stdout 每行一个 JSON。只抓数转换，不判断、不落盘。
 
-用法（一轮一个进程、一次连接抓完所有周期）：
-  python adapter.py --list <file> --periods 30m,60m
+两种模式（`--mode`）：
+  kline（默认）：历史 K 线 → bars 富 JSON
+    python adapter.py --list <file> --periods 30m,60m
+  quote：批量实时快照 → {symbol, price, chgPct, asOf, source}
+    python adapter.py --mode quote --list <file>
+
+quote 模式走 `get_market_snapshot`：无需订阅、不占历史 K 线额度，单次最多 400 个代码。
 
 list 文件格式（跟 REST kline.mjs 的 --list 同形）：
   {"symbols": [{"code": "US.AAPL"}, ...]}
@@ -135,6 +140,76 @@ def _emit(symbol, period, bars):
     print(json.dumps(rec, ensure_ascii=False, default=str))
 
 
+def _num(v):
+    """pandas/numpy 数值 → float；None / NaN → None。"""
+    if v is None:
+        return None
+    if isinstance(v, float) and v != v:
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _et_iso(value):
+    """快照 update_time（美东 'YYYY-MM-DD HH:MM:SS'）→ 带偏移 ISO8601。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ET_TZ)
+    return dt.isoformat()
+
+
+def _emit_quote(symbol, price, prev_close, update_time):
+    """快照一行。prev_close 只在这里算 chgPct，不输出（谁都不用昨收）。"""
+    if price is None or prev_close is None or prev_close <= 0:
+        return
+    as_of = _et_iso(update_time)
+    if as_of is None:
+        return
+    print(json.dumps({
+        "symbol": symbol,
+        "price": round(price, 4),
+        "chgPct": round((price - prev_close) / prev_close * 100, 4),
+        "asOf": as_of,
+        "source": "futu_snapshot",
+    }, ensure_ascii=False))
+
+
+def _run_quote(symbols):
+    """quote 模式：批量拉实时快照。无需订阅、不占历史 K 线额度。
+    单次最多 400 个代码；当前清单 ~172，一批拉完，不分批。"""
+    ctx = connect()
+    try:
+        qot, _, _ = check_login(ctx)
+        if not qot:
+            _log("行情未登录，跳过")
+            return
+        ret, data = ctx.get_market_snapshot(symbols)
+        if ret != RET_OK:
+            _log("快照失败: %s" % data)
+            return
+        cols = set(getattr(data, "columns", []))
+        need = {"code", "last_price", "prev_close_price", "update_time"}
+        if not need.issubset(cols):
+            _log("快照缺字段: %s" % sorted(need - cols))
+            return
+        for i in range(len(data)):
+            row = data.iloc[i]
+            _emit_quote(str(row.get("code")), _num(row.get("last_price")),
+                        _num(row.get("prev_close_price")), row.get("update_time"))
+    finally:
+        ctx.close()
+
+
 def _load_list(path):
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
@@ -149,15 +224,25 @@ def _load_list(path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", default="kline", choices=("kline", "quote"),
+                    help="kline=抓历史K线（默认）；quote=批量拉实时快照")
     ap.add_argument("--list", required=True, help="标的清单 JSON 文件")
-    ap.add_argument("--periods", required=True, help="逗号分隔的周期名")
+    ap.add_argument("--periods", default="", help="逗号分隔的周期名（kline 模式必填）")
     args = ap.parse_args()
 
     symbols = _load_list(args.list)
-    periods = [p.strip() for p in args.periods.split(",") if p.strip()]
-    if not symbols or not periods:
-        _log("清单或周期为空，跳过")
+    if not symbols:
+        _log("清单为空，跳过")
         return
+
+    if args.mode == "quote":
+        _run_quote(symbols)
+        return
+
+    periods = [p.strip() for p in args.periods.split(",") if p.strip()]
+    if not periods:
+        _log("kline 模式必须传 --periods")
+        sys.exit(2)
 
     resolved = {}
     for p in periods:

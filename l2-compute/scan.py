@@ -107,12 +107,7 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
     tail = closes[max(0, i + 1 - 250):i + 1]
 
     close = last["close"]
-    if close > blue_upper:
-        position = 2
-    elif close < blue_lower:
-        position = 0
-    else:
-        position = 1
+    position = ladder_position(close, blue_upper, blue_lower)
 
     return Fact(
         symbol=symbol,
@@ -140,9 +135,42 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
     )
 
 
-def _distance_pct(close, base):
-    """收盘距某条梯沿 %：正=在沿上方，负=破沿。距离公式只此一份。"""
+def ladder_position(close, blue_upper, blue_lower):
+    """价格在蓝梯的哪一段：2 站上 / 1 带内 / 0 跌破。
+
+    公式只此一份：`build_fact` 用收盘价算 Fact 调它，L3 的 `quote()` 用盘中价
+    重算位置也调它——同一个判据，不另写一套。梯沿缺一个就答不出（None），
+    调用方自己决定退回原值还是报缺，这里不猜。
+    """
+    if close is None or blue_upper is None or blue_lower is None:
+        return None
+    if close > blue_upper:
+        return 2
+    if close < blue_lower:
+        return 0
+    return 1
+
+
+def distance_pct(close, base):
+    """距某条梯沿 %：正=在沿上方，负=破沿。距离公式只此一份。"""
     return _round((close - base) / base * 100) if base else None
+
+
+def project(fact, price):
+    """一根已算好的 `Fact` + 一个价格 → (position, distBlueUpper)。
+
+    **"价落在蓝梯哪一段"是 L2 的知识，L3 只调用、不自己拼。**
+    盘中要显示实时位置时，L3 拿快照价调这个函数：公式和 `build_fact`
+    用的是同一对 `ladder_position` / `distance_pct`，不存在第二套判据。
+
+    梯沿缺失（None）就原样返回 `Fact` 里的值——算不出不编。
+    价格传 None 同理（调用方本该在没快照时直接用 Fact 值，这里兜一层）。
+    """
+    pos = ladder_position(price, fact.blueUpper, fact.blueLower)
+    if pos is None:
+        return fact.position, fact.distBlueUpper
+    base = fact.blueUpper if pos == 2 else fact.blueLower
+    return pos, distance_pct(price, base)
 
 
 def optional_metrics(closes, close, blue_upper, blue_lower=None, position=2):
@@ -173,7 +201,7 @@ def optional_metrics(closes, close, blue_upper, blue_lower=None, position=2):
         # 站上（position=2）看上沿；带内/跌破都看下沿——数字正负也跟着变含义：
         # 正=在参考沿上方，负=破参考沿。字段名沿用，只是口径按位置选基准。
         base = blue_upper if position == 2 else blue_lower
-        out["distBlueUpper"] = _distance_pct(close, base)
+        out["distBlueUpper"] = distance_pct(close, base)
     return out
 
 

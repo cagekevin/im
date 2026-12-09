@@ -48,11 +48,11 @@ import timeutil   # noqa: E402
 def _ctx(date=None):
     """给没传 ctx 的调用者现造一个。**一次请求内应该由调用方造好传进来。**
 
-    显式 with_live=True：显示要 live。判定/写路径的 ctx 默认不要，
-    由 RoundContext 默认值控制——不在这里给所有 ctx 白取 live 快照。
+    显式 with_quotes=True：显示要实时快照。判定/写路径的 ctx 默认不要，
+    由 RoundContext 默认值控制——不在这里给所有 ctx 白取快照。
     """
     import data_ctx
-    return data_ctx.RoundContext(date, with_live=True)
+    return data_ctx.RoundContext(date, with_quotes=True)
 
 
 # "被放弃的"三个原因码只有 executor.SKIP_WRITE_REASONS 一份。
@@ -71,8 +71,8 @@ def _source(symbol, level):
 
 
 def _facts(ctx, level, symbol):
-    """这只票这个周期的显示事实。**从 ctx 的显示出口取，不自己读盘。**"""
-    return ctx.display_facts(level, symbol)
+    """这只票这个周期的事实。**从 ctx 取（恒 REST），不自己读盘。**"""
+    return ctx.facts(level, symbol)
 
 
 def g3_passed():
@@ -114,11 +114,8 @@ def known_levels(ctx=None):
     # `fact_levels` 是"事实表里有哪些周期"。取不到就退回默认集——
     # 这是展示层的兜底，不是判断，缺了不影响对错，只是少显示几个周期。
     names.update(getattr(ctx, "fact_levels", None) or {})
-    # live 里实际有数据的周期（收藏票只勾了 OpenD 的 15m 等 REST 没有的周期）。
-    # 取实际出现的而不是配置声明的——配置是意图，有数据才显示。
-    live_entries = getattr(ctx, "live_entries", None)
-    if live_entries:
-        names.update(lv for (_sym, lv) in live_entries())
+    # 周期只由事实表决定：K 线 live 不在显示链路里（PLAN-20），
+    # 收藏票的 extraPeriods 抓了 REST 才出现，没抓不显示。
     # 只保留能认出名字的（事实表目录是磁盘来的，防一手脏目录名）
     ok = []
     for name in names:
@@ -268,7 +265,7 @@ def _spark(ctx, level, symbol, since, upto=None, rows=None):
     if not since:
         return empty
     if rows is None:
-        rows = ctx.display_facts(level, symbol)
+        rows = ctx.facts(level, symbol)
     picks = [r for r in rows
              if r.get("asOf") and r["asOf"][:10] >= since
              and (upto is None or r["asOf"][:10] <= upto)
@@ -296,7 +293,7 @@ def _card_by_level(ctx, q):
     """
     out = {}
     for lv, v in q["periods"].items():
-        rows = ctx.display_facts(lv, q["symbol"])
+        rows = ctx.facts(lv, q["symbol"])
         # spark 起点仍取该周期自己窗口里 buy 那根的 asOf（口径不变）。
         buy_row, _ = ctx.window(lv, q["symbol"])
         cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
@@ -307,6 +304,9 @@ def _card_by_level(ctx, q):
                 "closes": [round(float(r["close"]), 4) for r in tail],
                 "cd": [_cd_mark(r) for r in tail],
             }
+        # 迷你图末点跟实时价：和卡片上的价格同一个数，盘中不出现"数字动、线不动"。
+        if v.get("close") is not None and spark["closes"]:
+            spark["closes"][-1] = round(float(v["close"]), 4)
         out[lv] = dict(v, spark=spark["closes"], sparkCd=spark["cd"])
     return out
 
@@ -499,10 +499,13 @@ def starred_extra_periods():
 
 
 def starred_opend():
-    """开了 OpenD 盘中的收藏票 code 列表（对象条目的 `useOpenD: true`）。
+    """（**PLAN-13 专用**）要抓盘中 K 线的收藏票 code 列表（`useOpenD: true`）。
 
     跟 `starred_symbols()` / `starred_extra_periods()` 同一模具：收藏清单是唯一来源。
     只挂收藏——没收藏的票不许开 OpenD。
+
+    PLAN-20 停掉了 K 线 tick 的调用，当前**没有消费者**；保留是因为 PLAN-13 实施时
+    `_opend_kline_tick()` 要靠它决定抓哪些票。别当它已废弃。
     """
     out = []
     for item in starred_doc():
@@ -584,13 +587,17 @@ def _concepts(ctx=None):
 def _subconcept_stats(ctx, syms, levels):
     """单个子类：各周期 5 日 CD 命中 + 日线等权涨跌。
 
-    `cdByLevel` 只有有命中的周期才有值；分母只数有数据的成员。
+    `cdByLevel` 只有有命中的周期才有值；CD 比例的分母是"有日线事实的成员"
+    （`have`）——只有快照、没有日线事实的成员不能算进去，否则稀释 CD 比例。
+    涨跌另用 `chg_n` 计数：快照优先（全标的实时），没有快照回 REST；
+    只有快照、没有日线事实的成员也计入涨跌分母。
     窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
     """
     hits = {}
     have = 0
     chg_sum = 0.0
     chg_n = 0
+    quotes = ctx.quotes
     for sym in syms:
         for lv in levels:
             has_buy, has_sell = ctx.window_hits(lv, sym)
@@ -602,12 +609,16 @@ def _subconcept_stats(ctx, syms, levels):
             if has_sell:
                 cell["sell"] += 1
 
-        # 涨跌幅仍是日线口径（成员当日涨跌等权平均）
         rows = _facts(ctx, "daily", sym)
-        if not rows:
-            continue
-        have += 1
-        chg = rows[-1].get("chg")
+        if rows:
+            have += 1
+        snap = quotes.get(sym)
+        if snap and snap.get("chgPct") is not None:
+            chg = snap["chgPct"]           # 全标的实时
+        elif rows:
+            chg = rows[-1].get("chg")      # 没快照回日线 REST
+        else:
+            chg = None
         if chg is not None:
             chg_sum += float(chg)
             chg_n += 1
@@ -708,16 +719,18 @@ class FactView:
     name_of: Any
     concepts_of: Any
     default_level: str
+    quotes: Any = None
 
 
 def fact_view(ctx, b):
-    """今天的事实视图：索引走 display 出口，窗口/名字/概念来自 ctx。
+    """今天的事实视图：索引就是 REST 事实索引，窗口/名字/概念/快照来自 ctx。
 
-    索引 live（价格随盘中动），窗口 CD 恒 REST（离散事件和账本同源）。
+    价格/涨跌的实时值在 `quote()` 里从 `quotes` 叠加；索引本身恒 REST，
+    窗口 CD 也恒 REST（离散事件和账本同源）。
     """
-    return FactView(index=ctx.display_index(b), window_hits=ctx.window_hits,
+    return FactView(index=b["fact_index"], window_hits=ctx.window_hits,
                     name_of=ctx.symbol_name, concepts_of=ctx.concept_of,
-                    default_level=decide.default_level())
+                    default_level=decide.default_level(), quotes=ctx.quotes)
 
 
 @dataclass(frozen=True)
@@ -745,6 +758,7 @@ class Quote:
     distBlueUpper: Any
     asOf: Any
     periods: dict
+    priceAsOf: Any = None
 
     def to_dict(self):
         return asdict(self)
@@ -780,14 +794,37 @@ def quote(view, sym):
     main_level = default if default in levels else levels[0]
     main = idx[(sym, main_level)]
     facts = {lv: idx[(sym, lv)] for lv in levels}
+    # 实时快照：价格/涨跌/价格时刻直接取；位置与距离**用实时价 + REST 梯沿重算**
+    # （位置是判断、距离是派生算术，归 L3；梯沿是 L2 指标，恒 REST）。
+    # 代价：梯沿本身盘中也会漂移，用收盘梯沿 + 现价判出的位置会有偏差，收盘归位。
+    snap = (view.quotes or {}).get(sym)
+    live_price = snap.get("price") if snap else None
+    live_chg = snap.get("chgPct") if snap else None
+    price_as_of = snap.get("asOf") if snap else None
+
+    def _pos_dist(f, live):
+        """(位置, 距沿%)。**L3 不算，只搬运。**
+
+        没有快照 → 原样用 REST 事实（L2 已算好，L3 再算一遍没有意义，
+        还会因舍入产生跨层不一致）。
+        有快照 → 交给 L2 的 `scan.project()`：注意 L3 不做比较、不选基准、
+        不算百分比，只把"价"和"事实"递过去、把结果拿回来。
+        """
+        if live is None:
+            return f.position, f.distBlueUpper
+        return scan.project(f, live)
+
     per = {}
     for lv in levels:
         f = facts[lv]
         has_buy, has_sell = view.window_hits(lv, sym)
+        price = live_price if live_price is not None else f.close
+        pos, dist = _pos_dist(f, live_price)
         per[lv] = {
-            "asOf": f.asOf, "close": f.close,
+            "asOf": f.asOf,
+            "close": price,
             "blueUpper": f.blueUpper, "blueLower": f.blueLower,
-            "position": f.position, "distBlueUpper": f.distBlueUpper,
+            "position": pos, "distBlueUpper": dist,
             # CD 状态只有这一对布尔，不再有 cd 单值（2026-12-08 收口）。
             # 同周期既有抄底又有卖出时两个都真——各消费方按三态展示，
             # 不许再压成一个值把 sell 吞掉。
@@ -795,17 +832,20 @@ def quote(view, sym):
             # 这里是"这个周期的状态"，那边是"这只票哪些周期命中"。
             "cdBuy": bool(has_buy), "cdSell": bool(has_sell),
         }
+    main_price = live_price if live_price is not None else main.close
+    main_pos, main_dist = _pos_dist(main, live_price)
     return Quote(
         symbol=sym, name=view.name_of(main_level, sym),
         concepts=view.concepts_of(sym), level=main_level,
-        close=main.close, chg=main.chg,
+        close=main_price,
+        chg=live_chg if live_chg is not None else main.chg,
         chg20=getattr(main, "chg20", None), chg60=getattr(main, "chg60", None),
         distHigh=getattr(main, "distHigh", None), pct250=getattr(main, "pct250", None),
         blueUpper=main.blueUpper, blueLower=main.blueLower,
         yellowUpper=getattr(main, "yellowUpper", None),
         yellowLower=getattr(main, "yellowLower", None),
-        position=main.position, distBlueUpper=main.distBlueUpper,
-        asOf=main.asOf, periods=per,
+        position=main_pos, distBlueUpper=main_dist,
+        asOf=main.asOf, periods=per, priceAsOf=price_as_of,
     )
 
 
@@ -849,6 +889,8 @@ def _payload(ctx, b):
     return {
         "date": b["today"],
         "asOf": b["as_of"],
+        # 这一屏是什么时候生成的（美东）。前端拿它显示"已刷新 HH:MM:SS"。
+        "refreshedAt": b.get("observed_at"),
         "paramsVersion": b["version"],
         "runId": b["runId"],
         "scope": b["scope"],
@@ -971,7 +1013,8 @@ def _payload_from_archive(ctx, date):
                     window_hits=lambda _lv, _sym: (False, False),
                     name_of=ctx.symbol_name,
                     concepts_of=ctx.concept_of,
-                    default_level="daily")
+                    default_level="daily",
+                    quotes={})   # 归档页恒 REST，不给实时价
 
     # 大盘：成员来自清单里配置的那个概念（名字在 intent.json）
     market = []
@@ -1256,7 +1299,7 @@ def stock_facts(symbol, level="daily", ctx=None):
     """
     level = _main_level(level)
     ctx = ctx or _ctx()
-    facts = ctx.display_facts(level, symbol)
+    facts = ctx.facts(level, symbol)
     if not facts:
         return None
     last = facts[-1]
@@ -1288,7 +1331,7 @@ def stock(symbol, level="daily", ctx=None):
     # 事实表里每根 Bar 的梯子和 CD 都已经算好了（L2 算一次存永久）。
     # 这里再调 indicators 就是第五个数据源——同一个公式五处实现，必然分叉。
     ctx = ctx or _ctx()
-    facts = ctx.display_facts(level, symbol)
+    facts = ctx.facts(level, symbol)
     if not facts:
         # 完全没有这个标的 → 404；只是这个周期没算 → 200 + not_ingested
         if not ctx.has_kline(symbol, "daily"):
@@ -1299,11 +1342,27 @@ def stock(symbol, level="daily", ctx=None):
 
     lag = _lag_vs_daily(ctx, symbol, level, facts[-1]["asOf"])
 
+    bars = [{"ts": f["asOf"], "o": f["open"], "h": f["high"],
+             "l": f["low"], "c": f["close"], "chg": f.get("chg")}
+            for f in facts]
+    # 末根跟实时价：影线/涨跌一并跟着，OHLC 保持自洽。
+    # 只在今日；归档不走这里（`_payload_from_archive` 的 quotes 为空）。
+    snap = (ctx.quotes or {}).get(symbol)
+    price = snap.get("price") if snap else None
+    if price is not None and bars:
+        last = bars[-1]
+        prev_c = bars[-2]["c"] if len(bars) > 1 else None
+        last["c"] = round(float(price), 4)
+        if last["h"] is None or last["c"] > last["h"]:
+            last["h"] = last["c"]
+        if last["l"] is None or last["c"] < last["l"]:
+            last["l"] = last["c"]
+        if prev_c:
+            last["chg"] = round((last["c"] - prev_c) / prev_c * 100, 4)
+
     return {
         "symbol": symbol, "level": level,
-        "bars": [{"ts": f["asOf"], "o": f["open"], "h": f["high"],
-                  "l": f["low"], "c": f["close"], "chg": f.get("chg")}
-                 for f in facts],
+        "bars": bars,
         "blueUpper": [f["blueUpper"] for f in facts],
         "blueLower": [f["blueLower"] for f in facts],
         "yellowUpper": [f["yellowUpper"] for f in facts],

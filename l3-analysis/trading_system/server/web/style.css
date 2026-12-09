@@ -159,7 +159,7 @@ a {
 }
 .suggest-item:hover, .suggest-item.on { background: var(--blue-soft); color: var(--blue); }
 
-/* 去框化行内状态遥测条 */
+/* 去框化行内状态遥测条：留在左侧（破位/额度在这里，不居中） */
 .meta.tb-center {
   margin-left: 10px; margin-right: 0;
   flex-shrink: 1; min-width: 0;
@@ -168,8 +168,36 @@ a {
   background: none; border: 0; padding: 0;
   font-variant-numeric: tabular-nums;
 }
+
+/* 刷新时刻徽章：独立槽位，顶部水平正中。绝对定位脱离 flex 流，不挤左右控件。 */
+.clock-slot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.clock-slot .refresh-badge { margin-left: 0; }
 .meta.tb-center b { font-weight: 650; color: var(--ink); }
 .meta.tb-center .tb-dot-sep { color: var(--line-strong); margin: 0 6px; font-weight: 700; }
+
+/* 刷新时刻徽章：平时灰边灰字，刷新成功时绿边绿字（和 OpenD 开启同色） */
+.refresh-badge {
+  display: inline-block; margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--tag-radius);
+  background: transparent; color: var(--faint);
+  font-size: 11.5px; font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+  transition: border-color .25s ease, color .25s ease, background-color .25s ease;
+}
+.refresh-badge.on {
+  border-color: var(--up-line);
+  background: var(--up-bg);
+  color: var(--up);
+}
+.refresh-dot.on { background: #15803d; }
 
 /* 低频运维合并胶囊 */
 .util-group {
@@ -186,6 +214,7 @@ a {
 
 @media (max-width: 1024px) {
   .meta.tb-center { display: none; }
+  .clock-slot { display: none; }
 }
 @media (max-width: 680px) {
   .topbar-inner { padding: 8px 12px; gap: 8px; }
@@ -999,6 +1028,16 @@ td.why-cell {
 .pool-card-price { text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .pool-card-chg { font-size: 17px; font-weight: 700; line-height: 1.15; }
 .pool-card-close { font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+
+/* 价格时刻小标：只在有实时快照时出现 */
+.price-at {
+  margin-left: 5px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--faint);
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
 
 .pool-card-seg { margin-top: 9px; }
 

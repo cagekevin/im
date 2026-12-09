@@ -44,19 +44,18 @@ import timeutil            # noqa: E402
 class RoundContext(object):
     """一轮的数据。同一个对象发给所有组装函数，谁都不许自己再读盘。"""
 
-    def __init__(self, date=None, with_live=False):
+    def __init__(self, date=None, with_quotes=False):
         self.date = date
         self.observed_at = timeutil.now_iso()
         self.today = date or self.observed_at[:10]
-        # 默认不取 live：判定/写路径（executor / tick）根本不用，取了是白干。
-        # 只有显示入口（read_model._ctx / app 的 API）显式传 with_live=True。
+        # 默认不取快照：判定/写路径（executor / tick）根本不用，取了是白干。
+        # 只有显示入口（read_model._ctx / app 的 API）显式传 with_quotes=True。
         # 一次请求只取一次快照：轮询线程在渲染中途换快照会让同一页两个价。
-        if with_live:
-            import live_state
-            self._live_snap = live_state.snapshot()
+        if with_quotes:
+            import quote_state
+            self._quote_snap = quote_state.snapshot()
         else:
-            self._live_snap = {}
-        self._live_facts = None  # live_entries() 请求内 memo：快照不变，不用每次重建 dict
+            self._quote_snap = {}
         # 一轮一个 runId：3 个周期各取一次时钟，就会在同一轮里出 3 个 runId，
         # 事后分不清哪些事件是同一次运行写的。
         self.runId = "run-%s-%s" % (
@@ -71,7 +70,6 @@ class RoundContext(object):
         self._build = None
 
         self._facts = {}        # {(level, symbol): [row, ...]}
-        self._display_index = None  # 请求内 memo，display_index() 第一次调用时构造
         self._bars = {}         # {(level, symbol): (bars, gap)}
         self._names = {}        # {(level, symbol): 名称}
         self._hits = {}         # {(level, symbol): (has_buy, has_sell)}
@@ -203,13 +201,23 @@ class RoundContext(object):
             self._fact_levels = l2_out.fact_levels()
         return self._fact_levels
 
+    # ---- 显示配额：实时快照只从这里进，判定/账本结构上够不到 ----
+
+    @property
+    def quotes(self):
+        """{symbol: rec}。一次请求一份、只读；`with_quotes=False` 时为空。
+
+        只有 `quote()` 消费它做价格/涨跌的显示投影；判定/账本/窗口都不看。
+        """
+        return self._quote_snap
+
     def facts(self, level, symbol):
         """某只票某个周期的**纯 REST**事实，按 asOf 升序。
 
-        判定/账本/窗口都走这里，恒为落盘数据。
+        判定/账本/窗口/显示全都走这里，恒为落盘数据。
         **返回的是缓存里的列表本身，调用方不许原地改它。**
         没有就是 []（"还没算"由调用方判断，这里不编）。
-        显示要 live 走 `display_facts()`，不在这里加分支。
+        价格/涨跌的实时值由 `quote()` 从 `quotes` 叠加，不在这里加分支。
         """
         key = (level, symbol)
         got = self._facts.get(key)
@@ -217,57 +225,6 @@ class RoundContext(object):
             got = store.read_facts(level, symbol)
             self._facts[key] = got
         return got
-
-    # ---- 显示出口：live 只从这里进，判定/账本结构上够不到 ----
-
-    def live_entries(self):
-        """{(sym, lv): Fact}。**唯一读 `_live_snap` 的方法**。
-
-        快照在构造时取一次（with_live=False 时为空）；轮询线程后续换快照
-        不影响这一屏，同一页两个出口读到的永远是同一时刻的 live。
-        """
-        if self._live_facts is None:
-            self._live_facts = {
-                key: entry["fact"] for key, entry in self._live_snap.items()
-                if entry.get("fact") is not None
-            }
-        return self._live_facts
-
-    def display_facts(self, level, symbol):
-        """显示用事实序列：REST 打底 + live 末行整行替换。
-
-        REST 有 → 末行换成 live（按落盘 key 裁剪，字段与历史行一致）；
-        REST 空但 live 有 → live Fact 单独成一行；两者都无 → []。
-        不改 `self._facts`，判定侧看到的仍是纯 REST。
-        """
-        got = self.facts(level, symbol)
-        fact = self.live_entries().get((symbol, level))
-        if fact is None:
-            return got
-        row = l2_out.row_of(fact)
-        if not got:
-            return [row]
-        # bars 是"这根 Bar 参与计算的根数"，REST 是累积历史(如 740)、
-        # live 是本次抓数窗口(370)——语义不同，显示不能从 740 跳到 370。
-        # 末行沿用 REST 的 bars，只换价格和指标。
-        row["bars"] = got[-1].get("bars")
-        out = list(got)
-        out[-1] = row
-        return out
-
-    def display_index(self, b):
-        """显示用 Fact 索引：REST 打底 + live 覆盖，返回新 dict，`b` 不动。
-
-        直接用 `live_entries()` 给出的 Fact——不循环调 `display_facts()`
-        拷整段历史（20 只 × 6 周期 × 6 个调用点是几十万次无谓 dict 拷贝）。
-        请求内 memo：一屏 6 个 `fact_view` 只算一次。
-        """
-        if self._display_index is None:
-            out = dict(b["fact_index"])
-            for (sym, lv), fact in self.live_entries().items():
-                out[(sym, lv)] = fact
-            self._display_index = out
-        return self._display_index
 
     def has_facts(self, level, symbol):
         return bool(self.facts(level, symbol))

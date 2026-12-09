@@ -47,7 +47,7 @@ def _payload(date):
     # 一张快照 = 一次请求：观察台 + 每个概念 + 每只票共用同一个上下文，
     # 否则"daily 算一轮、concept_detail 再算一轮"（同一天被算两遍）。
     # 静态快照 = 纯 REST 产物：构造时不加载 live 快照，display_* 自然走 REST。
-    ctx = data_ctx.RoundContext(date, with_live=False)
+    ctx = data_ctx.RoundContext(date, with_quotes=False)
     daily = read_model.daily(date, ctx)
     if "error" in daily:
         return daily

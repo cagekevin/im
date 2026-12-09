@@ -223,9 +223,13 @@
 
   // 全站数据时间只在顶部显示一次，去框化行内遥测条（2026-12-06）。
   // status 支持 "标签 值 · 标签 值" 形式，值自动加粗；破位/额度按语义着色。
-  function setMeta(status, asOf) {
+  var _lastRefreshAt = null;
+  var _refreshTimer = null;
+
+  function setMeta(status, asOf, refreshedAt) {
     metaEl.textContent = "";
     metaEl.style.display = "";
+    if (refreshedAt) _lastRefreshAt = refreshedAt;
 
     function stat(label, value, cls) {
       var sp = h("span", "tb-stat" + (cls ? " " + cls : ""));
@@ -235,11 +239,40 @@
     }
     function sep() { return h("span", "tb-dot-sep", "·"); }
 
-    metaEl.appendChild(stat("数据", (asOf ? fmtTs(asOf) : "—") + " ET"));
+    // 日期只出现一次：观察台右上已有日期选择器（显示"你在看哪天"），
+    // 这里就不再重复输出"数据截止"日期，否则顶部两个日期并排。
+    // 其他页面没有选择器，仍由这里显示数据截止日。
+    var pickSlot = document.getElementById("datepick-slot");
+    var hasPicker = !!(pickSlot && pickSlot.childNodes.length);
+    if (!hasPicker) {
+      var dateStat = h("span", "tb-stat");
+      dateStat.appendChild(h("b", null, asOf ? String(asOf).slice(5, 10) : "—"));
+      metaEl.appendChild(dateStat);
+    }
+
+    // 刷新时刻徽章：放到顶部正中的独立槽位，不跟破位/额度挤在左边。
+    var clockEl = document.getElementById("clock-slot");
+    if (clockEl) clockEl.textContent = "";
+    if (_lastRefreshAt) {
+      var badge = h("span", "refresh-badge", String(_lastRefreshAt).slice(11, 16));
+      badge.title = "数据截止 " + (asOf ? fmtTs(asOf) : "—") +
+                    " ET · 刷新于 " + fmtTs(_lastRefreshAt) + " ET";
+      (clockEl || metaEl).appendChild(badge);
+      // 新鲜度状态灯：每分钟刷新成功就保持绿；超过 1 分钟没再刷新就变灰，
+      // 说明这个时刻已经不是最新的。70 秒 = 60 秒刷新间隔 + 10 秒余量，避免刚好卡点闪灰。
+      var remain = 70000 - (Date.now() - Date.parse(_lastRefreshAt));
+      if (remain > 0) {
+        badge.classList.add("on");
+        if (_refreshTimer) clearTimeout(_refreshTimer);
+        _refreshTimer = setTimeout(function () { badge.classList.remove("on"); }, remain);
+      }
+    }
+
     if (status) {
       var parts = String(status).split(" · ");
       for (var i = 0; i < parts.length; i++) {
-        metaEl.appendChild(sep());
+        // 徽章已经挪到中间的槽位，meta 里可能只剩 status——第一个前面不再补分隔点。
+        if (metaEl.childNodes.length) metaEl.appendChild(sep());
         var seg = parts[i];
         var m = seg.match(/^(.*?) ([-+0-9—.]+.*)$/);
         if (m) {
@@ -814,6 +847,14 @@
   //   defaultLevel 首帧周期
   //   chgOf(x)     今日涨跌的来源；默认 x.chg，概念成员行注入 brief 查询
   //                （成员行不带行情字段，守卫守的就是这条）
+  // 价格时刻小标：只在有实时快照时出现（quote.priceAsOf）。
+  function priceAtTag(asOf) {
+    if (!asOf) return null;
+    var el = h("span", "price-at", String(asOf).slice(11, 16));
+    el.title = "价格截至 " + fmtTs(asOf) + " ET";
+    return el;
+  }
+
   function makePoolCard(x, opts) {
     opts = opts || {};
     var chgOf = opts.chgOf || function (row) { return row.chg; };
@@ -872,7 +913,10 @@
 
     function paint(lv) {
       var v = byLevel[lv] || {};
-      closeEl.textContent = num(v.close);
+      closeEl.textContent = "";
+      closeEl.appendChild(h("span", null, num(v.close)));
+      var at = priceAtTag(x.priceAsOf);
+      if (at) closeEl.appendChild(at);
       sparkBox.textContent = "";
       sparkBox.appendChild(sparkline(v.spark, v.sparkCd, v.blueUpper, v.blueLower, chg) || h("span", "faint", "—"));
       sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带与 CD 买卖标记）";
@@ -885,7 +929,10 @@
     if (byLevel[first]) {
       paint(first);
     } else {
-      closeEl.textContent = num(x.close);
+      closeEl.textContent = "";
+      closeEl.appendChild(h("span", null, num(x.close)));
+      var at0 = priceAtTag(x.priceAsOf);
+      if (at0) closeEl.appendChild(at0);
       sparkBox.appendChild(sparkline(x.spark, x.sparkCd, x.blueUpper, x.blueLower, chg) || h("span", "faint", "—"));
       posBox.appendChild(posDist(x.position, x.distBlueUpper));
     }
@@ -1466,7 +1513,10 @@
         tdSym.appendChild(h("div", "sym-sub", x.name || ((x.concepts && x.concepts.join(" / ")) || "")));
         tr.appendChild(tdSym);
 
-        tr.appendChild(h("td", "td-price", num(x.close)));
+        var tdPrice = h("td", "td-price", num(x.close));
+        var priceAt = priceAtTag(x.priceAsOf);
+        if (priceAt) tdPrice.appendChild(priceAt);
+        tr.appendChild(tdPrice);
         tr.appendChild(h("td", "td-chg " + cls4(x.chg), pct(x.chg)));
 
         var periods = x.periods || {};
@@ -1941,8 +1991,8 @@
       btn.textContent = running ? "OpenD 盘中" : "OpenD 关";
       btn.classList.toggle("is-on", !!running);
       btn.title = running
-        ? "盘中价已叠加显示（梯子/CD/位置随盘中动）；判定与账本仍认已收盘事实。点一下关闭"
-        : "只更新收藏且标了 useOpenD 的票；每分钟一轮，重启即清空。点一下开启";
+        ? "全部清单标的的实时价格（每分钟一轮）；梯子/CD/位置与判定仍认已收盘事实。点一下关闭"
+        : "开启后更新全部清单标的的实时价格；每分钟一轮，重启即清空。点一下开启";
     }
 
     api("/api/opend").then(function (r) {
@@ -2138,7 +2188,7 @@
     var picked = capturePoolLevels(viewEl);
 
     renderStatus(d.g3Passed, d);
-    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf);
+    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf, d.refreshedAt);
 
     var oldSum = viewEl.querySelector(".grid-summary");
     if (oldSum && oldSum.parentNode) oldSum.parentNode.replaceChild(summaryGrid(d), oldSum);
@@ -2193,11 +2243,11 @@
     var picked = wasDaily ? capturePoolLevels(viewEl) : null;
 
     renderStatus(d.g3Passed, d);
-    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf);
+    // 先出日期选择器：setMeta 靠它判断"日期已经有人显示了"，不再重复输出一个日期。
+    datePicker(d);
+    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf, d.refreshedAt);
     runCleanups(viewEl);
     clear(viewEl);
-
-    datePicker(d);
 
     var refreshFn = function () { return renderDaily(date); };
     // 开仓 / 移出观察池走局部刷新：数据照旧重取，但页面不整体重建。
@@ -2257,7 +2307,7 @@
         - (Number(p.fee) || 0);
     }
 
-    setMeta("持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔", d.asOf);
+    setMeta("持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔", d.asOf, d.refreshedAt);
     clearDatePicker();
     runCleanups(viewEl);
     clear(viewEl);
@@ -2442,7 +2492,7 @@
     var backHref = linkTo("concept", { name: name, sub: sub });
 
     // 概念名详情页标题里已有，顶部只放全站统一的数据时间。
-    setMeta("", daily.asOf || d.asOf);
+    setMeta("", daily.asOf || d.asOf, daily.refreshedAt || d.refreshedAt);
     clearDatePicker();
     runCleanups(viewEl);
     clear(viewEl);
@@ -2630,8 +2680,12 @@
     var right = h("div", "hero-right");
     if (q) {
       var closeBox = h("div", "hero-metric");
-      closeBox.appendChild(h("span", "hero-metric-label", "最新收盘（日线）"));
-      closeBox.appendChild(h("span", "hero-price", num(q.close)));
+      closeBox.appendChild(h("span", "hero-metric-label",
+        q.priceAsOf ? "最新价（实时）" : "最新收盘（日线）"));
+      var priceEl = h("span", "hero-price", num(q.close));
+      var priceAt2 = priceAtTag(q.priceAsOf);
+      if (priceAt2) priceEl.appendChild(priceAt2);
+      closeBox.appendChild(priceEl);
       right.appendChild(closeBox);
       var chgBox = h("div", "hero-metric");
       chgBox.appendChild(h("span", "hero-metric-label", "今日涨跌"));
@@ -2724,7 +2778,10 @@
         symbol: r.symbol, levels: levels.join(","), back: back
       });
       row.appendChild(h("span", "stock-sidebar-code", shortSym(r.symbol)));
-      row.appendChild(h("span", "stock-sidebar-price", num(r.close)));
+      var priceSpan = h("span", "stock-sidebar-price", num(r.close));
+      var priceAt3 = priceAtTag(r.priceAsOf);
+      if (priceAt3) priceSpan.appendChild(priceAt3);
+      row.appendChild(priceSpan);
       row.appendChild(h("span", "stock-sidebar-chg " + cls4(r.chg), pct(r.chg)));
       list.appendChild(row);
       rowEls.push(row);

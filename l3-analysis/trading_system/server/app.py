@@ -509,7 +509,8 @@ import subprocess as _subprocess  # noqa: E402
 import tempfile as _tempfile  # noqa: E402
 import dataclasses as _dc  # noqa: E402
 
-import live_state  # noqa: E402  OpenD 盘中内存 store 的唯一 owner
+import live_state  # noqa: E402  K 线 LiveFact 内存 store（PLAN-13 告警用，本 Plan 不写）
+import quote_state  # noqa: E402  全标的实时快照 store（页面显示用，PLAN-20）
 
 _opend_timer = None
 _opend_lock = threading.Lock()
@@ -537,8 +538,86 @@ def _to_internal_bars(live_bars, level):
     return out
 
 
+def _market_closed_reason():
+    """盘外返回原因，盘内返回 None。周末 + 美东时段外。now_iso() 是美东时刻。"""
+    import datetime as _dt
+    if _dt.datetime.now(timeutil.et_tz()).weekday() >= 5:
+        return "weekend"
+    now_hm = timeutil.now_iso()[11:16]
+    open_hm = "%02d:%02d" % (periods_mod.US_EQUITY_OPEN_MIN // 60,
+                             periods_mod.US_EQUITY_OPEN_MIN % 60)
+    close_hm = "%02d:%02d" % (periods_mod.US_EQUITY_CLOSE_MIN // 60,
+                              periods_mod.US_EQUITY_CLOSE_MIN % 60)
+    if now_hm < open_hm or now_hm > close_hm:
+        return "off_hours"
+    return None
+
+
+def _opend_symbols():
+    """快照标的 = 清单 ∪ 持仓。**一个 ctx 同时取两样**（别用 _watchlist_symbols，
+    它内部会再 new 一个 ctx，等于一轮读两遍）。"""
+    ctx = data_ctx.RoundContext()
+    syms = list(ctx.watch_symbols)
+    for p in ctx.state["positions"]:
+        if p["symbol"] not in syms:
+            syms.append(p["symbol"])
+    return syms
+
+
+def _opend_quotes_tick():
+    """全标的快照一轮。失败只记日志；拉到才换，一只都没解析出来就保留上一轮。"""
+    try:
+        syms = _opend_symbols()
+        if not syms:
+            return
+        tmpdir = _tempfile.mkdtemp(prefix="opend-quote-")
+        try:
+            lpath = os.path.join(tmpdir, "list.json")
+            with open(lpath, "w", encoding="utf-8") as f:
+                _json.dump({"symbols": [{"code": c} for c in syms]}, f)
+            script = os.path.join(l2_in.adapter_dir("futu-opend"), "adapter.py")
+            cmd = ["uv", "run", "--with", "futu-api", "python", script,
+                   "--mode", "quote", "--list", lpath]
+            proc = _subprocess.run(cmd, capture_output=True, text=True,
+                                   cwd=os.path.dirname(os.path.dirname(os.path.dirname(HERE))),
+                                   timeout=120)
+            if proc.returncode != 0:
+                _log_opend("快照 adapter 失败: " + proc.stderr[-300:])
+                return
+            nxt = {}
+            for line in proc.stdout.splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = _json.loads(line)
+                except ValueError:
+                    continue
+                sym = rec.get("symbol")
+                if sym not in syms or rec.get("price") is None:
+                    continue
+                nxt[sym] = rec
+            if nxt:
+                quote_state.set_snapshot(nxt)
+        finally:
+            try:
+                import shutil
+                shutil.rmtree(tmpdir, ignore_errors=True)
+            except OSError:
+                pass
+    except Exception as e:
+        _log_opend("快照轮询异常: %s" % e)
+
+
 def _opend_tick():
-    """一轮：起一次 adapter 进程抓所有 (票,周期)，merge 进内存，算 LiveFact。"""
+    """一轮：本 Plan 只跑快照。K 线那段留在 `_opend_kline_tick()`，等 PLAN-13 接回。"""
+    if _market_closed_reason():
+        return
+    _opend_quotes_tick()
+
+
+def _opend_kline_tick():
+    """（PLAN-13 用）一轮：抓所有 (票,周期) K 线，算 LiveFact 进 live_state。
+    本 Plan 不调用——页面已改吃快照，live_state 没有消费者。"""
     try:
         codes = read_model.starred_opend()
         periods = _poll_periods()
@@ -552,16 +631,8 @@ def _opend_tick():
         if not codes or not periods:
             return
 
-        # 盘外不抓新数据：周末 + 时段窗口外。now_iso() 返回美东时刻。
-        import datetime as _dt
-        if _dt.datetime.now(timeutil.et_tz()).weekday() >= 5:
-            return
-        now_hm = timeutil.now_iso()[11:16]
-        open_hm = "%02d:%02d" % (periods_mod.US_EQUITY_OPEN_MIN // 60,
-                                 periods_mod.US_EQUITY_OPEN_MIN % 60)
-        close_hm = "%02d:%02d" % (periods_mod.US_EQUITY_CLOSE_MIN // 60,
-                                  periods_mod.US_EQUITY_CLOSE_MIN % 60)
-        if now_hm < open_hm or now_hm > close_hm:
+        # 盘外不抓新数据：与外壳共用同一闸门，不在两处各写一套钟点判断。
+        if _market_closed_reason():
             return
 
         tmpdir = _tempfile.mkdtemp(prefix="opend-list-")
@@ -659,6 +730,7 @@ def _opend_stop():
             _opend_timer.cancel()
             _opend_timer = None
     live_state.clear()
+    quote_state.clear()
 
 
 def _opend_status():
@@ -871,8 +943,8 @@ async def api_starred(request: Request):
     doc = read_model.starred_doc()
     have = symbol in read_model.starred_symbols()
     if starred and not have:
-        # 收藏即开盘中：新条目直接写对象，不再写纯字符串——
-        # 否则用户点完收藏还得手动编辑配置加 useOpenD。
+        # `useOpenD` 是 PLAN-13 的盘中 K 线抓取范围（`starred_opend()` 读它）；
+        # PLAN-20 当前不消费它，但保留写入——不然告警接回时不知道抓哪些票。
         doc.append({"code": symbol, "useOpenD": True})
     elif not starred and have:
         # 删掉这个 code 的全部条目（字符串或对象都要删，可能不止一条）

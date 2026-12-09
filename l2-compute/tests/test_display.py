@@ -1,13 +1,12 @@
-"""显示出口契约（显示事实单一出口）：facts 恒 REST，live 只从 display_* 出。
+"""显示契约（PLAN-20）：价格/涨跌/位置/距离走实时快照，梯沿数值/CD 恒 REST。
 
+位置与距离由 L2 的 `scan.project()` 投影——L3 不自己拼公式，只调它。
 跑法（在 l2-compute/ 下）：
     python3 -m unittest discover -s tests -v
 """
 import os
 import sys
-import tempfile
 import unittest
-from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
@@ -20,9 +19,10 @@ sys.path.insert(0, L3)
 
 import data_ctx  # noqa: E402
 import executor  # noqa: E402
-import live_state  # noqa: E402
 import l2_out  # noqa: E402
+import quote_state  # noqa: E402
 import read_model  # noqa: E402
+import scan  # noqa: E402
 
 from tests.test_events_api import make_b, open_decision  # 真 fixture，不猜字段
 
@@ -53,202 +53,221 @@ def _row(close=10.0, ts="2026-12-04T16:00:00-05:00", **kw):
     return d
 
 
+def _snap(sym="US.X", price=99.0, chg=2.5, as_of="2026-12-09T10:15:00-05:00"):
+    return {sym: {"symbol": sym, "price": price, "chgPct": chg,
+                  "asOf": as_of, "source": "futu_snapshot"}}
+
+
+class TestProjectOwnedByL2(unittest.TestCase):
+    """“价落在蓝梯哪一段”归 L2：L3 只调 `scan.project`，不自己拼公式。
+
+    2026-12-10 用户要求页面上数字都实时，位置/距离因此要用盘中价重算。
+    重算这件事整个放在 L2（`project`），L3 一行调用——分层不破。
+    """
+
+    def test_project_above_band(self):
+        f = _fact(close=10.0)                 # blueUpper=12 / blueLower=9
+        pos, dist = scan.project(f, 99.0)
+        self.assertEqual(pos, 2)
+        self.assertAlmostEqual(dist, 725.0, places=2, msg="(99-12)/12*100")
+
+    def test_project_inside_band_uses_lower(self):
+        f = _fact(close=10.0)
+        pos, dist = scan.project(f, 10.0)
+        self.assertEqual(pos, 1)
+        self.assertAlmostEqual(dist, (10.0 - 9.0) / 9.0 * 100, places=2,
+                               msg="带内看下沿")
+
+    def test_project_below_band(self):
+        f = _fact(close=10.0)
+        pos, dist = scan.project(f, 5.0)
+        self.assertEqual(pos, 0)
+        self.assertAlmostEqual(dist, (5.0 - 9.0) / 9.0 * 100, places=2,
+                               msg="跌破看下沿，负值")
+
+    def test_project_missing_ladder_falls_back_to_fact(self):
+        f = _fact(close=10.0, blueUpper=None)
+        self.assertEqual(scan.project(f, 99.0), (f.position, f.distBlueUpper),
+                         "梯沿缺失 → 原样返回 Fact 值，不编")
+
+    def test_quote_does_not_compute_positions_itself(self):
+        """L3 里不许再出现自己比较梯沿的代码——位置必须过 `scan.project`。"""
+        path = os.path.join(L3, "server", "read_model.py")
+        src = open(path, encoding="utf-8").read()
+        self.assertIn("scan.project(", src)
+        self.assertNotIn("scan.ladder_position(", src,
+                         "L3 自己调 ladder_position 就等于自己拼公式，应走 scan.project")
+
+
 class TestFactsAlwaysRest(unittest.TestCase):
-    def test_facts_ignores_live_snapshot(self):
-        live = _fact(close=99.0)
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.X", "daily"): {"fact": live}}):
+    def test_facts_ignores_quote_snapshot(self):
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
             with mock.patch.object(data_ctx.store, "read_facts",
                                    return_value=[_row(close=10.0)]):
-                ctx = data_ctx.RoundContext(with_live=True)
+                ctx = data_ctx.RoundContext(with_quotes=True)
                 self.assertEqual(ctx.facts("daily", "US.X")[0]["close"], 10.0,
-                                 "facts() 必须恒为落盘 REST，不许吃 live")
-                self.assertEqual(ctx.display_facts("daily", "US.X")[0]["close"], 99.0)
+                                 "facts() 必须恒为落盘 REST，不许吃快照")
 
 
-class TestDisplayFacts(unittest.TestCase):
-    def test_display_facts_replaces_last_row_with_full_row_shape(self):
-        fact = _fact(close=99.0, bars=370)
-        rows = [_row(close=10.0, bars=740), _row(close=11.0, bars=740)]
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.X", "daily"): {"fact": fact}}):
-            with mock.patch.object(data_ctx.store, "read_facts", return_value=rows):
-                ctx = data_ctx.RoundContext(with_live=True)
-                got = ctx.display_facts("daily", "US.X")
-                self.assertEqual(len(got), 2)
-                self.assertEqual(got[-1]["close"], 99.0)
-                self.assertEqual(got[0]["close"], 10.0, "历史行不许被改")
-                self.assertEqual(set(got[-1]), set(rows[-1]),
-                                 "live 末行 key 集合必须等于落盘行")
-                self.assertNotIn("symbol", got[-1])
-                self.assertNotIn("level", got[-1])
-                self.assertEqual(got[-1]["bars"], rows[-1]["bars"],
-                                 "bars 是累积历史根数，不许从 REST 值跳到 live 抓数窗口")
+class TestQuoteOverlay(unittest.TestCase):
+    def test_price_chg_pos_dist_from_snapshot_ladder_from_rest(self):
+        b = {"fact_index": {("US.X", "daily"): _fact(close=10.0, chg=1.5)}}
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
+            ctx = data_ctx.RoundContext(with_quotes=True)
+            q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
+        self.assertEqual(q.close, 99.0)
+        self.assertEqual(q.chg, 2.5)
+        self.assertEqual(q.priceAsOf, "2026-12-09T10:15:00-05:00")
+        # 位置与距离**用快照价 + REST 梯沿重算**（位置是判断、距离是派生算术，归 L3）；
+        # 梯沿本身是 L2 指标，恒 REST；周期 bar 的 asOf 也恒 REST。
+        self.assertEqual(q.position, 2, "99 已站上 REST 上沿 12")
+        self.assertEqual(q.blueUpper, 12.0, "梯沿是 L2 指标，不跟盘中重算")
+        self.assertAlmostEqual(q.distBlueUpper, 725.0, places=2,
+                               msg="(99-12)/12*100，基准按位置选上沿")
+        self.assertEqual(q.asOf, "2026-12-04T16:00:00-05:00")
+        self.assertEqual(q.periods["daily"]["position"], 2)
+        self.assertEqual(q.periods["daily"]["asOf"], "2026-12-04T16:00:00-05:00")
 
-    def test_live_only_symbol_gets_its_own_row(self):
-        fact = _fact(close=42.0)
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.ONLY", "15m"): {"fact": fact}}):
-            with mock.patch.object(data_ctx.store, "read_facts", return_value=[]):
-                ctx = data_ctx.RoundContext(with_live=True)
-                got = ctx.display_facts("15m", "US.ONLY")
-                self.assertEqual(len(got), 1)
-                self.assertEqual(got[0]["close"], 42.0)
-                self.assertEqual(set(got[0]), set(l2_out.row_of(fact)))
-
-    def test_one_snapshot_per_request(self):
-        first = _fact(close=1.0)
-        second = _fact(close=2.0)
-        with mock.patch.object(live_state, "snapshot",
-                               side_effect=[{("US.X", "daily"): {"fact": first}},
-                                            {("US.X", "daily"): {"fact": second}}]):
-            with mock.patch.object(data_ctx.store, "read_facts",
-                                   return_value=[_row(close=10.0)]):
-                ctx = data_ctx.RoundContext(with_live=True)
-                a = ctx.display_facts("daily", "US.X")[-1]["close"]
-                b = ctx.display_facts("daily", "US.X")[-1]["close"]
-                self.assertEqual(a, b, "一屏必须读同一份快照，不许渲染中途换价")
-                self.assertEqual(live_state.snapshot.call_count, 1)
+    def test_all_periods_same_price(self):
+        b = {"fact_index": {
+            ("US.X", "daily"): _fact(level="daily", close=10.0),
+            ("US.X", "30m"): _fact(level="30m", close=11.0),
+        }}
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap(price=99.0)):
+            ctx = data_ctx.RoundContext(with_quotes=True)
+            q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
+        self.assertEqual(q.periods["daily"]["close"], 99.0)
+        self.assertEqual(q.periods["30m"]["close"], 99.0,
+                         "切周期不出现第二个价")
 
 
-class TestDisplayIndex(unittest.TestCase):
-    def test_returns_new_dict_does_not_touch_b(self):
-        fact = _fact(close=99.0)
-        rest_fact = _fact(close=10.0)
-        b = {"fact_index": {("US.X", "daily"): rest_fact}}
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.X", "daily"): {"fact": fact}}):
-            ctx = data_ctx.RoundContext(with_live=True)
-            out = ctx.display_index(b)
-            self.assertIsNot(out, b["fact_index"])
-            self.assertEqual(out[("US.X", "daily")].close, 99.0)
-            self.assertEqual(b["fact_index"][("US.X", "daily")].close, 10.0,
-                             "display_index 不许改 b")
+class TestQuoteNoSnapshot(unittest.TestCase):
+    def test_rest_when_no_snapshot(self):
+        b = {"fact_index": {("US.X", "daily"): _fact(close=10.0, chg=1.5)}}
+        with mock.patch.object(quote_state, "snapshot", return_value={}):
+            ctx = data_ctx.RoundContext(with_quotes=True)
+            q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
+        self.assertEqual(q.close, 10.0)
+        self.assertEqual(q.chg, 1.5)
+        self.assertIsNone(q.priceAsOf)
 
-    def test_allows_live_only_keys(self):
-        fact = _fact(symbol="US.ONLY", level="15m", close=42.0)
-        b = {"fact_index": {}}
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.ONLY", "15m"): {"fact": fact}}):
-            ctx = data_ctx.RoundContext(with_live=True)
-            out = ctx.display_index(b)
-            self.assertEqual(out[("US.ONLY", "15m")].close, 42.0)
+    def test_with_quotes_false_returns_rest(self):
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
+            ctx = data_ctx.RoundContext(with_quotes=False)
+            self.assertEqual(ctx.quotes, {})
+            b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
+            q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
+            self.assertEqual(q.close, 10.0)
+            self.assertIsNone(q.priceAsOf)
 
-    def test_live_entries_is_only_reader(self):
-        """display_facts / display_index 都经 live_entries，不各自摸 _live_snap。"""
-        fact = _fact(close=99.0)
-        snap = {("US.X", "daily"): {"fact": fact}}
-        with mock.patch.object(live_state, "snapshot", return_value=snap):
-            ctx = data_ctx.RoundContext(with_live=True)
-            with mock.patch.object(ctx, "live_entries",
-                                   wraps=ctx.live_entries) as spy:
-                ctx.display_index({"fact_index": {}})
-                with mock.patch.object(data_ctx.store, "read_facts",
-                                       return_value=[_row(close=10.0)]):
-                    ctx.display_facts("daily", "US.X")
-                self.assertGreaterEqual(spy.call_count, 2)
+
+class TestOneSnapshotPerRequest(unittest.TestCase):
+    def test_reads_store_once(self):
+        with mock.patch.object(
+                quote_state, "snapshot",
+                side_effect=[_snap(price=1.0), _snap(price=2.0)]) as spy:
+            ctx = data_ctx.RoundContext(with_quotes=True)
+            self.assertEqual(ctx.quotes["US.X"]["price"], 1.0)
+            self.assertEqual(ctx.quotes["US.X"]["price"], 1.0)
+            self.assertEqual(spy.call_count, 1,
+                             "一屏必须读同一份快照，不许渲染中途换价")
 
 
 class TestCDStaysRest(unittest.TestCase):
-    def test_live_cd_does_not_change_quote_cd(self):
-        """CD 是离散事件，盘中不许动——window_hits 恒 REST。"""
-        fact = _fact(close=99.0, cdBuy=True)
-        rows = [_row(close=10.0, cdBuy=False)]
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.X", "daily"): {"fact": fact}}):
+    def test_window_hits_and_quote_cd_stay_rest(self):
+        b = {"fact_index": {("US.X", "daily"): _fact(cdBuy=False)}}
+        rows = [_row(cdBuy=False)]
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
             with mock.patch.object(data_ctx.store, "read_facts", return_value=rows):
-                ctx = data_ctx.RoundContext(with_live=True)
+                ctx = data_ctx.RoundContext(with_quotes=True)
                 self.assertFalse(ctx.window_hits("daily", "US.X")[0],
-                                 "window_hits 必须恒 REST，不被 live CD 污染")
-                self.assertTrue(ctx.display_facts("daily", "US.X")[-1]["cdBuy"],
-                                "display 序列的 CD 可以是 live（连续量旁的事实），"
-                                "但事件判定只看 window_hits")
+                                 "window_hits 恒 REST")
+                q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
+                self.assertFalse(q.periods["daily"]["cdBuy"],
+                                 "快照不提供 CD，CD 恒 REST")
 
 
-class TestNoLiveContext(unittest.TestCase):
-    def test_with_live_false_all_display_returns_rest(self):
-        fact = _fact(close=99.0)
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.X", "daily"): {"fact": fact}}):
-            with mock.patch.object(data_ctx.store, "read_facts",
-                                   return_value=[_row(close=10.0)]):
-                ctx = data_ctx.RoundContext(with_live=False)
-                self.assertEqual(ctx.display_facts("daily", "US.X")[0]["close"], 10.0)
-                rest = _fact(close=10.0)
-                out = ctx.display_index({"fact_index": {("US.X", "daily"): rest}})
-                self.assertEqual(out[("US.X", "daily")].close, 10.0)
-                self.assertEqual(ctx.live_entries(), {})
-
-
-class TestQuoteWithLiveOnly(unittest.TestCase):
-    def test_quote_from_live_only_fact_has_all_fields(self):
-        """只有 live 的 (sym,lv)：as_fact 字段齐全，quote() 能出完整 Quote。"""
-        fact = _fact(symbol="US.ONLY", level="15m", close=42.0)
-        ctx = data_ctx.RoundContext(with_live=True)
-        b = {"fact_index": {}}
-        with mock.patch.object(ctx, "live_entries", return_value={("US.ONLY", "15m"): fact}):
-            view = read_model.fact_view(ctx, b)
-            q = read_model.quote(view, "US.ONLY")
-            self.assertIsNotNone(q)
-            self.assertEqual(q.close, 42.0)
-            self.assertEqual(q.level, "15m")
-
-
-class TestWritePathNeverSeesLive(unittest.TestCase):
+class TestWritePathNeverSeesQuote(unittest.TestCase):
     def test_open_event_uses_rest_asof(self):
-        """真跑写路径：账本事件的 asOf 必须是 REST 那根，不是 live 抓取时刻。"""
-        from datetime import datetime, timedelta, timezone
+        """账本 asOf 必须是 REST 那根，不因快照换价而变。"""
         rest_ts = "2026-12-03T16:00:00-05:00"
-        live_ts = "2026-12-04T10:30:00-05:00"
-        rest_fact = _fact(asOf=rest_ts, close=10.0)
-        live_fact = _fact(asOf=live_ts, close=99.0)
-
-        # 用现成 fixture：fact_index 里是 REST 那根（SIG）
         b = make_b([open_decision(signal_at=None)],
                    watchlist=[{"symbol": "US.TESTX", "level": "daily",
                                "cdDate": "2026-12-01"}])
         dec = b["decisions"][0]
 
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.TESTX", "daily"): {"fact": live_fact}}):
-            ctx = data_ctx.RoundContext(with_live=True)
-            # 显示侧拿到 live，但 b["fact_index"] 必须原封不动
-            with mock.patch.object(data_ctx.store, "read_facts", return_value=[_row(close=10.0)]):
-                self.assertEqual(ctx.display_facts("daily", "US.TESTX")[-1]["close"], 99.0)
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap("US.TESTX")):
+            ctx = data_ctx.RoundContext(with_quotes=True)
+            with mock.patch.object(data_ctx.store, "read_facts",
+                                   return_value=[_row(close=10.0)]):
+                self.assertEqual(ctx.quotes["US.TESTX"]["price"], 99.0)
             out = executor.open_event(b, dec, source="user")
             self.assertEqual(out["asOf"][:19], rest_ts[:19],
-                             "账本 asOf 必须是 REST 那根，不许被 live 污染")
+                             "账本 asOf 不许被快照污染")
 
 
 class TestDataAssertionGuard(unittest.TestCase):
-    def test_all_quote_prices_are_live_after_mock(self):
-        """数据断言守卫：三个入口的价格都是 live，漏改道就红。
-
-        不桩 `ctx.facts` 方法——display_facts 本来就要用它拿 REST 底。
-        """
-        live = _fact(symbol="US.X", level="daily", close=99.0)
-        rest_rows = [_row(close=10.0)]
-        with mock.patch.object(live_state, "snapshot",
-                               return_value={("US.X", "daily"): {"fact": live}}):
-            with mock.patch.object(data_ctx.store, "read_facts", return_value=rest_rows):
-                ctx = data_ctx.RoundContext(with_live=True)
-                # display_facts / display_index 两条出口都拿到 live
-                self.assertEqual(ctx.display_facts("daily", "US.X")[-1]["close"], 99.0)
-                b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
-                self.assertEqual(ctx.display_index(b)[("US.X", "daily")].close, 99.0)
-
+    def test_quote_and_brief_use_snapshot_price(self):
+        b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
+            with mock.patch.object(data_ctx.store, "read_facts",
+                                   return_value=[_row(close=10.0)]):
+                ctx = data_ctx.RoundContext(with_quotes=True)
                 view = read_model.fact_view(ctx, b)
-                q = read_model.quote(view, "US.X")
-                self.assertEqual(q.close, 99.0, "quote 的价格必须是 live")
+                self.assertEqual(read_model.quote(view, "US.X").close, 99.0)
                 brief = read_model.brief(ctx, b, ["US.X"])
-                self.assertEqual(brief[0]["close"], 99.0, "brief 的价格必须是 live")
+                self.assertEqual(brief[0]["close"], 99.0, "brief 的价格必须是快照")
+                self.assertEqual(brief[0]["priceAsOf"],
+                                 "2026-12-09T10:15:00-05:00")
+
+
+class TestKnownLevels(unittest.TestCase):
+    def test_levels_from_fact_table(self):
+        ctx = SimpleNamespace(fact_levels={"15m": 1})
+        self.assertIn("15m", read_model.known_levels(ctx),
+                      "事实表有的周期要显示")
+
+    def test_no_live_source(self):
+        ctx = SimpleNamespace(fact_levels={})
+        self.assertNotIn("15m", read_model.known_levels(ctx),
+                         "K 线 live 不再撑周期表")
+
+
+class TestConceptAggregation(unittest.TestCase):
+    def test_snapshot_chg_counts_without_daily_row(self):
+        ctx = SimpleNamespace(
+            quotes={"US.SNAP": {"chgPct": 5.0}, "US.BOTH": {"chgPct": 1.0}},
+            window_hits=lambda _lv, _sym: (False, False),
+            facts=lambda _lv, sym: ([_row(chg=2.0)] if sym == "US.BOTH" else []),
+        )
+        _hits, have, avg = read_model._subconcept_stats(
+            ctx, ["US.SNAP", "US.BOTH"], ["daily"])
+        self.assertEqual(have, 1, "have 只数有日线事实的成员")
+        self.assertEqual(avg, 3.0,
+                         "US.SNAP 只有快照也计入涨跌：(5+1)/2")
+
+
+class TestChartsFollowSnapshot(unittest.TestCase):
+    def test_spark_and_chart_last_point(self):
+        b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
+        rows = [_row(close=10.0, ts="2026-12-01T16:00:00-05:00"),
+                _row(close=10.5, ts="2026-12-02T16:00:00-05:00")]
+        with mock.patch.object(quote_state, "snapshot", return_value=_snap(price=99.0)):
+            with mock.patch.object(data_ctx.store, "read_facts", return_value=rows):
+                ctx = data_ctx.RoundContext(with_quotes=True)
+                q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
+                card = read_model._card_by_level(ctx, q)
+                self.assertEqual(card["daily"]["spark"][-1], 99.0,
+                                 "迷你图末点跟实时价")
+                st = read_model.stock("US.X", "daily", ctx)
+                self.assertEqual(st["bars"][-1]["c"], 99.0, "K 线末根跟实时价")
+                self.assertGreaterEqual(st["bars"][-1]["h"], 99.0,
+                                        "影线要包住实时价，OHLC 自洽")
 
 
 class TestStarredImpliesOpenD(unittest.TestCase):
     def test_new_star_written_as_opend_object(self):
-        """点收藏写对象带 useOpenD，不写纯字符串——
-        否则用户点完收藏还得手动编辑配置，且'有的收藏能盘中有的不能'。
-        """
+        """点收藏写对象带 useOpenD，不写纯字符串。"""
         import app as server_app
 
         captured = {}
@@ -292,9 +311,7 @@ class TestStarredImpliesOpenD(unittest.TestCase):
 
 class TestWatchlistDeletion(unittest.TestCase):
     def test_deleted_from_watchlist_disappears_everywhere(self):
-        """从清单删掉的票，观察池不该再有——异常/扫描/显示都跟着消失。
-        但持仓票即使不在清单也必须保留（否则平不掉）。
-        """
+        """从清单删掉的票，观察池不该再有；持仓票即使不在清单也必须保留。"""
         import events as ledger_events
 
         evs = [
@@ -311,14 +328,6 @@ class TestWatchlistDeletion(unittest.TestCase):
         self.assertNotIn("US.DEL", watched, "清单删了就不该在观察池")
         self.assertIn("US.KEEP", watched)
         self.assertIn("US.HELD", held, "持仓票不在清单也必须保留")
-
-
-class TestKnownLevels(unittest.TestCase):
-    def test_live_only_period_is_visible(self):
-        ctx = SimpleNamespace(fact_levels={},
-                              live_entries=lambda: {("US.ONLY", "15m"): _fact()})
-        levels = read_model.known_levels(ctx)
-        self.assertIn("15m", levels, "live-only 周期必须出现在页面周期表里")
 
 
 if __name__ == "__main__":

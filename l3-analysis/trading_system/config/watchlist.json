@@ -4,9 +4,9 @@
   "大盘": {
     "subs": {
       "": [
-        "US.SPY",
-        "US.QQQ",
         "US.DIA",
+        "US.QQQ",
+        "US.SPY",
         "US.IWM"
       ]
     }
@@ -31,7 +31,9 @@
         "US.LRCX",
         "US.KLAC",
         "US.ASML",
-        "US.TER"
+        "US.TER",
+        "US.ACMR",
+        "US.AEHR"
       ],
       "设计制造": [
         "US.NVDA",
@@ -104,7 +106,8 @@
         "US.U",
         "US.ANT",
         "US.TEAM",
-        "US.WDAY"
+        "US.WDAY",
+        "US.FROG"
       ]
     }
   },
@@ -121,7 +124,8 @@
         "US.QLYS",
         "US.VRNS",
         "US.CHKP",
-        "US.GEN"
+        "US.GEN",
+        "US.ATEN"
       ],
       "云计算": [
         "US.NET",
@@ -224,7 +228,8 @@
         "US.RTX",
         "US.NOC",
         "US.GD",
-        "US.BA"
+        "US.BA",
+        "US.KRMN"
       ]
     }
   },
