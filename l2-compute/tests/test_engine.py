@@ -614,10 +614,22 @@ class TestConceptMultiplicity(unittest.TestCase):
 
 
 class _IndexCtx(object):
-    """只回答"大盘是哪几只"。破位是**算术契约**，不该绑在真实清单上。"""
+    """只回答"大盘是哪几只" + 日线 Fact。破位是**算术契约**，不该绑在真实清单上。
+
+    `latest_facts` 是 breach_state 的日线口径入口（2026-12-09 用户定：
+    额度上限只认大盘日线，不看小周期）。默认返回空 → 走 fallback 到入参 facts，
+    这样"缺指数按最坏计"的算术契约仍能单独验证。
+    """
+
+    def __init__(self, daily=None):
+        self._daily = daily or {}
 
     def members(self, _concept):
         return ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]
+
+    def latest_facts(self, _level, symbols):
+        pairs = {s: (None, self._daily[s]) for s in symbols if s in self._daily}
+        return pairs, {}
 
 
 class TestBreachCount(unittest.TestCase):
@@ -645,6 +657,31 @@ class TestBreachCount(unittest.TestCase):
         b = executor.breach_state(facts, _IndexCtx())
         self.assertEqual(b["missing"], [])
         self.assertEqual(b["effective"], 4)
+
+    def test_breach_uses_daily_not_caller_level(self):
+        """额度上限只认**大盘日线**，不看调用方传的是哪个周期。
+
+        2026-12-09 用户定：「额度上限不就一份吗，就是大盘的日线，
+        不看大盘小周期。」
+
+        契约：入参 facts 是 30m 的数据（4 只全站上 → 0/4），
+        但 ctx 的日线里 3 只跌破 → breach 必须是 3，不是 0。
+        违反它的后果：同一时刻各周期算出不同额度比例，
+        60m 拿 75% 额度、daily 拿 25%，额度上限被放大数倍。
+        """
+        caller_facts = [make_fact(s, close=200, lower=100, position=3)
+                        for s in ("US.SPY", "US.QQQ", "US.DIA", "US.IWM")]
+        daily = {
+            "US.SPY": make_fact("US.SPY", close=100, lower=101, position=0),
+            "US.QQQ": make_fact("US.QQQ", close=100, lower=101, position=0),
+            "US.DIA": make_fact("US.DIA", close=100, lower=101, position=0),
+            "US.IWM": make_fact("US.IWM", close=200, lower=100, position=3),
+        }
+        b = executor.breach_state(caller_facts, _IndexCtx(daily=daily))
+        self.assertEqual(b["effective"], 3,
+                         "必须用日线算，不能跟着调用方周期走")
+        self.assertEqual(b["level"], "daily", "口径要自述")
+        self.assertEqual(b["missing"], [])
 
 
 class TestFactKeepsOptionalMetrics(unittest.TestCase):

@@ -510,6 +510,23 @@ def decide(date, facts, signals, state, params, breach_count,
     quota = min(cash, capital * quota_ratio(breach_count, params) - open_value)
 
     # ---------- ③ 列候选 ----------
+    # 开仓资格按 **(symbol, level)** 判，不是按 symbol。**别改成 symbol。**
+    #
+    # 为什么必须按周期（交易规则）：
+    #   CD 在哪个周期出现，就只能买那个周期的穿出。60m 的 CD 只对应 60m 的
+    #   cross_up；daily 的 CD 只对应 daily 的 cross_up。周期不能混——
+    #   60 分钟级别的重新站上，不构成日线级别的买入依据。
+    #
+    # 所以"在不在池"是 (票, 周期) 的事，不是"票"的事：
+    #   (AAPL, 60m) 在池 ≠ (AAPL, daily) 在池。
+    #
+    # 改成按 symbol 判会发生什么（2026-12-09 真的发生过，已回退）：
+    #   60m 的 CD 入池后，daily 出穿出也判"有资格"→ 开了一笔日线仓，
+    #   但它的依据是 60 分钟的信号。账本记下来了，事后看不出这笔不该开。
+    #
+    # 同一只票可以在不同周期各开一笔（用户 2026-12-09 确认：不限制每票笔数），
+    # 那是"每周期各开各的"，不是"一个周期重复开"——同周期叠仓由下面的
+    # already_open 挡。
     in_pool = {(w["symbol"], w["level"]): w for w in state["watchlist"]}
     candidates = []
     for s in signals:
@@ -613,14 +630,6 @@ def decide(date, facts, signals, state, params, breach_count,
             per_concept[c] = per_concept.get(c, 0) + 1
 
     return decisions
-
-
-def _count_by(items, field):
-    out = {}
-    for it in items:
-        v = getattr(it, field)
-        out[v] = out.get(v, 0) + 1
-    return out
 
 
 def to_dicts(decisions):

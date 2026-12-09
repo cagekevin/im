@@ -211,6 +211,24 @@ def derive(events=None, as_of=None, watch_symbols=None):
     if as_of is None and events:
         as_of = max(e.get("date", "") for e in events)
 
+    # 观察池的键是 **(symbol, level)**，不是 symbol。**别改成 symbol。**
+    #
+    # 为什么必须按周期（交易规则，不是实现细节）：
+    #   CD 是"某周期跌破后重新站上"的信号，它只在**那个周期**有效。
+    #   60m 的 CD 只对应 60m 的穿出，daily 的 CD 只对应 daily 的穿出。
+    #   周期不能混——60m 出 CD 不代表日线级别可以买，两者是不同时间尺度的判断。
+    #
+    # 池里一只票在几个周期各出过 CD，就有几条记录（实测 US.CRM 有 5 条）。
+    # 这**不是重复**，是每个周期独立的入池事实，各自对应自己的开仓资格。
+    #
+    # 改成按 symbol 合并会发生什么（2026-12-09 真的发生过，已回退）：
+    #   池里只留一条 → in_pool 只按 symbol 命中 → 60m 的 CD 让 daily 的穿出
+    #   也判为"有资格开仓" → 开了一笔日线仓，但依据是 60 分钟的信号。
+    #   这是把两个周期的判断混成一个，账本上事后无法分辨这笔该不该开。
+    #
+    # 页面上的"同一只票显示多张卡"不是靠合并数据解决的，是在读模型里
+    # 按 symbol 分组合成一张卡（见 read_model._group_watchlist_entries）。
+    # 数据层保留每周期一条，展示层负责合并——两层各管各的。
     watch = {}        # (sym, level) -> watch_add 事件
     positions = {}    # tradeId -> open 事件（未平）
     open_all = {}     # (sym, level) -> 全部 open 事件（含已平，用于生命周期判定）

@@ -46,8 +46,21 @@ SKIP_WRITE_REASONS = ("quota_insufficient", "concept_limit", "no_cash")
 
 
 def _days(a, b):
-    """[转发] "差几天"的 owner 在 timeutil。算不出来按 0 天显示。"""
-    return timeutil.days_between(a, b) or 0
+    """[转发] "差几天"的 owner 在 timeutil。**算不出就是 None，不填 0。**
+
+    原来写 `return timeutil.days_between(a, b) or 0`，把「算不出」变成
+    「CD 后第 0 天」——账本里这个 0 永远无法区分于"真的当天入池"，
+    事后补不出来，也没法判断是数据缺失还是真 0。
+
+    同一个字段 `watchDays` 在 `ledger/events.py` 是直接调 `days_between` 的
+    （算不出 = None）。生产端填 0、消费端读 None = 同一个失败变形两次，
+    违反 CONVENTIONS 3.2「缺失数据明确输出 null，严禁填 0」。
+
+    消费方都能接 None：
+      · 观察池 days  → 页面 app.js 判 null/undefined 显示「—」
+      · 事件 watchDays → 与 events.py 口径一致
+    """
+    return timeutil.days_between(a, b)
 
 
 def _lag_min(signal_at, observed_at):
@@ -56,14 +69,34 @@ def _lag_min(signal_at, observed_at):
 
 
 def breach_state(facts, ctx):
-    """大盘破位情况。
+    """大盘破位情况。**只认日线**，不看调用方传的是哪个周期。
+
+    口径（2026-12-09 用户定）：「额度上限不就一份吗，就是大盘的日线，
+    不看大盘小周期。」
+
+    破位数是**风控参数**，决定额度比例（quotaByBreach）。风控口径不能因为
+    "这次判的是 60m 还是 weekly"而变——同一时刻大盘破几个是同一个客观事实。
+    原来按调用方周期的 Fact 算，实测同一时刻 weekly 4/4（额度 0%）、
+    60m 1/4（额度 75%），6 个周期的额度上限加起来 2250 万，
+    而页面展示的是 daily 的 250 万——展示与实际差 9 倍。
+
+    所以本函数**自己读日线 Fact**；日线取不到时才退回调用方的 facts，
+    缺的照样计入 missing（宁可少开，不可多开）。
 
     缺指数时按**最坏情况**计（当成它也跌破）并报异常：
     缺的那只正好是跌破的那只，4/4 会被算成 3/4，额度从 0 变成 25%（审计第 7 条）。
-    宁可少开，不可多开。
     """
     idx = indices(ctx)
-    seen = {f.symbol: f.position for f in facts if f.symbol in idx}
+    # 日线 Fact：破位口径的唯一来源。ctx 已缓存，同一轮重复调用不重复读盘。
+    pairs, _gaps = ctx.latest_facts("daily", idx) if idx else ({}, {})
+    daily = {sym: p[1] for sym, p in pairs.items() if p and p[1]}
+    # 兜底：L1 没给日线时用调用方的 facts
+    fallback = {f.symbol: f for f in facts if f.symbol in idx}
+    seen = {}
+    for sym in idx:
+        f = daily.get(sym) or fallback.get(sym)
+        if f is not None:
+            seen[sym] = f.position
     missing = [s for s in idx if s not in seen]
     return {
         "actual": sum(1 for s in idx if seen.get(s) == 0),
@@ -71,6 +104,7 @@ def breach_state(facts, ctx):
         "found": len(seen),
         "total": len(idx),
         "missing": missing,
+        "level": "daily",     # 口径自述：额度按日线大盘算
     }
 
 
@@ -267,6 +301,16 @@ def open_event(b, d, source="auto"):
     """
     params = b["params"]
     f = b["fact_index"].get((d.symbol, d.level))
+    # 池记录按 **(symbol, level)** 找，两个字段都必须匹配。**别只按 symbol 找。**
+    #
+    # 为什么（交易规则）：账本要记的 cdDate/cdLevel 是"这笔开仓依据的那次 CD"。
+    # CD 在哪个周期出现，就只能买那个周期的穿出，所以开仓周期 d.level
+    # 必然等于那次 CD 的周期 w["level"]——两者不匹配说明数据链断了，
+    # 这时返回 None、让 cdDate 写 null，比拿别的周期的 CD 日顶上更诚实。
+    #
+    # 按 symbol 单条件找会发生什么（2026-12-09 真的发生过，已回退）：
+    #   池里同票有多条（各周期一条），按 symbol 找会拿到**任意一条**，
+    #   于是 daily 开仓可能记上 60m 的 CD 日——账本从此说不清这笔依据是什么。
     w = next((x for x in b["state"]["watchlist"]
               if x["symbol"] == d.symbol and x["level"] == d.level), None)
     qty = round(params["positionSize"] / d.price, 6) if d.price else 0

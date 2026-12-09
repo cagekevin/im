@@ -290,8 +290,17 @@ def _card_by_level(ctx, q):
 def _group_watchlist_entries(raw_watchlist):
     """按 symbol 合并多周期入池记录，保留首次出现顺序。
 
-    同一只票可能在多个周期各自入池（WDAY 有 4 条）。卡片网格 + 分段控制器
-    已经能切周期，再按入池周期各出一张卡就是同一个票显示 4 遍。
+    **合并只发生在展示层，数据层不合并。** 这是有意的分工，别把合并下沉。
+
+    为什么数据层必须保留每周期一条（见 events.derive 的 watch 注释）：
+    CD 是分周期有效的信号，60m 的 CD 只对应 60m 的穿出。池里每周期一条，
+    判定层才能按 (symbol, level) 判断开仓资格，不会让 60m 的 CD 去开 daily 的仓。
+
+    为什么展示层要合并：卡片网格 + 分段控制器已经能切周期，再按入池周期
+    各出一张卡就是同一只票显示 4 遍。用户要看的是"这只票在池里"，
+    而不是"这只票在 4 个周期各入过一次池"。
+
+    卡片的入池日/判定口径取 cdDate 最晚的那条，见 `_build_watchlist_row`。
     """
     grouped = {}
     order = []
@@ -305,8 +314,19 @@ def _group_watchlist_entries(raw_watchlist):
 
 
 def _build_watchlist_row(ctx, b, view, dec, sym, entries):
-    """观察池行 = quote 摘要 + 池状态 + 卡片切片；不再自己算行情。"""
-    w = entries[0]                 # 首个入池周期 = 判定/入池日/天数的口径
+    """观察池行 = quote 摘要 + 池状态 + 卡片切片；不再自己算行情。
+
+    一只票可能在多个周期各自入池（WDAY 有 4 条），池记录是**每周期一条**——
+    60m 的 CD 只对应 60m 的穿出，周期不能混（交易规则）。
+    但卡片只出一张，取 **cdDate 最晚**的那条作为本卡的入池日/判定口径。
+
+    为什么取最晚（2026-12-09 用户定）：卡片上的"入池 MM-DD · N 天"问的是
+    "最近一次因为哪天的 CD 进的池"。取最早会让刚入池的票显示成早就等着了
+    （实测 15 只多周期票里 12 只显示偏早）。
+    """
+    # 显式取 cdDate 最大，不依赖 list 顺序（derive 按 cdDate 升序排，
+    # 但同日期时顺序取决于 dict 遍历，不稳定）。同日取周期名兜底，结果确定。
+    w = max(entries, key=lambda x: (x.get("cdDate") or "", x.get("level") or ""))
     entry = w["level"]
     q = quote(view, sym)
     if q is None:

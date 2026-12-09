@@ -44,7 +44,11 @@ class TestScanScope(unittest.TestCase):
         import data_ctx
 
         def fake_latest(_self, level, symbols):
-            seen["symbols"] = list(symbols or [])
+            # breach_state 会额外调一次 latest_facts("daily", 四指数) 算额度上限
+            # （2026-12-09 用户定：只认大盘日线）。只记**第一次**调用——
+            # 那是 build() 的扫描范围，也是本用例要断言的契约。
+            if "symbols" not in seen:
+                seen["symbols"] = list(symbols or [])
             return {}, {"US.GONE": "no_fact"}
 
         state = {

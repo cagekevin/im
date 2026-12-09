@@ -79,30 +79,6 @@ def order(names):
 # 而且有夜盘。那时候 `bars_per_day()` 要按品种类型取不同的 span。
 US_EQUITY_OPEN_MIN = 9 * 60 + 30      # 09:30
 US_EQUITY_CLOSE_MIN = 16 * 60         # 16:00，日线收盘
-INTRADAY_FIRST_CLOSE_MIN = 10 * 60    # 10:00，盘中周期最早的一根收盘
-
-
-def close_minutes(name):
-    """这个周期的 bar **可能**在哪些分钟收盘（美东，返回 "HH:MM" 列表）。
-
-    **是超集，不是精确值。** 盘中周期（30m / 60m / 2h / 4h）的长度都是 30 分钟的
-    整数倍，开盘在 09:30 或 10:00，所以收盘必然落在 :00 或 :30 —— 但具体落在哪个，
-    取决于富途怎么切（60m 从 09:30 起算收在 :30，从 10:00 起算收在 :00）。
-
-    **为什么给超集不给精确值**：精确值要读事实表。设置页为了显示一行提示去读盘
-    不值得 —— 提示说"可能"就够；真要拦的那天再说。
-    """
-    if name in ("daily", "weekly"):
-        return ("16:00",)
-    if not ((name.endswith("m") and name[:-1].isdigit())
-            or (name.endswith("h") and name[:-1].isdigit())):
-        raise ValueError("认不出周期名：%r" % name)
-    out = []
-    t = INTRADAY_FIRST_CLOSE_MIN
-    while t <= US_EQUITY_CLOSE_MIN:
-        out.append("%02d:%02d" % (t // 60, t % 60))
-        t += 30
-    return tuple(out)
 
 
 # CD 公式的预热根数：**一个常数，所有周期相同。**
