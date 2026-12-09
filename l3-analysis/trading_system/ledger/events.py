@@ -304,7 +304,19 @@ def derive(events=None, as_of=None, watch_symbols=None):
     if watch_symbols is not None:
         keep = set(watch_symbols)
         watchlist = [w for w in watchlist if w["symbol"] in keep]
-    watchlist.sort(key=lambda x: (x["cdDate"] or ""))
+    # 排序：**CD 最近的排最前**（2026-12-09 用户定）。
+    #
+    # 降序按 cdDate，同一日期用 (level, symbol) 兜底让顺序确定——不能只按
+    # cdDate 排，同一天多只票时顺序会随 dict 遍历变，页面每次刷新都在跳。
+    #
+    # 为什么最近的在前：信号池是"现在该看什么"。刚出 CD 的票是当天的机会，
+    # 早入池的已经等了几天，排在后面才符合使用顺序。
+    #
+    # 注意 `_build_watchlist_row` 取 `max(entries, key=cdDate)` 决定卡片显示
+    # 哪条——那是"同一只票多周期里选最新"，与这里的"票与票之间怎么排"是两件事，
+    # 都取最新方向一致，但一个按 symbol 分组内、一个跨 symbol。
+    watchlist.sort(key=lambda x: (x["cdDate"] or "", x["level"] or "",
+                                  x["symbol"] or ""), reverse=True)
 
     pos_list = []
     for tid, v in positions.items():

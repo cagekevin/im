@@ -970,7 +970,7 @@
       var current = m.level || "daily";
       var api = makePoolCard(m, {
         defaultLevel: current,
-        meta: function () { return "大盘基准 · 6 周期"; },
+        meta: function () { return "大盘基准"; },
         foot: ladderFoot
       });
       var seg = makePoolSeg(m.byLevel || {}, function (lv) { api.paint(lv); }, current);
@@ -1008,7 +1008,7 @@
     rows.forEach(function (x) {
       var api = makePoolCard(x, {
         defaultLevel: x.level,
-        meta: function () { return "收藏 · " + Object.keys(x.byLevel || {}).length + " 周期"; },
+        meta: function () { return "收藏"; },
         foot: ladderFoot,
         // 收藏区点★取消收藏 → 这张卡立刻移除（不整页刷新，保住滚动位置）。
         onStarChanged: function (res) {
@@ -1049,9 +1049,12 @@
       var api = makePoolCard(w, {
         defaultLevel: w.level,
         meta: function (x) {
+          // 末段是**入池周期**（x.level）：这只票是因为哪个周期出 CD 才进的池。
+          // 卡片上不重复列"有几个周期"——分段控制器已经能切，数字是冗余。
+          // 周期名走 levelName()，和别处同一份映射，不另拼。
           return "入池 " + (x.cdDate ? String(x.cdDate).slice(5) : "—")
             + " · " + ((x.days === null || x.days === undefined) ? "—" : x.days + " 天")
-            + " · " + Object.keys(x.byLevel || {}).length + " 周期";
+            + " · " + levelName(x.level);
         },
         foot: function (x) {
           // 底部：状态 + 操作按钮（功能原样保留）
