@@ -73,7 +73,8 @@
       "": [
         "US.DELL",
         "US.SMCI",
-        "US.HPE"
+        "US.HPE",
+        "US.CLS"
       ]
     }
   },
