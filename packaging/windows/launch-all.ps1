@@ -112,21 +112,47 @@ function Release-SingleInstance {
 # python 可能经由 uvicorn 等包装层拉起子进程，只杀主进程会留下孤儿。
 # 对齐 Mac：Mac 的 stopBackend 先 graceful TERM（p.terminate + 等 1s）再递归 SIGKILL。
 # Windows 侧没有 SIGTERM，用 taskkill 先「不带 /F」发 WM_CLOSE/控制台 Ctrl+C 式优雅退出并短暂等待，
-# 若进程仍在再 /F 强杀。kill() 分两阶段：taskkill /T（不带 /F，优雅）→ 等 1s → taskkill /T /F（兜底强杀）。
+# 再逐个 /F 强杀存活进程。判据必须是**整棵树**，不能只看根 PID：
+# 根进程（cmd）先退、子进程（python）还活着时，只看根 PID 会漏掉孤儿，端口就一直被占着。
+function Get-ProcessTreeIds {
+    param([int]$ProcessId)
+    $ids = New-Object 'System.Collections.Generic.List[int]'
+    $queue = New-Object 'System.Collections.Generic.Queue[int]'
+    $queue.Enqueue($ProcessId)
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    while ($queue.Count -gt 0) {
+        $cur = $queue.Dequeue()
+        if ($cur -le 0 -or $ids.Contains($cur)) { continue }
+        $ids.Add($cur)
+        foreach ($p in $all) {
+            if ($p.ParentProcessId -eq $cur) { $queue.Enqueue([int]$p.ProcessId) }
+        }
+    }
+    return $ids
+}
+
 function Stop-ProcessTree {
     param([int]$ProcessId)
     if ($ProcessId -le 0) { return }
     try {
+        $treeIds = @(Get-ProcessTreeIds -ProcessId $ProcessId)
         # 第一阶段：优雅关闭整棵进程树（不 /F）
         $null = & taskkill.exe /PID $ProcessId /T 2>&1
-        # 短暂等待优雅退出完成（对齐 Mac 等 1s）
+        # 短暂等待优雅退出完成（对齐 Mac 等 1s）；判据是整棵树都死光
         $deadline = (Get-Date).AddSeconds(1)
-        while ((Get-Date) -lt $deadline -and (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) {
+        while ((Get-Date) -lt $deadline) {
+            $alive = $false
+            foreach ($id in $treeIds) {
+                if (Get-Process -Id $id -ErrorAction SilentlyContinue) { $alive = $true; break }
+            }
+            if (-not $alive) { break }
             Start-Sleep -Milliseconds 50
         }
-        # 第二阶段：仍在则强杀兜底
-        if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
-            $null = & taskkill.exe /PID $ProcessId /T /F 2>&1
+        # 第二阶段：逐个强杀存活进程，包括根已退出但遗留下来的子进程
+        foreach ($id in $treeIds) {
+            if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
+                try { $null = & taskkill.exe /PID $id /F 2>&1 } catch { }
+            }
         }
     } catch {
         try { $null = & taskkill.exe /PID $ProcessId /T /F 2>&1 } catch { }
@@ -448,7 +474,7 @@ function Start-LocalTool {
     return $false
 }
 
-# ── 🛑 停止全部服务（杀进程树 + 兜底清端口 + 释放单实例）──
+# ── 🛑 停止全部服务（杀进程树 + 兜底清端口 + 确认释放 + 释放单实例）──
 function Stop-AllServices {
     Write-Log "正在停止全部服务..." "Warn"
 
@@ -460,30 +486,29 @@ function Stop-AllServices {
     }
 
     # 2) 兜底：清掉仍占用端口的进程（例如上一次崩溃遗留、PID 已失效的情况）
-    $connections = Get-NetTCPConnection -LocalPort $Config.LocalTool.Port -ErrorAction SilentlyContinue
+    $port = $Config.LocalTool.Port
+    $connections = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
     if ($connections) {
         $connections.OwningProcess | Sort-Object -Unique | ForEach-Object {
             Stop-ProcessTree -ProcessId $_
         }
     }
 
+    # 单实例先释放：即使端口没清干净，也要让下一次启动不被旧 Mutex 挡住
     Release-SingleInstance
-    Write-Log "✅ 已停止全部服务" "Success"
-}
 
-# ── 💬 临时气泡提示（用完即毁，不常驻托盘）──
-function Show-Notice {
-    param([string]$Text, [string]$Title = "复盘终端", [int]$Seconds = 5)
-    try {
-        Add-Type -AssemblyName System.Windows.Forms
-        $n = New-Object System.Windows.Forms.NotifyIcon
-        $icoPath = Join-Path $ScriptDir "review.ico"
-        if (Test-Path $icoPath) { $n.Icon = New-Object System.Drawing.Icon($icoPath) }
-        $n.Visible = $true
-        $n.ShowBalloonTip($Seconds * 1000, $Title, $Text, [System.Windows.Forms.ToolTipIcon]::Info)
-        Start-Sleep -Seconds $Seconds
-        $n.Dispose()
-    } catch { }
+    # 3) 确认端口真的释放；没释放就报出来，不许把"已停止"说成成功
+    $deadline = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt $deadline -and
+           (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)) {
+        Start-Sleep -Milliseconds 200
+    }
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+        Write-Log "  ❌ 端口 $port 仍被占用，退出未完成" "Error"
+    } else {
+        Write-Log "  ✅ 端口 $port 已释放" "Success"
+        Write-Log "✅ 已停止全部服务" "Success"
+    }
 }
 
 # ── 🐱 系统托盘常驻（右下角图标，右键菜单：打开观察台/重启/日志/退出）──
@@ -491,10 +516,11 @@ function Start-TrayDaemon {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
 
-    # 单实例：已有实例在跑时提示并退出，而不是开两个抢端口
+    # 单实例：已有实例在跑时不再开第二个抢端口，而是直接把观察台打开再退出。
+    # 判据只有一条：双击 = 打开观察台。已在运行也照样打开，不让双击变成"没反应"。
     if (-not (Acquire-SingleInstance)) {
-        Write-Log "⚠️ 检测到已有实例在运行，本次启动退出。" "Warn"
-        Show-Notice -Text "复盘终端已在运行中（见右下角托盘图标）" -Seconds 4
+        Write-Log "⚠️ 检测到已有实例在运行，直接打开观察台。" "Warn"
+        Open-Canvas
         exit 0
     }
 
