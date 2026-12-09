@@ -395,13 +395,17 @@ def _watchlist_symbols():
     return data_ctx.RoundContext().watch_symbols
 
 
-def _run_kline(periods, jid):
-    """真的去跑 kline.mjs。跑在后台线程里，日志写进 job。"""
+def _run_kline(periods, jid, symbols=None):
+    """真的去跑 kline.mjs。跑在后台线程里，日志写进 job。
+
+    `symbols` 可选：给了就只抓这几只（加成员后的自动抓数走这条），
+    不给就抓交易清单全部成员。两种都是"抓清单成员"，L1 仍然只认清单文件。
+    """
     import json as _json
     import subprocess
     import tempfile
 
-    syms = _watchlist_symbols()
+    syms = list(symbols) if symbols else _watchlist_symbols()
     if not syms:
         _job_done(jid, "failed", "交易清单是空的，没有可抓的标的")
         return
@@ -667,9 +671,11 @@ async def api_fetch(request: Request):
     """**抓 K 线数据**（前端「抓数据」按钮）。立即返回 jobId，进度靠轮询。
 
     请求体（全部可选）：
-        {"periods": ["weekly","daily","4h","2h","60m","30m"]}
+        {"periods": ["weekly","daily","4h","2h","60m","30m"],
+         "symbols": ["US.NVDA"]}
 
-    抓谁：**交易清单里的全部成员**，不是富途自选的 434 只。
+    抓谁：默认**交易清单里的全部成员**，不是富途自选的 434 只。
+    给了 `symbols` 就只抓指定的几只——加成员后自动抓数用这条。
     清单是意图，抓数是执行意图——抓一堆不交易的票只是浪费额度和磁盘。
 
     **不给周期单独设参数**：窗口、根数都由 L1 的 periods.mjs 声明，
@@ -702,11 +708,25 @@ async def api_fetch(request: Request):
         return _err(422, "no_periods", "没有合法的周期",
                     {"levels": sorted(known)})
 
+    # symbols 可选：必须是清单成员（意图），不接受凭空指定的代码。
+    raw_symbols = body.get("symbols")
+    if raw_symbols is not None:
+        if not isinstance(raw_symbols, list) or not raw_symbols:
+            return _err(422, "bad_symbols", "symbols 必须是非空数组")
+        symbols = [str(x).strip().upper() for x in raw_symbols]
+        watch = set(_watchlist_symbols())
+        unknown = [s for s in symbols if s not in watch]
+        if unknown:
+            return _err(422, "unknown_symbol",
+                        "不在交易清单里：" + ", ".join(unknown))
+    else:
+        symbols = None
+
     jid = _new_job("fetch")
-    threading.Thread(target=_run_kline, args=(periods, jid),
+    threading.Thread(target=_run_kline, args=(periods, jid, symbols),
                      daemon=True).start()
     return {"ok": True, "jobId": jid, "periods": periods,
-            "symbols": len(_watchlist_symbols())}
+            "symbols": len(symbols if symbols is not None else _watchlist_symbols())}
 
 
 @app.get("/api/opend")
@@ -749,7 +769,11 @@ async def api_concepts(request: Request):
 
     写之前先校验，**不猜、不兜底**：
       - 概念必须存在（addconcept 除外）
-      - 加成员时票必须在 L1 有 K 线，否则加进去也是个永远没数据的空壳
+
+    **不要求已有 K 线**（2026-12-09）：清单是人的意图，加成员是纯配置改动。
+    没数据页面照实显示"无数据"，不填 0、不造假；抓数是之后的另一件事
+    （前端加完成员会自动触发 REST 抓数）。原来这里用 `has_kline` 拒做，
+    等于让用户先有数据才能加清单——无源之水，违反 AGENTS.md 第六条。
     """
     import json as _json
 
@@ -791,11 +815,6 @@ async def api_concepts(request: Request):
     if action == "add":
         if symbol in members:
             return {"ok": True, "deduped": True, "concept": concept, "symbol": symbol}
-        # 加之前必须确认这只票 L1 有数据——否则加进去永远是空壳
-        if not data_ctx.RoundContext().has_kline(symbol, "daily"):
-            return _err(422, "no_kline",
-                        "%s 没有日线 K 线，先跑 kline.mjs --list 抓数据再添加" % symbol,
-                        {"symbol": symbol})
         members.append(symbol)
     else:
         if symbol not in members:
