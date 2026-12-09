@@ -244,16 +244,29 @@ def resonance_levels(b, symbol, direction="buy"):
     return (b.get("resonance") or {}).get((symbol, direction)) or []
 
 
+def _cd_mark(row):
+    """一根事实行的 CD 标记。只翻译 L2 已算好的 cdBuy/cdSell，不判断。"""
+    buy = bool(row.get("cdBuy"))
+    sell = bool(row.get("cdSell"))
+    if not buy and not sell:
+        return None
+    sig = "both" if buy and sell else ("buy" if buy else "sell")
+    return {"type": sig, "date": str(row.get("asOf") or "")[:10]}
+
+
 def _spark(ctx, level, symbol, since, upto=None, rows=None):
-    """从 CD 那天到现在的收盘价序列，用于信号池的迷你折线图。
+    """从 CD 那天到现在的收盘序列 + 逐根 CD 标记，用于卡片迷你图。
 
     周期由调用方给（= 这一行的入池周期），不在这里挑：
     同一只票的 30m 和日线走势本来就是两条线。
-    最多 80 点，均匀抽稀——一只票 30m 有上千根，全塞进页面没意义。
+    均匀抽稀到 80 点，但**命中 CD 的那根必留**——离散事件不能被抽掉，
+    否则标记和折线对不上。这是这一处唯一的抽稀判据。
     `rows` 是调用方已取过的事实行，避免同一个周期再问 ctx 一遍。
+    返回 {"closes": [...], "cd": [...]}，cd 与 closes 等长，无信号处为 None。
     """
+    empty = {"closes": [], "cd": []}
     if not since:
-        return []
+        return empty
     if rows is None:
         rows = ctx.display_facts(level, symbol)
     picks = [r for r in rows
@@ -261,17 +274,25 @@ def _spark(ctx, level, symbol, since, upto=None, rows=None):
              and (upto is None or r["asOf"][:10] <= upto)
              and r.get("close") is not None]
     if not picks:
-        return []
+        return empty
     if len(picks) > 80:
         step = (len(picks) - 1) / 79.0
-        picks = [picks[int(i * step)] for i in range(80)]
-    return [round(float(r["close"]), 4) for r in picks]
+        keep = set(int(i * step) for i in range(80))
+        for i, r in enumerate(picks):
+            if r.get("cdBuy") or r.get("cdSell"):
+                keep.add(i)
+        picks = [picks[i] for i in sorted(keep)]
+    return {
+        "closes": [round(float(r["close"]), 4) for r in picks],
+        "cd": [_cd_mark(r) for r in picks],
+    }
 
 
 def _card_by_level(ctx, q):
-    """卡片投影：quote.periods 的数值原样 + spark。不重算任何指标。
+    """卡片投影：quote.periods 的数值原样 + spark/sparkCd。不重算任何指标。
 
-    spark 只在卡片组装时算，不进 quote、不进 brief；没有数据不补假走势。
+    spark 与 sparkCd 同一次来自 _spark，只在卡片组装时算，
+    不进 quote、不进 brief；没有数据不补假走势。
     """
     out = {}
     for lv, v in q["periods"].items():
@@ -280,10 +301,13 @@ def _card_by_level(ctx, q):
         buy_row, _ = ctx.window(lv, q["symbol"])
         cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
         spark = _spark(ctx, lv, q["symbol"], cd_date, rows=rows)
-        if not spark:
-            spark = [round(float(r["close"]), 4) for r in rows[-60:]
-                     if r.get("close") is not None]
-        out[lv] = dict(v, spark=spark)
+        if not spark["closes"]:
+            tail = [r for r in rows[-60:] if r.get("close") is not None]
+            spark = {
+                "closes": [round(float(r["close"]), 4) for r in tail],
+                "cd": [_cd_mark(r) for r in tail],
+            }
+        out[lv] = dict(v, spark=spark["closes"], sparkCd=spark["cd"])
     return out
 
 
@@ -987,11 +1011,12 @@ def _payload_from_archive(ctx, date):
                 "distBlueUpper": src.get("distBlueUpper"),
                 "asOf": src.get("asOf"),
             })
+        spark = _spark(ctx, entry, sym, w.get("cdDate"), upto=date)
         row.update({
             "cdDate": w.get("cdDate"), "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),
             "resonance": w.get("resonance"),
-            "spark": _spark(ctx, entry, sym, w.get("cdDate"), upto=date),
+            "spark": spark["closes"], "sparkCd": spark["cd"],
             # 判定当时没落盘 → 留空，不补
             "action": "none", "reason": None,
             "reasonText": "该日判定未落盘", "canOpen": False,

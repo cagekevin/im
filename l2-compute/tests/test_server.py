@@ -257,7 +257,8 @@ class TestWatchlistTodayChange(unittest.TestCase):
         }
         with mock.patch.object(read_model, "_concept_of", return_value=[]), \
                 mock.patch.object(read_model, "resonance_levels", return_value=[]), \
-                mock.patch.object(read_model, "_spark", return_value=[]):
+                mock.patch.object(read_model, "_spark",
+                                  return_value={"closes": [], "cd": []}):
             rows = read_model._watchlist(None, b)
 
         self.assertEqual(rows[0]["chg"], -3.66)
@@ -287,14 +288,27 @@ class TestSpark(unittest.TestCase):
             {"asOf": "2026-12-04T10:00:00-05:00", "close": 12.0},
         ]
         got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-03")
-        self.assertEqual(got, [11.0, 12.0], "CD 日之前的不该画进来")
+        self.assertEqual(got["closes"], [11.0, 12.0], "CD 日之前的不该画进来")
+        self.assertEqual(got["cd"], [None, None])
 
     def test_capped_at_80(self):
         import read_model
         rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
                  "close": float(i)} for i in range(200)]
-        self.assertEqual(len(read_model._spark(self.Ctx(rows), "30m", "US.X",
-                                                "2026-12-01")), 80)
+        got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-01")
+        self.assertEqual(len(got["closes"]), 80)
+
+    def test_cd_bar_is_kept_when_sampling(self):
+        import read_model
+        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
+                 "close": float(i)} for i in range(200)]
+        rows[1]["cdBuy"] = True   # 均匀抽样会跳过的那根
+        got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-01")
+        self.assertEqual(len(got["closes"]), len(got["cd"]))
+        self.assertEqual(len(got["closes"]), 81, "CD 那根要额外保留")
+        marks = [m for m in got["cd"] if m]
+        self.assertEqual(len(marks), 1)
+        self.assertEqual(marks[0]["type"], "buy")
 
 
 class _FakeCtx(object):
@@ -432,7 +446,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
                     {}, {}, "US.X", "daily")
 
     def test_card_slice_does_not_recompute(self):
-        """byLevel 除 spark 外必须原样来自 quote.periods，不许二次计算。"""
+        """byLevel 除 spark/sparkCd 外必须原样来自 quote.periods，不许二次计算。"""
         q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
         cards = read_model._card_by_level(self.ctx, q)
         self.assertEqual(set(cards), set(q["periods"]))
@@ -441,10 +455,13 @@ class TestQuoteIsSingleSource(unittest.TestCase):
                 self.assertEqual(cell[key], want,
                                  "byLevel[%s].%s 不是 quote.periods 的原值" % (lv, key))
             self.assertIn("spark", cell)
+            self.assertIn("sparkCd", cell)
+            self.assertEqual(len(cell["spark"]), len(cell["sparkCd"]))
 
     def test_brief_row_has_no_spark(self):
         row = read_model.brief(self.ctx, self.b, ["US.X"])[0]
         self.assertNotIn("spark", row, "spark 只能出现在卡片切片里")
+        self.assertNotIn("sparkCd", row, "sparkCd 只能出现在卡片切片里")
 
 
 @unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),

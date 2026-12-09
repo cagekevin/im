@@ -309,10 +309,10 @@
     return frag;
   }
 
-  // 信号池每行的迷你走势：CD 日至今收盘价折线 + 蓝梯带背景 + 上下沿刻度。
+  // 信号池每行的迷你走势：CD 日至今收盘价折线 + 蓝梯带 + 逐根 CD 买卖标记。
   // 蓝梯带用本行当前的 blueUpper/blueLower（行里已有），折线与带共用 Y 轴。
-  // 后端只给收盘序列，这里不重算指标、不换周期。
-  function sparkline(vals, blueUpper, blueLower, chg) {
+  // 后端只给收盘序列和同下标的 CD 标记，这里不重算指标、不换周期。
+  function sparkline(vals, cd, blueUpper, blueLower, chg) {
     if (!Array.isArray(vals) || vals.length < 1) return null;
     var hasBand = !isMissing(blueUpper) && !isMissing(blueLower) && Number(blueUpper) >= Number(blueLower);
     var lo = Math.min.apply(null, vals);
@@ -328,12 +328,12 @@
     var W = 140, H = 54, L = 4, R = 26, T = 4, B = 4;
     var plotW = W - L - R, plotH = H - T - B;
     var y = function (v) { return T + (hi - v) / span * plotH; };
-    // 单点（如刚入池的周线）没有折线可连，圆点放中轴——蓝梯带照样表达位置。
+    // 单点（如刚入池的周线）没有折线可连，坐标放中轴——蓝梯带照样表达位置。
     var x = function (i) {
       return vals.length === 1 ? L + plotW * 0.5 : L + plotW * i / (vals.length - 1);
     };
 
-    // 线色只认今日涨跌（日线口径，切周期不变），和 CD 信号的绿红分开：
+    // 线色只认今日涨跌（日线口径，切周期不变），CD 标记另按下标着色：
     // 涨绿、跌红、平或无数据灰。走势本身只画形状，不再自己定颜色。
     var color;
     if (isMissing(chg)) {
@@ -373,14 +373,25 @@
         "stroke-width": "1.6", "stroke-linejoin": "round", "stroke-linecap": "round",
         "vector-effect": "non-scaling-stroke"
       }));
-      svg.appendChild(svgEl("circle", {
-        cx: x(0).toFixed(1), cy: y(vals[0]).toFixed(1), r: "2", fill: "#94a3b8"
-      }));
     }
-    svg.appendChild(svgEl("circle", {
-      cx: x(vals.length - 1).toFixed(1), cy: y(vals[vals.length - 1]).toFixed(1),
-      r: "3", fill: color
-    }));
+
+    // CD 标记：只有这根 Bar 真有 cdBuy/cdSell 才画实心圆，没信号就不画。
+    // 折线颜色=今日涨跌，点色=CD 方向，两种语义分开。
+    // 老快照没有 cd 数组，同样不画标记。
+    var cdColor = { buy: "#15803d", sell: "#b91c1c", both: "#0f172a" };
+    var cdLabel = { buy: "CD 抄底", sell: "CD 卖出", both: "CD 抄底+卖出" };
+    for (var j = 0; j < vals.length; j++) {
+      var mk = cd && cd[j];
+      if (!mk) continue;
+      var dot = svgEl("circle", {
+        cx: x(j).toFixed(1), cy: y(vals[j]).toFixed(1), r: "3.6",
+        fill: cdColor[mk.type], stroke: "#fff", "stroke-width": "1"
+      });
+      var tip = svgEl("title");
+      tip.textContent = String(mk.date).slice(5) + " " + cdLabel[mk.type];
+      dot.appendChild(tip);
+      svg.appendChild(dot);
+    }
     return svg;
   }
 
@@ -863,8 +874,8 @@
       var v = byLevel[lv] || {};
       closeEl.textContent = num(v.close);
       sparkBox.textContent = "";
-      sparkBox.appendChild(sparkline(v.spark, v.blueUpper, v.blueLower, chg) || h("span", "faint", "—"));
-      sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带）";
+      sparkBox.appendChild(sparkline(v.spark, v.sparkCd, v.blueUpper, v.blueLower, chg) || h("span", "faint", "—"));
+      sparkBox.title = levelName(lv) + " · 该周期 CD 日起收盘走势（含蓝梯带与 CD 买卖标记）";
       posBox.textContent = "";
       posBox.appendChild(posDist(v.position, v.distBlueUpper));
     }
@@ -875,7 +886,7 @@
       paint(first);
     } else {
       closeEl.textContent = num(x.close);
-      sparkBox.appendChild(sparkline(x.spark, x.blueUpper, x.blueLower, chg) || h("span", "faint", "—"));
+      sparkBox.appendChild(sparkline(x.spark, x.sparkCd, x.blueUpper, x.blueLower, chg) || h("span", "faint", "—"));
       posBox.appendChild(posDist(x.position, x.distBlueUpper));
     }
 
