@@ -415,9 +415,17 @@ def _resonance_of(w):
         return None
 
 
-def _resonance_text(w):
-    """给人看的共振级。算不出就说算不出，不写"1 级"。"""
-    r = _resonance_of(w)
+def resonance_text(r):
+    """共振级的人话。**唯一出口**：算不出就说算不出，不写"1 级"。
+
+    入参是**已经定下来的数值**，不是观察池行。为什么：
+    共振级要等全部周期算完才有真值（`build_levels` 的 `resonance_map`），
+    而 `decide()` 跑在那之前——那时观察池里的 `resonance` 必然是 None。
+    拿观察池行在这里拼文案，等于把"还没算"固化成"算不出"写进账本
+    （2026-12-09 修的账本 detail 与 resonance 自相矛盾，就是这个原因）。
+
+    所以本函数只负责"数字→人话"，谁在什么时候拿到真值谁负责调用它。
+    """
     if r is None:
         # 别写死原因。原来写"周线等周期 L1 未提供"——数据齐了之后这句话是假的，
         # 会让人去查一个不存在的问题。只说事实：没算出来。
@@ -590,13 +598,15 @@ def decide(date, facts, signals, state, params, breach_count,
         # 信号时间只记"什么时候达标"（signalAt），买是按现在的价格买。
         cur_fact = fact_index.get(key)
         fill_price = cur_fact.close if cur_fact and cur_fact.close is not None else s.curClose
+        # detail 只写 CD 日，**不写共振级**：共振级这一刻还没算（要等全部周期），
+        # 在这里拼就是拿中间态当结论。真值由 executor.open_event 拿到后补全。
         decisions.append(Decision(
             date=date, symbol=s.symbol, level=s.level, action="open",
             reason="cross_up",
             rank=i + 1, quotaRemain=round(remaining, 2),
             resonance=_resonance_of(w), price=fill_price,
             signalAt=s.asOf, concept=concept,
-            detail="CD %s · %s" % (w.get("cdDate"), _resonance_text(w))))
+            detail="CD %s" % w.get("cdDate")))
         remaining -= size
         slots -= 1
         for c in cs:

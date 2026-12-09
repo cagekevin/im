@@ -275,13 +275,26 @@ def open_event(b, d, source="auto"):
     # Decision.signalAt 为空时会出现"signalAt 有值、lagMin=None"的自相矛盾。
     signal_at = d.signalAt or (f.asOf if f else b["as_of"])
 
+    # 共振级在这里**算一次**，resonance 字段和 detail 文案都从这一个值出。
+    #
+    # 为什么不各算各的（2026-12-09 修）：
+    # decide() 跑在共振回填之前，它拼的 detail 里那句"共振级算不出"是拿中间态
+    # 写的死字符串；而 resonance 字段被这里事后补成了真值。同一个事件的两个人话
+    # 出口说法相反——账本上写着"共振级算不出"，resonance 却是 4 级。
+    # 一处算、两处用，从结构上不可能再分叉。
+    resonance = _resonance_for(b, d.symbol, d.level, d.resonance)
+
     return {
         "date": b["today"], "type": "open", "symbol": d.symbol, "level": d.level,
         "price": d.price, "qty": qty, "amount": params["positionSize"],
         # ---------- 为什么买 ----------
         # 账本上"连个买入理由都没有"就是缺这几个字段。
         # reason 是判定给的原因码（cross_up），detail 是人话（CD 日 · 共振级）。
-        "reason": d.reason, "detail": d.detail or "",
+        # detail 由本函数的 resonance 派生，**不用 d.detail**——那是 decide() 在
+        # 共振回填之前拼的，里面那句"共振级算不出"是中间态（见上方 resonance 注释）。
+        "reason": d.reason,
+        "detail": "CD %s · %s" % ((w or {}).get("cdDate"),
+                                  decide_mod.resonance_text(resonance)),
         # 账本要算"观察天数 = 开仓日 − CD日"，不落下来事后就补不出来
         "cdDate": (w or {}).get("cdDate"),
         # CD 是在哪个周期触发的（= watch_add 的 level），不是开仓周期。
@@ -304,7 +317,7 @@ def open_event(b, d, source="auto"):
         # 共振级优先用 b["resonance"] 里现算的（build_levels 已经算好），
         # 因为 d.resonance 是 decide() 那一刻的值——而 decide 跑在共振回填**之前**，
         # 那时观察池里的 resonance 还是 None。事后补比写 null 诚实。
-        "resonance": _resonance_for(b, d.symbol, d.level, d.resonance),
+        "resonance": resonance,
         "concept": d.concept,
         # 哪一次运行写进来的（run-YYYYMMDD-HHMMSS）。没有它，事后分不清
         # 这笔是机器人 16:05 那轮开的，还是人在页面上点的。
