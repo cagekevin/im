@@ -703,7 +703,7 @@
     input.placeholder = "输入富途代码，如 US.NVDA";
     wrap.appendChild(input);
     wrap.appendChild(h("div", "modal-note",
-      "建议先确认标的已有 K 线数据；仅添加个股，不添加 ETF 或指数。"));
+      "添加后自动抓取六周期 K 线（REST，不占 OpenD 额度）；仅添加个股，不添加 ETF 或指数。"));
 
     openModal("添加概念成员", wrap, function () {
       var sym = (input.value || "").trim().toUpperCase();
@@ -713,9 +713,17 @@
         concept: concept,
         sub: sub,
         symbol: sym
-      }).then(function () {
-        flash("已添加 " + sym + " 到 " + concept, true);
-        return onDone();
+      }).then(function (res) {
+        // 清单写入成功后立刻触发抓数，不等它跑完：抓数是后台 job，
+        // 进度在设置页的同步面板看。没数据时页面照实显示，不填 0。
+        if (res && res.deduped) {
+          flash(sym + " 已在 " + concept + " 中，未重复抓数", true);
+          return onDone();
+        }
+        return post("/api/fetch", { symbols: [sym] }).then(function () {
+          flash("已添加 " + sym + " 到 " + concept + "，正在后台抓取六周期 K 线；完成后刷新页面", true);
+          return onDone();
+        });
       });
     }, "添加");
 
@@ -2811,9 +2819,13 @@
       facts.appendChild(factCard("蓝梯", num(f.blueUpper) + " / " + num(f.blueLower)));
       sFact.appendChild(facts);
       frag.appendChild(sFact);
-      var brief = sq ? [sq] : [];
-      frag.appendChild(multiPeriodTable(brief, "全周期共振速览", "1 只 · 周期由长到短",
-        "该标的没有多周期摘要"));
+      var allBrief = (SNAPSHOT.daily && SNAPSHOT.daily.brief) || [];
+      var concept = (sq && sq.concepts && sq.concepts[0]) || "";
+      var brief = concept ? allBrief.filter(function (x) {
+        return x && x.concepts && x.concepts[0] === concept;
+      }) : (sq ? [sq] : []);
+      frag.appendChild(multiPeriodTable(brief, "全周期共振速览",
+        brief.length + " 只 · 板块 " + (concept || "未分类"), "该标的没有多周期摘要"));
       var biz = businessInfo(sd.profile, symbol, levels, back);
       if (biz) frag.appendChild(biz);
       var sideRows = (SNAPSHOT.daily && SNAPSHOT.daily.brief) || [];
@@ -2904,7 +2916,13 @@
       if (pv) {
         pr.appendChild(h("span", "panel-stat", "蓝梯 " + num(pv.blueUpper) + " ~ " + num(pv.blueLower)));
       }
-      if (d.lagging) pr.appendChild(h("span", "lag-pill", "滞后日线"));
+      if (d.lagging) {
+        // 名字说清算法（ADR-0006）：判的是"本周期末根早于日线末根"，
+        // 不是"这根 K 线没走完"。悬停给出两边具体时间，不用猜。
+        var lagTag = h("span", "lag-pill", "末根未同步");
+        lagTag.title = "本周期末根 " + fmtTs(d.asOf) + "，日线已到 " + fmtTs(d.dailyAsOf);
+        pr.appendChild(lagTag);
+      }
       ph.appendChild(pr);
       panel.appendChild(ph);
 
@@ -2929,10 +2947,15 @@
     });
     frag.appendChild(grid);
 
-    // 底部：跨周期速览复用 mp-new 矩阵，数据仍是 quote 那一份。
-    var brief = q ? [q] : [];
+    // 底部：跨周期速览复用 mp-new 矩阵。数据仍是 stock_page 那一份 brief，
+    // 只按当前票的第一个概念过滤出同板块成员——不再只画自己。
+    var allBrief = Array.isArray(payload.brief) ? payload.brief : [];
+    var concept = (q && q.concepts && q.concepts[0]) || "";
+    var brief = concept ? allBrief.filter(function (x) {
+      return x && x.concepts && x.concepts[0] === concept;
+    }) : (q ? [q] : []);
     frag.appendChild(multiPeriodTable(brief, "全周期共振速览",
-      "6 周期 · 同一份 quote", "该标的没有多周期摘要", back));
+      brief.length + " 只 · 板块 " + (concept || "未分类"), "该标的没有多周期摘要", back));
     var biz = businessInfo(payload.profile, symbol, levels, back);
     if (biz) frag.appendChild(biz);
 
