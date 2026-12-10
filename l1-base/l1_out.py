@@ -11,6 +11,8 @@
 
 产物布局：
     l1-base/data/kline/{level}/US.XXX.json     ← REST/OpenD 直接落盘的富 JSON
+    l1-base/data/market-health/{date}.json     ← 外部大盘健康快照（按日一份，覆盖）
+    l1-base/data/rs/{date}.json                ← 外部全市场 RS（按日一份，覆盖）
 """
 import json
 import os
@@ -102,3 +104,76 @@ def read(symbol, level):
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return None
+
+
+# ---------------------------------------------------------------------------
+# 外部快照：大盘健康 / 全市场 RS（stock-screener 每日盘后发布）
+#
+# 按日一个 JSON，同日重拉直接覆盖。这是**可重算的外部快照**，不是配置、
+# 不是账本——写坏了下次点「同步外部数据」重写就恢复，所以不做原子写。
+# ---------------------------------------------------------------------------
+
+def market_health_dir():
+    return os.path.join(data_root(), "market-health")
+
+
+def market_health_path(date):
+    """某天的大盘健康快照路径。目录不存在也返回路径。"""
+    return os.path.join(market_health_dir(), date + ".json")
+
+
+def rs_dir():
+    return os.path.join(data_root(), "rs")
+
+
+def rs_path(date):
+    """某天的全市场 RS 快照路径。目录不存在也返回路径。"""
+    return os.path.join(rs_dir(), date + ".json")
+
+
+def _put_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    return path
+
+
+def put_market_health(date, obj):
+    """写/覆盖某天的大盘健康快照。"""
+    return _put_json(market_health_path(date), obj)
+
+
+def put_rs(date, obj):
+    """写/覆盖某天的全市场 RS 快照。"""
+    return _put_json(rs_path(date), obj)
+
+
+def _latest_path(dirpath):
+    """目录里最新一天的文件（文件名即日期）。没有返回 None。"""
+    if not os.path.isdir(dirpath):
+        return None
+    names = [n for n in os.listdir(dirpath)
+             if n.endswith(".json") and not n.startswith("_")]
+    if not names:
+        return None
+    return os.path.join(dirpath, sorted(names)[-1])
+
+
+def _read_json(path):
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def latest_market_health():
+    """大盘健康快照：永远读最新一期。没有返回 None。"""
+    return _read_json(_latest_path(market_health_dir()))
+
+
+def latest_rs():
+    """全市场 RS 快照：永远读最新一期。没有返回 None。"""
+    return _read_json(_latest_path(rs_dir()))

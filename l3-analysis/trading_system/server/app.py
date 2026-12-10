@@ -501,6 +501,63 @@ def _run_kline(periods, jid, symbols=None):
             pass
 
 
+def _external_symbols():
+    """外部数据的抓取范围 = 清单 ∪ 持仓（与扫描范围同义）。
+
+    持仓票即使被移出清单，详情页也要有 RS 圆圈，所以不能只抓清单。
+    """
+    ctx = data_ctx.RoundContext()
+    syms = list(ctx.watch_symbols)
+    seen = set(syms)
+    for p in ctx.state["positions"]:
+        s = p.get("symbol")
+        if s and s not in seen:
+            seen.add(s)
+            syms.append(s)
+    return syms
+
+
+def _run_external(jid, symbols):
+    """后台跑 stock-screener 适配器。**独立 job，不碰 tick 锁。**
+
+    外部依赖 5–15 秒；挂在 tick 锁里会让页面按钮在这段时间全返回 busy。
+    失败不碰账本、不影响下一次点击，只把异常写进任务日志。
+    """
+    import subprocess
+
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    script = os.path.join(l2_in.adapter_dir("stock-screener"), "adapter.py")
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, script, "--symbols", ",".join(symbols)],
+            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1)
+        for line in proc.stdout:
+            line = line.rstrip()
+            if not line:
+                continue
+            _job_log(jid, line)
+            # 进度：适配器输出 "[ 3/11] chunk-0003 ..."
+            if line.startswith("[") and "/" in line[:12]:
+                try:
+                    done = int(line[1:line.index("/")].strip())
+                    tail = line[line.index("/") + 1:]
+                    total = int(tail[:tail.index("]")].strip())
+                    with _JOB_LOCK:
+                        if jid in _RUN_JOBS:
+                            _RUN_JOBS[jid]["progress"] = {"done": done, "total": total}
+                except (ValueError, IndexError):
+                    pass
+        proc.wait()
+        if proc.returncode != 0:
+            _job_done(jid, "failed", "适配器退出码 %d" % proc.returncode)
+        else:
+            _job_done(jid, "done", "已同步 %d 只标的的外部数据" % len(symbols))
+    except Exception as exc:                      # noqa: BLE001
+        _job_log(jid, "!! 异常：%s" % exc)
+        _job_done(jid, "failed", str(exc))
+
+
 # ---------------------------------------------------------------------------
 # OpenD 盘中 live：纯内存，不落盘。判定/账本不碰（build 后再注入 ctx）。
 # ---------------------------------------------------------------------------
@@ -799,6 +856,21 @@ async def api_fetch(request: Request):
                      daemon=True).start()
     return {"ok": True, "jobId": jid, "periods": periods,
             "symbols": len(symbols if symbols is not None else _watchlist_symbols())}
+
+
+@app.post("/api/external")
+async def api_external():
+    """**同步外部数据**（大盘健康 + 全市场 RS）。立即返回 jobId，进度靠轮询。
+
+    与「同步行情」同一套 job 模具，但**独立线程、不拿 tick 锁**：
+    外部依赖 5–15 秒，不能拖住页面按钮。
+    每次点击都真抓真写；不比水位、不判断"是否最新"。
+    """
+    symbols = _external_symbols()
+    jid = _new_job("external")
+    threading.Thread(target=_run_external, args=(jid, symbols),
+                     daemon=True).start()
+    return {"ok": True, "jobId": jid, "symbols": len(symbols)}
 
 
 @app.get("/api/opend")

@@ -99,7 +99,7 @@
 
 | 数据类别 | Owner / 所在位置 | 作用域 | 典型示例 |
 | --- | --- | --- | --- |
-| 启动数据 | `health`（`/api/health` 与 `SNAPSHOT.health` 同构） | 全局，`boot()` 一次 | 周期表、默认周期、UI 文案、纪律、标的清单 |
+| 全站共享展示数据 | `health`（`/api/health` 与 `SNAPSHOT.health` 同构） | 全局，`boot()` 一次 | 周期表、默认周期、UI 文案、纪律、标的清单、大盘健康评分、全市场 RS |
 | 一屏读模型 | `read_model.overview` / `read_model.stock_page` | 单次请求内共享 `ctx` | 观察台、账本、概念详情、个股详情 |
 | 唯一实体 | `read_model.quote()` | 跨三个及以上投影复用 | 观察池行、概念成员、详情页速览 |
 | 共享列表投影 | `read_model.brief()` | 屏幕内共享 | 全部标的摘要（表格 / 侧边栏） |
@@ -108,7 +108,15 @@
 | 公共前端组件 | `app.js` 顶层 | 所有视图调用 | `posDist` / `multiPeriodTable` / `makePoolCard` |
 | 图表私有状态 | 各 `LadderChart.render()` 产出的图表实例 | 实例私有；跨图联动走 `LadderChart.createLink()` 返回的 link | 缩放、平移、十字光标位置 |
 
-* 提升读模型局部数据为全局数据时，须先确认归属 owner；各屏幕块仅从本屏读模型取数，`health` 仅提供启动数据而不承载行情，列表块应为 `brief` 的字段投影而非另起一套实现。
+* **判据：只在某一页用 → 放那一页的 payload；全站都要 → 放 `health`。**
+  不许在 `/api/overview`、`/api/stock/*` 各加一份——三个接口各自组装，
+  同一字段加三遍必然漏一处。2026-12-10 实测两条路都是断的：
+  概念页 `overview()` 把 `daily` 裁成 `asOf / g3Passed / brief`（`read_model.py:1462-1467`）；
+  个股页走 `stock_page()`，根本不经过 `overview`。放 `health` 三处天然都有，
+  静态快照也共用同一份（`SNAPSHOT.health` 与 live 同构，有测试钉着）。
+* `health` **不承载单屏行情**：价格、涨跌、梯子、CD 仍由 `brief` / `quote()` 投影。
+  它承载的是"每个页面都要显示、且与具体某一屏无关"的全局/外部数据。
+* 提升读模型局部数据为全局数据时，须先确认归属 owner；各屏幕块仅从本屏读模型取数，列表块应为 `brief` 的字段投影而非另起一套实现。
 
 ### 4.2 概念单一实现（Owner 清单）
 

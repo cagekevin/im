@@ -158,7 +158,8 @@ class TestIndex(unittest.TestCase):
 class TestHealthPayload(unittest.TestCase):
     """启动数据只有一个公共来源；诊断字段只出现在 live。"""
 
-    PUBLIC = {"levels", "symbols", "defaultLevel", "ui", "discipline", "g3Passed"}
+    PUBLIC = {"levels", "symbols", "defaultLevel", "ui", "discipline", "g3Passed",
+              "marketHealth", "rs"}
     DIAG = {"ok", "today", "eventsPath", "eventsBytes", "stateIsolated"}
 
     def test_public_fields_shared_diagnostics_live_only(self):

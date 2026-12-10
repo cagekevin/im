@@ -2063,7 +2063,6 @@ td.td-tf:last-child { border-right: 0; }
     overflow-wrap: anywhere;
   }
 
-  .grid-summary,
   .grid-account,
   .grid-market {
     grid-template-columns: minmax(0, 1fr);
@@ -2239,4 +2238,163 @@ td.td-tf:last-child { border-right: 0; }
 
 @media (max-width: 780px) {
   .set-grid { grid-template-columns: 1fr; }
+}
+
+/* ==========================================================================
+   外部数据展示：大盘健康 / 全市场 RS（只展示，不进判定）
+   ========================================================================== */
+
+/* 统一样式：四处 RS 复用这一套颜色与字号，不各写一份 */
+.rs-num {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 通用卡片：RS 做成代码旁的小徽章，不占单独一行 */
+.rs-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+/* 多周期表：涨跌之后新增一列 RS */
+.mp-new thead th.col-chg { border-right: 0; }
+.mp-new thead th.col-rs {
+  width: 58px;
+  text-align: right;
+  padding-right: 12px;
+  border-right: 1px solid var(--line-strong);
+}
+td.td-chg { border-right: 0; }
+td.td-rs {
+  padding: 9px 12px;
+  text-align: right;
+  font-size: 13px;
+  border-right: 1px solid var(--line);
+}
+
+/* ---------- 大盘健康面板 ---------- */
+.mh-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 14px 18px;
+}
+.mh-summary { margin-top: 14px; }
+.mh-grid {
+  display: grid;
+  grid-template-columns: minmax(210px, 1fr) minmax(0, 1.6fr) minmax(190px, 0.9fr);
+  gap: 22px;
+  align-items: start;
+}
+.mh-gauge { position: relative; width: 150px; height: 86px; margin: 0 auto; }
+.mh-gauge svg { display: block; width: 100%; height: 100%; }
+.mh-gauge-text {
+  position: absolute;
+  inset: 28% 0 auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+.mh-gauge-score { font-size: 34px; font-weight: 800; line-height: 1; }
+.mh-gauge-cap { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.mh-stance { text-align: center; margin-top: 2px; }
+.mh-chip {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--tag-radius);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.mh-readout {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+  column-gap: 10px;
+  margin-top: 14px;
+}
+.mh-readout-label { font-size: 11.5px; color: var(--muted); }
+.mh-readout-val {
+  font-size: 11.5px;
+  font-weight: 650;
+  text-align: right;
+  font-family: var(--font-mono);
+}
+.mh-note { display: block; margin-top: 8px; font-size: 11.5px; line-height: 1.45; }
+.mh-note.warn { color: var(--warn); }
+.mh-note.muted { color: var(--muted); }
+
+.mh-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.mh-legend { display: flex; gap: 10px; font-size: 10px; font-weight: 650; }
+.mh-legend .ftd { color: var(--blue); }
+.mh-legend .fftd { color: var(--down); }
+
+.mh-timeline { position: relative; }
+/* 高度固定 170px，viewBox 宽度按实际列宽重画：撑满整列，但不比旁边两列高 */
+.mh-timeline-svg { display: block; width: 100%; height: 170px; touch-action: pan-y; }
+.mh-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  padding: 6px 9px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.mh-tip-date { font-weight: 650; }
+.mh-tip-score { font-family: var(--font-mono); }
+.mh-tip-cycle { color: var(--muted); }
+.mh-tip .ftd { color: var(--blue); font-weight: 650; }
+.mh-tip .fftd { color: var(--down); font-weight: 650; }
+
+.mh-why { display: flex; flex-direction: column; gap: 3px; }
+.mh-why-title { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+.mh-why-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mh-why-key {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mh-why-val { font-family: var(--font-mono); font-size: 11.5px; font-weight: 650; }
+.mh-why-val.pos { color: var(--up); }
+.mh-why-val.neg { color: var(--down); }
+.mh-why-val.cap { color: var(--warn); }
+
+@media (max-width: 900px) {
+  .mh-grid { grid-template-columns: 1fr; }
 }

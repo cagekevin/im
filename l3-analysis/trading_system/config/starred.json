@@ -26,5 +26,9 @@
   {
     "code": "US.PLTR",
     "useOpenD": true
+  },
+  {
+    "code": "US.PL",
+    "useOpenD": true
   }
 ]

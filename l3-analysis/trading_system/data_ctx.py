@@ -79,6 +79,11 @@ class RoundContext(object):
         self._index = None
         self._by_concept = None
         self._by_sub = None
+        self._market_health = None
+        self._market_health_loaded = False
+        self._rs = None
+        self._rs_loaded = False
+        self._rs_map = None
 
     # ------------------------------------------------------------------
     # 事件流 / 账户状态
@@ -167,6 +172,35 @@ class RoundContext(object):
     def watch_symbols(self):
         """要扫的全部标的。清单只有一个 owner，去重逻辑也在那里。"""
         return concepts.all_members(raw=self.watchlist_raw)
+
+    # ------------------------------------------------------------------
+    # 外部数据（大盘健康 / 全市场 RS）：只展示，不进判定 / 账本
+    # ------------------------------------------------------------------
+
+    @property
+    def market_health(self):
+        """大盘健康快照（外部最新一期）。没拉到返回 None。一次请求只读一次。"""
+        if not self._market_health_loaded:
+            self._market_health = l2_in.market_health_doc()
+            self._market_health_loaded = True
+        return self._market_health
+
+    @property
+    def rs(self):
+        """全市场 RS 快照（外部最新一期，`{date, universe, bySymbol}`）。没拉到返回 None。"""
+        if not self._rs_loaded:
+            self._rs = l2_in.rs_doc()
+            self._rs_loaded = True
+        return self._rs
+
+    def rs_of(self, symbol):
+        """某只票的 RS 整数（0-100）；没有返回 None。不填 0、不猜。"""
+        if self._rs_map is None:
+            doc = self.rs or {}
+            self._rs_map = {sym: rec.get("rs")
+                            for sym, rec in (doc.get("bySymbol") or {}).items()
+                            if isinstance(rec, dict) and rec.get("rs") is not None}
+        return self._rs_map.get(symbol)
 
     # ------------------------------------------------------------------
     # 周期能力 / 事实表

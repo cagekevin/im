@@ -51,6 +51,16 @@ def adapter_dir(name):
     return l1_out.adapter_dir(name)
 
 
+def market_health_doc():
+    """L1 落盘的外部大盘健康快照（最新一期）。没有返回 None。"""
+    return l1_out.latest_market_health()
+
+
+def rs_doc():
+    """L1 落盘的外部全市场 RS 快照（最新一期）。没有返回 None。"""
+    return l1_out.latest_rs()
+
+
 def kline_path(symbol, level):
     """给页面/日志显示用的路径。**不要拿它去 open**——用 `kline_doc`。"""
     return l1_out.kline_path(symbol, level)

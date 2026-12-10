@@ -871,6 +871,13 @@
     symLink.href = symHref;
     if (x.name) symLink.title = x.name;
     symRow.appendChild(symLink);
+    // 个股 RS：紧贴代码放一个小徽章，不另起一行；查不到就不渲染。
+    var cardRs = rsOf(x.symbol);
+    if (cardRs !== null) {
+      var rsBadge = h("span", "rs-badge", cardRs);
+      rsBadge.title = "相对强度（全市场百分位）";
+      symRow.appendChild(rsBadge);
+    }
     // 收藏按钮所有卡都有：收藏 = 进收藏区，不置顶。静态快照只读不写。
     if (!STATIC && x.symbol) {
       var starBtn = h("button", "star-btn", "★");
@@ -1007,6 +1014,505 @@
     foot.appendChild(h("span", "mk-yellow",
       "黄梯 " + num(x.yellowLower) + " ~ " + num(x.yellowUpper)));
     return foot;
+  }
+
+  // ---------- 外部数据：大盘健康 & 全市场 RS（只展示，不进判定） ----------
+  // stance → 颜色照对方组件（MarketHealthExposure.jsx），不自行改配色。
+  var STANCE_COLORS = {
+    "Power Trend": "#2e7d32",
+    "Confirmed Uptrend": "#66bb6a",
+    "Uptrend Under Pressure": "#f9a825",
+    "Downtrend/Caution": "#ef6c00",
+    "Correction — In Cash": "#c62828"
+  };
+  function stanceColor(stance) {
+    return STANCE_COLORS[stance] || "#9e9e9e";
+  }
+
+  var STANCE_LABELS = {
+    "Power Trend": "强势趋势",
+    "Confirmed Uptrend": "确认上升趋势",
+    "Uptrend Under Pressure": "承压上升趋势",
+    "Downtrend/Caution": "下降趋势 / 谨慎",
+    "Correction — In Cash": "调整 — 持币"
+  };
+  function stanceText(stance) {
+    return STANCE_LABELS[stance] || stance || "—";
+  }
+
+  var TREND_LABELS = { up: "上升", down: "下降", neutral: "中性" };
+  function trendText(trend) {
+    return TREND_LABELS[trend] || trend || "-";
+  }
+
+  var COMPONENT_LABELS = {
+    base: "基准分",
+    below_200dma: "200 日均线下方",
+    dist_from_200dma: "距 200 日均线",
+    dist_from_50dma: "距 50 日均线",
+    dist_200dma: "距 200 日均线",
+    dist_50dma: "距 50 日均线",
+    distribution_drag: "派发拖累",
+    heavy_distribution: "重度派发",
+    ma_alignment: "均线排列",
+    vix_elevated_penalty: "VIX 偏高扣分",
+    vix_penalty: "VIX 扣分",
+    net4pct_penalty: "净涨 4% 扣分",
+    distribution: "派发"
+  };
+  function componentLabel(key) {
+    return COMPONENT_LABELS[key] || humanizeKey(key);
+  }
+
+  // 全站只有 HEALTH 一份；不另存 RS_MAP / GROUP_RS（副本刷新后不同步）。
+  function healthPayload() { return (HEALTH && HEALTH.marketHealth) || null; }
+  function rsPayload() { return (HEALTH && HEALTH.rs) || null; }
+
+  function rsOf(sym) {
+    var rs = rsPayload();
+    if (!rs || !rs.bySymbol) return null;
+    var v = rs.bySymbol[sym];
+    return (v === undefined || v === null || isNaN(v)) ? null : Number(v);
+  }
+
+  function cardRsOf(c) {
+    var rs = rsPayload();
+    if (!rs || !rs.groups) return null;
+    for (var i = 0; i < rs.groups.length; i++) {
+      var g = rs.groups[i];
+      if (g.name === c.concept && (g.sub || "") === (c.sub || "")) {
+        var v = g.rs;
+        return (v === undefined || v === null || isNaN(v)) ? null : Number(v);
+      }
+    }
+    return null;
+  }
+
+  // 多周期表按“概念组”排序用：同一父概念有多个子类时取最强子类 RS；
+  // 没有任何 RS 的组返回 null，排最后。
+  function conceptRsOf(name) {
+    var rs = rsPayload();
+    if (!rs || !rs.groups || !name) return null;
+    var best = null;
+    for (var i = 0; i < rs.groups.length; i++) {
+      var g = rs.groups[i];
+      if (g.name !== name) continue;
+      var v = g.rs;
+      if (v === undefined || v === null || isNaN(v)) continue;
+      v = Number(v);
+      if (best === null || v > best) best = v;
+    }
+    return best;
+  }
+
+  function humanizeKey(key) {
+    return String(key).split("_").map(function (part) {
+      return part ? part.charAt(0).toUpperCase() + part.slice(1) : "";
+    }).join(" ");
+  }
+
+  function isoParts(iso) {
+    var s = String(iso || "");
+    if (s.length < 10) return null;
+    var mi = Number(s.slice(5, 7));
+    var di = Number(s.slice(8, 10));
+    if (!mi || mi < 1 || mi > 12 || isNaN(di)) return null;
+    return { month: mi, day: di };
+  }
+
+  function slashDate(iso) {
+    var d = isoParts(iso);
+    return d ? (d.month + "/" + d.day) : String(iso || "");
+  }
+
+  // 周期文案照对方规则：rally_attempt / correction / uptrend(有无跟随日)。
+  function cycleText(p) {
+    if (!p) return "—";
+    if (p.cycleState === "rally_attempt") return "反弹尝试第 " + p.rallyDay + " 天";
+    if (p.cycleState === "correction") return "调整";
+    if (p.cycleState === "uptrend") {
+      return p.followThroughDate
+        ? ("上升趋势（跟随日 " + p.followThroughDate + "）")
+        : "上升趋势";
+    }
+    return "—";
+  }
+
+  function divergenceText(mh) {
+    var d = mh.breadthDivergence;
+    if (!d || d.flagged !== true) return null;
+    var lows = d.new_low_52week_count;
+    var highs = d.new_high_52week_count;
+    var extra = lows > highs
+      ? ("，新低 " + lows + " 只 / 新高 " + highs + " 只") : "";
+    return "背离：指数距高点 " + num(Math.abs(d.index_off_high_pct), 1) +
+      "%，" + num(d.above_sma200_pct, 0) +
+      "% 的股票在 200 日均线上方" + extra;
+  }
+
+  var FTD_TEMPLATE_SESSIONS = 5;
+
+  function templateEntriesText(q) {
+    var entries = q.new_template_entries;
+    if (entries === null || entries === undefined) return null;
+    var counted = entries + " 个模板入场";
+    var known = q.template_entry_sessions;
+    var window = q.template_window_sessions;
+    if (known === FTD_TEMPLATE_SESSIONS) {
+      return counted + "（" + FTD_TEMPLATE_SESSIONS + " 个交易日内）";
+    }
+    var soFar = window < FTD_TEMPLATE_SESSIONS ? "，截至目前" : "";
+    if (known === window) {
+      return counted + "（已统计 " + window + "/" + FTD_TEMPLATE_SESSIONS +
+        " 个交易日" + soFar + "）";
+    }
+    return counted + "（按 " + known + "/" + window +
+      " 个交易日统计" + soFar + "）";
+  }
+
+  function ftdQualityText(q) {
+    if (!q) return null;
+    var parts = [];
+    if (q.near_high_share !== null && q.near_high_share !== undefined) {
+      parts.push("4% 涨幅股中 " + num(q.near_high_share * 100, 0) + "% 接近高点（" +
+        q.up_4pct_near_high_count + " / " + q.stocks_up_4pct + "）");
+    }
+    var te = templateEntriesText(q);
+    if (te) parts.push(te);
+    if (!parts.length) return null;
+    return "跟随日 " + slashDate(q.ftd_date) + "：" + parts.join(" · ");
+  }
+
+  // 半圆仪表：150x150，r=64.5、w=21，角度照对方。
+  var GAUGE_C = 75;
+  var GAUGE_R = 64.5;
+  var GAUGE_W = 21;
+
+  function gaugeArc(score) {
+    var angle = Math.PI * (1 - score / 100);
+    var x = GAUGE_C + GAUGE_R * Math.cos(angle);
+    var y = GAUGE_C - GAUGE_R * Math.sin(angle);
+    return "M" + (GAUGE_C - GAUGE_R) + "," + GAUGE_C +
+      "A" + GAUGE_R + "," + GAUGE_R + ",0,0,1," +
+      x.toFixed(3) + "," + y.toFixed(3);
+  }
+
+  function inkOn(hex) {
+    var s = String(hex || "").replace("#", "");
+    if (s.length !== 6) return "#fff";
+    var r = parseInt(s.slice(0, 2), 16);
+    var g = parseInt(s.slice(2, 4), 16);
+    var b = parseInt(s.slice(4, 6), 16);
+    return ((0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6) ? "#0f172a" : "#fff";
+  }
+
+  function exposureGauge(score, color) {
+    var wrap = h("div", "mh-gauge");
+    var svg = svgEl("svg", {
+      // 只留上半圆（含描边），下半格是空白，会把 stance 徽章推得很远
+      viewBox: "0 0 150 86", width: "100%", height: "100%",
+      role: "img", "aria-label": "仓位评分 " + num(score, 0) + " / 100"
+    });
+    svg.appendChild(svgEl("path", {
+      d: gaugeArc(100), fill: "none", stroke: "var(--line)",
+      "stroke-width": GAUGE_W, "stroke-linecap": "round"
+    }));
+    var value = Number(score);
+    if (!isNaN(value) && value > 0) {
+      svg.appendChild(svgEl("path", {
+        d: gaugeArc(Math.min(100, value)), fill: "none", stroke: color,
+        "stroke-width": GAUGE_W, "stroke-linecap": "round"
+      }));
+    }
+    wrap.appendChild(svg);
+    var over = h("div", "mh-gauge-text");
+    var big = h("div", "mh-gauge-score", num(score, 0));
+    big.style.color = color;
+    over.appendChild(big);
+    over.appendChild(h("div", "mh-gauge-cap", "/ 100 仓位"));
+    wrap.appendChild(over);
+    return wrap;
+  }
+
+  var mhGradSeq = 0;
+
+  function exposureTimeline(history, color) {
+    var wrap = h("div", "mh-timeline");
+    var tip = h("div", "mh-tip");
+    tip.hidden = true;
+    wrap.appendChild(tip);
+
+    var H = 170;
+    var ML = 30, MR = 8, MT = 6, MB = 20;
+    var W = 420, plotL = ML, plotR = W - MR, plotB = H - MB;
+    var last = history.length - 1;
+    var step = 0;
+    var gradId = "mh-grad-" + (++mhGradSeq);
+    var cross, crossLine, crossDot;
+
+    var svg = svgEl("svg", {
+      viewBox: "0 0 " + W + " " + H, "class": "mh-timeline-svg",
+      role: "img", "aria-label": "仓位评分走势"
+    });
+    wrap.appendChild(svg);
+
+    function xAt(i) { return last > 0 ? plotL + i * step : (plotL + plotR) / 2; }
+    function yAt(v) {
+      return plotB - (Math.min(100, Math.max(0, Number(v))) / 100) * (plotB - MT);
+    }
+    function hasScore(p) {
+      return p && p.exposureScore !== null && p.exposureScore !== undefined &&
+        !isNaN(p.exposureScore);
+    }
+
+    function draw() {
+      clear(svg);
+      var defs = svgEl("defs", {});
+      var grad = svgEl("linearGradient", { id: gradId, x1: "0", y1: "0", x2: "0", y2: "1" });
+      grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": color, "stop-opacity": "0.4" }));
+      grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": color, "stop-opacity": "0.02" }));
+      defs.appendChild(grad);
+      svg.appendChild(defs);
+
+      [0, 25, 50, 75, 100].forEach(function (tick) {
+        svg.appendChild(svgEl("line", {
+          x1: plotL, x2: plotR, y1: yAt(tick), y2: yAt(tick),
+          stroke: "var(--line-strong)", "stroke-opacity": "0.35", "stroke-dasharray": "3 3"
+        }));
+        var t = svgEl("text", {
+          x: plotL - 6, y: yAt(tick), "text-anchor": "end",
+          "dominant-baseline": "middle", "font-size": "10", fill: "var(--faint)"
+        });
+        t.textContent = String(tick);
+        svg.appendChild(t);
+      });
+
+      var tickCount = Math.min(history.length, Math.max(2, Math.floor((plotR - plotL) / 80)));
+      var idxs = [];
+      for (var k = 0; k < tickCount; k++) {
+        var idx = tickCount > 1 ? Math.round(k * last / (tickCount - 1)) : 0;
+        if (idxs.indexOf(idx) < 0) idxs.push(idx);
+      }
+      idxs.forEach(function (i) {
+        var xt = svgEl("text", {
+          x: xAt(i), y: H - 6,
+          "text-anchor": (last > 0 && i === last) ? "end" : "middle",
+          "font-size": "10", fill: "var(--faint)"
+        });
+        xt.textContent = slashDate(history[i].date);
+        svg.appendChild(xt);
+      });
+
+      var segments = [];
+      var run = [];
+      history.forEach(function (p, i) {
+        if (hasScore(p)) {
+          run.push([xAt(i), yAt(p.exposureScore)]);
+        } else if (run.length) {
+          segments.push(run);
+          run = [];
+        }
+      });
+      if (run.length) segments.push(run);
+
+      segments.forEach(function (seg) {
+        if (seg.length === 1) {
+          svg.appendChild(svgEl("circle", {
+            cx: seg[0][0], cy: seg[0][1], r: 2.5, fill: color
+          }));
+          return;
+        }
+        var d = "M" + seg[0][0] + "," + seg[0][1];
+        for (var i = 1; i < seg.length; i++) d += "L" + seg[i][0] + "," + seg[i][1];
+        var area = d + "L" + seg[seg.length - 1][0] + "," + plotB +
+          "L" + seg[0][0] + "," + plotB + "Z";
+        svg.appendChild(svgEl("path", { d: area, fill: "url(#" + gradId + ")" }));
+        svg.appendChild(svgEl("path", {
+          d: d, fill: "none", stroke: color, "stroke-width": 2
+        }));
+      });
+
+      function markers(flag, fill, stroke, strokeWidth) {
+        history.forEach(function (p, i) {
+          if (!p[flag] || !hasScore(p)) return;
+          svg.appendChild(svgEl("circle", {
+            cx: xAt(i), cy: yAt(p.exposureScore), r: 4,
+            fill: fill, stroke: stroke, "stroke-width": strokeWidth
+          }));
+        });
+      }
+      markers("followThrough", "#2563eb", "var(--card)", 1.5);
+      markers("failedFtd", "var(--card)", "#b91c1c", 2);
+
+      cross = svgEl("g", {});
+      cross.style.display = "none";
+      crossLine = svgEl("line", {
+        y1: MT, y2: plotB, stroke: "var(--muted)", "stroke-opacity": "0.5"
+      });
+      crossDot = svgEl("circle", { r: 4, fill: color, stroke: "var(--card)", "stroke-width": 1.5 });
+      cross.appendChild(crossLine);
+      cross.appendChild(crossDot);
+      svg.appendChild(cross);
+    }
+
+    function layout(width) {
+      var next = Math.max(260, Math.round(width || 0));
+      if (!next) return;
+      W = next;
+      plotR = W - MR;
+      plotB = H - MB;
+      step = last > 0 ? (plotR - plotL) / last : 0;
+      svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+      draw();
+    }
+
+    layout(420);
+    requestAnimationFrame(function () { layout(wrap.clientWidth); });
+    if (typeof ResizeObserver !== "undefined") {
+      var ro = new ResizeObserver(function () { layout(wrap.clientWidth); });
+      ro.observe(wrap);
+      registerCleanup(function () { ro.disconnect(); });
+    }
+
+    function showAt(i) {
+      var p = history[i];
+      if (!p) return;
+      var x = xAt(i);
+      crossLine.setAttribute("x1", x);
+      crossLine.setAttribute("x2", x);
+      if (hasScore(p)) {
+        crossDot.setAttribute("cx", x);
+        crossDot.setAttribute("cy", yAt(p.exposureScore));
+        crossDot.style.display = "";
+      } else {
+        crossDot.style.display = "none";
+      }
+      cross.style.display = "";
+      clear(tip);
+      tip.appendChild(h("div", "mh-tip-date", p.date || ""));
+      tip.appendChild(h("div", "mh-tip-score",
+        num(p.exposureScore, 0) + " · " + stanceText(p.stance)));
+      var cyc = cycleText(p);
+      if (cyc !== "—") tip.appendChild(h("div", "mh-tip-cycle", cyc));
+      if (p.followThrough) tip.appendChild(h("div", "ftd", "● 跟随日"));
+      if (p.failedFtd) tip.appendChild(h("div", "fftd", "○ 跟随日失败"));
+      tip.hidden = false;
+      tip.style.left = (x / W * 100) + "%";
+      tip.style.transform = x > W / 2
+        ? "translateX(calc(-100% - 8px))" : "translateX(8px)";
+    }
+
+    function hideTip() {
+      if (cross) cross.style.display = "none";
+      tip.hidden = true;
+    }
+
+    svg.addEventListener("pointermove", function (ev) {
+      if (!history.length) return;
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var x = (ev.clientX - rect.left) * (W / rect.width);
+      var i = step ? Math.min(last, Math.max(0, Math.round((x - plotL) / step))) : 0;
+      showAt(i);
+    });
+    svg.addEventListener("pointerleave", hideTip);
+
+    return wrap;
+  }
+
+  function mhCompRow(label, value, cls) {
+    var row = h("div", "mh-why-row");
+    row.appendChild(h("span", "mh-why-key", label));
+    row.appendChild(h("span", "mh-why-val" + (cls ? " " + cls : ""), value));
+    return row;
+  }
+
+  function marketHealthSection() {
+    var sec = h("section");
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "大盘健康与仓位"));
+    var mh = healthPayload();
+    if (mh) {
+      head.appendChild(h("span", "sec-count",
+        (mh.date ? String(mh.date).slice(5) : "—") + " · " + (mh.benchmarkSymbol || "")));
+    }
+    sec.appendChild(head);
+
+    if (!mh) {
+      sec.appendChild(h("div", "empty", "无数据"));
+      return sec;
+    }
+
+    var color = stanceColor(mh.stance);
+    var panel = h("div", "mh-panel");
+    var grid = h("div", "mh-grid");
+
+    // 左：仪表 + stance + 读数 + 两条提示
+    var left = h("div");
+    left.appendChild(exposureGauge(mh.exposureScore, color));
+    var chipWrap = h("div", "mh-stance");
+    var chip = h("span", "mh-chip", stanceText(mh.stance));
+    chip.style.background = color;
+    chip.style.color = inkOn(color);
+    chipWrap.appendChild(chip);
+    left.appendChild(chipWrap);
+
+    var readout = h("div", "mh-readout");
+    [
+      ["派发日", mh.distributionDays !== null && mh.distributionDays !== undefined ? String(mh.distributionDays) : "-"],
+      ["趋势", trendText(mh.trend)],
+      ["市场周期", cycleText(mh)],
+      ["VIX", mh.vix !== null && mh.vix !== undefined ? num(mh.vix, 1) : "-"]
+    ].forEach(function (pair) {
+      readout.appendChild(h("span", "mh-readout-label", pair[0]));
+      readout.appendChild(h("span", "mh-readout-val", pair[1]));
+    });
+    left.appendChild(readout);
+
+    var divText = divergenceText(mh);
+    if (divText) left.appendChild(h("span", "mh-note warn", divText));
+    var ftdText = ftdQualityText(mh.ftdQuality);
+    if (ftdText) left.appendChild(h("span", "mh-note muted", ftdText));
+    grid.appendChild(left);
+
+    // 中：60 天 exposure 折线（history 全量）
+    var mid = h("div");
+    var midHead = h("div", "mh-col-head");
+    midHead.appendChild(h("span", null, "仓位评分走势"));
+    var legend = h("div", "mh-legend");
+    var hasFtd = (mh.history || []).some(function (p) { return p.followThrough; });
+    var hasFailed = (mh.history || []).some(function (p) { return p.failedFtd; });
+    if (hasFtd) legend.appendChild(h("span", "ftd", "● 跟随日"));
+    if (hasFailed) legend.appendChild(h("span", "fftd", "○ 跟随日失败"));
+    midHead.appendChild(legend);
+    mid.appendChild(midHead);
+    mid.appendChild(mh.history && mh.history.length
+      ? exposureTimeline(mh.history, color)
+      : h("div", "empty", "无数据"));
+    grid.appendChild(mid);
+
+    // 右：Why this score（base 单列，其余按返回的键渲染）
+    var why = h("div", "mh-why");
+    why.appendChild(h("div", "mh-why-title", "评分构成"));
+    var comp = mh.components || {};
+    var base = comp.base !== undefined && comp.base !== null ? comp.base : 0;
+    why.appendChild(mhCompRow("基准分", num(base, 0), ""));
+    Object.keys(comp).forEach(function (key) {
+      if (key === "base") return;
+      var isCap = key.slice(-4) === "_cap";
+      var label = componentLabel(isCap ? key.slice(0, -4) : key);
+      var val = comp[key];
+      var text = isCap
+        ? ("上限 " + num(val, 0))
+        : ((Number(val) > 0 ? "+" : "") + num(val, 0));
+      var cls = isCap ? "cap" : (Number(val) < 0 ? "neg" : "pos");
+      why.appendChild(mhCompRow(label, text, cls));
+    });
+    grid.appendChild(why);
+
+    panel.appendChild(grid);
+    sec.appendChild(panel);
+    return sec;
   }
 
   function marketSection(d) {
@@ -1196,6 +1702,45 @@
     }
   }
 
+  // 重画前读一次、重画后写回。DOM 自己就是 owner，这里不新增状态源。
+  // 三个实时页面共用一份——各写一套的话，漏一处就会"每分钟重置一次用户操作"。
+  function captureViewContext(root, key) {
+    var ops = root.querySelector(".ops-panel");
+    var sidebar = root.querySelector(".stock-sidebar-list");
+    var layout = root.querySelector(".detail-layout");
+    return {
+      key: key,
+      scrollY: window.scrollY,
+      opsOpen: ops ? ops.open : null,
+      levels: capturePoolLevels(root),
+      sidebarTop: sidebar ? sidebar.scrollTop : null,
+      sidebarOpen: !!(layout && layout.classList.contains("sidebar-open")),
+      crossTs: STOCK_LINK ? STOCK_LINK.crossTs : null,
+      crossPrice: STOCK_LINK ? STOCK_LINK.crossPrice : null
+    };
+  }
+
+  function restoreViewContext(root, c) {
+    if (!c) return;
+    if (c.levels && Object.keys(c.levels).length) restorePoolLevels(root, c.levels);
+    if (c.opsOpen !== null) {
+      var ops = root.querySelector(".ops-panel");
+      if (ops) ops.open = c.opsOpen;
+    }
+    var sidebar = root.querySelector(".stock-sidebar-list");
+    if (sidebar && c.sidebarTop !== null) sidebar.scrollTop = c.sidebarTop;
+    var layout = root.querySelector(".detail-layout");
+    if (layout && c.sidebarOpen) layout.classList.add("sidebar-open");
+    if (STOCK_LINK) {
+      STOCK_LINK.crossTs = c.crossTs;
+      STOCK_LINK.crossPrice = c.crossPrice;
+    }
+    // 只有同一页重画才恢复滚动：从别的页切进来不该沿用旧位置。
+    var r = routeInfo();
+    var nowKey = r.view + "|" + (r.value || "");
+    if (c.key === nowKey) window.scrollTo(0, c.scrollY);
+  }
+
   // 按 data-sym 复用卡片：签名没变的卡保留原节点（选中周期、滚动位置都不丢），
   // 变了的整卡替换，新数据里没有的移出。新卡事件由调用方随后 bindWatchActions 补绑。
   function reconcilePoolGrid(oldGrid, newGrid) {
@@ -1317,7 +1862,16 @@
     var grid = h("div", "grid grid-concepts");
     var frag = document.createDocumentFragment();
 
-    d.concepts.forEach(function (c) {
+    // 每张概念/子类卡按自己的 RS 排：有数的在前，没数的在后，同分保持原顺序。
+    var concepts = d.concepts.slice().sort(function (a, b) {
+      var ra = cardRsOf(a), rb = cardRsOf(b);
+      if (ra === null && rb === null) return 0;
+      if (ra === null) return 1;
+      if (rb === null) return -1;
+      return rb - ra;
+    });
+
+    concepts.forEach(function (c) {
       var card = h("a", "concept-card");
       card.href = linkTo("concept", { name: c.concept, sub: c.sub || "" });
 
@@ -1326,6 +1880,13 @@
       var top = h("div", "cc-top");
       var line = h("div", "cc-line");
       line.appendChild(h("span", "cc-title", c.concept));
+      // 每张卡用自己的成员算 RS，子类不共用父组；样式与个股卡一致。
+      var grs = cardRsOf(c);
+      if (grs !== null) {
+        var grsBadge = h("span", "rs-badge", grs);
+        grsBadge.title = "本卡成员相对强度（全市场百分位）";
+        line.appendChild(grsBadge);
+      }
       // 涨跌幅放右上角：成员当日涨跌的等权平均（read_model 已算好，不在这里重算）。
       if (!isMissing(c.chg)) {
         var chgEl = h("span", "cc-chg " + (Number(c.chg) >= 0 ? "up" : "down"), pct(c.chg));
@@ -1422,9 +1983,11 @@
     var thSym = h("th", "col-sym", "标的 / 细分");
     var thPrice = h("th", "col-price", "最新价");
     var thChg = h("th", "col-chg", "今日涨跌");
+    var thRs = h("th", "col-rs", "RS");
     trh.appendChild(thSym);
     trh.appendChild(thPrice);
     trh.appendChild(thChg);
+    trh.appendChild(thRs);
     activeLevels.forEach(function (lv) {
       trh.appendChild(h("th", "col-tf", lv.cn || lv.key));
     });
@@ -1443,6 +2006,15 @@
       groupByName[gname].rows.push(rows[gi]);
     }
 
+    // 组间按概念 RS 排：有数的在前，没数的在后，同分保持 brief 原顺序。
+    groups.sort(function (a, b) {
+      var ra = conceptRsOf(a.name), rb = conceptRsOf(b.name);
+      if (ra === null && rb === null) return 0;
+      if (ra === null) return 1;
+      if (rb === null) return -1;
+      return rb - ra;
+    });
+
     var frag = document.createDocumentFragment();
     groups.forEach(function (group) {
       // 默认全部折叠：只有显式点开过（记为 false）的组才展开。
@@ -1454,7 +2026,7 @@
       var gtr = h("tr", "grp-header-row" + (collapsed ? " collapsed" : ""));
       var gtd = h("td");
       // 折叠时只跨前三列，后面 N 个汇总格各占一个周期列；展开时没有汇总格，跨满整行。
-      gtd.colSpan = collapsed ? 3 : 3 + activeLevels.length;
+      gtd.colSpan = collapsed ? 4 : 4 + activeLevels.length;
       var flex = h("div", "grp-header-flex");
       var left = h("div", "grp-left");
       left.appendChild(h("span", "grp-caret", "▼"));
@@ -1518,6 +2090,10 @@
         if (priceAt) tdPrice.appendChild(priceAt);
         tr.appendChild(tdPrice);
         tr.appendChild(h("td", "td-chg " + cls4(x.chg), pct(x.chg)));
+        var tdRs = h("td", "td-rs");
+        var rowRs = rsOf(x.symbol);
+        if (rowRs !== null) tdRs.appendChild(h("span", "rs-num", rowRs));
+        tr.appendChild(tdRs);
 
         var periods = x.periods || {};
         activeLevels.forEach(function (lv) {
@@ -1626,6 +2202,7 @@
     var body = h("div", "ops-body");
     if (!STATIC) {
       body.appendChild(fetchBar(onFinished));
+      body.appendChild(externalBar(onFinished));
       body.appendChild(runBar(onFinished));
     }
     body.appendChild(anomalySection(d));
@@ -1732,6 +2309,120 @@
         setBtnState("idle", "同步行情");
         hint.textContent = "启动失败";
         flash("启动行情同步失败：" + err.message, false);
+      });
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(hint);
+    wrap.appendChild(progWrap);
+    wrap.appendChild(logBox);
+    return wrap;
+  }
+
+  // 外部数据：与「同步行情」同一模具（按钮 + 进度 + 日志 + pollToken）。
+  // 独立 job，不占 tick 锁；点一次抓一次，不判断"是否最新"。
+  function externalBar(onFinished) {
+    var wrap = h("div", "op-bar");
+    var btn = h("button", "btn", "同步外部数据");
+    btn.type = "button";
+    var hint = h("span", "op-hint", "拉取全市场 RS 与大盘健康评分");
+
+    var progWrap = h("div", "progress-wrap");
+    progWrap.hidden = true;
+    var track = h("div", "progress-track");
+    var fill = h("div", "progress-fill");
+    track.appendChild(fill);
+    var progMeta = h("div", "progress-meta", "等待任务…");
+    progWrap.appendChild(track);
+    progWrap.appendChild(progMeta);
+
+    var logBox = h("pre", "job-log");
+    logBox.hidden = true;
+
+    var pollTimer = null;
+    var pollToken = 0;
+
+    function stopPoll() {
+      pollToken++;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    registerCleanup(stopPoll);
+
+    function setBtnState(state, label) {
+      btn.disabled = state === "busy";
+      btn.classList.toggle("busy", state === "busy");
+      btn.textContent = label;
+    }
+
+    btn.addEventListener("click", function () {
+      stopPoll();
+      setBtnState("busy", "同步中…");
+      hint.textContent = "正在创建同步任务…";
+      progWrap.hidden = false;
+      fill.style.width = "0%";
+      progMeta.textContent = "0 / 0";
+      logBox.hidden = false;
+      logBox.textContent = "";
+
+      var myToken = pollToken;
+      post("/api/external", {}).then(function (res) {
+        if (myToken !== pollToken) return;
+        var jobId = res.jobId;
+        if (!jobId) throw new Error("未返回 jobId");
+        hint.textContent = "任务 " + jobId + " 进行中";
+
+        function pollOnce() {
+          api("/api/job/" + encodeURIComponent(jobId)).then(function (job) {
+            if (myToken !== pollToken) return;
+            var done = (job.progress && job.progress.done) || 0;
+            var total = (job.progress && job.progress.total) || 0;
+            var ratio = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+            fill.style.width = ratio + "%";
+            progMeta.textContent = "进度 " + done + " / " + total + "（" + ratio + "%）";
+
+            var lines = Array.isArray(job.log) ? job.log.slice(-40) : [];
+            logBox.textContent = lines.join("\n");
+            logBox.scrollTop = logBox.scrollHeight;
+
+            if (job.status === "done") {
+              stopPoll();
+              fill.style.width = "100%";
+              setBtnState("idle", "同步外部数据");
+              hint.textContent = "同步完成";
+              flash("外部数据同步完成", true);
+              // 外部数据只在 /api/health 里下发；重画前先换掉全局 HEALTH，
+              // 否则页面还是同步前的那份快照。
+              api("/api/health").then(function (h) {
+                HEALTH = h;
+              }).catch(function () {}).then(function () {
+                if (onFinished) onFinished();
+              });
+            } else if (job.status === "failed") {
+              stopPoll();
+              setBtnState("idle", "同步外部数据");
+              hint.textContent = "同步失败";
+              flash("外部数据同步失败，详见任务日志", false);
+            } else {
+              pollTimer = setTimeout(pollOnce, 1500);
+            }
+          }).catch(function (err) {
+            if (myToken !== pollToken) return;
+            stopPoll();
+            setBtnState("idle", "同步外部数据");
+            hint.textContent = "状态查询失败";
+            flash("查询任务状态失败：" + err.message, false);
+          });
+        }
+        pollOnce();
+      }).catch(function (err) {
+        stopPoll();
+        setBtnState("idle", "同步外部数据");
+        hint.textContent = "启动失败";
+        flash("启动外部数据同步失败：" + err.message, false);
       });
     });
 
@@ -1942,11 +2633,16 @@
   }
 
   // ---------- OpenD 自动刷新 ----------
-  // 触发与渲染解耦：这里只判断"该不该刷"，刷就是调唯一的 renderDaily。
-  // 用户上下文（滚动 / 折叠 / 卡片周期）由 renderDaily 自己读—恢复，这里不碰。
+  // 触发与渲染解耦：这里只判断"该不该刷"、按当前路由分派到对应渲染器。
+  // 用户上下文（滚动 / 折叠 / 卡片周期 / 图表缩放）由 captureViewContext /
+  // restoreViewContext 统一读写，三个页面共用一份，不在各渲染器里各写一套。
   var AUTO_REFRESH_MS = 60000;
   var autoRefreshTimer = null;
   var autoRefreshGen = 0;
+
+  // 会实时刷新的页面：只要是"今天"的在线视图就算；历史回看（带 date）走归档，不刷。
+  // 设置页没有行情数字、静态页物理上不可变，都不纳入。
+  var LIVE_VIEWS = { daily: true, concept: true, symbol: true, ledger: true };
 
   function autoRefreshAllowed() {
     if (STATIC) return false;
@@ -1954,7 +2650,20 @@
     if (document.querySelector(".modal-mask")) return false;
     if (viewEl.querySelector(".ops-panel .busy")) return false;  // 同步/扫描 job 进行中
     var r = routeInfo();
-    return r.view === "daily" && !r.params.date;  // 历史回看走归档，不刷
+    return !!(LIVE_VIEWS[r.view] && !r.params.date);
+  }
+
+  // 按当前路由重画当前视图——不写死 renderDaily，四个页面都吃同一份实时快照。
+  function refreshCurrentView() {
+    var r = routeInfo();
+    if (r.view === "concept") return renderConcept(r.value, r.params.sub);
+    if (r.view === "symbol") {
+      var sel = (r.params.levels || "").split(",").filter(function (x) { return !!x; });
+      if (!sel.length) sel = STOCK_LEVELS.slice();
+      return renderStock(r.value, sel, r.params.back);
+    }
+    if (r.view === "ledger") return renderLedger();
+    return renderDaily("");
   }
 
   function scheduleAutoRefresh() {
@@ -1964,7 +2673,7 @@
       autoRefreshTimer = null;
       if (gen !== autoRefreshGen) return;
       try {
-        if (autoRefreshAllowed()) await renderDaily("");
+        if (autoRefreshAllowed()) await refreshCurrentView();
       } catch (e) {}
       if (gen === autoRefreshGen) scheduleAutoRefresh();
     }, AUTO_REFRESH_MS);
@@ -2234,13 +2943,8 @@
     var query = date ? "?date=" + encodeURIComponent(date) : "";
     var d = (await api("/api/overview" + query)).daily;
 
-    // 重画观察台时保住用户上下文。DOM 自己就是 owner（浏览器 scrollY、<details>.open、
-    // .pool-seg-btn.on），这里只在 clear 前读、append 后写回，不新增状态源。
-    var wasDaily = !!viewEl.querySelector("[data-watch-section]");
-    var scrollY = window.scrollY;
-    var opsEl = viewEl.querySelector(".ops-panel");
-    var opsOpen = opsEl ? opsEl.open : null;
-    var picked = wasDaily ? capturePoolLevels(viewEl) : null;
+    // 重画前读上下文，append 后写回——三个实时页面共用同一对函数。
+    var ctxBack = captureViewContext(viewEl, "daily|");
 
     renderStatus(d.g3Passed, d);
     // 先出日期选择器：setMeta 靠它判断"日期已经有人显示了"，不再重复输出一个日期。
@@ -2255,9 +2959,12 @@
     var frag = document.createDocumentFragment();
     frag.appendChild(opsPanel(d, refreshFn));
 
-    var sumSec = h("section");
-    sumSec.appendChild(summaryGrid(d));
-    frag.appendChild(sumSec);
+    // 大盘健康与仓位在上，汇总卡在下；两块合成一个板块。
+    var healthSec = marketHealthSection();
+    var sumWrap = h("div", "mh-summary");
+    sumWrap.appendChild(summaryGrid(d));
+    healthSec.appendChild(sumWrap);
+    frag.appendChild(healthSec);
 
     frag.appendChild(marketSection(d));
 
@@ -2274,12 +2981,7 @@
 
     viewEl.appendChild(frag);
 
-    if (picked) restorePoolLevels(viewEl, picked);
-    if (opsOpen !== null) {
-      var freshOps = viewEl.querySelector(".ops-panel");
-      if (freshOps) freshOps.open = opsOpen;
-    }
-    if (wasDaily) window.scrollTo(0, scrollY);
+    restoreViewContext(viewEl, ctxBack);
 
     var srcName = (d.market && d.market[0] && d.market[0].source) || "—";
     footSrcEl.textContent = "数据源 " + srcName + (d.scope ? " · " + d.scope : "");
@@ -2309,6 +3011,7 @@
 
     setMeta("持仓 " + (acc.openCount ?? 0) + " 笔 · 已平 " + (acc.closedCount ?? 0) + " 笔", d.asOf, d.refreshedAt);
     clearDatePicker();
+    var ctxBack = captureViewContext(viewEl, "ledger|");
     runCleanups(viewEl);
     clear(viewEl);
 
@@ -2478,6 +3181,7 @@
 
     viewEl.appendChild(frag);
     footSrcEl.textContent = "模拟账本";
+    restoreViewContext(viewEl, ctxBack);
   }
 
   // ---------- 视图 3：概念详情 ----------
@@ -2494,6 +3198,7 @@
     // 概念名详情页标题里已有，顶部只放全站统一的数据时间。
     setMeta("", daily.asOf || d.asOf, daily.refreshedAt || d.refreshedAt);
     clearDatePicker();
+    var ctxBack = captureViewContext(viewEl, "concept|" + name + "|" + (sub || ""));
     runCleanups(viewEl);
     clear(viewEl);
 
@@ -2623,6 +3328,7 @@
 
     viewEl.appendChild(frag);
     footSrcEl.textContent = "概念详情 · " + name + (sub ? " · " + sub : "") + " · " + (dates.length ? dates.length + " 日" : "近 5 日");
+    restoreViewContext(viewEl, ctxBack);
   }
 
   // ---------- 视图 4：个股详情 ----------
@@ -2656,6 +3362,13 @@
     titleRow.appendChild(h("span", "hero-sym", shortSym(symbol)));
     if (q && q.name) titleRow.appendChild(h("span", "hero-name", q.name));
     titleRow.appendChild(h("span", "stock-code", symbol));
+    // 个股 RS：代码旁与卡片同款小徽章；查不到就不渲染。
+    var heroRs = rsOf(symbol);
+    if (heroRs !== null) {
+      var heroRsBadge = h("span", "rs-badge", heroRs);
+      heroRsBadge.title = "相对强度（全市场百分位）";
+      titleRow.appendChild(heroRsBadge);
+    }
     // 收藏紧跟代码（Mockup 布局），与信号池共用 bindStarButton。
     var starBtn = null;
     if (!STATIC) {
@@ -2859,6 +3572,7 @@
   async function renderStock(symbol, levels, back) {
     STOCK_LEVELS = levels.slice();
     clearDatePicker();
+    var ctxBack = captureViewContext(viewEl, "symbol|" + symbol);
     runCleanups(viewEl);
     clear(viewEl);
     renderStatus((HEALTH || {}).g3Passed, {});
@@ -3064,6 +3778,7 @@
     apply(levels);
 
     footSrcEl.textContent = "个股详情 · " + (q ? q.level : "L1/L2") + " · " + levels.join("/");
+    restoreViewContext(viewEl, ctxBack);
   }
 
   // ---------- 顶部代码跳转 + 清单联想 ----------

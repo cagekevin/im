@@ -410,7 +410,8 @@ class TestDataComesFromOnePlace(unittest.TestCase):
     # 模块 → 方法。出现了就是"一次读盘"。
     READERS = {
         "store": ("read_facts",),
-        "l2_in": ("kline_doc", "kline_levels", "kline_symbols", "kline_exists"),
+        "l2_in": ("kline_doc", "kline_levels", "kline_symbols", "kline_exists",
+                  "market_health_doc", "rs_doc"),
         "concepts": ("load_raw", "members", "members_by_concept",
                      "by_subconcept", "symbol_index", "all_members"),
         "events": ("load_events", "derive"),

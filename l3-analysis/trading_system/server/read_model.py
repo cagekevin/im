@@ -160,11 +160,91 @@ def symbols_view(ctx=None):
     return list(ctx.watch_symbols)
 
 
-def health_payload(ctx=None):
-    """启动数据的前端公共字段。**live 与静态快照共用这一份。**
+def _market_health_payload(raw):
+    """外部大盘健康 → 前端形状。字段名照对方组件（`MarketHealthExposure.jsx`）。
 
-    只放前端页面要用的六个字段；诊断字段（路径/账本大小/是否隔离）
-    只加在 live 路由里，不写进可分享的快照。
+    **不在这一层重命名/裁剪对方语义**：`breadthDivergence` / `ftdQuality` /
+    `components` 的内部键保持外部原文，前端按原文渲染。`history` 全量下发。
+    """
+    if not raw:
+        return None
+    return {
+        "date": raw.get("date"),
+        "benchmarkSymbol": raw.get("benchmark_symbol"),
+        "exposureScore": raw.get("exposure_score"),
+        "stance": raw.get("stance"),
+        "distributionDays": raw.get("distribution_day_count"),
+        "trend": raw.get("trend"),
+        "cycleState": raw.get("cycle_state"),
+        "rallyDay": raw.get("rally_day"),
+        "followThroughDate": raw.get("follow_through_date"),
+        "vix": raw.get("vix"),
+        "breadthDivergence": raw.get("breadth_divergence"),
+        "ftdQuality": raw.get("ftd_quality"),
+        "components": raw.get("components") or {},
+        "history": [
+            {
+                "date": p.get("date"),
+                "exposureScore": p.get("exposure_score"),
+                "stance": p.get("stance"),
+                "cycleState": p.get("cycle_state"),
+                "rallyDay": p.get("rally_day"),
+                "followThrough": p.get("follow_through"),
+                "failedFtd": p.get("failed_ftd"),
+            }
+            for p in (raw.get("history") or [])
+        ],
+    }
+
+
+def _rs_groups(ctx):
+    """每张概念/子类卡的 RS：本卡有 RS 成员的平均，缺的成员不计入。
+
+    组定义只认 `ctx.by_subconcept()`（与概念卡同一口径）：子类各算各的，
+    "比特币·挖矿"和"比特币·交易/持有"不共用父组分数。
+    成员全缺 → `rs=None`（不填 0）。按 RS 从高到低排，缺数据的排最后。
+    """
+    out = []
+    for name, sub, syms in ctx.by_subconcept():
+        vals = [v for v in (ctx.rs_of(sym) for sym in syms) if v is not None]
+        out.append({
+            "name": name,
+            "sub": sub,
+            "rs": int(round(sum(vals) / len(vals))) if vals else None,
+            "valid": len(vals),
+            "total": len(syms),
+        })
+    out.sort(key=lambda g: (g["rs"] is None, -(g["rs"] or 0)))
+    return out
+
+
+def _rs_payload(ctx):
+    """外部全市场 RS → 前端形状。`bySymbol` 只投影一个整数 RS。"""
+    doc = ctx.rs
+    if not doc:
+        return None
+    by_symbol = {}
+    for sym, rec in (doc.get("bySymbol") or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        v = rec.get("rs")
+        if v is not None:
+            by_symbol[sym] = v
+    return {
+        "asOf": doc.get("date"),
+        "universe": doc.get("universe"),
+        "groups": _rs_groups(ctx),
+        "bySymbol": by_symbol,
+    }
+
+
+def health_payload(ctx=None):
+    """**全站共享展示数据的唯一入口。** live 与静态快照共用这一份。
+
+    放"每个页面都要显示、且与具体某一屏无关"的全局/外部数据：
+    周期表、清单、UI 文案、大盘健康、全市场 RS。
+    单屏行情（价格/涨跌/梯子/CD）仍走 `brief` / `quote()`，不进这里。
+    诊断字段（路径/账本大小/是否隔离）只加在 live 路由里，不写进快照。
     """
     ctx = ctx or _ctx()
     return {
@@ -174,6 +254,8 @@ def health_payload(ctx=None):
         "ui": decide.ui_text(),
         "discipline": decide.discipline_items(),
         "g3Passed": g3_passed(),
+        "marketHealth": _market_health_payload(ctx.market_health),
+        "rs": _rs_payload(ctx),
     }
 
 

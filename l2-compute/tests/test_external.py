@@ -1,0 +1,214 @@
+"""外部大盘健康 / 全市场 RS 的落盘、读取与投影。
+
+守的契约：
+- 路径归 l1_out，按日一个文件，同日覆盖；
+- 读不到就是 None，不抛、不填 0；
+- 外部快照永远取最新一期，历史日 ctx 也一样；
+- 全站展示字段只从 health_payload 出，首页 payload 不混入。
+"""
+import importlib.util
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+L2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(L2)
+L1 = os.path.join(ROOT, "l1-base")
+L3 = os.path.join(ROOT, "l3-analysis", "trading_system")
+for _p in (L2, os.path.join(L3, "ledger"), os.path.join(L3, "server"), L3, L1):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import data_ctx      # noqa: E402
+import l1_out        # noqa: E402
+import read_model    # noqa: E402
+
+
+def _adapter():
+    path = os.path.join(L1, "stock-screener", "adapter.py")
+    spec = importlib.util.spec_from_file_location("stock_screener_adapter", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _mh(date, score=50.0):
+    return {
+        "date": date,
+        "benchmark_symbol": "SPY",
+        "exposure_score": score,
+        "stance": "Confirmed Uptrend",
+        "distribution_day_count": 3,
+        "trend": "up",
+        "cycle_state": "correction",
+        "rally_day": None,
+        "follow_through_date": None,
+        "vix": 18.0,
+        "breadth_divergence": {"flagged": False},
+        "ftd_quality": None,
+        "components": {"base": 50.0, "ma_alignment": 8.0},
+        "history": [{
+            "date": date, "exposure_score": score,
+            "stance": "Confirmed Uptrend", "cycle_state": "correction",
+            "rally_day": None, "follow_through": False, "failed_ftd": False,
+        }],
+    }
+
+
+def _rs(date, by_symbol, universe=5000):
+    return {"date": date, "universe": universe, "bySymbol": by_symbol}
+
+
+class TempData(unittest.TestCase):
+    """把 l1_out 的数据根指到临时目录，避免测试污染真实产物。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old_root = l1_out.data_root
+        l1_out.data_root = lambda: self.tmp
+
+    def tearDown(self):
+        l1_out.data_root = self._old_root
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class TestPaths(unittest.TestCase):
+
+    def test_paths_under_l1_data(self):
+        for path in (l1_out.market_health_path("2026-12-09"),
+                     l1_out.rs_path("2026-12-09")):
+            self.assertTrue(path.endswith("2026-12-09.json"))
+            self.assertIn(os.path.join("l1-base", "data"), path)
+
+
+class TestRoundTrip(TempData):
+
+    def test_put_then_latest(self):
+        obj = _mh("2026-12-09")
+        l1_out.put_market_health("2026-12-09", obj)
+        self.assertEqual(l1_out.latest_market_health(), obj)
+
+        rs = _rs("2026-12-09", {"US.A": {"rs": 80}})
+        l1_out.put_rs("2026-12-09", rs)
+        self.assertEqual(l1_out.latest_rs(), rs)
+
+    def test_missing_returns_none(self):
+        self.assertIsNone(l1_out.latest_market_health())
+        self.assertIsNone(l1_out.latest_rs())
+
+    def test_same_day_overwrites_not_appends(self):
+        l1_out.put_market_health("2026-12-09", _mh("2026-12-09", 10.0))
+        l1_out.put_market_health("2026-12-09", _mh("2026-12-09", 90.0))
+        self.assertEqual(l1_out.latest_market_health()["exposure_score"], 90.0)
+        files = [n for n in os.listdir(l1_out.market_health_dir()) if n.endswith(".json")]
+        self.assertEqual(files, ["2026-12-09.json"])
+
+    def test_latest_picks_max_date(self):
+        l1_out.put_rs("2026-12-08", _rs("2026-12-08", {"US.A": {"rs": 10}}))
+        l1_out.put_rs("2026-12-09", _rs("2026-12-09", {"US.A": {"rs": 90}}))
+        self.assertEqual(l1_out.latest_rs()["bySymbol"]["US.A"]["rs"], 90)
+
+
+class TestContext(TempData):
+
+    def test_context_reads_once(self):
+        l1_out.put_market_health("2000-01-01", _mh("2000-01-01"))
+        l1_out.put_rs("2000-01-01", _rs("2000-01-01", {"US.A": {"rs": 77}}))
+        ctx = data_ctx.RoundContext("2000-01-01")
+        self.assertIs(ctx.market_health, ctx.market_health)
+        self.assertIs(ctx.rs, ctx.rs)
+        self.assertEqual(ctx.rs_of("US.A"), 77)
+        self.assertIsNone(ctx.rs_of("US.NOPE"))
+
+    def test_today_uses_latest(self):
+        import timeutil
+        l1_out.put_rs("2000-01-01", _rs("2000-01-01", {"US.A": {"rs": 10}}))
+        l1_out.put_rs("2000-01-02", _rs("2000-01-02", {"US.A": {"rs": 20}}))
+        ctx = data_ctx.RoundContext(timeutil.today())
+        payload = read_model.health_payload(ctx)
+        self.assertEqual(payload["rs"]["asOf"], "2000-01-02")
+
+    def test_health_payload_always_latest(self):
+        l1_out.put_market_health("2000-01-01", _mh("2000-01-01", 11.0))
+        l1_out.put_market_health("2000-01-02", _mh("2000-01-02", 22.0))
+        l1_out.put_rs("2000-01-01", _rs("2000-01-01", {"US.A": {"rs": 61}}))
+        l1_out.put_rs("2000-01-02", _rs("2000-01-02", {"US.A": {"rs": 99}}))
+
+        ctx = data_ctx.RoundContext("2000-01-01")
+        payload = read_model.health_payload(ctx)
+        self.assertIn("marketHealth", payload)
+        self.assertIn("rs", payload)
+        self.assertEqual(payload["marketHealth"]["date"], "2000-01-02")
+        self.assertEqual(payload["marketHealth"]["distributionDays"], 3)
+        self.assertEqual(payload["marketHealth"]["history"][0]["exposureScore"], 22.0)
+        self.assertEqual(payload["rs"]["asOf"], "2000-01-02")
+        self.assertEqual(payload["rs"]["bySymbol"]["US.A"], 99)
+
+
+class TestGroups(TempData):
+
+    def test_group_average_and_missing(self):
+        ctx = data_ctx.RoundContext("2000-01-01")
+        cards = {(n, s): syms for n, s, syms in ctx.by_subconcept()}
+        (name, sub), syms = next(
+            ((n, s), v) for (n, s), v in cards.items() if len(v) >= 2)
+        by_symbol = {
+            syms[0]: {"rs": 80, "rs1m": 70, "rs3m": 90, "rs12m": 85, "stage": 2},
+            syms[1]: {"rs": 60, "rs1m": 50, "rs3m": 70, "rs12m": 65, "stage": 2},
+        }
+        l1_out.put_rs("2000-01-01", _rs("2000-01-01", by_symbol))
+        groups = read_model._rs_groups(ctx)
+        g = next(x for x in groups if x["name"] == name and x["sub"] == sub)
+        self.assertEqual(g["rs"], 70)
+        self.assertEqual(g["valid"], 2)
+        self.assertEqual(g["total"], len(syms))
+
+        picked = set(by_symbol)
+        empty = next(x for x in groups
+                     if not (set(cards[(x["name"], x["sub"])]) & picked))
+        self.assertIsNone(empty["rs"])
+        self.assertEqual(empty["valid"], 0)
+
+    def test_groups_cover_all_cards(self):
+        ctx = data_ctx.RoundContext("2000-01-01")
+        l1_out.put_rs("2000-01-01", _rs("2000-01-01", {}))
+        groups = read_model._rs_groups(ctx)
+        cards = {(n, s) for n, s, _ in ctx.by_subconcept()}
+        got = {(g["name"], g["sub"]) for g in groups}
+        self.assertEqual(got, cards)
+        self.assertEqual(len(groups), len(cards))
+        self.assertTrue(any(g["sub"] for g in groups))
+
+
+class TestAdapterSelection(unittest.TestCase):
+
+    def test_only_wanted_with_rs(self):
+        mod = _adapter()
+        rows = [
+            {"symbol": "AAA", "rs_rating": 80.0, "rs_rating_1m": 70.0,
+             "rs_rating_3m": 90.0, "rs_rating_12m": 85.0, "stage": 2},
+            {"symbol": "BBB", "rs_rating": None},
+            {"symbol": "CCC", "rs_rating": 70.0},
+        ]
+        out = mod.select_rows(rows, {"US.AAA", "US.BBB"})
+        self.assertEqual(set(out), {"US.AAA"})
+        self.assertEqual(out["US.AAA"], {
+            "rs": 80, "rs1m": 70, "rs3m": 90, "rs12m": 85, "stage": 2,
+        })
+
+
+class TestHomePayloadDoesNotMixRS(unittest.TestCase):
+
+    def test_daily_has_no_rs(self):
+        d = read_model.daily()
+        self.assertNotIn("rs", d)
+        self.assertNotIn("marketHealth", d)
+        for row in d.get("brief") or []:
+            self.assertNotIn("rs", row)
+            self.assertNotIn("marketHealth", row)
+
+
+if __name__ == "__main__":
+    unittest.main()
