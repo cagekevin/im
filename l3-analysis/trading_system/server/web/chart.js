@@ -890,5 +890,19 @@
     resize();
   }
 
-  window.LadderChart = { render: render, createLink: createLink };
+  // 切页/切视图时由 app.js 调一次，把浮窗无条件收掉。
+  //
+  // 为什么需要它：`hideTip()` 第一行是 `if (!tipVisible) return`——浮窗一旦
+  // 因为某些路径（面板被替换、宿主节点已脱离文档）没走到 onMouseLeave，
+  // 标志位就停在 true。此时各图表的 `_ladderCleanup()` 里那句 hideTip()
+  // 会被这个早退挡掉，浮窗就留在页面上跟着走。
+  // 这里不看标志位，直接清：浮窗是全局单例挂 body 上的，它不属于任何一屏。
+  function resetTip() {
+    tipVisible = false;
+    tipLastIdx = -1;
+    tipLastHost = null;
+    if (tip) tip.classList.remove("on");
+  }
+
+  window.LadderChart = { render: render, createLink: createLink, resetTip: resetTip };
 })();

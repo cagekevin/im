@@ -3374,6 +3374,12 @@
 
   // ---------- 启动入口 ----------
   async function boot() {
+    // K 线浮窗是全局单例、挂在 document.body 上，不属于任何一屏。
+    // 切视图时它不一定收到 mouseleave（面板被替换/宿主已脱离文档），
+    // 所以每次进 boot 先无条件收掉，免得它跟到别的页面。
+    if (window.LadderChart && window.LadderChart.resetTip) {
+      window.LadderChart.resetTip();
+    }
     runCleanups(viewEl);
     if (STATIC && !SNAPSHOT) SNAPSHOT = readSnapshot();
     var r = routeInfo();
