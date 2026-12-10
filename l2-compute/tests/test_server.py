@@ -255,11 +255,11 @@ class TestWatchlistTodayChange(unittest.TestCase):
                            ("US.X", "daily"): fact(-3.66)},
             "resonance": {},
         }
+        # spark 现在由 _card_by_level 从 ctx.facts 现算，不再有 _spark 可 mock。
+        # 用 _FakeCtx 提供空事实表；这条用例只关心 chg / distBlueUpper 的口径。
         with mock.patch.object(read_model, "_concept_of", return_value=[]), \
-                mock.patch.object(read_model, "resonance_levels", return_value=[]), \
-                mock.patch.object(read_model, "_spark",
-                                  return_value={"closes": [], "cd": []}):
-            rows = read_model._watchlist(None, b)
+                mock.patch.object(read_model, "resonance_levels", return_value=[]):
+            rows = read_model._watchlist(_FakeCtx({}), b)
 
         self.assertEqual(rows[0]["chg"], -3.66)
         self.assertEqual(rows[0]["distBlueUpper"], -9.0,
@@ -267,7 +267,14 @@ class TestWatchlistTodayChange(unittest.TestCase):
 
 
 class TestSpark(unittest.TestCase):
-    """信号池的迷你走势：从 CD 那天起、按该行周期、最多 80 点。"""
+    """卡片迷你走势：**固定最近 60 根，不按有没有 CD 分叉**。
+
+    2026-12-09 用户定：信号池的折线不能例外，要和普通股票一样。
+
+    原来按 CD 日起算，没 CD 才回退 60 根。后果是信号池里的票（必然有 CD）
+    只有 1-2 个点，看起来像"只有一个点"，而普通股票有 60 个点。
+    现在统一走固定窗口，CD 标记仍逐根画（_cd_mark），只是起点不跟 CD 走。
+    """
 
     class Ctx(object):
         def __init__(self, rows):
@@ -276,35 +283,58 @@ class TestSpark(unittest.TestCase):
         def facts(self, level, symbol):
             return self.rows
 
-    def test_starts_at_cd_date(self):
-        import read_model
-        rows = [
-            {"asOf": "2026-12-01T16:00:00-05:00", "close": 10.0},
-            {"asOf": "2026-12-03T10:00:00-05:00", "close": 11.0},
-            {"asOf": "2026-12-04T10:00:00-05:00", "close": 12.0},
-        ]
-        got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-03")
-        self.assertEqual(got["closes"], [11.0, 12.0], "CD 日之前的不该画进来")
-        self.assertEqual(got["cd"], [None, None])
+    def _make_quote(self, symbol="US.X"):
+        # quote 的最小形状：_card_by_level 只读 periods
+        return {"symbol": symbol, "periods": {"30m": {"close": 99.0}}}
 
-    def test_capped_at_80(self):
+    def test_window_is_fixed_60_not_cd_date(self):
+        """有 CD 的票和无 CD 的票，点数必须一样——这是"不例外"的核心判据。"""
+        import read_model
+        # 200 根，其中第 3 根有 CD（很靠近起点）
+        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
+                 "close": float(i)} for i in range(200)]
+        rows[2]["cdBuy"] = True
+
+        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
+        spark = got["30m"]["spark"]
+
+        self.assertEqual(len(spark), 60,
+                         "固定 60 根；从 CD 日起算的话这里会是 198")
+
+    def test_no_cd_also_60(self):
+        """没有 CD 的票也是 60 根，两条路径长度一致。"""
         import read_model
         rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
                  "close": float(i)} for i in range(200)]
-        got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-01")
-        self.assertEqual(len(got["closes"]), 80)
 
-    def test_cd_bar_is_kept_when_sampling(self):
+        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
+        self.assertEqual(len(got["30m"]["spark"]), 60)
+
+    def test_cd_mark_still_drawn(self):
+        """窗口固定了，但 CD 标记仍要逐根画出来。"""
         import read_model
         rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
                  "close": float(i)} for i in range(200)]
-        rows[1]["cdBuy"] = True   # 均匀抽样会跳过的那根
-        got = read_model._spark(self.Ctx(rows), "30m", "US.X", "2026-12-01")
-        self.assertEqual(len(got["closes"]), len(got["cd"]))
-        self.assertEqual(len(got["closes"]), 81, "CD 那根要额外保留")
-        marks = [m for m in got["cd"] if m]
-        self.assertEqual(len(marks), 1)
-        self.assertEqual(marks[0]["type"], "buy")
+        # 最后一根打 CD，必然落在窗口内
+        rows[-1]["cdBuy"] = True
+
+        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
+        marks = got["30m"]["sparkCd"]
+
+        self.assertEqual(len(marks), 60)
+        hits = [m for m in marks if m]
+        self.assertEqual(len(hits), 1, "CD 标记不能被窗口裁掉")
+        self.assertEqual(hits[0]["type"], "buy")
+
+    def test_last_point_follows_quote_close(self):
+        """末点跟实时价：卡片上的数字和线尾必须是同一个数。"""
+        import read_model
+        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
+                 "close": float(i)} for i in range(100)]
+
+        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
+        self.assertEqual(got["30m"]["spark"][-1], 99.0,
+                         "末点取 quote 的 close（99.0），不是事实表最后一行")
 
 
 class _FakeCtx(object):

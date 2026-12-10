@@ -251,59 +251,29 @@ def _cd_mark(row):
     return {"type": sig, "date": str(row.get("asOf") or "")[:10]}
 
 
-def _spark(ctx, level, symbol, since, upto=None, rows=None):
-    """从 CD 那天到现在的收盘序列 + 逐根 CD 标记，用于卡片迷你图。
-
-    周期由调用方给（= 这一行的入池周期），不在这里挑：
-    同一只票的 30m 和日线走势本来就是两条线。
-    均匀抽稀到 80 点，但**命中 CD 的那根必留**——离散事件不能被抽掉，
-    否则标记和折线对不上。这是这一处唯一的抽稀判据。
-    `rows` 是调用方已取过的事实行，避免同一个周期再问 ctx 一遍。
-    返回 {"closes": [...], "cd": [...]}，cd 与 closes 等长，无信号处为 None。
-    """
-    empty = {"closes": [], "cd": []}
-    if not since:
-        return empty
-    if rows is None:
-        rows = ctx.facts(level, symbol)
-    picks = [r for r in rows
-             if r.get("asOf") and r["asOf"][:10] >= since
-             and (upto is None or r["asOf"][:10] <= upto)
-             and r.get("close") is not None]
-    if not picks:
-        return empty
-    if len(picks) > 80:
-        step = (len(picks) - 1) / 79.0
-        keep = set(int(i * step) for i in range(80))
-        for i, r in enumerate(picks):
-            if r.get("cdBuy") or r.get("cdSell"):
-                keep.add(i)
-        picks = [picks[i] for i in sorted(keep)]
-    return {
-        "closes": [round(float(r["close"]), 4) for r in picks],
-        "cd": [_cd_mark(r) for r in picks],
-    }
-
-
 def _card_by_level(ctx, q):
     """卡片投影：quote.periods 的数值原样 + spark/sparkCd。不重算任何指标。
 
-    spark 与 sparkCd 同一次来自 _spark，只在卡片组装时算，
+    spark 与 sparkCd 同一次算出，只在卡片组装时算，
     不进 quote、不进 brief；没有数据不补假走势。
+
+    **窗口固定为最近 60 根，不按"有没有 CD"分叉**（2026-12-09 用户定）。
+
+    原来这里从 `ctx.window()` 命中的那根 CD 起算，没 CD 才回退 60 根。
+    后果：信号池里的票必然有 CD，折线只有 1-2 个点；而普通股票有 60 个点。
+    同一张卡片，进池的票看起来像"只有一个点"——用户要的是它和正常股票一样。
+
+    CD 标记不受影响：`_cd_mark()` 仍逐根判断，命中那根照样画标记。
+    只是**起点不再跟着 CD 走**，改由固定窗口决定。
     """
     out = {}
     for lv, v in q["periods"].items():
         rows = ctx.facts(lv, q["symbol"])
-        # spark 起点仍取该周期自己窗口里 buy 那根的 asOf（口径不变）。
-        buy_row, _ = ctx.window(lv, q["symbol"])
-        cd_date = (buy_row.get("asOf") or "")[:10] if buy_row else None
-        spark = _spark(ctx, lv, q["symbol"], cd_date, rows=rows)
-        if not spark["closes"]:
-            tail = [r for r in rows[-60:] if r.get("close") is not None]
-            spark = {
-                "closes": [round(float(r["close"]), 4) for r in tail],
-                "cd": [_cd_mark(r) for r in tail],
-            }
+        tail = [r for r in rows[-60:] if r.get("close") is not None]
+        spark = {
+            "closes": [round(float(r["close"]), 4) for r in tail],
+            "cd": [_cd_mark(r) for r in tail],
+        }
         # 迷你图末点跟实时价：和卡片上的价格同一个数，盘中不出现"数字动、线不动"。
         if v.get("close") is not None and spark["closes"]:
             spark["closes"][-1] = round(float(v["close"]), 4)
@@ -1054,7 +1024,17 @@ def _payload_from_archive(ctx, date):
                 "distBlueUpper": src.get("distBlueUpper"),
                 "asOf": src.get("asOf"),
             })
-        spark = _spark(ctx, entry, sym, w.get("cdDate"), upto=date)
+        # 归档页的 spark 与实时卡片同口径：固定最近 60 根（截至该日期），
+        # 不从 CD 日起算。理由同 _card_by_level——进过池的票不该只有 1-2 个点。
+        # `upto=date` 保留：归档看的是那天为止的数据，不能画到今天。
+        hist = [r for r in ctx.facts(entry, sym)
+                if r.get("asOf") and r["asOf"][:10] <= date
+                and r.get("close") is not None]
+        tail = hist[-60:]
+        spark = {
+            "closes": [round(float(r["close"]), 4) for r in tail],
+            "cd": [_cd_mark(r) for r in tail],
+        }
         row.update({
             "cdDate": w.get("cdDate"), "days": w.get("days"),
             "lifecycleUsed": bool(w.get("lifecycleUsed")),

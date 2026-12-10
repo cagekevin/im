@@ -22,7 +22,14 @@ import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
 import timeutil    # noqa: E402
 
-MAX_KB = 2048
+# 快照体积上限。超了就跳过生成（不生成半份，也不静默写坏）。
+#
+# 2048 → 2560（2026-12-09 用户定）。原因：卡片折线改成固定 60 点后，
+# 信号池 40 张卡 × 6 周期的 spark 序列变大，实测从 2007 KB 涨到 2113 KB，
+# 卡在旧上限上。上限是"防打不开"的人为设定，不是硬约束——2560 KB 仍秒开。
+#
+# 调这个数之前先问：是数据真的太大，还是上限定得比需求紧？
+MAX_KB = 2560
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
