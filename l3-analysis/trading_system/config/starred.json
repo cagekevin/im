@@ -1,17 +1,5 @@
 [
   {
-    "code": "US.ISRG",
-    "useOpenD": true
-  },
-  {
-    "code": "US.COHR",
-    "useOpenD": true
-  },
-  {
-    "code": "US.LITE",
-    "useOpenD": true
-  },
-  {
     "code": "US.META",
     "useOpenD": true
   },
@@ -29,6 +17,26 @@
   },
   {
     "code": "US.PL",
+    "useOpenD": true
+  },
+  {
+    "code": "US.RKLB",
+    "useOpenD": true
+  },
+  {
+    "code": "US.RDW",
+    "useOpenD": true
+  },
+  {
+    "code": "US.KTOS",
+    "useOpenD": true
+  },
+  {
+    "code": "US.ACHR",
+    "useOpenD": true
+  },
+  {
+    "code": "US.ONDS",
     "useOpenD": true
   }
 ]

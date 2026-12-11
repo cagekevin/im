@@ -206,6 +206,7 @@
     var crossIdx = null;
     var crossY = null;              // 横线所在的画布 Y（鼠标实际高度）；联动图无本机鼠标时为 null
     var viewHi = 0, viewScaleY = 1; // 当前 paint 的价格映射，供鼠标事件把 Y 反算成价格
+    var priceAnchor = null;         // 缩放锚点 { price, y }：光标下那根 K 线的价格停在 y 不动
     var drag = null;
     var pinch = null;
     var touchStart = null;
@@ -357,8 +358,14 @@
       var slots = visibleSlots();
       var first = firstIndex();
       var end = Math.min(len, Math.ceil(start + slots + 1));
-      var r = yRange(end);
       var plotH = HEIGHT - PAD.t - PAD.b;
+      var r = yRange(end);
+      if (priceAnchor) {
+        // 锚点价格必须留在原屏幕高度：把自动算出的价格范围整体平移，跨度不变。
+        var span = r.hi - r.lo;
+        var anchoredHi = priceAnchor.price + (priceAnchor.y - PAD.t) * span / plotH;
+        r = { lo: anchoredHi - span, hi: anchoredHi, step: r.step };
+      }
       var spanY = r.hi - r.lo;
       var scaleY = plotH / spanY;
       var step = Math.max(1, Math.ceil(slots / 8));
@@ -656,13 +663,19 @@
       pushToLink();
     }
 
-    function zoomAt(px, factor) {
+    function zoomAt(px, factor, py) {
       var next = Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, barW * factor));
       if (Math.abs(next - barW) < 1e-6) return;
-      // 缩放前后，px 这个位置对应的那根 bar（浮点下标）保持不变。
-      var frac = (px - PAD.l) / barW;
-      start = clampStart(start + frac * (1 - barW / next));
+      // 锚点是十字竖线指的那根 bar（整数下标）：缩放前后它的中心都在原位。
+      var anchorX = xOf(idxAt(px));
+      var frac = (anchorX - PAD.l) / barW;
+      var target = start + frac * (1 - barW / next);
+      // clampStart 的上限由 barW 决定：必须先换宽度再夹，否则放大时用旧上限把 start 夹得太靠左，
+      // 光标下那根 K 线会被推出画面右边界。
       barW = next;
+      start = clampStart(target);
+      // 光标横线对应的价格也钉在原来的高度，X/Y 都以光标下的 K 线为中心。
+      priceAnchor = { price: viewHi - (py - PAD.t) / viewScaleY, y: py };
       userZoomed = true;
       followLatest = false;
       link.userAdjusted = true;
@@ -673,6 +686,7 @@
     // 双击回到最新：宽度回自动、贴最新 Bar，联动的其它周期也一起回最新。
     function onDoubleClick() {
       userZoomed = false;
+      priceAnchor = null;
       followLatest = true;
       link.userAdjusted = false;
       barW = autoBarWidth();
@@ -748,21 +762,15 @@
     function onWheel(ev) {
       ev.preventDefault();
       var px = localX(ev.clientX);
+      var py = localY(ev.clientY);
 
-      // 浏览器把触控板捏合映射成 ctrl+wheel；双指滑动是普通 wheel。
-      // 所以：捏合=缩放，双指滑动/滚轮=平移（和富途的触控板语义一致）。
-      if (ev.ctrlKey) {
-        var dy = Math.max(-80, Math.min(80, ev.deltaY));
-        zoomAt(px, Math.exp(-dy * 0.009));
-        return;
-      }
-
-      // line/page 模式的滚轮先换算成像素；横向滑动优先用 deltaX。
-      var d = ev.deltaY;
-      if (ev.deltaMode === 1) d *= 16;
-      else if (ev.deltaMode === 2) d *= plotW();
-      if (Math.abs(ev.deltaX) > Math.abs(d)) d = ev.deltaX;
-      panByPx(d);
+      // 滚轮 / 触控板捏合统一缩放；平移只走拖拽，不再由 wheel 承担。
+      // line/page 模式的滚轮先换算成像素。
+      var dy = ev.deltaY;
+      if (ev.deltaMode === 1) dy *= 16;
+      else if (ev.deltaMode === 2) dy *= plotW();
+      dy = Math.max(-80, Math.min(80, dy));
+      zoomAt(px, Math.exp(-dy * 0.0025), py);
     }
 
     function dist(t) {
@@ -851,6 +859,7 @@
       }
       W = nextW;
       HEIGHT = nextH;
+      priceAnchor = null;
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(HEIGHT * dpr);
       canvas.style.width = W + "px";
