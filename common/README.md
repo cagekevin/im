@@ -8,6 +8,8 @@
 |---|---|
 | `filelock.py` | 跨平台排他锁（Unix 用 flock，Windows 用 O_EXCL 建锁文件） |
 | `appendlog.py` | 只追加日志的原语：锁 + fsync + 一次写多行 |
+| `timeutil.py` | 时间原语：当前时刻（美东）、ISO8601 解析（唯一入口，Z→+00:00、拒 naive）、自然日差 |
+| `atomic_json.py` | 配置原子写/读唯一入口：锁 + tmp + fsync + replace + 回读 |
 
 ## 为什么单独一层
 

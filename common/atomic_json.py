@@ -21,7 +21,7 @@
 import json
 import os
 
-import _boot_trading  # noqa: E402,F401  sys.path 只 here 设一次
+import _boot_common  # noqa: E402,F401  sys.path 只 here 设一次
 
 import filelock
 

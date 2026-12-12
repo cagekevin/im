@@ -38,11 +38,23 @@ def today():
 
 
 def parse(ts):
-    """ISO8601 → datetime。解析不了返回 None，不猜。"""
-    try:
-        return datetime.datetime.fromisoformat(ts)
-    except (TypeError, ValueError):
+    """ISO8601 → 带时区 datetime。解析不了 / 不带时区返回 None，不猜。
+
+    收口说明（2026-12-12）：原来 bars.py 的 `_parse_ts` 与这里各写一份，
+    但 `_parse_ts` 多了两件这里没有的事：Z 后缀转 +00:00、拒绝 naive 时间。
+    那份的注释记了真实 bug：L1 的 `fetched_at` 是 `...Z`（UTC），
+    bar 的 `asOf` 是 `-05:00`（美东），字符串直接比大小会错。
+    所以这里补齐那两件事，让所有解析走同一处（只加严，不降级）。
+    """
+    if not ts:
         return None
+    try:
+        dt = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if dt.tzinfo is None:
+        return None
+    return dt
 
 
 def _diff_seconds(a, b):

@@ -30,27 +30,6 @@ import timeutil
 MIN_BARS = 90
 
 
-def _parse_ts(text):
-    """ISO8601 → 带时区 datetime。解析不了返回 None，不猜。
-
-    为什么必须有它（2026-12-05）：
-    L1 的 `fetched_at` 是 `2026-12-04T06:41:18.383Z`（UTC），
-    `bar_as_of` 产出的是 `2026-12-04T16:00:00-05:00`（美东）。
-    **两种偏移的字符串直接比大小是错的**——"T16" > "T06" 只是碰巧
-    这次结论对，换个时区/换个小时就反了。时间比较必须比时间。
-    """
-    import datetime
-    if not text:
-        return None
-    try:
-        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    if dt.tzinfo is None:
-        return None
-    return dt
-
-
 def bar_as_of(bar, level):
     """把 Futu 的 time_key（UTC 毫秒）转成"美东 ISO8601 带偏移"。
 
@@ -131,14 +110,14 @@ def load_bars(symbol, level, drop_unclosed=True):
     now = timeutil.now_iso()
     # 抓取时刻。判断"这根 Bar 抓的时候收没收盘"必须用它，不能用当前时刻——
     # 见下面 drop_unclosed 的注释。
-    fetched_at = _parse_ts(raw.get("fetched_at"))
-    now_dt = _parse_ts(now)
+    fetched_at = timeutil.parse(raw.get("fetched_at"))
+    now_dt = timeutil.parse(now)
     out = []
     for b in bars:
         ts = bar_as_of(b, level)
         if ts is None:
             continue
-        ts_dt = _parse_ts(ts)
+        ts_dt = timeutil.parse(ts)
         # 丢掉未收盘的最后一根（PRD 6.3.1）。ISO8601 同偏移下字符串序=时间序。
         #
         # 为什么用 fetched_at 而不是 now（2026-12-05 修，真实事故）：

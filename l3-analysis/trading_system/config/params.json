@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-08.1",
-  "effectiveFrom": "2026-12-08",
+  "version": "2026-12-12.1",
+  "effectiveFrom": "2026-12-12",
   "params": {
     "capital": 10000000,
     "positionSize": 10000,
@@ -15,7 +15,6 @@
     "conceptHitMin": 2,
     "conceptPctMin": 0.3,
     "conceptCoverageMin": 0.6,
-    "staleDaysLimit": 3,
     "commission": {
       "perOrder": 1.0,
       "side": "每边",
@@ -24,6 +23,12 @@
   },
   "_version说明": "版本号只在「会影响判断的参数」变了才加一。改什么时候跑不会动它——那些搬到 intent.json 了。",
   "changelog": [
+    {
+      "version": "2026-12-12.1",
+      "date": "2026-12-12",
+      "change": "删 staleDaysLimit：market_stale 绝对过期闸门整体取消，各周期按自己数据走，只留 lagging() 相对比较。周线标签停在周一不代表数据缺失，不再据此拦开平。",
+      "by": "用户"
+    },
     {
       "version": "2026-12-08.1",
       "date": "2026-12-08",

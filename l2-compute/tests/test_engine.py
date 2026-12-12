@@ -39,7 +39,6 @@ PARAMS = {
     "positionSize": 10000,
     "maxPerConcept": 2,
     "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0],
-    "staleDaysLimit": 3,
 }
 
 
@@ -205,8 +204,13 @@ class TestSignalExpiry(BaseCase):
         self.assertEqual(out[0].action, "open",
                          "落后一根不再是拦截理由：成交价用最新 Bar")
 
-    def test_market_wide_stale_blocks_everything(self):
-        """全场都停在 11-27 时，没有任何个股"落后"，仍要整体拦住。"""
+    def test_market_wide_stale_no_longer_blocks(self):
+        """全场都停在 11-27 也不再整体拦：market_stale 闸门 2026-12-12 取消。
+
+        本例 breach_count=4 → 额度 0，所以信号被正常的 quota_insufficient 拦下，
+        而不是被 expired 拦。这正是闸门取消后的正确表现：不再有"过期"这个
+        优先理由，信号回到它该走的业务判定链上。
+        """
         facts = [make_fact(s, close=100, lower=101, position=0,
                            as_of="2026-11-27T16:00:00-05:00")
                  for s in ("US.SPY", "US.QQQ", "US.DIA", "US.IWM")]
@@ -223,8 +227,8 @@ class TestSignalExpiry(BaseCase):
             params=PARAMS, breach_count=4, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
 
-        self.assertEqual(out[0].reason, "expired")
-        self.assertIn("daily 数据停在 2026-11-27", out[0].detail)
+        # 不再 expired：闸门取消后回到正常业务判定（本例破位满额 → 额度 0）
+        self.assertEqual(out[0].reason, "quota_insufficient")
 
     def test_fresh_signal_still_opens(self):
         facts = [make_fact("US.FRESH", close=10.0, lower=9.0, upper=9.5, age=0)]
@@ -427,9 +431,8 @@ class TestRunBehaviour(BaseCase):
         import data_ctx
         import timeutil
 
-        # 假事实必须用「今天」的 asOf。写死绝对日期会让测试随时间腐坏：
-        # 2026-12-07 之后再跑，12-03 的假数据被 market_stale 判为过期，
-        # 所有信号变 expired，quota_insufficient 永远出不来 —— 测试假失败。
+        # 假事实用「今天」的 asOf，避免随时间腐坏（历史原因：写死日期会被
+        # market_stale 判过期；该闸门 2026-12-12 已取消，但保持相对日期仍是好习惯）。
         today_iso = "%sT16:00:00-05:00" % timeutil.today()
 
         def pair(sym, cur_close=10.0, lower=9.0, upper=9.5):

@@ -39,7 +39,6 @@ ANOMALY_SEVERITY = {
     "position_no_bar": "warn",      # 持仓卡死，平不掉
     "orphan_close": "warn",         # 账本少一笔
     "missing_index": "warn",        # 破位数不可信 → 额度可能算错
-    "market_stale": "warn",         # 全市场过期，本轮不开不平
     "duplicate_watch": "warn",      # 同一票被入了两次池
     "open_without_tradeId": "warn", # 无法配对平仓
     "stale_data": "info",           # 逐只落后，页面能看

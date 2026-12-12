@@ -26,14 +26,14 @@ import _boot_trading  # noqa: E402,F401
 import money
 import paths_l3 as paths
 import periods
+import timeutil    # 时间解析唯一 owner 在 common
 
-# 七种原因码，只有这些
+# 原因码，只有这些（2026-12-12 删 expired：market_stale 闸门整体取消）
 REASONS = {
     "cross_up": "开仓：收盘穿出上沿",
     "break_down": "平仓：收盘跌破下沿",
     "not_in_pool": "不在观察池",
     "already_open": "该级别已有持仓",
-    "expired": "信号过期",
     "quota_insufficient": "额度不足",
     "concept_limit": "同概念已满",
     "no_cash": "现金不足",
@@ -364,15 +364,6 @@ def quota_ratio(breach_count, params):
     return table[i]
 
 
-def _dt(ts):
-    """ISO8601 → datetime。解析不了返回 None，不猜。"""
-    import datetime
-    try:
-        return datetime.datetime.fromisoformat(ts)
-    except (TypeError, ValueError):
-        return None
-
-
 def market_latest(facts):
     """全市场最新一根已收盘 Bar 的时刻。"""
     return max((f.asOf for f in facts if f.asOf), default=None)
@@ -385,23 +376,10 @@ def lagging(obj, latest):
     数据停在 12-02、全市场已经 12-03，ageDays 只有 1，但**它就是旧价**，
     用它开仓/平仓等于用昨天的收盘价成交。落后一根就不许动。
     """
-    a, b = _dt(obj.asOf), _dt(latest)
+    a, b = timeutil.parse(obj.asOf), timeutil.parse(latest)
     if a is None or b is None:
         return False
     return a < b
-
-
-def market_stale(latest, observed_at, params):
-    """全市场都没更新（所有票一起落后，相对判定抓不到）时的绝对兜底。
-
-    例：数据源整批没拉回来，122 只全停在 11-27，此时没有任何一只"落后"。
-    这个闸门只管"整体是否过期"，不管个股——个股交给 lagging()。
-    """
-    limit = params.get("staleDaysLimit")
-    a, b = _dt(latest), _dt(observed_at)
-    if limit is None or a is None or b is None:
-        return False
-    return (b - a).days > limit
 
 
 def _resonance_of(w):
@@ -439,16 +417,14 @@ def decide(date, facts, signals, state, params, breach_count,
 
     params: 来自 params.json
     breach_count: 当日大盘破位数 0-4
-    observed_at: 本轮观察时刻（ISO8601）。只用于两件事：
-                 ① 全市场数据是否整体过期（market_stale，按 staleDaysLimit 兜底）
-                 ② 报"落后几天"给人看
-                 个股是否落后由 lagging() 与全市场最新 Bar 比较得出，不看 ageDays
+    observed_at: 本轮观察时刻（ISO8601）。只用于报"落后几天"给人看。
+                 绝对过期闸门 market_stale 已于 2026-12-12 取消（用户定）：
+                 各周期按自己数据走，只靠 lagging() 相对比较拦旧价。
     """
     concepts = concepts or {}
     decisions = []
 
     latest = market_latest(facts)
-    mstale = market_stale(latest, observed_at, params)
 
     fact_index = {(f.symbol, f.level): f for f in facts}
     pos_index = {(p["symbol"], p["level"]): p for p in state["positions"]}
@@ -470,7 +446,7 @@ def decide(date, facts, signals, state, params, breach_count,
             # 留痕由 executor.collect_anomalies 的 position_no_bar 负责——
             # 只说"留给异常清单"而不写检出逻辑，等于没留。
             continue
-        if mstale or lagging(f, latest):
+        if lagging(f, latest):
             # 落后于全市场就不许平：拿旧 Bar 平仓 = 用旧价记账（审计 A）
             continue
         if f.close < f.blueLower:
@@ -535,16 +511,11 @@ def decide(date, facts, signals, state, params, breach_count,
         key = (s.symbol, s.level)
         w = in_pool.get(key, {})
 
-        # 全场数据停摆才拦（数据源整体挂了，不是策略问题）。
         # 单信号的 lagging / signal_expired 已取消（2026-12-08 用户定）：
         # 信号时间只记"什么时候达标"，成交价用当前最新 Bar——旧信号也能买，
         # 机器人按规则跑，看策略本身能不能赚钱。
-        if mstale:
-            decisions.append(Decision(
-                date=date, symbol=s.symbol, level=s.level, action="skip",
-                reason="expired", price=s.curClose, signalAt=s.asOf,
-                detail="%s 数据停在 %s，本周期不开新仓" % (s.level, (latest or "?")[:10])))
-            continue
+        # 全场过期闸门 market_stale 也于 2026-12-12 取消（用户定）：
+        # 各周期按自己数据走，不再用统一天数阈值拦开仓。
         if key not in in_pool:
             decisions.append(Decision(date=date, symbol=s.symbol, level=s.level,
                                       action="skip", reason="not_in_pool",

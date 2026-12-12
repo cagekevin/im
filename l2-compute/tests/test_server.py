@@ -30,7 +30,7 @@ import store       # noqa: E402
 import writer      # noqa: E402
 
 PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2,
-          "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0], "staleDaysLimit": 3}
+          "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0]}
 
 
 class TestScanScope(unittest.TestCase):

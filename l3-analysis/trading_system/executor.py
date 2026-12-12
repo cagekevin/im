@@ -205,12 +205,12 @@ def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
         })
 
 
-def collect_anomalies(facts, state, breach, params, latest, mstale,
+def collect_anomalies(facts, state, breach, params, latest,
                       missing_files=(), level="daily"):
     """把"数据没到"如实收集。只记录，不处理（架构 3.9）。
 
-    `latest` / `mstale` / `level` 都是**本周期**的：每个周期各判各的，
-    过期只影响本周期，不广播成"全市场/整轮"（2026-12-12 用户定，CONVENTIONS 1.3）。
+    `latest` / `level` 都是**本周期**的：每个周期各判各的。
+    绝对过期闸门 market_stale 于 2026-12-12 取消（用户定），这里不再产出该异常。
     """
     out = list(state.get("anomalies") or [])
 
@@ -234,15 +234,6 @@ def collect_anomalies(facts, state, breach, params, latest, mstale,
         out.append({
             "kind": "missing_index", "symbol": sym, "level": "daily",
             "detail": "四指数缺一只，破位数按最坏情况计",
-        })
-
-    if mstale:
-        # 本周期过期：只报本周期、用它自己的 latest（不是整轮最新）。
-        # 过期只让本周期不开不平，别的周期照常（CONVENTIONS 1.3 周期独立）。
-        out.append({
-            "kind": "market_stale", "symbol": None, "level": level,
-            "detail": "%s 数据停在 %s（超过 %s 个交易日），本周期不开不平"
-                      % (level, (latest or "?")[:10], params.get("staleDaysLimit")),
         })
 
     for f in facts:
@@ -431,7 +422,6 @@ def build(level="daily", date=None, ctx=None, coverage=True):
     breach = breach_state(facts, ctx)
 
     latest = decide_mod.market_latest(facts)
-    mstale = decide_mod.market_stale(latest, observed_at, params)
 
     # 补"CD 与穿出挤在同一根"的时序缺口（2026-12-08）：
     # 入池看 5 日窗口，买入信号只看最新两根。若某票的 CD 命中那根本身就同时
@@ -483,7 +473,7 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         "breach": breach, "observed_at": observed_at, "today": today,
         "fresh_cd": fresh_cd, "decisions": decisions,
         "fact_index": {(f.symbol, f.level): f for f in facts},
-        "as_of": latest, "latest": latest, "marketStale": mstale,
+        "as_of": latest, "latest": latest,
         "runId": run_id, "scope": scope_source,
         # L3 的对账结果也要进异常清单：L1 没有这个周期 / 只覆盖了一部分。
         # 不合并的话，"30m 只有 4 只"这件事在系统里没有任何一个地方知道。
@@ -491,7 +481,7 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         # 多周期构建时由 build_levels() 在合并之后统一跑一次：它逐周期跑的结果
         # 会被整体丢掉（level_* 三条都被过滤），那是纯白算——3 个周期 × 81 只
         # 的 kline_exists 探测，一次都不留。
-        "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
+        "anomalies": collect_anomalies(facts, state, breach, params, latest,
                                        missing_files, level=level)
                      + (decide_mod.check_coverage(ctx, decide_mod.want_levels())
                         if coverage else []),
@@ -551,8 +541,8 @@ def build_levels(levels=None, date=None, ctx=None):
                 continue
             # 按 (kind, symbol) 去重，**不带 level**：
             # 同一只票同一件事在多个周期各报一次只是噪音，周期信息在 detail 里能看出来。
-            # 例外：symbol=None 的周期级异常（market_stale）必须带 level——
-            # 每个周期过期是各自独立的事实，按 (kind, None) 去重会只留一条、丢掉别的周期。
+            # 例外：symbol=None 的周期级异常必须带 level——
+            # 那是各周期独立的事实，按 (kind, None) 去重会只留一条、丢掉别的周期。
             sym = a.get("symbol")
             key = (a.get("kind"), sym, a.get("level")) if sym is None else (a.get("kind"), sym)
             if key not in seen_anomaly:
@@ -662,7 +652,6 @@ def build_levels(levels=None, date=None, ctx=None):
         "fresh_cd": fresh_cd,
         "fact_index": {(f.symbol, f.level): f for f in facts},
         "as_of": latest_all, "latest": latest_all,
-        "marketStale": any(b["marketStale"] for b in per_level.values()),
         "runId": main["runId"],
         "scope": "+".join(sorted({b["scope"] for b in per_level.values()})),
         "levels": levels,
