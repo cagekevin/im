@@ -78,5 +78,5 @@ packaging/windows/复盘终端.exe
 l3-analysis/trading_system/state/server.pid
 l3-analysis/trading_system/state/scheduler.json
 
-# Telegram 机器人凭据（含 token）
-l3-analysis/trading_system/config/telegram.json
+# Discord 机器人凭据（含 token）
+l3-analysis/trading_system/config/discord.json

@@ -1,0 +1,52 @@
+{
+  "_说明": "告警规则模板。复制为 alerts.json 后改。window: day=当天事件/状态，5day=5个交易日窗口（CD 用这个，同项目入池/共振口径）。condition 二选一：event(cross_up) 或 field/op/value。group.min 是累计票数阈值：达到后每新增一只再推。days+startDate 是有限交易日观察窗：从 startDate 起前 N 个交易日逐日判一次，在就推不在就不推，第 N+1 天自动停；条件只能是 daily，交易日=事实表日线日期（无日历文件）。why 必问必填：{notedAt, quote, brief}，原因必须来自用户原话——用户没说就先问清，不许自己编；brief 推送时显示关注原因、quote 只留档。level 只能填已抓到数据的周期。",
+  "rules": [
+    {
+      "name": "CLSK 4h 今天穿蓝梯上沿",
+      "enabled": true,
+      "symbols": ["US.CLSK"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "4h", "event": "cross_up"}
+      ],
+      "why": {
+        "notedAt": "填写日期",
+        "quote": "用户当时说的原话，一字不改",
+        "brief": "精炼后的一句话，推送时显示"
+      }
+    },
+    {
+      "name": "大盘 30m 集体站上蓝梯",
+      "enabled": true,
+      "concept": "大盘",
+      "window": "day",
+      "group": {"min": 2},
+      "match": "all",
+      "conditions": [
+        {"level": "30m", "field": "position", "op": "==", "value": 2}
+      ],
+      "why": {
+        "notedAt": "填写日期",
+        "quote": "用户当时说的原话，一字不改",
+        "brief": "精炼后的一句话，推送时显示"
+      }
+    },
+    {
+      "name": "NFLX 日线站上蓝梯 · 观察5交易日",
+      "enabled": true,
+      "symbols": ["US.NFLX"],
+      "days": 5,
+      "startDate": "2026-12-14",
+      "match": "all",
+      "conditions": [
+        {"level": "daily", "field": "position", "op": "==", "value": 2}
+      ],
+      "why": {
+        "notedAt": "填写日期",
+        "quote": "用户当时说的原话，一字不改",
+        "brief": "精炼后的一句话，推送时显示"
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "enabled": true,
+  "rules": {
+    "CLSK 4h 今天穿蓝梯上沿": {
+      "seen": {},
+      "configMtime": 1797058761
+    },
+    "SPCX 30m 跌进蓝梯内": {
+      "seen": {},
+      "configMtime": 1797058761
+    },
+    "NFLX 日线站上蓝梯 · 观察5交易日": {
+      "seen": {},
+      "configMtime": 1797058761
+    },
+    "大盘 30m 集体站上蓝梯": {
+      "seen": {},
+      "configMtime": 1797058761
+    }
+  }
+}

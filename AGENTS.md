@@ -152,6 +152,7 @@ cd l2-compute && python -m unittest discover -s tests
 | 怎么写代码 | `docs/CONVENTIONS.md` |
 | 改交易规则 | `l3-analysis/docs/蓝黄梯子-PRD.md` |
 | 数据格式 / 数据源怎么接 / 踩过什么坑 | `rules/数据与教训.md`（按关键词查） |
+| 给用户加/改告警提醒 | `agents/告警配置师.md`（SOP）→ `rules/告警规则手册.md`（字段/窗口/JSON 写法，不查代码就能配） |
 | 具体方案 | `docs/plan/PLAN-<编号>-<日期>-<主题>.md` |
 
 其余都是**档案**（`docs/archive/`、`governance/adr/`、`agents/`），只在需要时按关键词查。

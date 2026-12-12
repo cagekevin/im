@@ -1,0 +1,5 @@
+{
+  "_说明": "复制本文件为 discord.json 并填入真实值。token 从 Discord Developer Portal → 你的应用 → Bot 拿（别提交到 git）；channelId 是目标文字频道的 ID（频道链接里第二个数字）。",
+  "token": "MTI...你的bot token...",
+  "channelId": "1581174922137309224"
+}

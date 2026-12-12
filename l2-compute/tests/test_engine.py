@@ -707,14 +707,15 @@ class TestFactKeepsOptionalMetrics(unittest.TestCase):
 
 
 class TestOptionalMetricNoneKept(unittest.TestCase):
-    """开着指标但数据不够（如短历史 pct250）→ 写 null，不丢字段。
+    """三态（2026-12-12 PLAN-25）：前提不足 = 不该算 = 字段不存在，不是 null。
 
-    2026-12-06：原来 _row 把 None 一律丢掉，把"算了但算不出"
-    抹成"指标关着"，SKHY 上市短没有 pct250 → 页面读属性 500。
-    判据必须是开关，不是值。
+    旧口径"开着但算不出写 null"已废弃——null 只留给"算错了"（scan 会抛异常，
+    根本不会静默落盘）。短历史 pct250 属于"前提不足"，字段不该出现在行里。
+    页面读属性不 500 是因为 data_ctx.as_fact 用 dataclass 默认值补 None，
+    不靠行里写 null。
     """
 
-    def test_enabled_metric_none_is_written_as_null(self):
+    def test_enabled_metric_none_is_absent_not_null(self):
         import l2_out
 
         f = l2_out.Fact(
@@ -727,11 +728,25 @@ class TestOptionalMetricNoneKept(unittest.TestCase):
         )
         row = l2_out._row(f, enabled={"pct250", "chg20"})
 
-        self.assertIn("pct250", row, "开着但算不出必须写成 null，不能丢字段")
-        self.assertIsNone(row["pct250"])
-        self.assertIn("chg20", row)
-        self.assertIsNone(row["chg20"])
+        self.assertNotIn("pct250", row, "前提不足（短历史）= 不该算，字段不存在")
+        self.assertNotIn("chg20", row, "None 一律不写，不是写 null")
         self.assertNotIn("distHigh", row, "关着的指标不写")
+
+    def test_null_never_written_for_optional_metrics(self):
+        """三态里没有 null——可选指标的值要么是数、要么字段不存在。"""
+        import l2_out
+
+        f = l2_out.Fact(
+            symbol="US.X", level="daily", asOf="2026-12-04T16:00:00-05:00",
+            close=10.0, open=10.0, high=10.0, low=10.0,
+            blueUpper=10.0, blueLower=9.0, blueMid=9.5,
+            yellowUpper=11.0, yellowLower=8.0, yellowMid=9.5,
+            position=1, blueOverYellow=False, bars=300,
+            pct250=None,  # 前提够但没值——真实路径里 scan 会抛异常，这里测 _row 的兜底
+        )
+        row = l2_out._row(f, enabled={"pct250"})
+        self.assertNotIn("pct250", row, "None 不写成 null")
+
 
     def test_disabled_metric_absent_even_with_value(self):
         import l2_out

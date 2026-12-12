@@ -122,9 +122,9 @@ def intent_path():
     return os.path.join(config_dir(), "intent.json")
 
 
-def telegram_config_path():
-    """Telegram 机器人凭据（token + chatId）。**含 token，不进 git。**"""
-    return os.path.join(config_dir(), "telegram.json")
+def discord_config_path():
+    """Discord 机器人凭据（token + channelId）。**含 token，不进 git。**"""
+    return os.path.join(config_dir(), "discord.json")
 
 
 def starred_path():
@@ -162,5 +162,25 @@ def watchlist_path():
     手写维护，不从别处同步。
     """
     return os.path.join(config_dir(), "watchlist.json")
+
+
+# ---------- 告警（PLAN-13） ----------
+
+def alerts_config_path():
+    """告警规则（用户手写）。模板是 config/alerts.example.json，不入库的是本文件。"""
+    return os.path.join(config_dir(), "alerts.json")
+
+
+def advice_path():
+    """交易纪律提示（纯文本，用户常年维护）。每次推送前先读它、先发它。"""
+    return os.path.join(config_dir(), "advice.txt")
+
+
+def alerts_state_path():
+    """告警状态：总开关 + 已推过的信号（seen）。
+
+    跟着 TRADING_STATE_DIR 走——测试指向临时目录，不会往真状态里写假信号。
+    """
+    return os.path.join(trading_state_dir(), "alerts.json")
 
 

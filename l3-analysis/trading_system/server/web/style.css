@@ -113,6 +113,62 @@ a {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
+/* 观察台双段按钮：文字切视图，箭头展开本页分区。两组共用同一胶囊。 */
+.nav-split {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  transition: background-color 0.14s;
+}
+.nav-split > a { padding-right: 4px; }
+.nav-split > a.on { border-radius: 6px 0 0 6px; }
+.nav-split-btn {
+  width: 20px; height: 24px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-left: 1px solid var(--line);
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 10px; cursor: pointer;
+  border-radius: 0 6px 6px 0;
+}
+.nav-split-btn:hover,
+.nav-split-btn[aria-expanded="true"] { color: var(--blue); }
+.nav-split.on .nav-split-btn {
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.nav-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 45;
+  min-width: 152px;
+  padding: 4px;
+  margin: 0;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+}
+.nav-menu[hidden] { display: none; }
+.nav-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nav-menu button:hover { background: var(--blue-soft); color: var(--blue); }
+
 /* 无按钮搜索框 */
 .jump.search-box { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; }
 .search-icon {
@@ -239,6 +295,12 @@ a {
 section {
   margin-bottom: 16px;
 }
+/* 相邻板块之间切一条细线：ops-panel 自带卡片边框，不与板块共用这条线。 */
+section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+section[data-anchor] { scroll-margin-top: 60px; }
 section:last-child { margin-bottom: 0; }
 
 .sec-head {
@@ -251,8 +313,8 @@ section:last-child { margin-bottom: 0; }
 
 .sec-title {
   margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--ink);
   letter-spacing: 0.2px;
 }

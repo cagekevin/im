@@ -176,32 +176,43 @@ def project(fact, price):
 def optional_metrics(closes, close, blue_upper, blue_lower=None, position=2):
     """按 `metrics.enabled()` 算可选指标。
 
-    `closes` 只需要**末尾最多 250 根**：这三个指标都只读尾部窗口，
+    `closes` 只需要**末尾最多 250 根**：这些指标都只读尾部窗口，
     所以历史回填可以只传尾部，不必复制整段前缀。
 
-    **关掉的指标不写进 Fact 的字段里**——不是写 None。
-    区别：
-      字段不存在 = 本来就没算（指标关着）
-      字段是 None = 算了但算不出（数据不够）
-    两者语义不同，不能混。
+    三态（2026-12-12，PLAN-25）：
+      字段有值   = 算得出
+      字段不存在 = 不该算：指标关着，或 len(closes) < min_bars（前提不足）
+      null       = 算错了：前提够却算出 None——抛异常，不许静默落盘
 
-    所以这里用 **kwargs 的方式只传开启的字段。
+    用户原则：要么算对、要么算错，不许拿"算不出"当偷懒的筐。
+    所以这里用 **kwargs 只传"开了且前提够"的字段。
     """
     on = metrics.enabled()
     out = {}
-    if "chg20" in on:
-        out["chg20"] = _round(indicators.return_over_n(closes, 20))
-    if "chg60" in on:
-        out["chg60"] = _round(indicators.return_over_n(closes, 60))
-    if "distHigh" in on:
-        out["distHigh"] = _round(indicators.distance_from_high(closes, 250))
-    if "pct250" in on:
-        out["pct250"] = _round(indicators.price_percentile(closes, 250), 1)
-    if "distBlueUpper" in on:
+    def ready(name):
+        """开了，且根数够公式的最低前提——不够就不写字段（不是写 null）。"""
+        return name in on and len(closes) >= metrics.min_bars(name)
+
+    def value(name, v, digits=2):
+        """前提够却返回 None = 算错，抛异常让上层知道；不许静默。"""
+        if v is None:
+            raise ValueError("指标 %s 前提已满足（%d 根 >= %d）却算不出"
+                             % (name, len(closes), metrics.min_bars(name)))
+        return _round(v, digits)
+
+    if ready("chg20"):
+        out["chg20"] = value("chg20", indicators.return_over_n(closes, 20))
+    if ready("chg60"):
+        out["chg60"] = value("chg60", indicators.return_over_n(closes, 60))
+    if ready("distHigh"):
+        out["distHigh"] = value("distHigh", indicators.distance_from_high(closes, 250))
+    if ready("pct250"):
+        out["pct250"] = value("pct250", indicators.price_percentile(closes, 250), 1)
+    if ready("distBlueUpper"):
         # 站上（position=2）看上沿；带内/跌破都看下沿——数字正负也跟着变含义：
         # 正=在参考沿上方，负=破参考沿。字段名沿用，只是口径按位置选基准。
         base = blue_upper if position == 2 else blue_lower
-        out["distBlueUpper"] = distance_pct(close, base)
+        out["distBlueUpper"] = value("distBlueUpper", distance_pct(close, base))
     return out
 
 

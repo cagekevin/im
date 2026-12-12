@@ -1420,6 +1420,7 @@
 
   function marketHealthSection() {
     var sec = h("section");
+    sec.setAttribute("data-anchor", "health");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "大盘健康与仓位"));
     var mh = healthPayload();
@@ -1508,6 +1509,7 @@
 
   function marketSection(d) {
     var sec = h("section");
+    sec.setAttribute("data-anchor", "market");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "大盘指数"));
     head.appendChild(h("span", "sec-count", "破位 " + d.breachCount + "/4"));
@@ -1544,6 +1546,7 @@
   function starredSection(d) {
     var rows = Array.isArray(d.starred) ? d.starred : [];
     var sec = h("section");
+    sec.setAttribute("data-anchor", "starred");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "收藏"));
     head.appendChild(h("span", "sec-count", rows.length + " 只"));
@@ -1662,6 +1665,7 @@
       showActions: true
     });
     sec.setAttribute("data-watch-section", "1");
+    sec.setAttribute("data-anchor", "watch");
     return sec;
   }
 
@@ -1830,6 +1834,7 @@
   // ---------- 概念卡片网格 ----------
   function conceptSection(d, onRefresh) {
     var sec = h("section");
+    sec.setAttribute("data-anchor", "concepts");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "概念板块"));
     head.appendChild(h("span", "sec-count", (d.concepts ? d.concepts.length : 0) + " 个"));
@@ -2138,9 +2143,11 @@
   }
 
   function allStockSection(d) {
-    return multiPeriodTable(d.brief, "全部标的多周期",
+    var sec = multiPeriodTable(d.brief, "全部标的多周期",
       (d.brief ? d.brief.length : 0) + " 只 · 周期由长到短",
       "暂无多周期摘要数据");
+    sec.setAttribute("data-anchor", "all");
+    return sec;
   }
 
   // ---------- 异常清单 ----------
@@ -2881,6 +2888,7 @@
   // 写操作（开仓 / 移出观察池）后：数据仍从服务端重取，但不推倒整页。
   // 只就地重建汇总卡、按 data-sym 复用信号池卡片，最后恢复滚动位置和各卡选中周期。
   async function refreshDailyPools(date, onPoolChange) {
+    closeDailyMenu();
     var query = date ? "?date=" + encodeURIComponent(date) : "";
     var d = (await api("/api/overview" + query)).daily;
 
@@ -2931,6 +2939,7 @@
 
   // ---------- 视图 1：每日观察台 / 历史回看 ----------
   async function renderDaily(date) {
+    closeDailyMenu();
     var query = date ? "?date=" + encodeURIComponent(date) : "";
     var d = (await api("/api/overview" + query)).daily;
 
@@ -3799,6 +3808,71 @@
     restoreViewContext(viewEl, ctxBack);
   }
 
+  // ---------- 观察台分区跳转：顶栏「观察台」的箭头 ----------
+  // 双段按钮：文字照常走软路由切视图；箭头展开本页分区清单，点一项滚过去。
+  // 清单从已渲染的 section[data-anchor] 读，标题取 .sec-title，不另维护一份文案。
+  var dailyMenuWrap = null;
+  var dailyMenuBtn = null;
+  var dailyMenuPanel = null;
+
+  function closeDailyMenu() {
+    if (!dailyMenuPanel || dailyMenuPanel.hidden) return;
+    dailyMenuPanel.hidden = true;
+    dailyMenuPanel.textContent = "";
+    if (dailyMenuBtn) dailyMenuBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("click", onDailyMenuOutside, true);
+    document.removeEventListener("keydown", onDailyMenuKey, true);
+  }
+
+  function onDailyMenuOutside(ev) {
+    if (dailyMenuWrap && !dailyMenuWrap.contains(ev.target)) closeDailyMenu();
+  }
+
+  function onDailyMenuKey(ev) {
+    if (ev.key === "Escape") closeDailyMenu();
+  }
+
+  function mountDailyMenu() {
+    if (STATIC || dailyMenuWrap) return;
+    dailyMenuWrap = document.getElementById("daily-split");
+    dailyMenuBtn = document.getElementById("daily-menu-btn");
+    dailyMenuPanel = document.getElementById("daily-menu");
+    if (!dailyMenuWrap || !dailyMenuBtn || !dailyMenuPanel) return;
+
+    dailyMenuBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (!dailyMenuPanel.hidden) { closeDailyMenu(); return; }
+
+      // 非观察台页没有分区可列，箭头等同点「观察台」回首页。
+      if (routeInfo().view !== "daily") {
+        navigate(linkTo("daily", {}));
+        return;
+      }
+
+      var secs = viewEl.querySelectorAll("section[data-anchor]");
+      dailyMenuPanel.textContent = "";
+      for (var i = 0; i < secs.length; i++) {
+        (function (sec) {
+          var title = sec.querySelector(".sec-title");
+          var label = title ? String(title.textContent || "").trim() : "";
+          if (!label) return;
+          var item = h("button", null, label);
+          item.type = "button";
+          item.addEventListener("click", function () {
+            closeDailyMenu();
+            if (sec.scrollIntoView) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+          dailyMenuPanel.appendChild(item);
+        })(secs[i]);
+      }
+
+      dailyMenuPanel.hidden = false;
+      dailyMenuBtn.setAttribute("aria-expanded", "true");
+      document.addEventListener("click", onDailyMenuOutside, true);
+      document.addEventListener("keydown", onDailyMenuKey, true);
+    });
+  }
+
   // ---------- 顶部代码跳转 + 清单联想 ----------
   // 清单来自 health.symbols（watchlist 唯一 owner），纯本地子串匹配，不发请求。
   var jumpForm = document.getElementById("jump-form");
@@ -3896,7 +3970,7 @@
   //
   // 两条时间线，各管一件事：
   //   数据刷新（slots）—— 到点抓全周期、补表、出当天快照
-  //   推送（notifyAt）—— 一天只发一次结论到 Telegram
+  //   推送（notifyAt）—— 一天只发一次结论到 Discord
   // 两者互不依赖：推送时刻不在刷新时段上时，只读事实表发，不抓盘。
 
   async function renderSettings() {
@@ -3911,8 +3985,45 @@
     if (footStatusEl) footStatusEl.textContent = "设置";
     var frag = document.createDocumentFragment();
     frag.appendChild(scheduleSection(d.schedule));
+    frag.appendChild(alertsSection(d.alerts));
     frag.appendChild(opendSection(d.opend));
     viewEl.appendChild(frag);
+  }
+
+  function alertsSection(cfg) {
+    var sec = h("section", "set-section");
+    sec.appendChild(h("h1", "set-title", "告警推送"));
+    sec.appendChild(h("p", "set-subtitle",
+      "数据一变就按 config/alerts.json 的规则求值，命中时发一条 Discord 消息（embed 卡片）。关掉后两个出口都不求值；单条规则在文件里用 enabled 控制。"));
+
+    var on = !!(cfg && cfg.enabled);
+    var btn = h("button", "btn " + (on ? "btn-primary" : ""),
+                on ? "告警已开启" : "告警已关闭");
+    btn.type = "button";
+    var result = h("div", "set-result");
+    function paint(s) {
+      on = !!(s && s.enabled);
+      btn.textContent = on ? "告警已开启" : "告警已关闭";
+      btn.classList.toggle("btn-primary", on);
+    }
+    paint(cfg);
+    btn.addEventListener("click", function () {
+      var want = !on;
+      btn.disabled = true;
+      post("/api/alerts", { enabled: want }).then(function (s) {
+        btn.disabled = false;
+        paint(s);
+        result.textContent = want ? "已开启：数据更新时求值并推送" : "已关闭：不再求值、不再推送";
+      }).catch(function (err) {
+        btn.disabled = false;
+        result.textContent = "切换失败：" + err.message;
+      });
+    });
+    var actions = h("div", "set-actions");
+    actions.appendChild(result);
+    actions.appendChild(btn);
+    sec.appendChild(actions);
+    return sec;
   }
 
   function opendSection(cfg) {
@@ -3975,7 +4086,7 @@
       s.slots || []);
     var push = timeGroup(
       "推送",
-      "到点把结论发到 Telegram。落在刷新时段上就刷完发，不落在就只发不抓。",
+      "到点把结论发到 Discord。落在刷新时段上就刷完发，不落在就只发不抓。",
       s.notifyAt || []);
     grid.appendChild(refresh.el);
     grid.appendChild(push.el);
@@ -4127,7 +4238,12 @@
     var activeNav = symbol ? "" : viewName;
     document.querySelectorAll("[data-nav]").forEach(function (a) {
       a.classList.toggle("on", a.getAttribute("data-nav") === activeNav);
+      if (a.parentNode && a.parentNode.classList.contains("nav-split")) {
+        a.parentNode.classList.toggle("on", a.getAttribute("data-nav") === activeNav);
+      }
     });
+    closeDailyMenu();
+    mountDailyMenu();
     mountSnapshotButton();
     mountOpenDButton();
     mountSchedulerButton();

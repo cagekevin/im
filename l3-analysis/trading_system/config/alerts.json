@@ -1,0 +1,81 @@
+{
+  "rules": [
+    {
+      "name": "CLSK 4h 今天穿蓝梯上沿",
+      "enabled": true,
+      "symbols": ["US.CLSK"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "4h", "event": "cross_up"}
+      ],
+      "why": {
+        "notedAt": "2026-12-12",
+        "quote": "它已经连续半年4小时从来都没有突破过",
+        "brief": "4h 半年未突破，盯首次穿蓝梯上沿"
+      }
+    },
+    {
+      "name": "SPCX 30m 跌进蓝梯内",
+      "enabled": true,
+      "symbols": ["US.SPCX"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "30m", "field": "position", "op": "==", "value": 1}
+      ],
+      "why": {
+        "notedAt": "2026-12-12",
+        "quote": "它已经走出了明显的一个短周期内的上升趋势，4小时上已经是一个上升趋势，现在寻找一个30分钟回踩的机会",
+        "brief": "4h 已转上升趋势，等 30m 回踩蓝梯内"
+      }
+    },
+    {
+      "name": "NFLX 日线站上蓝梯 · 观察5交易日",
+      "enabled": true,
+      "symbols": ["US.NFLX"],
+      "days": 5,
+      "startDate": "2026-12-14",
+      "match": "all",
+      "conditions": [
+        {"level": "daily", "field": "position", "op": "==", "value": 2}
+      ],
+      "why": {
+        "notedAt": "2026-12-12",
+        "quote": "我看了NFLX这次的下跌走势是一个三推的形态，我说的是日线。而且呢在日线的最后的三推之后，已经走出了一个ABC的上涨形态，而且已经又突破了日线。在之前它突破日线之后，都有一次不断，都有一段不错的上涨。",
+        "brief": "日线三推下跌后走出 ABC 上涨并突破，历史上突破后都有一波上涨，盯能否持续站上蓝梯"
+      }
+    },
+    {
+      "name": "NFLX 30m 回到蓝梯内",
+      "enabled": true,
+      "symbols": ["US.NFLX"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "30m", "field": "position", "op": "==", "value": 1}
+      ],
+      "why": {
+        "notedAt": "2026-12-12",
+        "quote": "我看了NFLX这次的下跌走势是一个三推的形态，我说的是日线。而且呢在日线的最后的三推之后，已经走出了一个ABC的上涨形态，而且已经又突破了日线。在之前它突破日线之后，都有一次不断，都有一段不错的上涨。",
+        "brief": "日线三推后走出 ABC 上涨并突破，历史上突破后都有一波上涨，等 30m 回踩蓝梯内"
+      }
+    },
+    {
+      "name": "大盘 30m 集体站上蓝梯",
+      "enabled": true,
+      "concept": "大盘",
+      "window": "day",
+      "group": {"min": 2},
+      "match": "all",
+      "conditions": [
+        {"level": "30m", "field": "position", "op": "==", "value": 2}
+      ],
+      "why": {
+        "notedAt": "2026-12-12",
+        "quote": "因为大盘现在是一个还是在一个下降趋势内，4小时从来都没突破过，它如果能突破，能集体能一起在一天内一起能突破30分钟。那起码说明目前这个形势在转好。两只就可以",
+        "brief": "大盘 4h 下降趋势未突破，等 30m 两只同日站上蓝梯确认转好"
+      }
+    }
+  ]
+}

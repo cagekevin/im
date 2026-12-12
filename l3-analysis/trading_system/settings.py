@@ -4,7 +4,7 @@
 读就把它原样交出去，写就把整张表原样写回去。这里不判断"哪一档是收盘"、
 不生成时刻表、不改节奏——代码只负责到点刷新。
 
-通知段（token / chatId）仍是第二块：凭据不回显，读只给"配没配"。
+通知段（token / channelId）仍是第二块：凭据不回显，读只给"配没配"。
 
 读不放在 `server/read_model.py`：那儿拥有的是**派生**读模型（从事实和账本算出来的一屏），
 设置屏**不派生任何东西** —— 它把配置文件原样读出来。
@@ -13,6 +13,7 @@ import json
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
+import alert_service
 import atomic_json
 import decide
 import paths_l3 as paths
@@ -39,21 +40,22 @@ def read():
         },
         "notify": _read_notify(),
         "opend": _read_opend(),
+        "alerts": alert_service.status(),
     }
 
 
 def _read_notify():
     """通知段状态。**只给"配没配"，不给 token 本身。**
 
-    chatId 是数字不是凭据，回显它才能确认发到的是不是那个群；
+    channelId 是频道号不是凭据，回显它才能确认发到的是不是那个频道；
     token 一旦显示就留在 DOM / 截图 / 浏览器历史里，所以只回一个布尔。
     """
-    doc = atomic_json.read_json(paths.telegram_config_path(), default={}) or {}
-    chat = doc.get("chatId")
+    doc = atomic_json.read_json(paths.discord_config_path(), default={}) or {}
+    channel = doc.get("channelId")
     return {
         "tokenConfigured": bool(doc.get("token")),
-        "chatId": "" if chat is None else str(chat),
-        "chatConfigured": bool(chat),
+        "channelId": "" if channel is None else str(channel),
+        "channelConfigured": bool(channel),
     }
 
 
@@ -136,7 +138,7 @@ def _write_opend(payload):
 
 def _write_notify(payload):
     """改通知段。**token 只写不读**：写进去就再也不回显。"""
-    path = paths.telegram_config_path()
+    path = paths.discord_config_path()
     doc = atomic_json.read_json(path, default={}) or {}
     diff = []
 
@@ -150,16 +152,16 @@ def _write_notify(payload):
             diff.append({"field": "token", "from": "***", "to": "***"})
         doc["token"] = token
 
-    chat = payload.get("chatId")
-    if chat is not None:
-        if isinstance(chat, bool) or not isinstance(chat, (str, int)):
-            raise ValueError("chatId 必须是字符串或整数")
-        chat = str(chat).strip()
-        if not chat:
-            raise ValueError("chatId 不能为空")
-        if chat != doc.get("chatId"):
-            diff.append({"field": "chatId", "from": doc.get("chatId"), "to": chat})
-        doc["chatId"] = chat
+    channel = payload.get("channelId")
+    if channel is not None:
+        if isinstance(channel, bool) or not isinstance(channel, (str, int)):
+            raise ValueError("channelId 必须是字符串或整数")
+        channel = str(channel).strip()
+        if not channel:
+            raise ValueError("channelId 不能为空")
+        if channel != doc.get("channelId"):
+            diff.append({"field": "channelId", "from": doc.get("channelId"), "to": channel})
+        doc["channelId"] = channel
 
     if not diff:
         return {"ok": True, "diff": []}

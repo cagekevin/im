@@ -27,6 +27,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
+import alert_service  # noqa: E402
 import atomic_json    # noqa: E402
 import data_ctx    # noqa: E402
 import decide      # noqa: E402
@@ -125,6 +126,24 @@ async def api_scheduler_set(request: Request):
     if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
         return _err(422, "bad_body", '需要 {"enabled": true} 或 {"enabled": false}')
     return scheduler.set_enabled(body["enabled"])
+
+
+@app.get("/api/alerts")
+def api_alerts():
+    """告警总开关当前状态（页面读它）。和 /api/scheduler 同形状。"""
+    return alert_service.status()
+
+
+@app.post("/api/alerts")
+async def api_alerts_set(request: Request):
+    """切告警总开关。只接受 bool——"false" 字符串不许当成开。"""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        return _err(422, "bad_body", '需要 {"enabled": true} 或 {"enabled": false}')
+    return alert_service.set_enabled(body["enabled"])
 
 
 @app.get("/api/settings")
@@ -666,10 +685,11 @@ def _opend_quotes_tick():
 
 
 def _opend_tick():
-    """一轮：本 Plan 只跑快照。K 线那段留在 `_opend_kline_tick()`，等 PLAN-13 接回。"""
+    """一轮：快照 + K 线。K 线结果写进 live_state，供 PLAN-13 告警求值。"""
     if _market_closed_reason():
         return
     _opend_quotes_tick()
+    _opend_kline_tick()
 
 
 def _opend_kline_tick():
@@ -735,6 +755,13 @@ def _opend_kline_tick():
                 nxt[(sym, lv)] = {"raw": raw_bars, "fact": fact,
                                   "fetched_at": rec.get("fetched_at")}
             live_state.set_snapshot(nxt)
+
+            # 告警（PLAN-13）：live 写完就求值，作用域 = 有 live 的收藏票。
+            # 数据驱动，没有自己的 timer。独立 try——告警失败不影响盘中轮询。
+            try:
+                alert_service.evaluate(data_ctx.RoundContext(), codes)
+            except Exception as exc:  # noqa: BLE001
+                _log_opend("告警求值异常: %s" % exc)
         finally:
             try:
                 import shutil

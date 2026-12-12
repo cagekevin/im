@@ -26,11 +26,12 @@ import tempfile
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
+import alert_service  # noqa: E402
 import data_ctx     # noqa: E402
 import executor     # noqa: E402
 import filelock     # noqa: E402
 import notify       # noqa: E402
-import notify_telegram  # noqa: E402
+import notify_discord  # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import periods      # noqa: E402
 import scheduler    # noqa: E402
@@ -169,7 +170,7 @@ def _push_only(trigger, now_et, sked, at):
             b = data_ctx.RoundContext().build()
             snap = snapshot_page.generate()
             doc = None if (snap or {}).get("skipped") else (snap or {}).get("path")
-            telegram = notify_telegram.push(b, at, document=doc)
+            telegram = notify_discord.push(b, at, document=doc)
             return {
                 "trigger": trigger, "slot": at, "now": now_et,
                 "symbols": 0, "levels": [],
@@ -220,6 +221,13 @@ def _round(trigger, now_et, slot, sked=None):
     events = executor.commit(b, read_ctx)
     messages = notify.generate(b)
 
+    # 告警（PLAN-13）：数据驱动，REST 补表后求值。独立 try——告警失败不影响记账。
+    try:
+        alert_service.evaluate(read_ctx, symbols)
+    except Exception:  # noqa: BLE001
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+
     # 每一轮都出快照：同一天里后一轮覆盖前一轮，最后留下的就是当天定稿。
     # 历史日不覆盖（由 snapshot_page.generate 判）。快照要先于推送生成，
     # 那条消息的附件就是它。
@@ -233,7 +241,7 @@ def _round(trigger, now_et, slot, sked=None):
     if not slot:
         telegram = {"skipped": "manual"}
     elif slot in sked["notifyAt"]:
-        telegram = notify_telegram.push(b, slot, document=doc)
+        telegram = notify_discord.push(b, slot, document=doc)
     else:
         telegram = {"skipped": "not_notify_slot"}
 

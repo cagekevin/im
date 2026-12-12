@@ -5,7 +5,9 @@ app.py 的轮询线程写，read_model 的 HTTP 线程读——两边都只认�
 """
 import threading
 
-# dict[(symbol, period)] = {"bars": {time_key: bar}, "fact": Fact, "fetched_at": str}
+# dict[(symbol, period)] = {"raw": {time_key: bar}, "fact": Fact, "fetched_at": str}
+# 键名是 raw（app.py 的 `_opend_kline_tick` 读写都用它）；PLAN-13 求值取 time_key 从这里取，
+# 不用 fact.asOf——后者被换成 fetched_at，每分钟变。
 _store = {}
 _lock = threading.Lock()
 

@@ -7,7 +7,7 @@
 | 时刻必须是 HH:MM | 那一档永远不开（窗口算不出来） |
 | 写完能读回来 | 配置写坏了没人知道 |
 | token 永不回显 | 凭据落在 DOM / 截图 / 浏览器历史里 |
-| 只写 chatId 不动 token | 改个群号把 bot 弄坏 |
+| 只写 channelId 不动 token | 改个频道号把 bot 弄坏 |
 
 跑法：在 l2-compute/ 下 `python3 -m unittest discover -s tests`
 """
@@ -57,10 +57,10 @@ class TestSettings(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="settings-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.intent = os.path.join(self.tmp, "intent.json")
-        self.telegram = os.path.join(self.tmp, "telegram.json")
+        self.discord = os.path.join(self.tmp, "discord.json")
 
         p1 = mock.patch.object(paths, "intent_path", return_value=self.intent)
-        p2 = mock.patch.object(paths, "telegram_config_path", return_value=self.telegram)
+        p2 = mock.patch.object(paths, "discord_config_path", return_value=self.discord)
         p1.start(); p2.start()
         self.addCleanup(p1.stop); self.addCleanup(p2.stop)
         decide._INTENT_CACHE.clear()
@@ -73,12 +73,12 @@ class TestSettings(unittest.TestCase):
             json.dump(doc, f)
         decide._INTENT_CACHE.clear()
 
-    def _write_telegram(self, doc):
-        with open(self.telegram, "w", encoding="utf-8") as f:
+    def _write_discord(self, doc):
+        with open(self.discord, "w", encoding="utf-8") as f:
             json.dump(doc, f)
 
-    def _read_telegram(self):
-        with open(self.telegram, encoding="utf-8") as f:
+    def _read_discord(self):
+        with open(self.discord, encoding="utf-8") as f:
             return json.load(f)
 
     # ---- 校验：每一条都要拦住 ----
@@ -144,25 +144,25 @@ class TestSettings(unittest.TestCase):
 
     def test_token_is_never_echoed(self):
         """凭据一旦显示就落在 DOM / 截图 / 浏览器历史里。"""
-        self._write_telegram({"token": "SECRET-TOKEN", "chatId": "-100"})
+        self._write_discord({"token": "SECRET-TOKEN", "channelId": "1581174922137309224"})
         got = settings.read()["notify"]
         self.assertTrue(got["tokenConfigured"])
         self.assertNotIn("SECRET-TOKEN", json.dumps(got, ensure_ascii=False))
 
-    def test_writing_chat_id_keeps_the_token(self):
-        """改个群号不该把 bot 弄坏。"""
-        self._write_telegram({"token": "SECRET-TOKEN", "chatId": "-100"})
-        settings.write("notify", {"chatId": "-200"})
-        self.assertEqual(self._read_telegram()["token"], "SECRET-TOKEN")
-        self.assertEqual(self._read_telegram()["chatId"], "-200")
+    def test_writing_channel_id_keeps_the_token(self):
+        """改个频道号不该把 bot 弄坏。"""
+        self._write_discord({"token": "SECRET-TOKEN", "channelId": "111"})
+        settings.write("notify", {"channelId": "222"})
+        self.assertEqual(self._read_discord()["token"], "SECRET-TOKEN")
+        self.assertEqual(self._read_discord()["channelId"], "222")
 
     def test_writing_token_never_returns_it(self):
-        self._write_telegram({"chatId": "-100"})
+        self._write_discord({"channelId": "111"})
         r = settings.write("notify", {"token": "SECRET-TOKEN"})
         self.assertNotIn("SECRET-TOKEN", json.dumps(r, ensure_ascii=False))
 
     def test_empty_token_is_refused(self):
-        self._write_telegram({"chatId": "-100"})
+        self._write_discord({"channelId": "111"})
         with self.assertRaises(ValueError):
             settings.write("notify", {"token": ""})
 

@@ -11,7 +11,12 @@
 <header class="topbar">
   <div class="topbar-inner tb-left">
     <nav class="nav seg-nav" aria-label="主导航">
-      <a href="/?view=daily" data-nav="daily">观察台</a>
+      <span class="nav-split" id="daily-split">
+        <a href="/?view=daily" data-nav="daily">观察台</a>
+        <button id="daily-menu-btn" class="nav-split-btn" type="button"
+                title="本页分区" aria-label="本页分区" aria-haspopup="true" aria-expanded="false">▾</button>
+        <div id="daily-menu" class="nav-menu" hidden></div>
+      </span>
       <a href="/?view=ledger" data-nav="ledger">账本</a>
       <a href="/?view=settings" data-nav="settings">设置</a>
     </nav>

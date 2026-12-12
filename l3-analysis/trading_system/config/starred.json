@@ -42,5 +42,45 @@
   {
     "code": "US.UAMY",
     "useOpenD": true
+  },
+  {
+    "code": "US.CLSK",
+    "useOpenD": true
+  },
+  {
+    "code": "US.SPCX",
+    "useOpenD": true
+  },
+  {
+    "code": "US.COIN",
+    "useOpenD": true
+  },
+  {
+    "code": "US.MSTR",
+    "useOpenD": true
+  },
+  {
+    "code": "US.HOOD",
+    "useOpenD": true
+  },
+  {
+    "code": "US.DIA",
+    "useOpenD": true
+  },
+  {
+    "code": "US.QQQ",
+    "useOpenD": true
+  },
+  {
+    "code": "US.SPY",
+    "useOpenD": true
+  },
+  {
+    "code": "US.IWM",
+    "useOpenD": true
+  },
+  {
+    "code": "US.NFLX",
+    "useOpenD": true
   }
 ]
