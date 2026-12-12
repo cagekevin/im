@@ -65,8 +65,8 @@ def compose(b, slot=None):
 
     head = "%s %s" % (b["today"], slot) if slot else b["today"]
     lines = ["<b>美股复盘 · %s</b>" % _esc(head)]
-    if b.get("marketStale"):
-        lines.append("⚠ 全市场数据停在 %s" % _esc((b.get("as_of") or "")[:10]))
+    # 周期过期由 anomaly 清单如实展示；不再用整轮 as_of 另拼"全市场…"——
+    # 它说的日期是最新周期，与"超过 N 天"自相矛盾，且只有过期周期停摆。
     lines.append("破位 %d/%d · 额度 %.0f%% · 数据截止 %s"
                  % (breach["effective"], breach["total"], quota,
                     _esc((b.get("as_of") or "—")[:16])))

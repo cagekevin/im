@@ -224,7 +224,7 @@ class TestSignalExpiry(BaseCase):
             observed_at="2026-12-04T16:30:00-05:00")
 
         self.assertEqual(out[0].reason, "expired")
-        self.assertIn("全市场", out[0].detail)
+        self.assertIn("daily 数据停在 2026-11-27", out[0].detail)
 
     def test_fresh_signal_still_opens(self):
         facts = [make_fact("US.FRESH", close=10.0, lower=9.0, upper=9.5, age=0)]

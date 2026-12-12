@@ -989,8 +989,9 @@ def _gaps(b):
     if b["gaps"]:
         out.append("%d 只标的没算出（%s）"
                    % (len(b["gaps"]), next(iter(b["gaps"].values()))))
-    if b["marketStale"]:
-        out.append("全市场数据停在 %s，本轮不开不平" % (b["latest"] or "?")[:10])
+    # 周期过期由 anomaly 清单如实展示（哪个周期、停在哪、本周期不开不平）。
+    # 这里不再用整轮 latest 另拼一句"全市场…本轮不开不平"——它与事实矛盾
+    # （只有过期周期停摆，别的周期照常开平），且与 anomaly 重复。
     return out
 
 

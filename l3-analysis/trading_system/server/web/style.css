@@ -904,6 +904,14 @@ td.why-cell {
   line-height: 1.45;
 }
 
+/* 账本表（cards-wrap 仅账本两表用）：列多，按内容自适应列宽 + 折行。
+   短的数字列只占需要的宽度、长的文本列分到更多宽度，疏密均匀；
+   折行让整表锁在容器内不横向溢出（治溢出靠折行，不是靠等宽）。 */
+.cards-wrap table.cards th,
+.cards-wrap table.cards td { white-space: normal; }
+/* 标的列不换行：代码 + 级别 + 概念徽章同一行显示。 */
+.cards-wrap table.cards td:first-child { white-space: nowrap; }
+
 .sym {
   color: var(--blue);
   font-weight: 650;
@@ -928,6 +936,11 @@ td.why-cell {
   cursor: pointer;
 }
 .concept-tag:hover { border-color: var(--blue); color: var(--blue); }
+.ledger-concept { margin-left: 7px; }
+.ledger-level {
+  margin-left: 5px; font-size: 10.5px; color: var(--faint);
+  font-weight: 500;
+}
 .concept-more {
   margin-left: 4px;
   font-size: 10.5px;

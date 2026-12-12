@@ -543,7 +543,7 @@ def decide(date, facts, signals, state, params, breach_count,
             decisions.append(Decision(
                 date=date, symbol=s.symbol, level=s.level, action="skip",
                 reason="expired", price=s.curClose, signalAt=s.asOf,
-                detail="全市场数据停在 %s，整体判过期" % (latest or "?")[:10]))
+                detail="%s 数据停在 %s，本周期不开新仓" % (s.level, (latest or "?")[:10])))
             continue
         if key not in in_pool:
             decisions.append(Decision(date=date, symbol=s.symbol, level=s.level,

@@ -206,8 +206,12 @@ def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
 
 
 def collect_anomalies(facts, state, breach, params, latest, mstale,
-                      missing_files=()):
-    """把"数据没到"如实收集。只记录，不处理（架构 3.9）。"""
+                      missing_files=(), level="daily"):
+    """把"数据没到"如实收集。只记录，不处理（架构 3.9）。
+
+    `latest` / `mstale` / `level` 都是**本周期**的：每个周期各判各的，
+    过期只影响本周期，不广播成"全市场/整轮"（2026-12-12 用户定，CONVENTIONS 1.3）。
+    """
     out = list(state.get("anomalies") or [])
 
     # **不报"清单外 K 线"。**（2026-12-05 删）
@@ -233,11 +237,12 @@ def collect_anomalies(facts, state, breach, params, latest, mstale,
         })
 
     if mstale:
-        # 全场一起过期时没有任何个股"落后"，必须单独留痕
+        # 本周期过期：只报本周期、用它自己的 latest（不是整轮最新）。
+        # 过期只让本周期不开不平，别的周期照常（CONVENTIONS 1.3 周期独立）。
         out.append({
-            "kind": "market_stale", "symbol": None, "level": "daily",
-            "detail": "全市场最新 Bar 停在 %s，超过 %s 天，本轮不开不平"
-                      % ((latest or "?")[:10], params.get("staleDaysLimit")),
+            "kind": "market_stale", "symbol": None, "level": level,
+            "detail": "%s 数据停在 %s（超过 %s 个交易日），本周期不开不平"
+                      % (level, (latest or "?")[:10], params.get("staleDaysLimit")),
         })
 
     for f in facts:
@@ -487,7 +492,7 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         # 会被整体丢掉（level_* 三条都被过滤），那是纯白算——3 个周期 × 81 只
         # 的 kline_exists 探测，一次都不留。
         "anomalies": collect_anomalies(facts, state, breach, params, latest, mstale,
-                                       missing_files)
+                                       missing_files, level=level)
                      + (decide_mod.check_coverage(ctx, decide_mod.want_levels())
                         if coverage else []),
     }
@@ -546,7 +551,10 @@ def build_levels(levels=None, date=None, ctx=None):
                 continue
             # 按 (kind, symbol) 去重，**不带 level**：
             # 同一只票同一件事在多个周期各报一次只是噪音，周期信息在 detail 里能看出来。
-            key = (a.get("kind"), a.get("symbol"))
+            # 例外：symbol=None 的周期级异常（market_stale）必须带 level——
+            # 每个周期过期是各自独立的事实，按 (kind, None) 去重会只留一条、丢掉别的周期。
+            sym = a.get("symbol")
+            key = (a.get("kind"), sym, a.get("level")) if sym is None else (a.get("kind"), sym)
             if key not in seen_anomaly:
                 seen_anomaly.add(key)
                 anomalies.append(a)
@@ -746,9 +754,8 @@ def run(level="daily", write=False, date=None, limit=40):
              ("（缺 %s，按最坏计）" % "、".join(breach["missing"])) if breach["missing"] else "",
              decide_mod.quota_ratio(breach["effective"], params) * 100))
     print("观察池 %d 只（本轮新增 CD %d 只）" % (len(state["watchlist"]), len(b["fresh_cd"])))
-    if b["marketStale"]:
-        print("全市场数据停在 %s，超过 %s 天：本轮不开不平，只留异常"
-              % ((b["latest"] or "?")[:10], params.get("staleDaysLimit")))
+    # 周期过期由下面「异常」段如实逐条列出（哪个周期、停在哪）。
+    # 不再用整轮 latest 拼"全市场…本轮不开不平"——与事实矛盾且重复。
     print()
 
     if not decisions:

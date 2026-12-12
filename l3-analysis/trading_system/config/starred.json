@@ -38,5 +38,9 @@
   {
     "code": "US.ONDS",
     "useOpenD": true
+  },
+  {
+    "code": "US.UAMY",
+    "useOpenD": true
   }
 ]

@@ -335,7 +335,11 @@ def derive(events=None, as_of=None, watch_symbols=None):
         # 三个月后没人知道这笔是怎么来的。
         row.update(_buy_side(v))
         pos_list.append(row)
-    pos_list.sort(key=lambda x: (x["openDate"] or "", x["tradeId"] or ""))
+    # 持仓 / 平仓都按时间倒序：最新的在最上面（2026-12-12 用户定）。
+    # 排序只在这里一处做，前端拿到数组直接渲染——两处排序会分叉。
+    pos_list.sort(key=lambda x: (x["openDate"] or "", x["tradeId"] or ""), reverse=True)
+    ledger.sort(key=lambda x: (x["closeDate"] or "", x["openDate"] or "", x["tradeId"] or ""),
+                reverse=True)
 
     return {
         "watchlist": watchlist,

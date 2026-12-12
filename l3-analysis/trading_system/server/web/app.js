@@ -221,6 +221,15 @@
     return String(ts).slice(5, 10) + " " + String(ts).slice(11, 16);
   }
 
+  // 两个日期串（YYYY-MM-DD 前缀）相差的天数；缺任一返回 null，不猜。
+  function daysBetween(from, to) {
+    if (!from || !to) return null;
+    var a = Date.parse(String(from).slice(0, 10) + "T00:00:00Z");
+    var b = Date.parse(String(to).slice(0, 10) + "T00:00:00Z");
+    if (isNaN(a) || isNaN(b)) return null;
+    return Math.round((b - a) / 86400000);
+  }
+
   // 全站数据时间只在顶部显示一次，去框化行内遥测条（2026-12-06）。
   // status 支持 "标签 值 · 标签 值" 形式，值自动加粗；破位/额度按语义着色。
   var _lastRefreshAt = null;
@@ -439,40 +448,22 @@
   // ---------- 账本审计文案 ----------
   function buyText(x) {
     var parts = [];
-    if (x.buyReasonText) parts.push(String(x.buyReasonText).replace(/^开仓[:：]/, ""));
     if (x.cdDate) {
       var lv = x.cdLevel ? ("（" + levelName(x.cdLevel) + "）") : "";
       var waited = (x.watchDays === null || x.watchDays === undefined)
         ? "" : "（CD 后第 " + x.watchDays + " 天）";
       parts.push("CD " + lv + " " + String(x.cdDate).slice(5) + waited);
     }
-    if (x.concept) parts.push(x.concept);
     return parts.join(" · ") || "—";
   }
 
-  function flowText(x) {
-    var a = x.signalAt ? fmtTs(x.signalAt) : "—";
-    var b = x.filledAt ? fmtTs(x.filledAt) : "—";
-    return a + " → " + b + " · " + lagText(x.lagMin);
-  }
-
-  function srcText(x) {
-    var who = x.source === "user" ? "手点"
-      : (x.source === "auto" ? "机器人" : (x.source || "—"));
-    var run = String(x.runId || "");
-    var parts = run.split("-");
-    if (parts.length >= 3 && parts[2].length >= 4) {
-      return who + " · " + parts[2].slice(0, 2) + ":" + parts[2].slice(2, 4);
-    }
-    return who;
-  }
-
-  function costText(x) {
-    var amt = (x.amount === null || x.amount === undefined) ? null : money(x.amount);
-    var fee = x.buyFee;
-    if (amt === null && !fee) return "—";
-    if (!fee) return amt;
-    return (amt || "—") + " + 费 " + money(fee);
+  // 概念是标的的身份标签，不是买入理由——做成可点徽章挂在标的列，
+  // 与全站 concept-tag 同款（首页卡片 / 详情页共用）。
+  function conceptBadge(x) {
+    if (!x.concept) return null;
+    var a = h("a", "concept-tag ledger-concept", x.concept);
+    a.href = linkTo("concept", { name: x.concept });
+    return a;
   }
 
   // ---------- 网络与反馈 ----------
@@ -2995,6 +2986,22 @@
     var positions = Array.isArray(d.positions) ? d.positions : [];
     var ledger = Array.isArray(d.ledger) ? d.ledger : [];
 
+    // 持仓 / 平仓共用列（标的→盈亏比例），逐列对齐；一列一字段。
+    // 级别并入标的格；盈亏列名中性（持仓是浮动、平仓是已实现，各自 tooltip 说明）。
+    // 只有平仓才有的：卖出时间 / 卖出信号 / 最大浮盈 / 最大浮亏——持仓不摆空列。
+    var COMMON_COLS = [
+      ["标的", ""], ["买入时间", ""], ["买入信号", "why-cell"],
+      ["买入价", "num"], ["现价/卖价", "num"],
+      ["盈亏金额", "num"], ["盈亏比例", "num"]
+    ];
+    var POS_COLS = COMMON_COLS.concat([
+      ["持有天", "num"]
+    ]);
+    var CLOSED_COLS = COMMON_COLS.concat([
+      ["卖出时间", ""], ["卖出信号", "why-cell"], ["持有天", "num"],
+      ["最大浮盈", "num hide-sm"], ["最大浮亏", "num hide-sm"]
+    ]);
+
     // 浮动盈亏按日线当前价算（brief 全屏只存一份）：(现价 − 成本) × 数量 − 买入费。
     // 账本不存这个实时数，按 symbol 查行情现算，标"随行情变"。
     var briefBySym = Object.create(null);
@@ -3039,34 +3046,42 @@
     if (!positions.length) {
       sPos.appendChild(h("div", "empty", "当前无模拟持仓"));
     } else {
-      sPos.appendChild(buildCardTable([
-        ["标的", ""], ["级别", ""], ["开仓日", ""], ["成本价", "num"],
-        ["数量", "num"], ["浮动盈亏", "num"],
-        ["买入理由", ""], ["信号 → 成交", ""], ["买入成本", "num"], ["谁写的", ""]
-      ], positions, function (p) {
+      sPos.appendChild(buildCardTable(POS_COLS, positions, function (p) {
         var tr = h("tr");
         var tdSym = h("td");
         tdSym.setAttribute("data-th", "标的");
         var a = h("a", "sym", shortSym(p.symbol));
         a.href = linkTo("symbol", { symbol: p.symbol });
         tdSym.appendChild(a);
+        tdSym.appendChild(h("span", "ledger-level", p.level || "—"));
+        var cb = conceptBadge(p);
+        if (cb) tdSym.appendChild(cb);
         tr.appendChild(tdSym);
 
-        tr.appendChild(cellOf("级别", null, p.level || "—"));
-        tr.appendChild(cellOf("开仓日", null, p.openDate || "—"));
-        tr.appendChild(cellOf("成本价", "num", num(p.entry)));
-        tr.appendChild(cellOf("数量", "num",
-          (p.qty === null || p.qty === undefined) ? "—" : num(p.qty, 2)));
+        tr.appendChild(cellOf("买入时间", null, fmtTs(p.signalAt) + " → " + fmtTs(p.filledAt)));
+        tr.appendChild(cellOf("买入信号", "why-cell", buyText(p)));
+        tr.appendChild(cellOf("买入价", "num", num(p.entry)));
+
+        var row = briefBySym[p.symbol];
+        var live = row && !isMissing(row.close) ? Number(row.close) : null;
+        tr.appendChild(cellOf("现价/卖价", "num",
+          isMissing(live) ? "—" : num(live)));
+
         var fp = floatPnl(p);
-        var fpCell = cellOf("浮动盈亏", "num",
-          fp === null ? "—" : money(fp));
-        if (fp !== null) fpCell.className += " " + cls4(fp);
-        fpCell.title = "按日线最新价现算，随行情变：(现价 − 成本) × 数量 − 买入费";
+        var fpCell = cellOf("盈亏金额", "num " + cls4(fp), fp === null ? "—" : money(fp));
+        fpCell.title = "浮动盈亏，按日线最新价现算、随行情变：(现价 − 成本) × 数量 − 买入费";
         tr.appendChild(fpCell);
-        tr.appendChild(cellOf("买入理由", "why-cell", buyText(p)));
-        tr.appendChild(cellOf("信号 → 成交", "why-cell", flowText(p)));
-        tr.appendChild(cellOf("买入成本", "num", costText(p)));
-        tr.appendChild(cellOf("谁写的", "why-cell", srcText(p)));
+
+        var ratio = null;
+        if (fp !== null && !isMissing(p.entry) && !isMissing(p.qty)) {
+          var invested = Number(p.entry) * Number(p.qty) + (Number(p.fee) || 0);
+          if (invested) ratio = fp / invested * 100;
+        }
+        var rCell = cellOf("盈亏比例", "num " + cls4(ratio), pct(ratio));
+        rCell.title = "浮动比例，与已平仓同口径：盈亏 ÷ (成本×数量+买入费)";
+        tr.appendChild(rCell);
+
+        tr.appendChild(cellOf("持有天", "num", daysBetween(p.openDate, d.asOf) ?? "—"));
         return tr;
       }));
     }
@@ -3086,31 +3101,34 @@
       empL.appendChild(h("div", "why", "有完整开平仓闭环事件后，将在此按后端口径展示。"));
       sClosed.appendChild(empL);
     } else {
-      sClosed.appendChild(buildCardTable([
-        ["标的", ""], ["级别", ""], ["开仓", ""], ["平仓", ""],
-        ["持有天", "num"], ["净收益率", "num"], ["最大浮盈", "num hide-sm"], ["最大浮亏", "num hide-sm"],
-        ["买入理由", ""], ["信号 → 成交", ""], ["谁写的", ""], ["平仓原因", ""]
-      ], ledger, function (x) {
+      sClosed.appendChild(buildCardTable(CLOSED_COLS, ledger, function (x) {
         var tr = h("tr");
         var tdSym = h("td");
         tdSym.setAttribute("data-th", "标的");
         var a = h("a", "sym", shortSym(x.symbol));
         a.href = linkTo("symbol", { symbol: x.symbol });
         tdSym.appendChild(a);
+        tdSym.appendChild(h("span", "ledger-level", x.level || "—"));
+        var cb = conceptBadge(x);
+        if (cb) tdSym.appendChild(cb);
         tr.appendChild(tdSym);
 
-        tr.appendChild(cellOf("级别", null, x.level || "—"));
-        tr.appendChild(cellOf("开仓", null, (x.openDate || "—") + " @ " + num(x.entry)));
-        tr.appendChild(cellOf("平仓", null, (x.closeDate || "—") + " @ " + num(x.exit)));
+        tr.appendChild(cellOf("买入时间", null, fmtTs(x.signalAt) + " → " + fmtTs(x.filledAt)));
+        tr.appendChild(cellOf("买入信号", "why-cell", buyText(x)));
+        tr.appendChild(cellOf("买入价", "num", num(x.entry)));
+        tr.appendChild(cellOf("现价/卖价", "num", num(x.exit)));
+        var pnlC = cellOf("盈亏金额", "num " + cls4(x.pnl), money(x.pnl));
+        pnlC.title = "已实现盈亏（含双边佣金），已落袋";
+        tr.appendChild(pnlC);
+        var retC = cellOf("盈亏比例", "num " + cls4(x.ret), pct(x.ret));
+        retC.title = "净收益率，与持仓同口径：盈亏 ÷ (成本×数量+买入费)";
+        tr.appendChild(retC);
+        tr.appendChild(cellOf("卖出时间", null, x.closeDate || "—"));
+        tr.appendChild(cellOf("卖出信号", "why-cell", x.closeReasonText || x.closeDetail || "—"));
         tr.appendChild(cellOf("持有天", "num",
           (x.days === null || x.days === undefined) ? "—" : x.days));
-        tr.appendChild(cellOf("净收益率", "num " + cls4(x.ret), pct(x.ret)));
         tr.appendChild(cellOf("最大浮盈", "num hide-sm " + cls4(x.maxGain), pct(x.maxGain)));
         tr.appendChild(cellOf("最大浮亏", "num hide-sm " + cls4(x.maxLoss), pct(x.maxLoss)));
-        tr.appendChild(cellOf("买入理由", "why-cell", buyText(x)));
-        tr.appendChild(cellOf("信号 → 成交", "why-cell", flowText(x)));
-        tr.appendChild(cellOf("谁写的", "why-cell", srcText(x)));
-        tr.appendChild(cellOf("平仓原因", "why-cell", x.closeReasonText || x.closeDetail || "—"));
         return tr;
       }));
     }
