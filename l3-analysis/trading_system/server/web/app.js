@@ -98,9 +98,19 @@
         sub: qs.get("sub"),
         levels: qs.get("levels") || qs.get("level"),
         date: qs.get("date"),
-        back: qs.get("back")
+        back: qs.get("back"),
+        win: qs.get("win")
       }
     };
+  }
+
+  // 详情页之间跳转时把当前图表时间窗口写进 URL——新标签页是独立 JS 环境，
+  // 内存里的 STOCK_LINK 带不过去，URL 是唯一能跨标签页传递它的地方。
+  // 只有用户手动缩放过才带；没缩放过就各家用自己的默认视图。
+  function windowParam() {
+    if (!STOCK_LINK || !STOCK_LINK.userAdjusted) return "";
+    if (STOCK_LINK.centerTs == null || STOCK_LINK.spanMs == null) return "";
+    return "&win=" + Math.round(STOCK_LINK.centerTs) + "," + Math.round(STOCK_LINK.spanMs);
   }
 
   function linkTo(view, params) {
@@ -119,6 +129,7 @@
           (STOCK_LEVELS.length ? STOCK_LEVELS.join(",") : "");
         return "/?symbol=" + encodeURIComponent(params.symbol || "") +
           (lv ? "&levels=" + encodeURIComponent(lv) : "") +
+          windowParam() +
           (params.back ? "&back=" + encodeURIComponent(params.back) : "");
       }
       return "/";
@@ -137,18 +148,25 @@
     return hash + (q.length ? "?" + q.join("&") : "");
   }
 
-  // 站内导航只有一个入口：在线用 pushState 软切，静态用 hash。
-  function navigate(href) {
+  // 站内导航只有一个入口。桌面端按网页习惯：在线页面级跳转一律开新标签，
+  // 不在本页软切（软切会让缩放/滚动等视图状态在原地被替换，像手机 App）。
+  // 例外 inPlace：键盘上下连续切股票，每按一次开一个标签会把标签栏堆爆，
+  // 这一种走原地 pushState + 重绘。静态快照是离线档案、无 K 线，保持 hash 原位切换。
+  function navigate(href, inPlace) {
     if (STATIC) {
       location.hash = href;
       return;
     }
-    if (window.history && history.pushState) {
-      history.pushState(null, "", href);
-      boot();
-    } else {
-      location.href = href;
+    if (inPlace) {
+      if (window.history && history.pushState) {
+        history.pushState(null, "", href);
+        boot();
+      } else {
+        location.href = href;
+      }
+      return;
     }
+    window.open(href, "_blank");
   }
 
   // ---------- 基础 DOM 与格式化工具 ----------
@@ -3493,6 +3511,7 @@
       p.peers.forEach(function (s) {
         var a = h("a", null, shortSym(s));
         a.href = linkTo("symbol", { symbol: s, back: linkTo("symbol", { symbol: symbol, levels: levels.join(","), back: back }) });
+        a.setAttribute("data-inplace", "1"); // 详情页内换标的：原地
         peers.appendChild(a);
       });
       card.appendChild(peers);
@@ -3517,6 +3536,7 @@
       row.href = linkTo("symbol", {
         symbol: r.symbol, levels: levels.join(","), back: back
       });
+      row.setAttribute("data-inplace", "1"); // 详情页侧栏换标的：原地
       row.appendChild(h("span", "stock-sidebar-code", shortSym(r.symbol)));
       var priceSpan = h("span", "stock-sidebar-price", num(r.close));
       var priceAt3 = priceAtTag(r.priceAsOf);
@@ -3590,13 +3610,13 @@
       idx = next;
       navigate(linkTo("symbol", {
         symbol: rows[next].symbol, levels: getLevels().join(","), back: back
-      }));
+      }), true);
     }
     window.addEventListener("keydown", onKey);
     registerCleanup(function () { window.removeEventListener("keydown", onKey); });
   }
 
-  async function renderStock(symbol, levels, back) {
+  async function renderStock(symbol, levels, back, win) {
     STOCK_LEVELS = levels.slice();
     clearDatePicker();
     var ctxBack = captureViewContext(viewEl, "symbol|" + symbol);
@@ -3703,6 +3723,20 @@
     var grid = h("div", "chart-grid");
     if (!STOCK_LINK) STOCK_LINK = window.LadderChart.createLink();
     var link = STOCK_LINK;
+    // 新标签页从 URL 还原上一页带来的时间窗口（跨标签页只有 URL 能传）。
+    // 只在本页尚无用户调整时套用；格式不对就忽略，走下面的默认视图，不猜不补 0。
+    if (win && !link.userAdjusted) {
+      var wParts = win.split(",");
+      if (wParts.length === 2) {
+        var wCenter = Number(wParts[0]);
+        var wSpan = Number(wParts[1]);
+        if (isFinite(wCenter) && isFinite(wSpan) && wSpan >= 60000) {
+          link.centerTs = wCenter;
+          link.spanMs = wSpan;
+          link.userAdjusted = true;
+        }
+      }
+    }
     // 用户手动缩放/平移过 → 切股票保留同一时间窗口；否则回到各票默认视图。
     if (!link.userAdjusted) {
       link.centerTs = null;
@@ -3961,8 +3995,11 @@
       try { url = new URL(href, location.href); } catch (e) { return; }
       if (url.origin !== location.origin) return;
       ev.preventDefault();
-      navigate(url.pathname + url.search + url.hash);
+      // 详情页内换标的（侧栏 / 同业胶囊）标了 data-inplace，走原地；
+      // 其余页面级跳转仍开新标签。
+      navigate(url.pathname + url.search + url.hash, a.hasAttribute("data-inplace"));
     });
+    // 键盘原地切换会 pushState，浏览器前进/后退必须重绘当前视图。
     window.addEventListener("popstate", function () { boot(); });
   }
 
@@ -4272,7 +4309,7 @@
       DISCIPLINE = Array.isArray(health.discipline) ? health.discipline : [];
 
       if (symbol) {
-        await renderStock(symbol, sel, r.params.back);
+        await renderStock(symbol, sel, r.params.back, r.params.win);
       } else if (viewName === "concept" && name) {
         await renderConcept(name, sub);
       } else if (viewName === "ledger") {
