@@ -14,6 +14,10 @@
 K 线实体与影线、关键位、大盘宽度、RS。取数走 L2 总口，EMA 复用 indicators。
 git 根目录自动定位，从任意目录都能跑。
 
+背驰口径：summarize 只报最近一对摆动点（看当下方向），divergence_history
+扫全部摆动点、只列发生背驰的那些（防漏看历史低点——如 NFLX 11/20 的底背驰
+曾被 [-2:] 截掉）。两者共用 _divergence 判定，口径只有一份。
+
 用法（子命令）：
     python3 agents/scripts/price_action.py market
     python3 agents/scripts/price_action.py sector 光通信
@@ -107,19 +111,50 @@ def swings(bars, k):
     return out
 
 
+def _divergence(kind, p1, p2, d1, d2):
+    """相邻两个同类摆动点的背驰判定。唯一口径，summarize 与全历史清单共用。
+
+    高(顶背驰): 价格抬高但动能没跟上(dif 降低)；低(底背驰): 价格降低但动能没创新低(dif 抬高)。
+    """
+    if kind == "高":
+        return "★顶背驰(买方动能衰减)" if p2 > p1 and d2 < d1 else "动能同步"
+    return "★底背驰(卖方动能衰减)" if p2 < p1 and d2 > d1 else "动能同步"
+
+
 def summarize(sw, dif, kind):
-    """相邻两个同类摆动点：价格方向 + DIF 是否同步 → 抬高/降低、背驰。"""
+    """最近一对同类摆动点：价格方向 + DIF 是否同步 → 抬高/降低、背驰。"""
     pts = [p for p in sw if p[0] == kind][-2:]
     if len(pts) < 2:
         return "%s点: 数据不足" % kind
     (_, i1, d1, p1), (_, i2, d2, p2) = pts
     price = "抬高" if p2 > p1 else ("降低" if p2 < p1 else "持平")
-    if kind == "高":
-        div = "★顶背驰(买方动能衰减)" if p2 > p1 and dif[i2] < dif[i1] else "动能同步"
-    else:
-        div = "★底背驰(卖方动能衰减)" if p2 < p1 and dif[i2] > dif[i1] else "动能同步"
+    div = _divergence(kind, p1, p2, dif[i1], dif[i2])
     return "%s点: %s %s [%s→%s %g→%g, DIF %+.2f→%+.2f]" % (
         kind, price, div, str(d1)[4:], str(d2)[4:], p1, p2, dif[i1], dif[i2])
+
+
+def divergence_history(sw, dif, kind, show=8):
+    """扫全部同类摆动点，逐对比对，只列发生背驰的那些（最近 show 个）。
+
+    为什么需要：summarize 只看最后一对，历史低点的背驰会被截掉——
+    NFLX 日线 11/20 的底背驰就是这样漏的。这里用同一套 _divergence 口径
+    把全部摆动点过一遍，防漏判。没有背驰写"无"。
+    """
+    pts = [p for p in sw if p[0] == kind]
+    hits = []
+    for prev, cur in zip(pts, pts[1:]):
+        _, i1, d1, p1 = prev
+        _, i2, d2, p2 = cur
+        div = _divergence(kind, p1, p2, dif[i1], dif[i2])
+        if div == "动能同步":
+            continue
+        hits.append("%s→%s %g→%g (DIF %+.2f→%+.2f)" % (
+            str(d1)[4:], str(d2)[4:], p1, p2, dif[i1], dif[i2]))
+    total = len(hits)
+    tail = hits[-show:] if total > show else hits
+    suffix = " (共%d次, 列最近%d)" % (total, show) if total > show else (
+        " (共%d次)" % total if total else "")
+    return "  %s背驰全历史: %s%s" % (kind, "  ".join(tail) if tail else "无", suffix)
 
 
 def local_extremes(bars, dif, k=LOCAL_K, show=LOCAL_SHOW):
@@ -170,6 +205,8 @@ def print_symbol(symbol, level):
         symbol, level, last["close"], dif[-1], len(bars), last["date"]))
     print("  主摆动(左右%d根): %s | %s" % (
         SWING_K, summarize(sw, dif, "高"), summarize(sw, dif, "低")))
+    print(divergence_history(sw, dif, "高"))
+    print(divergence_history(sw, dif, "低"))
     print(local_extremes(bars, dif))
     hi20 = max(b["high"] for b in bars[-20:])
     lo20 = min(b["low"] for b in bars[-20:])
