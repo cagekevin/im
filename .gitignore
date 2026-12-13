@@ -80,3 +80,6 @@ l3-analysis/trading_system/state/scheduler.json
 
 # Discord 机器人凭据（含 token）
 l3-analysis/trading_system/config/discord.json
+
+# 价格行为工具完整输出：可重算，落盘仅为避免长输出被终端/工具截断
+output/price_action/

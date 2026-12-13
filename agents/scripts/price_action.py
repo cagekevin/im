@@ -25,13 +25,20 @@ git 根目录自动定位，从任意目录都能跑。
     python3 agents/scripts/price_action.py symbol US.COHR
     python3 agents/scripts/price_action.py symbol US.COHR daily 4h
     python3 agents/scripts/price_action.py full US.COHR
+    python3 agents/scripts/price_action.py full US.COHR --out output/price_action/US.COHR.txt
 
     market  四大指数日线 + 大盘宽度快照
     sector  某分组全部成员的摆动结构与距高（组名见 watchlist.json）
     symbol  单标的指定周期（默认全部 6 个周期）的完整价格行为
     full    大盘 → 个股所属板块 → 个股全部周期，自上而下一次跑完
+
+    --out 为可选参数（所有子命令通用）：把完整结果写入文件，只在屏幕回显一行路径。
+    长输出（full / 多周期全历史背驰）走 --out 落盘后分段读，不会被终端/工具截断，
+    也无需为看全内容重跑子命令。不传则照旧打印到屏幕。
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -213,9 +220,25 @@ def print_symbol(symbol, level):
     print(local_extremes(bars, dif))
     hi20 = max(b["high"] for b in bars[-20:])
     lo20 = min(b["low"] for b in bars[-20:])
+    vr = vol_ratio(bars)
     print("  关键位: 近20日高/低=%g/%g  距250日高(收)=%s  量比(末根/前%d均)=%s" % (
         hi20, lo20, pct(dist_high(bars), 1), VOL_WINDOW,
-        ("%.2fx" % vol_ratio(bars)) if vol_ratio(bars) is not None else "NA"))
+        ("%.2fx" % vr) if vr is not None else "NA"))
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    closes = [b["close"] for b in bars]
+    ld = indicators.ladder(highs, lows)
+    print("  梯子: 蓝[%.3f/%.3f] 黄[%.3f/%.3f] (上沿/下沿)" % (
+        ld["blue_upper"][-1], ld["blue_lower"][-1],
+        ld["yellow_upper"][-1], ld["yellow_lower"][-1]))
+    fib = indicators.fib_levels(highs, lows, closes)
+    if fib is None:
+        print("  斐波那契: 算不出(段不足)")
+    else:
+        lv = fib["levels"]
+        print("  斐波那契: 段%g→%g  0.382=%g 0.5=%g 0.618=%g 黄金带=[%g,%g]" % (
+            fib["start"], fib["end"], lv["0.382"], lv["0.500"], lv["0.618"],
+            fib["golden"][0], fib["golden"][1]))
     print("  涨跌(按本周期根数计): 5=%s 20=%s 60=%s" % (
         pct(ret(bars, 5)), pct(ret(bars, 20)), pct(ret(bars, 60))))
     print("  近5根 (日期 开 高 低 收 量M 实体):")
@@ -295,20 +318,7 @@ def cmd_full(symbol):
     cmd_symbol_levels(symbol, DEFAULT_LEVELS)
 
 
-def main():
-    ap = argparse.ArgumentParser(description="多空视角价格行为工具（只算事实，不做判断；多周期+双口径防漏判）")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("market", help="四大指数日线 + 大盘宽度")
-    p_sector = sub.add_parser("sector", help="某分组全部成员")
-    p_sector.add_argument("group", help="组名，如 光通信 / 半导体 / 存储")
-    p_symbol = sub.add_parser("symbol", help="单标的指定周期")
-    p_symbol.add_argument("symbol", help="统一代码，如 US.COHR")
-    p_symbol.add_argument("levels", nargs="*", default=DEFAULT_LEVELS,
-                          help="周期 weekly/daily/4h/2h/60m/30m，默认全部 6 个")
-    p_full = sub.add_parser("full", help="大盘→板块→个股 自上而下一次跑完")
-    p_full.add_argument("symbol", help="统一代码，如 US.COHR")
-    args = ap.parse_args()
-
+def dispatch(args):
     if args.cmd == "market":
         cmd_market()
     elif args.cmd == "sector":
@@ -317,6 +327,42 @@ def main():
         cmd_symbol_levels(args.symbol, args.levels)
     elif args.cmd == "full":
         cmd_full(args.symbol)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="多空视角价格行为工具（只算事实，不做判断；多周期+双口径防漏判）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    parsers = []
+    parsers.append(sub.add_parser("market", help="四大指数日线 + 大盘宽度"))
+    p_sector = sub.add_parser("sector", help="某分组全部成员")
+    p_sector.add_argument("group", help="组名，如 光通信 / 半导体 / 存储")
+    parsers.append(p_sector)
+    p_symbol = sub.add_parser("symbol", help="单标的指定周期")
+    p_symbol.add_argument("symbol", help="统一代码，如 US.COHR")
+    p_symbol.add_argument("levels", nargs="*", default=DEFAULT_LEVELS,
+                          help="周期 weekly/daily/4h/2h/60m/30m，默认全部 6 个")
+    parsers.append(p_symbol)
+    p_full = sub.add_parser("full", help="大盘→板块→个股 自上而下一次跑完")
+    p_full.add_argument("symbol", help="统一代码，如 US.COHR")
+    parsers.append(p_full)
+    for p in parsers:
+        p.add_argument("--out", help="把完整结果写入文件，屏幕只回显一行路径；长输出用它避免截断")
+    args = ap.parse_args()
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        dispatch(args)
+    text = buf.getvalue()
+    if args.out:
+        path = os.path.abspath(args.out)
+        parent = os.path.dirname(path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        print("完整结果已写入 %s (%d 字节)" % (path, len(text)))
+    else:
+        sys.stdout.write(text)
 
 
 if __name__ == "__main__":
