@@ -14,9 +14,10 @@
 K 线实体与影线、关键位、大盘宽度、RS。取数走 L2 总口，EMA 复用 indicators。
 git 根目录自动定位，从任意目录都能跑。
 
-背驰口径：summarize 只报最近一对摆动点（看当下方向），divergence_history
-扫全部摆动点、只列发生背驰的那些（防漏看历史低点——如 NFLX 11/20 的底背驰
-曾被 [-2:] 截掉）。两者共用 _divergence 判定，口径只有一份。
+背驰口径：summarize 只报最近一对摆动点（看当下方向）；divergence_history
+两个级别(k=5结构级 / k=1敏感级)各扫全部摆动点、列全部背驰不截断（防漏看
+历史低点，如 NFLX 11/20 的底背驰曾被 [-2:] 截掉；k=1 比 k=5 多捞回一半）。
+判定统一走 _divergence，口径只有一份。只报形态，确认/过滤交给分析层。
 
 用法（子命令）：
     python3 agents/scripts/price_action.py market
@@ -133,14 +134,16 @@ def summarize(sw, dif, kind):
         kind, price, div, str(d1)[4:], str(d2)[4:], p1, p2, dif[i1], dif[i2])
 
 
-def divergence_history(sw, dif, kind, show=8):
-    """扫全部同类摆动点，逐对比对，只列发生背驰的那些（最近 show 个）。
+def divergence_history(bars, dif, k, kind):
+    """某级别(k)下扫全部同类摆动点，逐对比对，列全部背驰——不截断、不过滤。
 
-    为什么需要：summarize 只看最后一对，历史低点的背驰会被截掉——
-    NFLX 日线 11/20 的底背驰就是这样漏的。这里用同一套 _divergence 口径
-    把全部摆动点过一遍，防漏判。没有背驰写"无"。
+    为什么两个级别都跑：
+      k=5 结构级——隔5根，滤掉噪声，看大结构背驰；
+      k=1 敏感级——相邻比，把 k=5 丢掉的次低点背驰捞回来（实测 NFLX 日线
+      k=5 低背驰7次、k=1 有13次，只跑 k=5 会漏一半）。
+    判定统一走 _divergence，没有第二套口径。没有背驰写"无"。
     """
-    pts = [p for p in sw if p[0] == kind]
+    pts = [p for p in swings(bars, k) if p[0] == kind]
     hits = []
     for prev, cur in zip(pts, pts[1:]):
         _, i1, d1, p1 = prev
@@ -150,11 +153,9 @@ def divergence_history(sw, dif, kind, show=8):
             continue
         hits.append("%s→%s %g→%g (DIF %+.2f→%+.2f)" % (
             str(d1)[4:], str(d2)[4:], p1, p2, dif[i1], dif[i2]))
-    total = len(hits)
-    tail = hits[-show:] if total > show else hits
-    suffix = " (共%d次, 列最近%d)" % (total, show) if total > show else (
-        " (共%d次)" % total if total else "")
-    return "  %s背驰全历史: %s%s" % (kind, "  ".join(tail) if tail else "无", suffix)
+    label = "主摆动5根" if k == SWING_K else "局部相邻1根"
+    return "  %s·%s背驰全历史(%d次): %s" % (
+        label, kind, len(hits), "  ".join(hits) if hits else "无")
 
 
 def local_extremes(bars, dif, k=LOCAL_K, show=LOCAL_SHOW):
@@ -205,8 +206,10 @@ def print_symbol(symbol, level):
         symbol, level, last["close"], dif[-1], len(bars), last["date"]))
     print("  主摆动(左右%d根): %s | %s" % (
         SWING_K, summarize(sw, dif, "高"), summarize(sw, dif, "低")))
-    print(divergence_history(sw, dif, "高"))
-    print(divergence_history(sw, dif, "低"))
+    print(divergence_history(bars, dif, SWING_K, "高"))
+    print(divergence_history(bars, dif, SWING_K, "低"))
+    print(divergence_history(bars, dif, LOCAL_K, "高"))
+    print(divergence_history(bars, dif, LOCAL_K, "低"))
     print(local_extremes(bars, dif))
     hi20 = max(b["high"] for b in bars[-20:])
     lo20 = min(b["low"] for b in bars[-20:])
