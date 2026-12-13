@@ -82,5 +82,13 @@
   {
     "code": "US.NFLX",
     "useOpenD": true
+  },
+  {
+    "code": "US.ATEN",
+    "useOpenD": true
+  },
+  {
+    "code": "US.AVAV",
+    "useOpenD": true
   }
 ]

@@ -47,6 +47,36 @@
         "quote": "用户当时说的原话，一字不改",
         "brief": "精炼后的一句话，推送时显示"
       }
+    },
+    {
+      "name": "示例：ATEN 日线价格高于阈值",
+      "enabled": true,
+      "symbols": ["US.ATEN"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "daily", "field": "close", "op": ">", "value": 39}
+      ],
+      "why": {
+        "notedAt": "填写日期",
+        "quote": "用户当时说的原话，一字不改",
+        "brief": "精炼后的一句话，推送时显示"
+      }
+    },
+    {
+      "name": "示例：某票 4h 回到蓝梯内（position 状态）",
+      "enabled": true,
+      "symbols": ["US.AVAV"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "4h", "field": "position", "op": "==", "value": 1}
+      ],
+      "why": {
+        "notedAt": "填写日期",
+        "quote": "用户当时说的原话，一字不改",
+        "brief": "精炼后的一句话，推送时显示"
+      }
     }
   ]
 }
