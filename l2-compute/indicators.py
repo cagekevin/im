@@ -196,76 +196,64 @@ def price_percentile(closes, n=250):
     return sum(1 for x in w if x < w[-1]) / len(w) * 100
 
 
-def fib_levels(highs, lows, closes, n=14, mult=5, lookback=250):
-    """5ATR 反转认段，取最近波段算斐波那契回撤位与扩展位。
+def fib_levels(highs, lows, closes, n=14, mult=5):
+    """5ATR 反转认段，取最后一段算斐波那契回撤位与扩展位。
 
-    ATR = TR 的 n 根滚动均值。逐 bar 跟踪极值，从极值反向走满 mult×ATR
-    记一个转折点，未确认的当前极值也计入。从后往前取最近的低→高段；
-    现价跌破该段起点则改取最后的高→低段；都取不到则退回窗口低高。
-    0 为段终点、1 为段起点，各档位 = 终点 − r × (终点 − 起点)。
-
-    返回 levels / extension / golden 及两端价格与下标；算不出返回 None。
+    ATR = TR 的 Wilder RMA（n 根）。从极值反向走满 mult×ATR 确认转折点；
+    起点取最后两个转折点中的第一个，终点取它之后的最新极值。
+    0 为段终点、1 为段起点，各档位 = 终点 − r × (终点 − 起点)；
+    黄金带 = 0.618~0.65。算不出返回 None。
     """
     size = len(closes)
-    if size != len(highs) or size != len(lows) or size == 0:
+    if size != len(highs) or size != len(lows) or size <= n:
         return None
 
     tr = [max(highs[i] - lows[i],
               abs(highs[i] - closes[i - 1]),
               abs(lows[i] - closes[i - 1])) if i else highs[i] - lows[i]
           for i in range(size)]
-    atr = [sum(tr[:i + 1]) / (i + 1) if i < n else sum(tr[i - n + 1:i + 1]) / n
-           for i in range(size)]
+    atr = [None] * size
+    seed = sum(tr[:n]) / n
+    atr[n - 1] = seed
+    for i in range(n, size):
+        seed = (seed * (n - 1) + tr[i]) / n
+        atr[i] = seed
 
-    first = max(0, size - lookback)
-    j = min(5, size - 1)
-    direction = 1 if closes[first + j] >= closes[first] else -1
-    ch, ch_i = highs[first], first
-    cl, cl_i = lows[first], first
+    direction = 1
+    ext, ext_i = highs[0], 0
     pivots = []
-    for i in range(first, size):
-        threshold = mult * atr[i] if atr[i] > 0 else 0
+    for i in range(n, size):
+        threshold = mult * atr[i]
         if direction == 1:
-            if highs[i] >= ch:
-                ch, ch_i = highs[i], i
-            elif threshold > 0 and lows[i] <= ch - threshold:
-                pivots.append((1, ch_i, ch))
-                direction, cl, cl_i = -1, lows[i], i
+            if highs[i] > ext:
+                ext, ext_i = highs[i], i
+            elif ext - lows[i] >= threshold:
+                pivots.append((1, ext_i, ext))
+                direction, ext, ext_i = -1, lows[i], i
         else:
-            if lows[i] <= cl:
-                cl, cl_i = lows[i], i
-            elif threshold > 0 and highs[i] >= cl + threshold:
-                pivots.append((-1, cl_i, cl))
-                direction, ch, ch_i = 1, highs[i], i
-    pivots.append((1, ch_i, ch) if direction == 1 else (-1, cl_i, cl))
+            if lows[i] < ext:
+                ext, ext_i = lows[i], i
+            elif highs[i] - ext >= threshold:
+                pivots.append((-1, ext_i, ext))
+                direction, ext, ext_i = 1, highs[i], i
+    if len(pivots) < 2:
+        return None
 
-    up = None
-    for i in range(len(pivots) - 1, 0, -1):
-        k2, i2, p2 = pivots[i]
-        k1, i1, p1 = pivots[i - 1]
-        if k1 == -1 and k2 == 1 and p2 > p1:
-            up = (i1, p1, i2, p2)
-            break
-
-    last = None
-    if len(pivots) >= 2:
-        k1, i1, p1 = pivots[-2]
-        k2, i2, p2 = pivots[-1]
-        if k1 == -1 and k2 == 1 and p2 > p1:
-            last = (i1, p1, i2, p2)
-        elif k1 == 1 and k2 == -1 and p1 > p2:
-            last = (i1, p1, i2, p2)
-
-    if up and closes[-1] < up[1] and last and pivots[-2][0] == 1:
-        start_idx, start, end_idx, end = last
-    elif up:
-        start_idx, start, end_idx, end = up
-    elif last:
-        start_idx, start, end_idx, end = last
+    k1, i1, p1 = pivots[-2]
+    k2, i2, p2 = pivots[-1]
+    after = range(i2, size)
+    if k2 == 1:
+        li = min(after, key=lambda i: lows[i])
+        if lows[li] < p1:
+            start_idx, start, end_idx, end = i2, p2, li, lows[li]
+        else:
+            start_idx, start, end_idx, end = i1, p1, i2, p2
     else:
-        lo_i = min(range(first, size), key=lambda i: lows[i])
-        hi_i = max(range(lo_i, size), key=lambda i: highs[i])
-        start_idx, start, end_idx, end = lo_i, lows[lo_i], hi_i, highs[hi_i]
+        hi = max(after, key=lambda i: highs[i])
+        if highs[hi] > p1:
+            start_idx, start, end_idx, end = i2, p2, hi, highs[hi]
+        else:
+            start_idx, start, end_idx, end = i1, p1, i2, p2
 
     span = end - start
     levels = {"%.3f" % r: end - r * span

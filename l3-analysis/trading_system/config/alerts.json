@@ -3,11 +3,16 @@
     {
       "name": "CLSK 4h 今天穿蓝梯上沿",
       "enabled": true,
-      "symbols": ["US.CLSK"],
+      "symbols": [
+        "US.CLSK"
+      ],
       "window": "day",
       "match": "all",
       "conditions": [
-        {"level": "4h", "event": "cross_up"}
+        {
+          "level": "4h",
+          "event": "cross_up"
+        }
       ],
       "why": {
         "notedAt": "2026-12-12",
@@ -18,11 +23,18 @@
     {
       "name": "SPCX 30m 跌进蓝梯内",
       "enabled": true,
-      "symbols": ["US.SPCX"],
+      "symbols": [
+        "US.SPCX"
+      ],
       "window": "day",
       "match": "all",
       "conditions": [
-        {"level": "30m", "field": "position", "op": "==", "value": 1}
+        {
+          "level": "30m",
+          "field": "position",
+          "op": "==",
+          "value": 1
+        }
       ],
       "why": {
         "notedAt": "2026-12-12",
@@ -33,12 +45,19 @@
     {
       "name": "NFLX 日线站上蓝梯 · 观察5交易日",
       "enabled": true,
-      "symbols": ["US.NFLX"],
+      "symbols": [
+        "US.NFLX"
+      ],
       "days": 5,
       "startDate": "2026-12-14",
       "match": "all",
       "conditions": [
-        {"level": "daily", "field": "position", "op": "==", "value": 2}
+        {
+          "level": "daily",
+          "field": "position",
+          "op": "==",
+          "value": 2
+        }
       ],
       "why": {
         "notedAt": "2026-12-12",
@@ -49,11 +68,18 @@
     {
       "name": "NFLX 30m 回到蓝梯内",
       "enabled": true,
-      "symbols": ["US.NFLX"],
+      "symbols": [
+        "US.NFLX"
+      ],
       "window": "day",
       "match": "all",
       "conditions": [
-        {"level": "30m", "field": "position", "op": "==", "value": 1}
+        {
+          "level": "30m",
+          "field": "position",
+          "op": "==",
+          "value": 1
+        }
       ],
       "why": {
         "notedAt": "2026-12-12",
@@ -66,10 +92,17 @@
       "enabled": true,
       "concept": "大盘",
       "window": "day",
-      "group": {"min": 2},
+      "group": {
+        "min": 2
+      },
       "match": "all",
       "conditions": [
-        {"level": "30m", "field": "position", "op": "==", "value": 2}
+        {
+          "level": "30m",
+          "field": "position",
+          "op": "==",
+          "value": 2
+        }
       ],
       "why": {
         "notedAt": "2026-12-12",
@@ -80,11 +113,18 @@
     {
       "name": "ATEN 日线高于 39",
       "enabled": true,
-      "symbols": ["US.ATEN"],
+      "symbols": [
+        "US.ATEN"
+      ],
       "window": "day",
       "match": "all",
       "conditions": [
-        {"level": "daily", "field": "close", "op": ">", "value": 39}
+        {
+          "level": "daily",
+          "field": "close",
+          "op": ">",
+          "value": 39
+        }
       ],
       "why": {
         "notedAt": "2026-12-13",
@@ -95,16 +135,67 @@
     {
       "name": "AVAV 4h 回到蓝梯内",
       "enabled": true,
-      "symbols": ["US.AVAV"],
+      "symbols": [
+        "US.AVAV"
+      ],
       "window": "day",
       "match": "all",
       "conditions": [
-        {"level": "4h", "field": "position", "op": "==", "value": 1}
+        {
+          "level": "4h",
+          "field": "position",
+          "op": "==",
+          "value": 1
+        }
       ],
       "why": {
         "notedAt": "2026-12-13",
         "quote": "AVav 我要观察它4小时回到了蓝梯内的状态。因为日线上看它已经突破了下降趋势，我现在需要找一个回踩，所以我我准备在那个4小时内观察它，如果说它12月9日的那个缺口完全不会完全补全。那他那他的嗯那他还会上涨的概率很高。",
         "brief": "日线已突破下降趋势，等 4h 回踩蓝梯内；12/9 缺口不全补则上涨概率高"
+      }
+    },
+    {
+      "name": "SPY 日线跌破 686.75",
+      "enabled": true,
+      "symbols": [
+        "US.SPY"
+      ],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {
+          "level": "daily",
+          "field": "close",
+          "op": "<",
+          "value": 686.75
+        }
+      ],
+      "why": {
+        "notedAt": "2026-12-13",
+        "quote": "帮我把你那两个数字给我设置成提醒。同时写明白，跌破那个的话会怎么样？涨破那个的话代表什么？写清楚。（SPY：跌破686.75 / 涨破722.21，收盘价确认）",
+        "brief": "日线收破 686.75：周线顶背驰兑现、下降结构延续，下看黄金区 680-685"
+      }
+    },
+    {
+      "name": "SPY 日线涨破 722.21",
+      "enabled": true,
+      "symbols": [
+        "US.SPY"
+      ],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {
+          "level": "daily",
+          "field": "close",
+          "op": ">",
+          "value": 722.21
+        }
+      ],
+      "why": {
+        "notedAt": "2026-12-13",
+        "quote": "帮我把你那两个数字给我设置成提醒。同时写明白，跌破那个的话会怎么样？涨破那个的话代表什么？写清楚。（SPY：跌破686.75 / 涨破722.21，收盘价确认）",
+        "brief": "日线收上 722.21：周线顶背驰被证伪、下降结构破坏"
       }
     }
   ]

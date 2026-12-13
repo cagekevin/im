@@ -77,6 +77,21 @@
         "quote": "用户当时说的原话，一字不改",
         "brief": "精炼后的一句话，推送时显示"
       }
+    },
+    {
+      "name": "示例：某票 日线跌破 100（价格阈值，可用 make_alert.py 生成）",
+      "enabled": true,
+      "symbols": ["US.SPY"],
+      "window": "day",
+      "match": "all",
+      "conditions": [
+        {"level": "daily", "field": "close", "op": "<", "value": 100}
+      ],
+      "why": {
+        "notedAt": "填写日期",
+        "quote": "用户当时说的原话，一字不改",
+        "brief": "精炼后的一句话，跌破写清会怎样、涨破写清代表什么"
+      }
     }
   ]
 }
