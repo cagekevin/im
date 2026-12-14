@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""富途闹钟（= 到价提醒）单命令入口。
+
+**为什么要这个脚本**：直接调 `.codebuddy/skills/futu/.../set_price_reminder.py`
+有三个坑，每个都要人记：SDK 日志写 %APPDATA% 报 PermissionError、系统 python 没装 futu、
+富途 note 只有 20 中文字装不下理由。这里一次封掉，AI 只要会 `python agents/scripts/alarm.py`。
+
+用法（仓库任意目录可跑，`python` 是哪个都行）：
+
+    python agents/scripts/alarm.py list US.ATEN
+    python agents/scripts/alarm.py add US.ATEN --down 34.05 \
+        --why "日线蓝梯上沿 34.05，回踩确认支撑" \
+        --watch "收盘能否收回 34 上方；量能是否萎缩；跌破 32.16 下沿则结构坏"
+    python agents/scripts/alarm.py del US.ATEN --id 1797220736264102318
+
+`--why` 和 `--watch` 必填：理由来自用户原话，观察项写清到时看什么。
+两者都进 `l3-analysis/trading_system/config/reminders.md` 台账；富途侧只放自动截短的 note。
+"""
+import json
+import os
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
+SKILL_SCRIPTS = REPO / ".codebuddy" / "skills" / "futu" / "futuapi" / "scripts" / "quote"
+SET_SCRIPT = SKILL_SCRIPTS / "set_price_reminder.py"
+GET_SCRIPT = SKILL_SCRIPTS / "get_price_reminder.py"
+LEDGER = REPO / "l3-analysis" / "trading_system" / "config" / "reminders.md"
+
+NOTE_LIMIT = 20          # 富途服务端限制：note 仅支持 20 个以内的中文字符
+
+
+def _bootstrap():
+    """坑 1 + 坑 2：把 APPDATA 指到仓库内可写目录，再用 .venv 的 python 重跑自己。
+
+    futu SDK 初始化时无条件往 %APPDATA%\\com.futunn.FutuOpenD\\Log 写日志，
+    沙箱下那里不可写就 PermissionError。系统 python 又没装 futu。
+    这两件事都跟用户要什么无关，不该让人记。
+    """
+    log_dir = REPO / ".tmp-appdata" / "com.futunn.FutuOpenD" / "Log"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["APPDATA"] = str(REPO / ".tmp-appdata")
+
+    if not VENV_PY.exists():
+        sys.exit("[ERROR] 找不到 %s，仓库虚拟环境缺失" % VENV_PY)
+    if Path(sys.executable).resolve() != VENV_PY.resolve():
+        os.execve(str(VENV_PY), [str(VENV_PY), str(Path(__file__).resolve()), *sys.argv[1:]],
+                  os.environ)
+
+
+def _run(script, args):
+    """跑官方 skill 脚本，返回解析后的 JSON（脚本本身只输出一行 JSON）。"""
+    proc = subprocess.run([sys.executable, str(script), *args, "--json"],
+                          capture_output=True, text=True, env=os.environ)
+    for line in reversed(proc.stdout.strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                continue
+    sys.exit("[ERROR] %s 无 JSON 输出\nstdout:\n%s\nstderr:\n%s"
+             % (script.name, proc.stdout, proc.stderr))
+
+
+def _short_note(text):
+    """坑 3：富途 note 上限 20 字。完整理由在台账里，note 只是 App 卡片上的一行标签。"""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= NOTE_LIMIT else flat[:NOTE_LIMIT - 1] + "…"
+
+
+def _append_ledger(code, direction, price, key, note, why, watch):
+    """把完整理由写进台账——富途那 20 字装不下，过两周没人记得在等什么。"""
+    arrow = {"up": "PRICE_UP（涨到）", "down": "PRICE_DOWN（跌到）"}[direction]
+    block = """
+## {code} · {price}
+
+| 项 | 值 |
+|---|---|
+| 方向 | `{arrow}` |
+| 价位 | {price} |
+| 富途 key | `{key}` |
+| 富途 note | {note} |
+| 设立日期 | {today} |
+
+### 为什么是这个价位
+
+{why}
+
+### 触发时观察什么
+
+{watch}
+""".format(code=code, price=price, arrow=arrow, key=key, note=note,
+           today=date.today().isoformat(), why=why.strip(), watch=watch.strip())
+
+    if not LEDGER.exists():
+        LEDGER.write_text("# 富途闹钟台账\n", encoding="utf-8")
+    with open(LEDGER, "a", encoding="utf-8", newline="\n") as f:
+        f.write(block)
+
+
+def cmd_list(args):
+    res = _run(GET_SCRIPT, [args.code])
+    if res.get("ret") not in (0, "0") and "error" in res:
+        sys.exit("[ERROR] %s" % res["error"])
+    rows = res.get("data") or res.get("reminders") or []
+    if not rows:
+        print("%s 当前没有到价提醒" % args.code)
+        return
+    for r in rows:
+        print("%-9s %-11s %10s  key=%s  note=%s"
+              % (args.code, r.get("reminder_type"), r.get("value"),
+                 r.get("key"), r.get("note") or "-"))
+
+
+def cmd_add(args):
+    if args.up is None and args.down is None:
+        sys.exit("[ERROR] 必须给 --up（涨到）或 --down（跌到）其中之一")
+    if args.up is not None and args.down is not None:
+        sys.exit("[ERROR] --up 和 --down 只能给一个：一条闹钟只有一个价位方向")
+
+    direction = "up" if args.up is not None else "down"
+    price = args.up if args.up is not None else args.down
+    note = args.note or _short_note(args.why)
+
+    # 先查重：同价位同方向重复加会被富途拒，或者变成两条一起推
+    existing = _run(GET_SCRIPT, [args.code])
+    for r in (existing.get("data") or existing.get("reminders") or []):
+        same_dir = (r.get("reminder_type") or "").upper() == "PRICE_%s" % direction.upper()
+        if same_dir and abs(float(r.get("value") or 0) - price) < 1e-6:
+            sys.exit("%s 已有同价位同方向的闹钟（key=%s），不重复加。"
+                     "要改理由用 --op MODIFY，见 skill 的 quote-commands.md"
+                     % (args.code, r.get("key")))
+
+    res = _run(SET_SCRIPT, [args.code, "--op", "ADD",
+                            "--type", "PRICE_%s" % direction.upper(),
+                            "--value", str(price), "--note", note])
+    if "error" in res:
+        sys.exit("[ERROR] 富途拒绝：%s" % res["error"])
+
+    key = res.get("result")
+    _append_ledger(args.code, direction, price, key, note, args.why, args.watch)
+    print("已下闹钟：%s %s %s\n  富途 key: %s\n  note: %s\n  完整理由已写入 %s"
+          % (args.code, "涨到" if direction == "up" else "跌到", price, key, note,
+             LEDGER.relative_to(REPO)))
+
+
+def cmd_del(args):
+    res = _run(SET_SCRIPT, [args.code, "--op", "DEL", "--reminder-id", str(args.id)])
+    if "error" in res:
+        sys.exit("[ERROR] 富途拒绝：%s" % res["error"])
+    print("已删除 %s 的闹钟 key=%s\n记得同步删掉 %s 里对应那节台账"
+          % (args.code, args.id, LEDGER.relative_to(REPO)))
+
+
+def main():
+    _bootstrap()
+    import argparse
+    p = argparse.ArgumentParser(description="富途闹钟（到价提醒）单命令入口")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pl = sub.add_parser("list", help="列出某只票现有的闹钟")
+    pl.add_argument("code")
+    pl.set_defaults(func=cmd_list)
+
+    pa = sub.add_parser("add", help="加一条闹钟（必须带理由）")
+    pa.add_argument("code")
+    g = pa.add_mutually_exclusive_group(required=True)
+    g.add_argument("--up", type=float, help="涨到多少提醒")
+    g.add_argument("--down", type=float, help="跌到多少提醒")
+    pa.add_argument("--why", required=True, help="为什么是这个价位（用户原话）")
+    pa.add_argument("--watch", required=True, help="触发时该观察什么")
+    pa.add_argument("--note", default=None,
+                    help="富途 App 上显示的短标签，≤20 字；不给则自动从 --why 截短")
+    pa.set_defaults(func=cmd_add)
+
+    pd = sub.add_parser("del", help="删一条闹钟")
+    pd.add_argument("code")
+    pd.add_argument("--id", type=int, required=True, help="富途 key，从 list 取")
+    pd.set_defaults(func=cmd_del)
+
+    args = p.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

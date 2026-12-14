@@ -29,14 +29,26 @@ license: MIT
 
 「闹钟」= 「到价提醒」= `set_price_reminder`。用户说**加闹钟 / 设闹钟 / 设个提醒 / 跌到 X 告诉我**，指的都是富途 App 到价提醒，不是项目 L3 的 Discord 告警。
 
-| 用户说 | 直接执行（不读指南也行） |
+**在本项目（`D:\project\im`）里，直接用封装好的单命令入口**——它已经处理了 SDK 日志权限、venv python、note 20 字上限、查重、理由台账：
+
+```bash
+python agents/scripts/alarm.py list US.ATEN
+python agents/scripts/alarm.py add US.ATEN --down 34.05 --why "<为什么这个价位>" --watch "<触发时看什么>"
+python agents/scripts/alarm.py del US.ATEN --id <key>
+```
+
+`--why` / `--watch` 必填，缺了直接拒。
+
+**不在该项目里、或需要 `MODIFY` / `DEL_ALL` / `ENABLE` / `DISABLE` 时**，才直接调本 skill 的脚本：
+
+| 用户说 | 命令 |
 |---|---|
 | 加个闹钟 / 跌到 X 提醒我 | `python futuapi/scripts/quote/set_price_reminder.py US.XXX --op ADD --type PRICE_DOWN --value X --note "理由"` |
 | 涨到 X 提醒我 | 同上，`--type PRICE_UP` |
 | 我设了哪些闹钟 | `python futuapi/scripts/quote/get_price_reminder.py US.XXX` |
 | 删闹钟 | `... --op DEL --reminder-id <key>` |
 
-**跑之前**：`export APPDATA=D:\\project\\im\\.tmp-appdata`（否则 futu SDK 写 `%APPDATA%\com.futunn.FutuOpenD\Log` 报 PermissionError）；用 `.venv/Scripts/python.exe`。
+**直接调 skill 脚本前**：`export APPDATA=D:\\project\\im\\.tmp-appdata`（否则 futu SDK 写 `%APPDATA%\com.futunn.FutuOpenD\Log` 报 PermissionError）；用 `.venv/Scripts/python.exe`。
 **先 get 再 ADD**：同价位同方向重复加会被富途拒或重复推。
 
 ## 1. 路由表（按意图只读命中的子指南）
