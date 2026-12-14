@@ -30,7 +30,7 @@ SET_SCRIPT = SKILL_SCRIPTS / "set_price_reminder.py"
 GET_SCRIPT = SKILL_SCRIPTS / "get_price_reminder.py"
 LEDGER = REPO / "l3-analysis" / "trading_system" / "config" / "reminders.md"
 
-NOTE_LIMIT = 20          # 富途服务端限制：note 仅支持 20 个以内的中文字符
+NOTE_LIMIT = 40          # 富途服务端限制：note 40 个"单位"，中文占 2、ASCII 占 1（=纯中文 20 字）
 
 
 def _bootstrap():
@@ -66,10 +66,31 @@ def _run(script, args):
              % (script.name, proc.stdout, proc.stderr))
 
 
+def _units(text):
+    """富途的 note 长度按"单位"算：中文 2、ASCII 1，上限 40 单位（=纯中文 20 字）。
+
+    实测（2026-12-14）：20 中文过、21 中文拒；40 ASCII 过、41 拒；
+    10 中文 + 20 ASCII（=40 单位）过、再加 1 个 ASCII 就拒。
+    """
+    return sum(2 if ord(ch) > 0x7F else 1 for ch in text)
+
+
 def _short_note(text):
-    """坑 3：富途 note 上限 20 字。完整理由在台账里，note 只是 App 卡片上的一行标签。"""
+    """把理由压进富途的 40 单位。完整理由在台账里，note 只是 App 卡片上的一行标签。
+
+    按单位算而不是按字数算：混进数字和英文能多装近一倍。
+    """
     flat = " ".join(text.split())
-    return flat if len(flat) <= NOTE_LIMIT else flat[:NOTE_LIMIT - 1] + "…"
+    if _units(flat) <= NOTE_LIMIT:
+        return flat
+    out, used = [], 0
+    for ch in flat:
+        cost = 2 if ord(ch) > 0x7F else 1
+        if used + cost > NOTE_LIMIT - 2:      # 省略号是全角，占 2 单位
+            break
+        out.append(ch)
+        used += cost
+    return "".join(out) + "…"
 
 
 def _append_ledger(code, direction, price, key, note, why, watch):
