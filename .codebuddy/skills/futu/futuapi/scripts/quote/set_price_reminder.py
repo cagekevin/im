@@ -31,7 +31,7 @@ from common import (
 )
 
 
-def set_price_reminder(code, op, reminder_type=None, value=None, reminder_id=None, output_json=False):
+def set_price_reminder(code, op, reminder_type=None, value=None, reminder_id=None, note=None, output_json=False):
     ctx = None
     try:
         from futu import SetPriceReminderOp, PriceReminderType, PriceReminderFreq
@@ -78,6 +78,10 @@ def set_price_reminder(code, op, reminder_type=None, value=None, reminder_id=Non
             # 旧版传 0 能过，futu-api >= 10.12 会报 "type of param in reminder_freq is wrong"。
             kwargs["reminder_freq"] = PriceReminderFreq.ALWAYS
             kwargs["value"] = value
+        # note 是富途侧备注，App 提醒卡片上能看到——理由必须落在这里，
+        # 否则过两天没人记得这个价位为什么设（含观察什么）。
+        if note:
+            kwargs["note"] = note
 
         ctx = create_quote_context()
         ret, data = ctx.set_price_reminder(**kwargs)
@@ -107,6 +111,12 @@ if __name__ == "__main__":
     parser.add_argument("--type", dest="reminder_type", default=None, help="提醒类型")
     parser.add_argument("--value", type=float, default=None, help="提醒值")
     parser.add_argument("--reminder-id", type=int, default=None, help="提醒 ID（修改/删除时使用）")
+    parser.add_argument("--note", default=None,
+                        help="备注=设这个闹钟的理由（必填，ADD/MODIFY 时）。写清为什么关注这个价位、到时该看什么")
     parser.add_argument("--json", action="store_true", dest="output_json", help="输出 JSON 格式")
     args = parser.parse_args()
-    set_price_reminder(args.code, args.op, args.reminder_type, args.value, args.reminder_id, args.output_json)
+    # 硬约束：ADD/MODIFY 必须带理由。没有理由的闹钟过几天就没人知道它在等什么。
+    if args.op in ("ADD", "MODIFY") and not (args.note or "").strip():
+        parser.error("--note 必填：写清为什么关注这个价位、到时该观察什么（不加理由的闹钟不许下）")
+    set_price_reminder(args.code, args.op, args.reminder_type, args.value,
+                       args.reminder_id, args.note, args.output_json)

@@ -8,7 +8,7 @@ description: >-
   异动、异常、期权、期权链、行权价、到期日、Call、Put、认购、认沽、IV、隐含波动率、PCR、牛熊证、街货、期权大单、聪明钱、smart money、unusual options activity、
   新闻、公告、研报、资讯、个股解读、stock digest、
   社区情绪、散户情绪、讨论热度、看多看空、
-  到价提醒、报价提醒、价格提醒、提醒设置、set_price_reminder、get_price_reminder、
+  到价提醒、报价提醒、价格提醒、提醒设置、闹钟、加个闹钟、设闹钟、定时提醒、盯盘提醒、set_price_reminder、get_price_reminder、
   买入、卖出、下单、撤单、改单、交易、持仓、资金、账户、订单、委托、加密货币、BTC、ETH、
   财报、业绩、利润表、资产负债表、现金流、估值、分红、派息、回购、拆合股、股东、持股变动、机构持仓、内部人交易、公司概况、高管、十大经纪商、
   事件合约、预测市场、Kalshi、技术指标、indicator、
@@ -25,12 +25,26 @@ license: MIT
 
 本技能是**所有富途（牛牛）相关请求的唯一入口**。命中后**不要直接作答**，先按下表定位到唯一（或一组）子指南，用 Read 读取该指南后再按其工作流执行。
 
+## 0. 高频任务直达（先看这里，别翻全库）
+
+「闹钟」= 「到价提醒」= `set_price_reminder`。用户说**加闹钟 / 设闹钟 / 设个提醒 / 跌到 X 告诉我**，指的都是富途 App 到价提醒，不是项目 L3 的 Discord 告警。
+
+| 用户说 | 直接执行（不读指南也行） |
+|---|---|
+| 加个闹钟 / 跌到 X 提醒我 | `python futuapi/scripts/quote/set_price_reminder.py US.XXX --op ADD --type PRICE_DOWN --value X --note "理由"` |
+| 涨到 X 提醒我 | 同上，`--type PRICE_UP` |
+| 我设了哪些闹钟 | `python futuapi/scripts/quote/get_price_reminder.py US.XXX` |
+| 删闹钟 | `... --op DEL --reminder-id <key>` |
+
+**跑之前**：`export APPDATA=D:\\project\\im\\.tmp-appdata`（否则 futu SDK 写 `%APPDATA%\com.futunn.FutuOpenD\Log` 报 PermissionError）；用 `.venv/Scripts/python.exe`。
+**先 get 再 ADD**：同价位同方向重复加会被富途拒或重复推。
+
 ## 1. 路由表（按意图只读命中的子指南）
 
 | 用户意图 / 关键词 | 读取 |
 |---|---|
 | 行情 / 报价 / 价格 / K线 / 快照 / 买卖盘 / 逐笔 / 分时 / 搜索 / 选股 / 板块 / 财报 / 估值 / 分红 / 回购 / 股东 / 机构持仓 / 内部人交易 / 公司概况 / 高管 / 十大经纪商 / 期权链 / 行权价 / IV / Greeks / 期货 / 加密货币 / 下单 / 撤单 / 改单 / 持仓 / 资金 / 账户 / 订单 / 订阅推送 / 预测市场 | `futuapi/GUIDE.md`（该指南内部再按子主题二级路由） |
-| 到价提醒 / 报价提醒 / 价格提醒 / 提醒设置 / 设到价 / 设提醒 / set_price_reminder / get_price_reminder | `futuapi/GUIDE.md`（到价提醒子主题 → `references/quote-commands.md`） |
+| 到价提醒 / 报价提醒 / 价格提醒 / 提醒设置 / 设到价 / 设提醒 / **闹钟 / 加个闹钟 / 设闹钟 / 定时提醒 / 盯盘提醒** / set_price_reminder / get_price_reminder | 直接读 `futuapi/references/quote-commands.md` 的「到价提醒」章节（第 313 行起），不用再绕 `futuapi/GUIDE.md` |
 | 资金动向 / 资金异动 / 净流入 / 净流出 / 主力 / 大单小单 / 谁在买谁在卖 / 买卖经纪商 / 卖空 / 做空 / 沽空 / 资金分布 / 资金流向 | `futu-capital-anomaly/GUIDE.md` |
 | 技术面 / 技术信号 / K线形态 / 形态突破 / 金叉死叉 / 超买超卖 / MACD / RSI / KDJ / CCI / BOLL / MA / WMSR / VR / PSY / OSC / BIAS / ARBR | `futu-technical-anomaly/GUIDE.md` |
 | 期权 / 牛熊证 / 街货 / IV / 隐含波动率 / PCR / 期权大单 / 聪明钱 / smart money / unusual options activity / 大资金押注 | `futu-derivatives-anomaly/GUIDE.md` |

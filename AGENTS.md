@@ -155,6 +155,7 @@ cd l2-compute && python -m unittest discover -s tests
 | 用 L2 公式算数（取 K 线、调公式） | `agents/公式计算师.md`（一句话拿数据 + 几句话用数据） |
 | 多空博弈 / 技术面结论（判强弱、定假设、设失效） | `agents/技术分析师.md`（SOP）→ `agents/公式计算师.md`（算数）、`l3-analysis/trading_system/config/advice.txt`（原则与自欺清单） |
 | 给用户加/改告警提醒 | `agents/告警配置师.md`（SOP）→ `rules/告警规则手册.md`（字段/窗口/JSON 写法，不查代码就能配） |
+| **加富途闹钟（= 到价提醒，手机 App 推送）** | `agents/技术分析师.md` 第四节：脚本路径 + 命令 + 坑，直接照抄跑；理由台账在 `l3-analysis/trading_system/config/reminders.md` |
 | 具体方案 | `docs/plan/PLAN-<编号>-<日期>-<主题>.md` |
 
 其余都是**档案**（`docs/archive/`、`governance/adr/`、`agents/`），只在需要时按关键词查。

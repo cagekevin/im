@@ -311,19 +311,29 @@ python skills/futuapi/scripts/quote/get_owner_plate.py HK.00700 US.AAPL [--json]
 ```
 
 ### 到价提醒（下到富途侧，App 推送）
-用户说"设个到价提醒 / 涨到 X 提醒我 / 跌到 X 告诉我"时用。**这是富途服务器/App 盯的到价提醒，和项目 L3 告警（Discord）是两套东西，别混。**
+用户说"**加个闹钟** / 设个到价提醒 / 涨到 X 提醒我 / 跌到 X 告诉我"时用。**"闹钟"就是到价提醒**，同一件事的两个叫法。**这是富途服务器/App 盯的到价提醒，和项目 L3 告警（Discord）是两套东西，别混。**
+
+**铁律：加闹钟必须带 `--note` 理由，脚本会硬拒绝没有理由的闹钟。** 理由写清两件事：
+1. **为什么是这个价位**（如"日线蓝梯上沿 34.05，回踩确认支撑"）；
+2. **触发时该观察什么**（如"看当天收盘能否收回 34 上方、量能是否萎缩"）。
+
+理由会下到富途侧，App 提醒卡片直接显示——过两周回来看还知道在等什么。
+
+**⚠️ note 只有 20 个中文字符上限**（富途服务端限制，超了报 `备注仅支持20个以内的中文字符`）。所以：
+- `--note` 里只放**最短的一句**（"回踩日线蓝梯上沿34.05，看能否收回" ≈ 19 字，刚好）；
+- **完整的理由 + 该观察什么，另存进项目** `l3-analysis/trading_system/config/reminders.md`（见该文件模板），别指望富途那 20 字装得下。
 
 脚本路径（相对 futu skill 根目录）：
 ```bash
 # 查现有提醒（先跑，避免重复）
 python futuapi/scripts/quote/get_price_reminder.py US.SPY [--json]
 
-# 新增：跌到 / 涨到
-python futuapi/scripts/quote/set_price_reminder.py US.SPY --op ADD --type PRICE_DOWN --value 686.75 --json
-python futuapi/scripts/quote/set_price_reminder.py US.SPY --op ADD --type PRICE_UP   --value 722.21 --json
+# 新增：跌到 / 涨到（--note 必填，≤20 中文字）
+python futuapi/scripts/quote/set_price_reminder.py US.SPY --op ADD --type PRICE_DOWN --value 686.75 --note "日线跌破686.75，看3日内能否收回" --json
+python futuapi/scripts/quote/set_price_reminder.py US.SPY --op ADD --type PRICE_UP   --value 722.21 --note "日线收上722.21，顶背驰证伪" --json
 
 # 改/删/开关：需 --reminder-id（从 get 的 key 列拿）
-python futuapi/scripts/quote/set_price_reminder.py US.SPY --op MODIFY --reminder-id <key> --type PRICE_UP --value 730 --json
+python futuapi/scripts/quote/set_price_reminder.py US.SPY --op MODIFY --reminder-id <key> --type PRICE_UP --value 730 --note "理由（MODIFY 同样必填）" --json
 python futuapi/scripts/quote/set_price_reminder.py US.SPY --op DEL      --reminder-id <key> --json
 python futuapi/scripts/quote/set_price_reminder.py US.SPY --op DEL_ALL  --json
 python futuapi/scripts/quote/set_price_reminder.py US.SPY --op DISABLE  --reminder-id <key> --json
@@ -336,7 +346,8 @@ python futuapi/scripts/quote/set_price_reminder.py US.SPY --op DISABLE  --remind
 - `reminder_freq` 固定 `ALWAYS`（脚本已设），覆盖正常时段+盘前盘后；每只票最多 10 个提醒。
 - **前置**：脚本先查现有提醒，同价位同方向别重复加；`get` 返回 `ret=0` + `key` 列即成功。
 - **写操作**：SET 直接下到富途侧真实 App，触发由富途 App 推送——不是模拟，不需要二次确认（不是下单，不动资金）。
-- **坑（已修）**：旧脚本把 `reminder_freq` 写成整数 `0`，futu-api >= 10.12 报 `type of param in reminder_freq is wrong`；脚本已改为 `PriceReminderFreq.ALWAYS`，别再改回整数。
+- **坑 1（已修）**：旧脚本把 `reminder_freq` 写成整数 `0`，futu-api >= 10.12 报 `type of param in reminder_freq is wrong`；脚本已改为 `PriceReminderFreq.ALWAYS`，别再改回整数。
+- **坑 2（必踩）**：futu SDK 初始化会往 `%APPDATA%\com.futunn.FutuOpenD\Log\py_<date>.log` 写日志，沙箱下报 `PermissionError: [Errno 13]`。**跑之前先 `export APPDATA=D:\project\im\.tmp-appdata`**（并 `mkdir -p` 该目录下的 `com.futunn.FutuOpenD/Log`），再用 `.venv/Scripts/python.exe`。
 
 ---
 

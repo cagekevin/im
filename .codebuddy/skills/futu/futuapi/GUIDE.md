@@ -209,7 +209,7 @@ ret, data = trd_ctx.order_list_query(
 | 用户意图 | 按需读取 |
 |---|---|
 | 行情 / 报价 / K线 / 盘口 / 资金流 / 板块 / 搜索 / 选股 | `references/quote-commands.md`（选股枚举名/单位/Term 见 `docs/STOCK_SCREEN_FIELDS.md`） |
-| 到价提醒 / 报价提醒 / 价格提醒 / 设到价 / set_price_reminder / get_price_reminder | `references/quote-commands.md`（「到价提醒」章节：脚本用法 + 触发类型枚举） |
+| 到价提醒 / 报价提醒 / 价格提醒 / **闹钟 / 加个闹钟 / 设闹钟 / 定时提醒** / 设到价 / set_price_reminder / get_price_reminder | `references/quote-commands.md`（「到价提醒」章节：脚本用法 + 触发类型枚举 + **--note 理由必填**） |
 | 预测市场 / 事件合约 / EC. / Combo 询价 | `references/prediction-market.md` |
 | 期权 / 期权链 / 行权价 / IV / Greeks / 0DTE / 期权策略 | `references/options.md` |
 | 基本面 / F10 / 财报 / 评级 / 估值 / 公司行动 / 简况 / 经纪商 / 卖空 | `references/fundamentals.md` |
