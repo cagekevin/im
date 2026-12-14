@@ -14,7 +14,8 @@
     python agents/scripts/alarm.py del US.ATEN --id 1797220736264102318
 
 `--why` 和 `--watch` 必填：理由来自用户原话，观察项写清到时看什么。
-两者都进 `l3-analysis/trading_system/config/reminders.md` 台账；富途侧只放自动截短的 note。
+两者都进 `l3-analysis/trading_system/config/reminders/{code}.md` 的触发器区；富途侧只放自动截短的 note。
+台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` 第四节。
 """
 import json
 import os
@@ -28,7 +29,7 @@ VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
 SKILL_SCRIPTS = REPO / ".codebuddy" / "skills" / "futu" / "futuapi" / "scripts" / "quote"
 SET_SCRIPT = SKILL_SCRIPTS / "set_price_reminder.py"
 GET_SCRIPT = SKILL_SCRIPTS / "get_price_reminder.py"
-LEDGER = REPO / "l3-analysis" / "trading_system" / "config" / "reminders.md"
+LEDGERS_DIR = REPO / "l3-analysis" / "trading_system" / "config" / "reminders"
 
 NOTE_LIMIT = 40          # 富途服务端限制：note 40 个"单位"，中文占 2、ASCII 占 1（=纯中文 20 字）
 
@@ -93,33 +94,32 @@ def _short_note(text):
     return "".join(out) + "…"
 
 
+def _ledger_path(code):
+    """一票一文件：查「这只票在等什么」只需读自己的那一页。"""
+    return LEDGERS_DIR / ("%s.md" % code)
+
+
 def _append_ledger(code, direction, price, key, note, why, watch):
-    """把完整理由写进台账——富途那 20 字装不下，过两周没人记得在等什么。"""
-    arrow = {"up": "PRICE_UP（涨到）", "down": "PRICE_DOWN（跌到）"}[direction]
+    """只往触发器区追加——假设正文归模型写，脚本不碰，避免两处写同一份理由。"""
+    path = _ledger_path(code)
+    if not path.exists():
+        LEDGERS_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "# {code}\n\n"
+            "## 活跃假设\n\n"
+            "（模型维护：一条可证伪的假设，写立场 / 立论 / 验证 / 失效 / 观察窗）\n\n"
+            "## 已了结\n\n"
+            "（模型维护：假设结案后压成一行，不删）\n\n"
+            "## 触发器（alarm.py 维护）\n".format(code=code),
+            encoding="utf-8")
+    arrow = "涨到" if direction == "up" else "跌到"
     block = """
-## {code} · {price}
-
-| 项 | 值 |
-|---|---|
-| 方向 | `{arrow}` |
-| 价位 | {price} |
-| 富途 key | `{key}` |
-| 富途 note | {note} |
-| 设立日期 | {today} |
-
-### 为什么是这个价位
-
-{why}
-
-### 触发时观察什么
-
-{watch}
-""".format(code=code, price=price, arrow=arrow, key=key, note=note,
+- {arrow} {price} · key `{key}` · note「{note}」 · {today}
+  - 为什么这个价位：{why}
+  - 到价看什么：{watch}
+""".format(arrow=arrow, price=price, key=key, note=note,
            today=date.today().isoformat(), why=why.strip(), watch=watch.strip())
-
-    if not LEDGER.exists():
-        LEDGER.write_text("# 富途闹钟台账\n", encoding="utf-8")
-    with open(LEDGER, "a", encoding="utf-8", newline="\n") as f:
+    with open(path, "a", encoding="utf-8", newline="\n") as f:
         f.write(block)
 
 
@@ -166,15 +166,15 @@ def cmd_add(args):
     _append_ledger(args.code, direction, price, key, note, args.why, args.watch)
     print("已下闹钟：%s %s %s\n  富途 key: %s\n  note: %s\n  完整理由已写入 %s"
           % (args.code, "涨到" if direction == "up" else "跌到", price, key, note,
-             LEDGER.relative_to(REPO)))
+             _ledger_path(args.code).relative_to(REPO)))
 
 
 def cmd_del(args):
     res = _run(SET_SCRIPT, [args.code, "--op", "DEL", "--reminder-id", str(args.id)])
     if "error" in res:
         sys.exit("[ERROR] 富途拒绝：%s" % res["error"])
-    print("已删除 %s 的闹钟 key=%s\n记得同步删掉 %s 里对应那节台账"
-          % (args.code, args.id, LEDGER.relative_to(REPO)))
+    print("已删除 %s 的闹钟 key=%s\n记得同步删掉 %s 里对应那行触发器"
+          % (args.code, args.id, _ledger_path(args.code).relative_to(REPO)))
 
 
 def main():
