@@ -382,7 +382,8 @@ def scan_fill(symbol, level):
     | 缺 CORE_FIELDS 里的任何字段 | 全量**重建** `scan_history` | 老表是旧 schema，补一个字段没用，要整表重算 |
     | 不存在 / 空 | 全量 `scan_history` | 没历史就只能整段算 |
     | 有历史，最新一根 < 最新 Bar | 增量逐根补 | **算 `latest` 之后的每一根** |
-    | 有历史，最新一根 == 最新 Bar | 什么都不做 | 已经算过，重算是浪费 |
+    | 有历史，最新一根 == 最新 Bar | **重算最后一根，覆盖** | 同一周期内源 Bar 还会变（周线 asOf 固定在周一，OHLC 随日线走）；拉最新的就一定对，重算一轮只是白跑一轮，不值得为它加内容对比判据 |
+    | 有历史，最新一根 > 最新 Bar | 什么都不做 | K 线回退了，不许把事实表写回去 |
 
     **schema 检测放最前面**：老表即使 asOf 已经是最新，也是旧格式；
     只看 asOf 会把它判成 skip，新字段永远补不上（2026-12-05 chg 踩过）。
@@ -412,29 +413,27 @@ def scan_fill(symbol, level):
         facts, gap = scan_history(symbol, level)
         return (facts or []), "full", gap
 
+    # K 线回退（事实表比源还新）时不能写回去，否则数据倒退。
+    if latest > newest:
+        return [], "skip", None
+
     # 短历史没有"预热完"的起点：每根都该在表里。
     # 旧规则可能只落过末尾一根（ANT 日线 11 根 → 1 行），这里整段重算，
-    # `append_facts` 按 asOf 去重，只会补缺、不会重复写——不用手动删表重建。
-    # **补全后就 skip**：行数已等于可用根数且最新一根已覆盖，不再每天重算。
-    if len(bars) < MIN_BARS:
-        if latest >= newest and count >= len(bars):
-            return [], "skip", None
+    # `append_facts` 同 asOf 覆盖，只会补缺、不会重复写——不用手动删表重建。
+    if len(bars) < MIN_BARS and count < len(bars):
         facts, gap = scan_history(symbol, level)
         return (facts or []), "incr", gap
 
-    if latest >= newest:
-        return [], "skip", None
-
-    # 增量：`latest` 之后的**每一根**，不是只算最后一根。
+    # asOf 相同 = 最后一根还在同一周期内（周线固定在周一，盘中日线也可能重抓），
+    # 无条件重算这一根并覆盖。判据只有 asOf，不比 OHLC：重算一轮的代价是白跑一轮，
+    # 比它为每次 fill 加一套内容对比、还得处理"哪些根跟着变"便宜得多。
     #
+    # asOf 更新 = 增量补 `latest` 之后的**每一根**，不是只算最后一根。
     # 为什么不能只算最后一根（2026-12-06 修，关机 4 小时的场景）：
-    # "新增一根 Bar 时之前那些根不会变"这句对，但它隐含假设**一次只新增一根**。
     # 机器关机 4 小时会一次补回 8 根，只算第 8 根的话前 7 根永久缺失：
-    # 5 日窗口少算、CD 序列断开、回看历史那几根是空的——而且全程不报错，
-    # 因为"最新一根"是对的。
-    # 不再卡 `i >= MIN_BARS-1`：短历史（如 77 根周线）的表从末尾开始，
-    # 之后新增的根可能仍 <90，也必须补进来，否则这只票永远停在一根。
-    pending = [i for i, b in enumerate(bars) if b["ts"] > latest]
+    # 5 日窗口少算、CD 序列断开——而且全程不报错，因为"最新一根"是对的。
+    pending = ([len(bars) - 1] if latest == newest
+               else [i for i, b in enumerate(bars) if b["ts"] > latest])
     if not pending:
         return [], "skip", None
 

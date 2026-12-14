@@ -95,7 +95,7 @@ def fetch(symbols, levels):
     """调 L1 的脚本抓 K 线。返回 {ok, periods, failed}。
 
     成败**不看退出码的细节、不解析日志文本**——只看进程是否报错，
-    有没有新数据交给 `scan.fill` 去判断（它已最新就 skip，那是正常，不是失败）。
+    有没有新数据交给 `scan.fill` 去判断（它按 asOf 决定补哪几根或重算末根，这是正常，不是失败）。
     """
     if not symbols or not levels:
         return {"ok": True, "periods": [], "failed": []}

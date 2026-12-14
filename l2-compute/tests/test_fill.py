@@ -104,12 +104,29 @@ class TestScanFill(unittest.TestCase):
         self.assertEqual(len(asofs), 10, "缺口里每一根都要在表里")
         self.assertEqual(asofs, [b["ts"] for b in bars[90:]])
 
-    def test_already_latest_is_skip(self):
-        """事实表已到最新 Bar → 什么都不做。重算是浪费，且会掩盖"没更新"。"""
-        self._write("daily", "US.X", ["2026-12-02T16:00:00-05:00"])
+    def test_same_asof_recomputes_last_bar(self):
+        """asOf 相同 → 重算最后一根覆盖，不再 skip。
+
+        周线的 asOf 固定在周一，OHLC 随日线走；skip 会把周中旧快照当最终事实。
+        判据只有 asOf，不比内容——拉最新的就一定对。
+        """
+        bars = self._bars(100)
+        self._write("daily", "US.X", [bars[-1]["ts"]])
         with mock.patch.object(scan.bar_io, "load_bars",
-                               return_value=([{"ts": "2026-12-02T16:00:00-05:00"}]
-                                             * 200, None)), \
+                               return_value=(bars, None)), \
+             mock.patch.object(scan, "scan_history") as full:
+            facts, mode, gap = scan.scan_fill("US.X", "daily")
+        self.assertEqual(mode, "incr")
+        self.assertEqual(len(facts), 1, "只重算最后一根，不动历史")
+        self.assertEqual(facts[0].asOf, bars[-1]["ts"])
+        full.assert_not_called()
+
+    def test_newer_fact_table_is_skip(self):
+        """事实表比 K 线还新（K 线回退）→ skip，不许把表写回去。"""
+        bars = self._bars(100)
+        self._write("daily", "US.X", ["2027-01-01T16:00:00-05:00"])
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(bars, None)), \
              mock.patch.object(scan, "scan_history") as full, \
              mock.patch.object(scan, "scan_one") as one:
             facts, mode, gap = scan.scan_fill("US.X", "daily")
@@ -117,6 +134,27 @@ class TestScanFill(unittest.TestCase):
         self.assertEqual(facts, [])
         one.assert_not_called()
         full.assert_not_called()
+
+    def test_same_asof_overwrites_old_row_only(self):
+        """同 asOf 覆盖那一行，历史行原样保留，行数不变。"""
+        old_ts = "2026-11-30T16:00:00-05:00"
+        ts = "2026-12-07T16:00:00-05:00"
+        path = l2_out.facts_path("weekly", "US.X")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            for a, close in ((old_ts, 35.21), (ts, 37.61)):
+                row = {k: None for k in l2_out.CORE_FIELDS}
+                row.update(asOf=a, close=close)
+                f.write(json.dumps(row) + "\n")
+
+        kw = {k: 0 for k in l2_out.CORE_FIELDS}
+        kw.update(symbol="US.X", level="weekly", asOf=ts, close=37.98)
+        self.assertEqual(l2_out.append_facts([l2_out.Fact(**kw)]), 1)
+
+        rows = l2_out._rows_of("weekly", "US.X")
+        self.assertEqual(len(rows), 2, "同一根 Bar 仍然只有一行")
+        by_asof = {r["asOf"]: r for r in rows}
+        self.assertEqual(by_asof[ts]["close"], 37.98)
+        self.assertEqual(by_asof[old_ts]["close"], 35.21, "历史行不许被改")
 
 
 class TestSchemaAutoRebuild(unittest.TestCase):
@@ -194,18 +232,18 @@ class TestSchemaAutoRebuild(unittest.TestCase):
         self.assertEqual(l2_out.facts_state("daily", "US.X")[1], frozenset())
 
     def test_latest_schema_is_not_rebuilt(self):
-        """完整 schema + 已是最新 → skip。不能每次点扫描都重建整张表。"""
-        self._write_old("2026-12-05T16:00:00-05:00")
+        """完整 schema + 已是最新 → 只重算最后一根，不重建整张表。"""
+        ts = "2026-12-05T16:00:00-05:00"
+        self._write_old(ts)
+        bars = [{"ts": ts, "open": 1.0, "high": 2.0,
+                 "low": 0.5, "close": 1.5, "volume": 1000}] * 200
         with mock.patch.object(scan.bar_io, "load_bars",
-                               return_value=([{"ts": "2026-12-05T16:00:00-05:00"}]
-                                             * 200, None)), \
-             mock.patch.object(scan, "scan_history") as full, \
-             mock.patch.object(scan, "scan_one") as one:
+                               return_value=(bars, None)), \
+             mock.patch.object(scan, "scan_history") as full:
             facts, mode, gap = scan.scan_fill("US.X", "daily")
-        self.assertEqual(mode, "skip")
-        self.assertEqual(facts, [])
-        full.assert_not_called()
-        one.assert_not_called()
+        self.assertEqual(mode, "incr")
+        self.assertEqual(len(facts), 1)
+        full.assert_not_called(), "不能重建整张表"
 
 
 class TestLastAsofTakesMax(unittest.TestCase):

@@ -41,9 +41,7 @@ L2 只做一件事：**把 Bar 算成事实，存下来。**
 **L2 只计算并写入。** 谁要用数据，自己读文件——L2 不提供 `load_*`
 替上层决定"该怎么查"，因为那取决于上层要什么，L2 不知道。
 
-写入本身包含读：`_existing_asofs()` 保证同一根 Bar 不写两次，
-`facts_state()` 判断老表缺不缺字段。它们答的是"这张表该怎么写"，
-是写入的一部分，不是给上层的数据查询。
+写入本身包含读：`append_facts()` 读老表按 asOf 覆盖，`facts_state()` 判断老表缺不缺字段。它们答的是"这张表该怎么写"，是写入的一部分，不是给上层的数据查询。
 
 ## 没有版本号
 
@@ -56,7 +54,6 @@ from dataclasses import asdict, dataclass, fields
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
-import appendlog
 import metrics
 
 ROOT = os.path.abspath(os.path.join(_HERE, ".."))
@@ -273,39 +270,19 @@ def _write_rows(path, rows):
     os.replace(tmp, path)
 
 
-def _existing_asofs(path):
-    """这个文件里已经有哪些 asOf。
-
-    事实是已经发生过的东西，同一根 Bar 不可能有两个状态。
-    写之前先看 asOf 是否已存在，存在就跳过。
-    """
-    if not os.path.exists(path):
-        return set()
-    out = set()
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                out.add(json.loads(line).get("asOf"))
-            except json.JSONDecodeError:
-                continue
-    return out
-
-
 def append_facts(facts, replace=False):
-    """把一批 Fact 写进事实表。返回**写入**的行数。
+    """把一批 Fact 写进事实表。返回**本次传入**的行数。
 
-    同一根 Bar 只写一次：同一根 Bar 不可能有两个状态。
-    没有这个检查，同一天跑两次就会写两行同样的数据——
-    那不是"追加历史"，那是把同一件事记了两遍。
+    同一 asOf 以这次算出来的为准：老行被覆盖，新行按 asOf 排序追加。
+    同一根 Bar 仍然只有一行，幂等性没丢——变的是"又算了一次"时以新值为准：
+    周期未收完时源 Bar 本来就会变（周线 asOf 固定在周一，OHLC 随日线走），
+    不覆盖就会把周中的旧快照当成最终事实。
+
+    `replace=True` 是**整表重建**：传进来的 facts 就是全部内容，老表里多出来的行删掉。
+    只有 schema 升级走这条路。两种模式都走 `_write_rows` 原子替换，
+    不会写到一半留下两行同 asOf。
 
     按 (level, symbol) 分组，一组一个文件，一次写完。
-
-    `replace=True` 是**整表重建**：传进来的 facts 就是这张表的全部内容，
-    原子替换旧文件（老行的缺字段正是要被换掉的），不按 asOf 去重。
-    只有 schema 升级会走这条路，日常永远走追加。
     """
     if not facts:
         return 0
@@ -318,15 +295,12 @@ def append_facts(facts, replace=False):
     for (level, symbol), group in by_key.items():
         path = facts_path(level, symbol)
         if replace:
-            rows = {f.asOf: _row(f) for f in group}
-            ordered = [rows[k] for k in sorted(rows)]
-            _write_rows(path, ordered)
-            n += len(ordered)
-            continue
-        have = _existing_asofs(path)
-        fresh = [f for f in group if f.asOf not in have]
-        if not fresh:
-            continue
-        n += appendlog.append_lines(path, [_row(f) for f in fresh])
+            rows = {}
+        else:
+            rows = {r["asOf"]: r for r in _rows_of(level, symbol) if r.get("asOf")}
+        for f in group:
+            rows[f.asOf] = _row(f)
+        _write_rows(path, [rows[k] for k in sorted(rows)])
+        n += len(group)
     return n
 
