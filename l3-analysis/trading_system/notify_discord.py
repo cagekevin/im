@@ -4,8 +4,9 @@
 `POST /channels/{channelId}/messages`，用 embed 结构化卡片——展示效果比
 Telegram 的纯文本好，也是换通道的原因。
 
-凭据放 `config/discord.json`（**不进 git**）：
-    {"token": "MTI...", "channelId": "1581174922137309224"}
+凭据放仓库根 `.env`（**不进 git**，与 REST 凭据同一份，读写归 `common/envfile.py`）：
+    DISCORD_TOKEN=MTI...
+    DISCORD_CHANNEL_ID=1581174922137309224
 token 从 Developer Portal → Bot 拿；channelId 是目标文字频道的 ID。
 **token 只写不回显**：日志、返回、diff 里都不许出现它。
 
@@ -21,7 +22,8 @@ import urllib.request
 import _boot_trading  # noqa: E402,F401  sys.path 只 here 设一次
 
 import decide         # noqa: E402
-import paths_l3 as paths  # noqa: E402
+import envfile        # noqa: E402  凭据唯一读写口
+import paths_l3 as paths  # noqa: E402  advice.txt 路径
 
 API = "https://discord.com/api/v10/channels/%s/messages"
 MAX_EMBEDS = 10          # 一条消息最多 10 个 embed
@@ -33,18 +35,13 @@ COLOR_ALERT = 0xE67E22   # 告警：橙
 
 
 def _read_config():
-    """读凭据。没有就是没有，不猜、不从环境变量兜（两个来源迟早分叉）。"""
-    path = paths.discord_config_path()
-    if not os.path.exists(path):
+    """读凭据（仓库根 .env 唯一来源）。没配就是没配，不猜、不兜旧路径。"""
+    doc = envfile.read()
+    token = doc.get("DISCORD_TOKEN")
+    channel = doc.get("DISCORD_CHANNEL_ID")
+    if not token or not channel:
         return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            doc = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(doc, dict) or not doc.get("token") or not doc.get("channelId"):
-        return None
-    return doc
+    return {"token": token, "channelId": channel}
 
 
 def _pct(v):

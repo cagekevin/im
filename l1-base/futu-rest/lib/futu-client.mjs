@@ -5,24 +5,42 @@
 //   {timestamp_ms}\n{HTTP_METHOD}\n{request_path}\n{query_string}\n{body_sha256_hex}
 // Ed25519 直接对原文签名，结果 Base64 放 Authorization（**不加** Bearer 前缀）。
 //
-// 凭据（刻意放在仓库之外，避免误提交）：
-//   ~/.config/futu/private_key.pem   Ed25519 私钥（chmod 600）
-//   ~/.config/futu/appkey            AppKey ID（chmod 600）
-//
+// 凭据：仓库根 `.env`（.gitignore 已忽略，与 Python 侧共用同一份）
+//   FUTU_APPKEY=...                    AppKey ID
+//   FUTU_PRIVATE_KEY_PATH=private_key.pem   仓库根相对路径
+// 格式与 common/envfile.py 一致：一行一个 KEY=VALUE，# 注释，值原样不转义。
 // 用法：
 //   node futu-client.mjs selftest                    单次冒烟测试
 //   node futu-client.mjs get <path> [k=v ...]        任意 GET（探测接口用）
 //   node futu-client.mjs kline <symbol> <end>        拉一次历史 K 线
 import { createPrivateKey, sign, createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const BASE = 'https://webapi.futunn.com';
-const CFG_DIR = join(homedir(), '.config', 'futu');
+// 本文件在 l1-base/futu-rest/lib/，往上三级是仓库根
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-const privateKey = createPrivateKey(readFileSync(join(CFG_DIR, 'private_key.pem')));
-const appKeyId = readFileSync(join(CFG_DIR, 'appkey'), 'utf8').trim();
+/** 读 .env。不展开变量、不解析引号——格式只有一条，跟 Python 侧一致。 */
+function readEnv() {
+  const out = {};
+  for (const line of readFileSync(join(REPO, '.env'), 'utf8').split('\n')) {
+    const s = line.trim();
+    if (!s || s.startsWith('#') || !s.includes('=')) continue;
+    const i = s.indexOf('=');
+    out[s.slice(0, i).trim()] = s.slice(i + 1).trim();
+  }
+  return out;
+}
+
+const env = readEnv();
+const appKeyId = env.FUTU_APPKEY;
+const keyPath = join(REPO, env.FUTU_PRIVATE_KEY_PATH || '');
+if (!appKeyId || !env.FUTU_PRIVATE_KEY_PATH) {
+  throw new Error('缺 FUTU_APPKEY / FUTU_PRIVATE_KEY_PATH：请在仓库根 .env 配好凭据');
+}
+const privateKey = createPrivateKey(readFileSync(keyPath));
 
 // 服务端时间 - 本机时间（毫秒）。富途要求偏移 <= 5s，否则报 -12006。
 let clockOffsetMs = 0;

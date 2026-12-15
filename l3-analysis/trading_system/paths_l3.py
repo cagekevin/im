@@ -122,11 +122,6 @@ def intent_path():
     return os.path.join(config_dir(), "intent.json")
 
 
-def discord_config_path():
-    """Discord 机器人凭据（token + channelId）。**含 token，不进 git。**"""
-    return os.path.join(config_dir(), "discord.json")
-
-
 def starred_path():
     """收藏清单（展示意图）：哪些票进收藏区。只影响显示，不进判定、不置顶。"""
     return os.path.join(config_dir(), "starred.json")

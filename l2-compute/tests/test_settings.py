@@ -25,8 +25,12 @@ sys.path.insert(0, _L2)
 sys.path.insert(0, _L3)
 
 import decide  # noqa: E402
+import envfile  # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import settings  # noqa: E402
+
+# patch 之前留一份原函数：测试里要把路径钉到临时文件，但仍走真实读写实现。
+_real_envfile = mock.Mock(read=envfile.read, update=envfile.update)
 
 _SLOTS = ["10:00", "16:00"]
 
@@ -57,12 +61,17 @@ class TestSettings(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="settings-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.intent = os.path.join(self.tmp, "intent.json")
-        self.discord = os.path.join(self.tmp, "discord.json")
+        self.env = os.path.join(self.tmp, ".env")
 
         p1 = mock.patch.object(paths, "intent_path", return_value=self.intent)
-        p2 = mock.patch.object(paths, "discord_config_path", return_value=self.discord)
-        p1.start(); p2.start()
-        self.addCleanup(p1.stop); self.addCleanup(p2.stop)
+        # 走真实的 envfile 读写实现，只把路径钉到临时文件——不碰仓库根的真 .env。
+        p2 = mock.patch.object(envfile, "read",
+                               side_effect=lambda *a, **k: _real_envfile.read(self.env))
+        p3 = mock.patch.object(envfile, "update",
+                               side_effect=lambda changes: _real_envfile.update(
+                                   changes, path=self.env))
+        p1.start(); p2.start(); p3.start()
+        self.addCleanup(p1.stop); self.addCleanup(p2.stop); self.addCleanup(p3.stop)
         decide._INTENT_CACHE.clear()
         self.addCleanup(decide._INTENT_CACHE.clear)
 
@@ -74,12 +83,17 @@ class TestSettings(unittest.TestCase):
         decide._INTENT_CACHE.clear()
 
     def _write_discord(self, doc):
-        with open(self.discord, "w", encoding="utf-8") as f:
-            json.dump(doc, f)
+        changes = {}
+        if "token" in doc:
+            changes["DISCORD_TOKEN"] = doc["token"]
+        if "channelId" in doc:
+            changes["DISCORD_CHANNEL_ID"] = str(doc["channelId"])
+        _real_envfile.update(changes, path=self.env)
 
     def _read_discord(self):
-        with open(self.discord, encoding="utf-8") as f:
-            return json.load(f)
+        d = _real_envfile.read(self.env)
+        return {"token": d.get("DISCORD_TOKEN"),
+                "channelId": d.get("DISCORD_CHANNEL_ID")}
 
     # ---- 校验：每一条都要拦住 ----
 

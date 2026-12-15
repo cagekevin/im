@@ -18,20 +18,16 @@
 - 只用 Node 内置模块（crypto/fs/os/path/url）+ fetch，**无第三方依赖**
 - 只连富途官方 API：`https://webapi.futunn.com`
 
-## 状态：缺凭据，跑不起来
-冒烟测试实测：
-```
-node lib/futu-client.mjs selftest
-→ Error: ENOENT ... C:\\Users\\Administrator\\.config\\futu\\private_key.pem
-```
-按编码准则第五条，这是缺口，如实记录，不假装能用。
+## 状态：已接通（2026-12-15）
+凭据统一放**仓库根 `.env`**（`.gitignore` 已忽略，绝不上传），与 Discord 共用同一份。
+实测 `kline.mjs --list ... --period daily` 拉 US.NVDA 370 根成功。
 
 ## 要用起来（补凭据）
 1. 去 https://open.futunn.com 创建 AppKey，生成 Ed25519 密钥对，把公钥上传 Dashboard，给 AppKey 勾好权限
-2. 放两个文件（chmod 600）：
-   - `~/.config/futu/private_key.pem`（私钥）
-   - `~/.config/futu/appkey`（AppKey ID）
-3. 冒烟测试：`node lib/futu-client.mjs selftest`，打印 `ret_code: 0` 即通
+2. 仓库根放私钥 PEM 并在 `.env` 配两行（Python 侧 `common/envfile.py`、Node 侧 `futu-client.mjs` 读同一格式）：
+   - `private_key.pem`（Ed25519 私钥，chmod 600，`.gitignore` 已忽略 `*.pem`）
+   - `.env`：`FUTU_APPKEY=<AppKey ID>`、`FUTU_PRIVATE_KEY_PATH=private_key.pem`
+3. 冒烟测试：`node lib/futu-client.mjs selftest`；再 `kline.mjs` 拉一次确认
 4. 之后按需跑 `kline.mjs` / `fundamentals.mjs` / `watchlist.mjs`
 
 ## 角色（遵守编码准则）

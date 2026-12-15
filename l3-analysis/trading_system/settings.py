@@ -16,6 +16,7 @@ import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 import alert_service
 import atomic_json
 import decide
+import envfile
 import paths_l3 as paths
 import scheduler
 import timeutil
@@ -50,10 +51,10 @@ def _read_notify():
     channelId 是频道号不是凭据，回显它才能确认发到的是不是那个频道；
     token 一旦显示就留在 DOM / 截图 / 浏览器历史里，所以只回一个布尔。
     """
-    doc = atomic_json.read_json(paths.discord_config_path(), default={}) or {}
-    channel = doc.get("channelId")
+    doc = envfile.read()
+    channel = doc.get("DISCORD_CHANNEL_ID")
     return {
-        "tokenConfigured": bool(doc.get("token")),
+        "tokenConfigured": bool(doc.get("DISCORD_TOKEN")),
         "channelId": "" if channel is None else str(channel),
         "channelConfigured": bool(channel),
     }
@@ -138,8 +139,8 @@ def _write_opend(payload):
 
 def _write_notify(payload):
     """改通知段。**token 只写不读**：写进去就再也不回显。"""
-    path = paths.discord_config_path()
-    doc = atomic_json.read_json(path, default={}) or {}
+    doc = envfile.read()
+    changes = {}
     diff = []
 
     token = payload.get("token")
@@ -147,10 +148,10 @@ def _write_notify(payload):
         if not isinstance(token, str) or not token.strip():
             raise ValueError("token 必须是非空字符串")
         token = token.strip()
-        if token != doc.get("token"):
+        if token != doc.get("DISCORD_TOKEN"):
             # diff 里也不回显 token —— 只说"改过了"。
             diff.append({"field": "token", "from": "***", "to": "***"})
-        doc["token"] = token
+        changes["DISCORD_TOKEN"] = token
 
     channel = payload.get("channelId")
     if channel is not None:
@@ -159,13 +160,14 @@ def _write_notify(payload):
         channel = str(channel).strip()
         if not channel:
             raise ValueError("channelId 不能为空")
-        if channel != doc.get("channelId"):
-            diff.append({"field": "channelId", "from": doc.get("channelId"), "to": channel})
-        doc["channelId"] = channel
+        if channel != doc.get("DISCORD_CHANNEL_ID"):
+            diff.append({"field": "channelId", "from": doc.get("DISCORD_CHANNEL_ID"),
+                         "to": channel})
+        changes["DISCORD_CHANNEL_ID"] = channel
 
     if not diff:
         return {"ok": True, "diff": []}
-    atomic_json.write_json(path, doc)
+    envfile.update(changes)
     return {"ok": True, "diff": diff}
 
 
