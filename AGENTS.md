@@ -152,6 +152,7 @@ cd l2-compute && python -m unittest discover -s tests
 | 怎么写代码 | `docs/CONVENTIONS.md` |
 | 改交易规则 | `l3-analysis/docs/蓝黄梯子-PRD.md` |
 | 数据格式 / 数据源怎么接 / 踩过什么坑 | `rules/数据与教训.md`（按关键词查） |
+| **同步数据（抓 K 线 / 外部数据 / 补表判定）** | `agents/数据层守护者.md` 开头：三条 CLI 命令，不用起服务、不用点页面 |
 | 用 L2 公式算数（取 K 线、调公式） | `agents/公式计算师.md`（一句话拿数据 + 几句话用数据） |
 | 多空博弈 / 技术面结论（判强弱、定假设、设失效） | `agents/技术分析师.md`（SOP）→ `agents/公式计算师.md`（算数）、`l3-analysis/trading_system/config/advice.txt`（原则与自欺清单） |
 | 给用户加/改告警提醒 | `agents/告警配置师.md`（SOP）→ `rules/告警规则手册.md`（字段/窗口/JSON 写法，不查代码就能配） |
