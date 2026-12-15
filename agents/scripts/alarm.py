@@ -17,61 +17,18 @@
 两者都进 `l3-analysis/trading_system/config/reminders/{code}.md` 的触发器区；富途侧只放自动截短的 note。
 台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` 第四节。
 """
-import json
-import os
-import subprocess
 import sys
 from datetime import date
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-SKILL_SCRIPTS = REPO / ".codebuddy" / "skills" / "futu" / "futuapi" / "scripts" / "quote"
-SET_SCRIPT = SKILL_SCRIPTS / "set_price_reminder.py"
-GET_SCRIPT = SKILL_SCRIPTS / "get_price_reminder.py"
+import futu_env
+
+REPO = futu_env.REPO
+SET_SCRIPT = futu_env.SKILL_SCRIPTS / "set_price_reminder.py"
+GET_SCRIPT = futu_env.SKILL_SCRIPTS / "get_price_reminder.py"
 LEDGERS_DIR = REPO / "l3-analysis" / "trading_system" / "config" / "reminders"
 
 NOTE_LIMIT = 40          # 富途服务端限制：note 40 个"单位"，中文占 2、ASCII 占 1（=纯中文 20 字）
-
-
-def _bootstrap():
-    """让任意 python 唤起本脚本都能跑：先处理平台差异，再选能 import futu 的解释器。
-
-    Windows 下 SDK 往 %APPDATA%\\com.futunn.FutuOpenD\\Log 写日志，沙箱里不可写会 PermissionError，
-    指到仓库内可写目录；macOS 没有这个变量，跳过。当前 python 已装 futu 就直接用（Mac/pyenv 常见），
-    没装才切仓库 venv——Windows 是 Scripts/python.exe，macOS/Linux 是 bin/python。
-    这些都跟用户要什么无关，不该让人记。
-    """
-    if sys.platform == "win32":
-        appdata = REPO / ".tmp-appdata"
-        (appdata / "com.futunn.FutuOpenD" / "Log").mkdir(parents=True, exist_ok=True)
-        os.environ["APPDATA"] = str(appdata)
-
-    if subprocess.run([sys.executable, "-c", "import futu"],
-                      capture_output=True).returncode == 0:
-        return
-
-    subdir, exe = ("Scripts", "python.exe") if sys.platform == "win32" else ("bin", "python")
-    venv = REPO / ".venv" / subdir / exe
-    if not venv.exists():
-        sys.exit("[ERROR] 当前 python 和 %s 都没装 futu，先装 futu-api 或建仓库 venv" % venv)
-    if Path(sys.executable).resolve() != venv.resolve():
-        os.execve(str(venv), [str(venv), str(Path(__file__).resolve()), *sys.argv[1:]],
-                  os.environ)
-
-
-def _run(script, args):
-    """跑官方 skill 脚本，返回解析后的 JSON（脚本本身只输出一行 JSON）。"""
-    proc = subprocess.run([sys.executable, str(script), *args, "--json"],
-                          capture_output=True, text=True, env=os.environ)
-    for line in reversed(proc.stdout.strip().splitlines()):
-        line = line.strip()
-        if line.startswith("{"):
-            try:
-                return json.loads(line)
-            except json.JSONDecodeError:
-                continue
-    sys.exit("[ERROR] %s 无 JSON 输出\nstdout:\n%s\nstderr:\n%s"
-             % (script.name, proc.stdout, proc.stderr))
 
 
 def _units(text):
@@ -131,7 +88,7 @@ def _append_ledger(code, direction, price, key, note, why, watch):
 
 
 def cmd_list(args):
-    res = _run(GET_SCRIPT, [args.code])
+    res = futu_env.run(GET_SCRIPT, [args.code])
     if res.get("ret") not in (0, "0") and "error" in res:
         sys.exit("[ERROR] %s" % res["error"])
     rows = res.get("data") or res.get("reminders") or []
@@ -155,7 +112,7 @@ def cmd_add(args):
     note = args.note or _short_note(args.why)
 
     # 先查重：同价位同方向重复加会被富途拒，或者变成两条一起推
-    existing = _run(GET_SCRIPT, [args.code])
+    existing = futu_env.run(GET_SCRIPT, [args.code])
     for r in (existing.get("data") or existing.get("reminders") or []):
         same_dir = (r.get("reminder_type") or "").upper() == "PRICE_%s" % direction.upper()
         if same_dir and abs(float(r.get("value") or 0) - price) < 1e-6:
@@ -163,7 +120,7 @@ def cmd_add(args):
                      "要改理由用 --op MODIFY，见 skill 的 quote-commands.md"
                      % (args.code, r.get("key")))
 
-    res = _run(SET_SCRIPT, [args.code, "--op", "ADD",
+    res = futu_env.run(SET_SCRIPT, [args.code, "--op", "ADD",
                             "--type", "PRICE_%s" % direction.upper(),
                             "--value", str(price), "--note", note])
     if "error" in res:
@@ -177,7 +134,7 @@ def cmd_add(args):
 
 
 def cmd_del(args):
-    res = _run(SET_SCRIPT, [args.code, "--op", "DEL", "--reminder-id", str(args.id)])
+    res = futu_env.run(SET_SCRIPT, [args.code, "--op", "DEL", "--reminder-id", str(args.id)])
     if "error" in res:
         sys.exit("[ERROR] 富途拒绝：%s" % res["error"])
     print("已删除 %s 的闹钟 key=%s\n记得同步删掉 %s 里对应那行触发器"
@@ -185,7 +142,7 @@ def cmd_del(args):
 
 
 def main():
-    _bootstrap()
+    futu_env.bootstrap(Path(__file__).resolve())
     import argparse
     p = argparse.ArgumentParser(description="富途闹钟（到价提醒）单命令入口")
     sub = p.add_subparsers(dest="cmd", required=True)
