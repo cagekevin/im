@@ -1717,6 +1717,26 @@
 
   // 重画前读一次、重画后写回。DOM 自己就是 owner，这里不新增状态源。
   // 三个实时页面共用一份——各写一套的话，漏一处就会"每分钟重置一次用户操作"。
+  function captureGroupCollapse(root) {
+    var out = {};
+    var groups = root.querySelectorAll("tr.grp-header-row[data-collapse-key]");
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      out[g.getAttribute("data-collapse-key")] = !g.classList.contains("collapsed");
+    }
+    return out;
+  }
+
+  function restoreGroupCollapse(root, saved) {
+    if (!saved) return;
+    var groups = root.querySelectorAll("tr.grp-header-row[data-collapse-key]");
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var expanded = saved[g.getAttribute("data-collapse-key")];
+      if (expanded) setGroupCollapsed(g, false);
+    }
+  }
+
   function captureViewContext(root, key) {
     var ops = root.querySelector(".ops-panel");
     var sidebar = root.querySelector(".stock-sidebar-list");
@@ -1726,6 +1746,7 @@
       scrollY: window.scrollY,
       opsOpen: ops ? ops.open : null,
       levels: capturePoolLevels(root),
+      groups: captureGroupCollapse(root),
       sidebarTop: sidebar ? sidebar.scrollTop : null,
       sidebarOpen: !!(layout && layout.classList.contains("sidebar-open")),
       crossTs: STOCK_LINK ? STOCK_LINK.crossTs : null,
@@ -1736,6 +1757,7 @@
   function restoreViewContext(root, c) {
     if (!c) return;
     if (c.levels && Object.keys(c.levels).length) restorePoolLevels(root, c.levels);
+    restoreGroupCollapse(root, c.groups);
     if (c.opsOpen !== null) {
       var ops = root.querySelector(".ops-panel");
       if (ops) ops.open = c.opsOpen;
@@ -1970,7 +1992,27 @@
   // ---------- 多周期表（观察台 + 概念页共用） ----------
   // 9 列复合矩阵：标的 / 最新价 / 今日涨跌 + 6 个周期（位置+距梯沿+CD 合一）。
   // 概念用可折叠通栏头，替代死板的 rowspan。（2026-12-06）
-  var collapsedGroups = Object.create(null);
+  // 折叠状态 owner = DOM 自身（组头的 collapsed class），不另建全局状态源。
+  // 点组头只切本组 DOM：明细行 hidden + 汇总格显隐 + colSpan，
+  // **不 replaceWith 整段**——那会丢 data-anchor、把页面滚动跳走。
+  // 跨刷新由 captureViewContext/restoreViewContext 读写这份 DOM 状态。
+
+  function setGroupCollapsed(gtr, collapsed) {
+    var first = gtr.querySelector("td");
+    var sums = gtr.querySelectorAll("td.grp-col-sum");
+    var table = gtr.closest("table");
+    var spanCount = table ? table.querySelectorAll("thead th").length : 0;
+    gtr.classList.toggle("collapsed", collapsed);
+    first.colSpan = collapsed ? 4 : spanCount;
+    // 汇总格只在折叠时显示
+    for (var i = 0; i < sums.length; i++) sums[i].hidden = !collapsed;
+    // 明细行：从组头往后，直到下一个组头为止
+    var row = gtr.nextElementSibling;
+    while (row && !row.classList.contains("grp-header-row")) {
+      if (row.classList.contains("stock-row")) row.hidden = collapsed;
+      row = row.nextElementSibling;
+    }
+  }
 
   function multiPeriodTable(rows, heading, countText, emptyText, back) {
     var sec = h("section");
@@ -2031,16 +2073,13 @@
 
     var frag = document.createDocumentFragment();
     groups.forEach(function (group) {
-      // 默认全部折叠：只有显式点开过（记为 false）的组才展开。
-      var collapsed = collapsedGroups[group.name] !== false;
-
-      // 分组头：可折叠。
-      // 折叠时按**列**汇总——每个周期列显示该周期在本组的买/卖数（和明细同列）；
-      // 展开时只留组名 + 数量，不重复汇总。
-      var gtr = h("tr", "grp-header-row" + (collapsed ? " collapsed" : ""));
+      // 组头：默认折叠。状态只在 DOM 上（collapsed class），不再用全局 map，
+      // 也不按状态分支建不同 DOM——两套都建好，点一下只切显隐。
+      var gtr = h("tr", "grp-header-row collapsed");
+      // 刷新前后靠这个 key 找回同一组（DOM 是 owner，全局表只是临时快照）
+      gtr.setAttribute("data-collapse-key", heading + "|" + (group.name || "未分类"));
       var gtd = h("td");
-      // 折叠时只跨前三列，后面 N 个汇总格各占一个周期列；展开时没有汇总格，跨满整行。
-      gtd.colSpan = collapsed ? 4 : 4 + activeLevels.length;
+      gtd.colSpan = 4;
       var flex = h("div", "grp-header-flex");
       var left = h("div", "grp-left");
       left.appendChild(h("span", "grp-caret", "▼"));
@@ -2050,38 +2089,33 @@
       gtd.appendChild(flex);
       gtr.appendChild(gtd);
 
-      if (collapsed) {
-        // 汇总格跟在组名格后面，各占一个 col-tf 列，和表头对齐；同一行点击照常生效。
-        activeLevels.forEach(function (lv) {
-          var buy = 0, sell = 0;
-          group.rows.forEach(function (x) {
-            var p = (x.periods || {})[lv.key];
-            if (!p) return;
-            // both 时两个方向各计一次：和明细列一致，不吞 sell。
-            if (p.cdBuy) buy++;
-            if (p.cdSell) sell++;
-          });
-          var pill = h("td", "grp-col-sum");
-          if (buy || sell) {
-            if (buy) pill.appendChild(h("span", "grp-mini-badge buy", "买" + buy));
-            if (sell) pill.appendChild(h("span", "grp-mini-badge sell", "卖" + sell));
-          } else {
-            pill.appendChild(h("span", "faint", "—"));
-          }
-          gtr.appendChild(pill);
+      // 汇总格跟在组名格后面，各占一个 col-tf 列，和表头对齐；只在折叠时显示。
+      activeLevels.forEach(function (lv) {
+        var buy = 0, sell = 0;
+        group.rows.forEach(function (x) {
+          var p = (x.periods || {})[lv.key];
+          if (!p) return;
+          // both 时两个方向各计一次：和明细列一致，不吞 sell。
+          if (p.cdBuy) buy++;
+          if (p.cdSell) sell++;
         });
-      }
+        var pill = h("td", "grp-col-sum");
+        if (buy || sell) {
+          if (buy) pill.appendChild(h("span", "grp-mini-badge buy", "买" + buy));
+          if (sell) pill.appendChild(h("span", "grp-mini-badge sell", "卖" + sell));
+        } else {
+          pill.appendChild(h("span", "faint", "—"));
+        }
+        gtr.appendChild(pill);
+      });
       gtr.addEventListener("click", function () {
-        // collapsed 是点击前的状态，取反存回去（默认 undefined 视为折叠）
-        collapsedGroups[group.name] = !collapsed;
-        sec.replaceWith(multiPeriodTable(rows, heading, countText, emptyText, back));
+        setGroupCollapsed(gtr, !gtr.classList.contains("collapsed"));
       });
       frag.appendChild(gtr);
 
-      if (collapsed) return;
-
       group.rows.forEach(function (x) {
         var tr = h("tr", "stock-row");
+        tr.hidden = true;   // 默认折叠；setGroupCollapsed 切显隐
         tr.setAttribute("data-href", linkTo("symbol", { symbol: x.symbol, back: back }));
 
         var tdSym = h("td", "td-sym");

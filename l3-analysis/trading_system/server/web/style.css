@@ -1194,6 +1194,9 @@ tr.grp-header-row td.grp-col-sum {
 .grp-mini-badge.sell { background: var(--down-bg); color: var(--down); border: 1px solid var(--down-line); }
 
 tr.stock-row { border-bottom: 1px solid var(--line); cursor: pointer; }
+/* 表格行的 display 由 table-row 指定，会盖掉浏览器默认的 [hidden]{display:none}，显式压回去 */
+tr.stock-row[hidden] { display: none; }
+tr.grp-header-row td.grp-col-sum[hidden] { display: none; }
 tr.stock-row:last-child { border-bottom: 0; }
 tr.stock-row:hover { background: #f8fafc; }
 tr.stock-row:hover td.td-sym { box-shadow: inset 3px 0 0 var(--blue); }
