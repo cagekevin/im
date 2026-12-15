@@ -109,7 +109,8 @@
         "US.ANT",
         "US.TEAM",
         "US.WDAY",
-        "US.FROG"
+        "US.FROG",
+        "US.SHOP"
       ]
     }
   },
@@ -127,7 +128,8 @@
         "US.VRNS",
         "US.CHKP",
         "US.GEN",
-        "US.ATEN"
+        "US.ATEN",
+        "US.RPD"
       ],
       "云计算": [
         "US.NET",

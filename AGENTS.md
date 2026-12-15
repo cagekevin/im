@@ -142,11 +142,11 @@ cd l2-compute && python -m unittest discover -s tests
 
 ---
 
-## 四、文档查阅策略
+## 四、用户说法 → 去哪（听到左列直接去右列，不用猜）
 
-按任务查，不通读。
+按说法查，不通读。左列是用户口语或任务，右列是它的**唯一入口**。一个说法只在一处落地，别在别处再建同义词典。
 
-| 任务 | 读 |
+| 用户这么说 / 任务 | 去哪（唯一入口） |
 |---|---|
 | 怎么做事 | 本文 |
 | 怎么写代码 | `docs/CONVENTIONS.md` |
@@ -155,8 +155,15 @@ cd l2-compute && python -m unittest discover -s tests
 | **同步数据（抓 K 线 / 外部数据 / 补表判定）** | `agents/数据层守护者.md` 开头：三条 CLI 命令，不用起服务、不用点页面 |
 | 用 L2 公式算数（取 K 线、调公式） | `agents/公式计算师.md`（一句话拿数据 + 几句话用数据） |
 | 多空博弈 / 技术面结论（判强弱、定假设、设失效） | `agents/技术分析师.md`（SOP）→ `agents/公式计算师.md`（算数）、`l3-analysis/trading_system/config/advice.txt`（原则与自欺清单） |
-| 给用户加/改告警提醒 | `agents/告警配置师.md`（SOP）→ `rules/告警规则手册.md`（字段/窗口/JSON 写法，不查代码就能配） |
-| **加富途闹钟（= 到价提醒，手机 App 推送）** | `python agents/scripts/alarm.py add US.XXX --down <价> --why "<理由>" --watch "<观察什么>"`；说明在 `agents/技术分析师.md` 第四节，假设台账在 `l3-analysis/trading_system/config/reminders/{code}.md`（一票一文件） |
+| **加闹钟 / 设提醒 / 跌到 X 告诉我 / 涨到 X 提醒我 / 到价提醒** | 富途 App 推送：`python agents/scripts/alarm.py add US.XXX --down <价> --why "<理由>" --watch "<观察什么>"`；说明在 `agents/技术分析师.md` 第四节，假设台账在 `l3-analysis/trading_system/config/reminders/{code}.md`（一票一文件） |
+| **盯蓝梯 / 盯 CD / 盯某信号 / 发 Discord 通知** | L3 告警：`agents/告警配置师.md`（SOP）→ `rules/告警规则手册.md`（字段/窗口/JSON 写法）；写 `config/alerts.json`，**不是闹钟** |
+| **一键 Out / 一键导出来 / 完整结果写文件** | `python3 agents/scripts/price_action.py full US.XXX --out output/price_action/US.XXX.txt`（所有子命令都支持 `--out`）。长输出落盘后读全文，**别裸跑再分周期补跑**（见 `agents/技术分析师.md` 工具节） |
+| **台本 / 台账** | 假设台账 `l3-analysis/trading_system/config/reminders/{code}.md`：一票一文件，模型维护立论/验证/失效/观察窗，`alarm.py` 维护触发器；一票同一时刻只有一条活跃假设（技术分析师第四节） |
+| **每日观察** | 技术分析师第四节：在活跃假设下每天追加一行判定，只有 `成立` / `失效` / `未定`，盘中不算、一律看收盘 |
+| **重新分析 / 数据已经拉下来了 / 重做** | K 线已在 `l1-base/data/kline/`，直接跑上面的 `full --out`，**不用重新抓**；先读 `agents/技术分析师.md` + `advice.txt` 再判 |
+| **共振** | 用户说的"共振"有三种、落点不同，见 `docs/plan/PLAN-24-2026-12-12-告警作用域-按票与多票共振.md`，别混 |
+| **写明白一点** | = 写详细，不是写短（蓝黄梯子-Plan7 的教训） |
+| **加股票到清单** | `watchlist.json` 纯配置，直接改、不确认（见第三节第 4 条） |
 | 具体方案 | `docs/plan/PLAN-<编号>-<日期>-<主题>.md` |
 
 其余都是**档案**（`docs/archive/`、`governance/adr/`、`agents/`），只在需要时按关键词查。

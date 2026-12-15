@@ -258,7 +258,7 @@ def fib_levels(highs, lows, closes, n=14, mult=5):
     span = end - start
     levels = {"%.3f" % r: end - r * span
               for r in (0, 0.236, 0.382, 0.5, 0.618, 0.786)}
-    extension = {"%.3f" % r: end - r * span for r in (1.272, 1.618)}
+    extension = {"%.3f" % r: start + r * span for r in (1.272, 1.618)}
     g1, g2 = end - 0.618 * span, end - 0.65 * span
     return {
         "start": start, "end": end,
