@@ -24,10 +24,6 @@
     "useOpenD": true
   },
   {
-    "code": "US.RDW",
-    "useOpenD": true
-  },
-  {
     "code": "US.KTOS",
     "useOpenD": true
   },
@@ -37,10 +33,6 @@
   },
   {
     "code": "US.ONDS",
-    "useOpenD": true
-  },
-  {
-    "code": "US.UAMY",
     "useOpenD": true
   },
   {
@@ -89,6 +81,10 @@
   },
   {
     "code": "US.AVAV",
+    "useOpenD": true
+  },
+  {
+    "code": "US.RMBS",
     "useOpenD": true
   }
 ]
