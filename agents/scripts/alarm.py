@@ -2,8 +2,8 @@
 """富途闹钟（= 到价提醒）单命令入口。
 
 **为什么要这个脚本**：直接调 `.codebuddy/skills/futu/.../set_price_reminder.py`
-有三个坑，每个都要人记：SDK 日志写 %APPDATA% 报 PermissionError、系统 python 没装 futu、
-富途 note 只有 20 中文字装不下理由。这里一次封掉，AI 只要会 `python agents/scripts/alarm.py`。
+有三个坑，每个都要人记：Windows 下 SDK 日志写 %APPDATA% 报 PermissionError、系统 python 没装 futu、
+富途 note 只有 20 中文字装不下理由。这里一次封掉，macOS/Windows 都能跑，AI 只要会 `python agents/scripts/alarm.py`。
 
 用法（仓库任意目录可跑，`python` 是哪个都行）：
 
@@ -25,7 +25,6 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
 SKILL_SCRIPTS = REPO / ".codebuddy" / "skills" / "futu" / "futuapi" / "scripts" / "quote"
 SET_SCRIPT = SKILL_SCRIPTS / "set_price_reminder.py"
 GET_SCRIPT = SKILL_SCRIPTS / "get_price_reminder.py"
@@ -35,20 +34,28 @@ NOTE_LIMIT = 40          # 富途服务端限制：note 40 个"单位"，中文�
 
 
 def _bootstrap():
-    """坑 1 + 坑 2：把 APPDATA 指到仓库内可写目录，再用 .venv 的 python 重跑自己。
+    """让任意 python 唤起本脚本都能跑：先处理平台差异，再选能 import futu 的解释器。
 
-    futu SDK 初始化时无条件往 %APPDATA%\\com.futunn.FutuOpenD\\Log 写日志，
-    沙箱下那里不可写就 PermissionError。系统 python 又没装 futu。
-    这两件事都跟用户要什么无关，不该让人记。
+    Windows 下 SDK 往 %APPDATA%\\com.futunn.FutuOpenD\\Log 写日志，沙箱里不可写会 PermissionError，
+    指到仓库内可写目录；macOS 没有这个变量，跳过。当前 python 已装 futu 就直接用（Mac/pyenv 常见），
+    没装才切仓库 venv——Windows 是 Scripts/python.exe，macOS/Linux 是 bin/python。
+    这些都跟用户要什么无关，不该让人记。
     """
-    log_dir = REPO / ".tmp-appdata" / "com.futunn.FutuOpenD" / "Log"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["APPDATA"] = str(REPO / ".tmp-appdata")
+    if sys.platform == "win32":
+        appdata = REPO / ".tmp-appdata"
+        (appdata / "com.futunn.FutuOpenD" / "Log").mkdir(parents=True, exist_ok=True)
+        os.environ["APPDATA"] = str(appdata)
 
-    if not VENV_PY.exists():
-        sys.exit("[ERROR] 找不到 %s，仓库虚拟环境缺失" % VENV_PY)
-    if Path(sys.executable).resolve() != VENV_PY.resolve():
-        os.execve(str(VENV_PY), [str(VENV_PY), str(Path(__file__).resolve()), *sys.argv[1:]],
+    if subprocess.run([sys.executable, "-c", "import futu"],
+                      capture_output=True).returncode == 0:
+        return
+
+    subdir, exe = ("Scripts", "python.exe") if sys.platform == "win32" else ("bin", "python")
+    venv = REPO / ".venv" / subdir / exe
+    if not venv.exists():
+        sys.exit("[ERROR] 当前 python 和 %s 都没装 futu，先装 futu-api 或建仓库 venv" % venv)
+    if Path(sys.executable).resolve() != venv.resolve():
+        os.execve(str(venv), [str(venv), str(Path(__file__).resolve()), *sys.argv[1:]],
                   os.environ)
 
 
