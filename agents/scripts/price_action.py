@@ -26,11 +26,15 @@ git 根目录自动定位，从任意目录都能跑。
     python3 agents/scripts/price_action.py symbol US.COHR daily 4h
     python3 agents/scripts/price_action.py full US.COHR
     python3 agents/scripts/price_action.py full US.COHR --out output/price_action/US.COHR.txt
+    python3 agents/scripts/price_action.py levels US.COHR
+    python3 agents/scripts/price_action.py plan US.COHR --entry 100 --stop 95 --target 112 --target2 120
 
     market  四大指数日线 + 大盘宽度快照
     sector  某分组全部成员的摆动结构与距高（组名见 watchlist.json）
-    symbol  单标的指定周期（默认全部 6 个周期）的完整价格行为
+    symbol  单标的指定周期（默认全部 6 个周期）的完整价格行为（daily 附带静态关键位）
     full    大盘 → 个股所属板块 → 个股全部周期，自上而下一次跑完
+    levels  静态关键位：摆动高低点聚类（多次试探带）；蓝梯等均线价不算关键位
+    plan    交易计划算数：止损幅度、盈亏比、仓位反推、历史同条件基准胜率/期望 R
 
     --out 为可选参数（所有子命令通用）：把完整结果写入文件，只在屏幕回显一行路径。
     长输出（full / 多周期全历史背驰）走 --out 落盘后分段读，不会被终端/工具截断，
@@ -59,6 +63,12 @@ SWING_K = 5          # 主摆动点：左右各 5 根，看结构方向
 LOCAL_K = 1          # 局部极值：相邻比较，不过滤——防漏判的关键
 VOL_WINDOW = 20      # 量能比的均量窗口
 LOCAL_SHOW = 12      # 局部极值列表显示最近 N 根
+LEVEL_LOOKBACK = 250  # 静态关键位回看根数
+LEVEL_TOL = 0.015     # 同一试探带的价格容差（1.5%）
+LEVEL_MIN_TOUCHES = 2 # 至少被摆动点试探 N 次才算多次试探带
+LEVEL_SWING_K = 1     # 关键位聚类用的摆动窗口（相邻1根，覆盖更全）
+LEVEL_MAX_SHOW = 6    # 上方/下方各最多显示 N 个带
+PLAN_HORIZON = 20     # 基准胜率回测的持有窗口（交易日）
 
 
 # --------------------------------------------------------------------------- 取数
@@ -200,6 +210,242 @@ def pct(v, digits=2):
     return "%+.2f%%" % v if v is not None else "NA"
 
 
+# --------------------------------------------------------------------------- 静态关键位 / 赔率
+def high_bucket(dh_pct):
+    """距 250 日高分档（dh_pct 为百分比负数），分档与 sector_action D 节一致。"""
+    if dh_pct > -10:
+        return "> -10%"
+    if dh_pct > -25:
+        return "-25~-10%"
+    if dh_pct > -50:
+        return "-50~-25%"
+    return "< -50%"
+
+
+def key_level_zones(bars, lookback=LEVEL_LOOKBACK, tol=LEVEL_TOL,
+                    min_touches=LEVEL_MIN_TOUCHES, k=LEVEL_SWING_K):
+    """静态关键位 = 摆动高低点按价格聚类（多次试探带）。
+
+    只算事实、不做结论：返回 {"above": [...], "below": [...]}，各带含
+    avg/lo/hi/touches/highs/lows/last_date。读法由分析层负责：
+    上方带若由低点构成（低>高）= 支撑失守变压力；下方带若由高点构成
+    （高>低）= 压力收复变支撑。蓝梯/黄梯是 EMA，每天漂移，不算关键位。
+    """
+    if not bars:
+        return {"above": [], "below": []}
+    window = bars[-lookback:] if len(bars) > lookback else bars
+    if len(window) < 2 * k + 2:
+        return {"above": [], "below": []}
+    close = bars[-1]["close"]
+    pts = sorted((p[3], p[0], p[2]) for p in swings(window, k))
+    clusters = []
+    for price, kind, date in pts:
+        placed = False
+        for c in clusters:
+            if abs(price - c["avg"]) / c["avg"] <= tol:
+                c["vals"].append(price)
+                c["avg"] = sum(c["vals"]) / len(c["vals"])
+                c["highs"] += 1 if kind == "高" else 0
+                c["lows"] += 1 if kind == "低" else 0
+                c["touches"] += 1
+                c["last_date"] = max(c["last_date"], date)
+                placed = True
+                break
+        if not placed:
+            clusters.append({"vals": [price], "avg": price,
+                             "highs": 1 if kind == "高" else 0,
+                             "lows": 1 if kind == "低" else 0,
+                             "touches": 1, "last_date": date})
+    zones = []
+    for c in clusters:
+        if c["touches"] < min_touches:
+            continue
+        zones.append({"avg": c["avg"], "lo": min(c["vals"]), "hi": max(c["vals"]),
+                      "touches": c["touches"], "highs": c["highs"],
+                      "lows": c["lows"], "last_date": c["last_date"]})
+    above = sorted([z for z in zones if z["avg"] > close], key=lambda z: z["avg"])
+    below = sorted([z for z in zones if z["avg"] <= close], key=lambda z: -z["avg"])
+    return {"above": above[:LEVEL_MAX_SHOW], "below": below[:LEVEL_MAX_SHOW]}
+
+
+def _zone_text(z):
+    return "%.2f-%.2f x%d(高%d/低%d) 最近%s" % (
+        z["lo"], z["hi"], z["touches"], z["highs"], z["lows"],
+        str(z["last_date"])[4:])
+
+
+def flip_levels(bars, lookback=LEVEL_LOOKBACK, k=LEVEL_SWING_K):
+    """支撑/压力翻转候选（事实）：前摆动低点被后续收盘跌破且当前仍低于它
+    → 支撑失守变上方压力；前摆动高点被后续收盘站上且当前仍高于它
+    → 压力收复变下方支撑。只列离现价最近的不重复价位。
+    """
+    window = bars[-lookback:] if len(bars) > lookback else bars
+    out = {"lost_support": [], "reclaimed_resistance": []}
+    if len(window) < 2 * k + 2:
+        return out
+    close = window[-1]["close"]
+    for kind, i, date, price in swings(window, k):
+        later = window[i + 1:]
+        if kind == "低" and close < price and any(x["close"] < price for x in later):
+            out["lost_support"].append((price, date))
+        elif kind == "高" and close > price and any(x["close"] > price for x in later):
+            out["reclaimed_resistance"].append((price, date))
+    for key in out:
+        kept = []
+        for price, date in sorted(out[key], key=lambda x: abs(x[0] - close)):
+            if any(abs(price - q) / q <= LEVEL_TOL for q, _ in kept):
+                continue
+            kept.append((price, date))
+            if len(kept) >= 5:
+                break
+        out[key] = kept
+    return out
+
+
+def static_levels_lines(bars, level="daily"):
+    zones = key_level_zones(bars)
+    lines = ["  静态关键位(%s: 近%d根摆动聚类 k=%d ±%.1f%% ≥%d次):" % (
+        level, min(len(bars), LEVEL_LOOKBACK), LEVEL_SWING_K,
+        LEVEL_TOL * 100, LEVEL_MIN_TOUCHES)]
+    if len(bars) >= 20:
+        hi20 = max(b["high"] for b in bars[-20:])
+        lo20 = min(b["low"] for b in bars[-20:])
+        lines.append("    近20日高/低: %g / %g" % (hi20, lo20))
+    sw = swings(bars, SWING_K)
+    highs = [p for p in sw if p[0] == "高"]
+    lows = [p for p in sw if p[0] == "低"]
+    last_high = max(highs, key=lambda p: p[1]) if highs else None
+    last_low = max(lows, key=lambda p: p[1]) if lows else None
+    if last_high or last_low:
+        lines.append("    最近主摆动(k=%d): 高 %s / 低 %s" % (
+            SWING_K,
+            ("%g(%s)" % (last_high[3], str(last_high[2])[4:])) if last_high else "无",
+            ("%g(%s)" % (last_low[3], str(last_low[2])[4:])) if last_low else "无"))
+    up = "  ".join(_zone_text(z) for z in zones["above"]) or "无"
+    dn = "  ".join(_zone_text(z) for z in zones["below"]) or "无"
+    lines.append("    上方带: " + up)
+    lines.append("    下方带: " + dn)
+    flips = flip_levels(bars)
+    if flips["lost_support"]:
+        lines.append("    支撑失守→上方压力: " + "  ".join(
+            "%g(%s)" % (p, str(d)[4:]) for p, d in flips["lost_support"]))
+    if flips["reclaimed_resistance"]:
+        lines.append("    压力收复→下方支撑: " + "  ".join(
+            "%g(%s)" % (p, str(d)[4:]) for p, d in flips["reclaimed_resistance"]))
+    return lines
+
+
+def plan_rr(entry, stop, target):
+    """单目标盈亏比：风险=入场-失效，R/R=(目标-入场)/(入场-失效)。"""
+    risk = entry - stop
+    if risk <= 0:
+        return None
+    return {"risk_pct": risk / entry * 100,
+            "reward_pct": (target - entry) / entry * 100,
+            "rr": (target - entry) / risk}
+
+
+def position_pct(risk_budget_pct, stop_pct):
+    """仓位反推：仓位占资金% = 单笔风险预算% / 止损幅度% × 100。
+
+    只在止损幅度 > 0 时有定义；不引入杠杆。
+    """
+    if not stop_pct or stop_pct <= 0:
+        return None
+    return risk_budget_pct / stop_pct * 100
+
+
+def _watchlist_symbols(cfg):
+    out = set()
+    for name, node in cfg.items():
+        if name.startswith("_") or not isinstance(node, dict):
+            continue
+        for members in (node.get("subs") or {}).values():
+            if isinstance(members, list):
+                out.update(members)
+    return sorted(out)
+
+
+def _summarize_r(rows):
+    """rows: [(结果, R)]；结果取 win/stop/timeout。"""
+    n = len(rows)
+    if not n:
+        return None
+    wins = sum(1 for k, _ in rows if k == "win")
+    stops = sum(1 for k, _ in rows if k == "stop")
+    tos = sum(1 for k, _ in rows if k == "timeout")
+    return {"n": n, "win": wins / n * 100, "stop": stops / n * 100,
+            "timeout": tos / n * 100,
+            "avg_r": sum(r for _, r in rows) / n}
+
+
+def _is_confirm_bar(bars, i):
+    """确认过滤：阳线 + 收盘位置>=0.6 + 量比>=1.2x（前20根均量）。"""
+    b = bars[i]
+    rng = b["high"] - b["low"]
+    if rng <= 0 or b["close"] <= b["open"]:
+        return False
+    if (b["close"] - b["low"]) / rng < 0.6:
+        return False
+    if i < VOL_WINDOW:
+        return False
+    avg = sum(x.get("volume", 0) for x in bars[i - VOL_WINDOW:i]) / VOL_WINDOW
+    return bool(avg) and b.get("volume", 0) / avg >= 1.2
+
+
+def base_rates_for_plan(symbol, stop_pct, target_pct, horizon=PLAN_HORIZON):
+    """同距250日高分档的历史首达基准（池内日线，收盘判定，非预测）。
+
+    从每个历史交易日的收盘入场，horizon 内收盘先到目标=win、先破止损=stop，
+    都没到=timeout（按第 horizon 日收盘算 R）。返回无确认与确认过滤两组。
+    """
+    bars, gap = load_bars(symbol, "daily")
+    if gap:
+        return None
+    closes = [b["close"] for b in bars]
+    cur_dh = indicators.distance_from_high(closes, 250)
+    if cur_dh is None:
+        return None
+    bucket = high_bucket(cur_dh)
+
+    def collect(bucket_name, confirm_only, bars_by_symbol):
+        rows = []
+        for b_list in bars_by_symbol:
+            cl = [x["close"] for x in b_list]
+            for i in range(250, len(cl) - horizon):
+                dh = indicators.distance_from_high(cl[:i + 1], 250)
+                if dh is None or high_bucket(dh) != bucket_name:
+                    continue
+                if confirm_only and not _is_confirm_bar(b_list, i):
+                    continue
+                entry = cl[i]
+                sp = entry * (1 + stop_pct / 100)
+                tp = entry * (1 + target_pct / 100)
+                risk = entry - sp
+                res = None
+                for c in cl[i + 1:i + horizon + 1]:
+                    if c <= sp:
+                        res = ("stop", (c - entry) / risk)
+                        break
+                    if c >= tp:
+                        res = ("win", (c - entry) / risk)
+                        break
+                if res is None:
+                    res = ("timeout", (cl[i + horizon] - entry) / risk)
+                rows.append(res)
+        return _summarize_r(rows)
+
+    cfg = watchlist()
+    bars_by_symbol = []
+    for s in _watchlist_symbols(cfg):
+        b, g = load_bars(s, "daily")
+        if not g and b:
+            bars_by_symbol.append(b)
+    return {"bucket": bucket, "cur_dh": cur_dh,
+            "base": collect(bucket, False, bars_by_symbol),
+            "confirm": collect(bucket, True, bars_by_symbol)}
+
+
 # --------------------------------------------------------------------------- 子命令
 def print_symbol(symbol, level):
     bars, gap = load_bars(symbol, level)
@@ -224,6 +470,9 @@ def print_symbol(symbol, level):
     print("  关键位: 近20日高/低=%g/%g  距250日高(收)=%s  量比(末根/前%d均)=%s" % (
         hi20, lo20, pct(dist_high(bars), 1), VOL_WINDOW,
         ("%.2fx" % vr) if vr is not None else "NA"))
+    if level == "daily":
+        for line in static_levels_lines(bars, level):
+            print(line)
     highs = [b["high"] for b in bars]
     lows = [b["low"] for b in bars]
     closes = [b["close"] for b in bars]
@@ -318,6 +567,58 @@ def cmd_full(symbol):
     cmd_symbol_levels(symbol, DEFAULT_LEVELS)
 
 
+def cmd_levels(symbol, level):
+    bars, gap = load_bars(symbol, level)
+    if gap:
+        print("%s [%s] 缺数据: %s" % (symbol, level, gap))
+        return
+    print("=== 静态关键位：%s %s 收%g ===" % (symbol, level, bars[-1]["close"]))
+    for line in static_levels_lines(bars, level):
+        print(line)
+
+
+def cmd_plan(symbol, entry, stop, target, target2, horizon, risk_budget):
+    if entry <= stop:
+        print("[ERROR] 多头计划要求 entry > stop")
+        return
+    if target <= entry:
+        print("[ERROR] 目标 T1 必须 > entry")
+        return
+    m1 = plan_rr(entry, stop, target)
+    if m1 is None:
+        print("[ERROR] 无法计算盈亏比（entry <= stop）")
+        return
+    print("=== 交易计划算数：%s ===" % symbol)
+    pos = position_pct(risk_budget, m1["risk_pct"])
+    pos_txt = ("%.1f%%资金" % pos) if pos is not None else "算不出"
+    print("  入场 %g | 收盘失效 %g | 风险 %.2f%% | 仓位(单笔风险%.2f%%资金)=%s" % (
+        entry, stop, m1["risk_pct"], risk_budget, pos_txt))
+    print("  T1 %g: %s R/R %.2f" % (target, pct(m1["reward_pct"]), m1["rr"]))
+    if target2 is not None:
+        if target2 > entry:
+            m2 = plan_rr(entry, stop, target2)
+            print("  T2 %g: %s R/R %.2f" % (target2, pct(m2["reward_pct"]), m2["rr"]))
+        else:
+            print("  T2 %g: 无效（必须 > entry）" % target2)
+    rates = base_rates_for_plan(symbol, (stop / entry - 1) * 100,
+                                (target / entry - 1) * 100, horizon)
+    if rates is None:
+        print("  基准胜率: 无数据（缺该标的日线或距250日高算不出）")
+        return
+    print("  基准胜率（同距250日高分档 %s；池内日线；%d个交易日；收盘判定；T1；非预测）:" % (
+        rates["bucket"], horizon))
+    for label, key in (("无确认", "base"),
+                       ("确认(阳线+收位>=0.6+量比>=1.2x)", "confirm")):
+        st = rates[key]
+        if not st:
+            print("    %s: 样本 0" % label)
+            continue
+        print("    %s: N=%d | T1先到 %.1f%% | 止损先到 %.1f%% | 未决 %.1f%% | 平均R %+.2f" % (
+            label, st["n"], st["win"], st["stop"], st["timeout"], st["avg_r"]))
+    print("  口径: 历史同条件频率非个股预测；事件重叠、样本含噪声、未扣成本；确认行样本通常很小。")
+    print("  盈亏比公式: R/R=(目标-入场)/(入场-收盘失效)；仓位%=单笔风险预算%/止损幅度%。")
+
+
 def dispatch(args):
     if args.cmd == "market":
         cmd_market()
@@ -327,6 +628,11 @@ def dispatch(args):
         cmd_symbol_levels(args.symbol, args.levels)
     elif args.cmd == "full":
         cmd_full(args.symbol)
+    elif args.cmd == "levels":
+        cmd_levels(args.symbol, args.period)
+    elif args.cmd == "plan":
+        cmd_plan(args.symbol, args.entry, args.stop, args.target, args.target2,
+                 args.horizon, args.risk_budget)
 
 
 def main():
@@ -345,6 +651,21 @@ def main():
     p_full = sub.add_parser("full", help="大盘→板块→个股 自上而下一次跑完")
     p_full.add_argument("symbol", help="统一代码，如 US.COHR")
     parsers.append(p_full)
+    p_levels = sub.add_parser("levels", help="静态关键位：摆动点聚类的多次试探带")
+    p_levels.add_argument("symbol", help="统一代码，如 US.COHR")
+    p_levels.add_argument("--period", default="daily", help="周期，默认 daily")
+    parsers.append(p_levels)
+    p_plan = sub.add_parser("plan", help="交易计划算数：盈亏比/仓位/基准胜率期望值")
+    p_plan.add_argument("symbol", help="统一代码，如 US.COHR")
+    p_plan.add_argument("--entry", type=float, required=True, help="入场价（静态关键位）")
+    p_plan.add_argument("--stop", type=float, required=True, help="收盘失效位（静态关键位）")
+    p_plan.add_argument("--target", type=float, required=True, help="T1 目标位")
+    p_plan.add_argument("--target2", type=float, default=None, help="T2 目标位（可选）")
+    p_plan.add_argument("--horizon", type=int, default=PLAN_HORIZON,
+                        help="基准胜率回测持有窗口（交易日，默认 %d）" % PLAN_HORIZON)
+    p_plan.add_argument("--risk-budget", type=float, default=0.5,
+                        help="单笔风险预算占总资金%%（默认 0.5）")
+    parsers.append(p_plan)
     for p in parsers:
         p.add_argument("--out", help="把完整结果写入文件，屏幕只回显一行路径；长输出用它避免截断")
     args = ap.parse_args()

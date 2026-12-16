@@ -1468,11 +1468,18 @@
     left.appendChild(chipWrap);
 
     var readout = h("div", "mh-readout");
+    var bd = mh.breadthDivergence || {};
+    var newHigh = bd.new_high_52week_count;
+    var newLow = bd.new_low_52week_count;
+    var highLowText = (newHigh !== null && newHigh !== undefined &&
+      newLow !== null && newLow !== undefined)
+      ? (String(newHigh) + " / " + String(newLow)) : "-";
     [
       ["派发日", mh.distributionDays !== null && mh.distributionDays !== undefined ? String(mh.distributionDays) : "-"],
       ["趋势", trendText(mh.trend)],
       ["市场周期", cycleText(mh)],
-      ["VIX", mh.vix !== null && mh.vix !== undefined ? num(mh.vix, 1) : "-"]
+      ["VIX", mh.vix !== null && mh.vix !== undefined ? num(mh.vix, 1) : "-"],
+      ["52周新高/新低", highLowText]
     ].forEach(function (pair) {
       readout.appendChild(h("span", "mh-readout-label", pair[0]));
       readout.appendChild(h("span", "mh-readout-val", pair[1]));

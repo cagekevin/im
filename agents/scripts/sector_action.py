@@ -471,8 +471,7 @@ def flat_outcome(bars_by_symbol):
                 continue
             hi = max(closes[i - 250:i])
             dh = (closes[i - 1] / hi - 1) * 100 if hi else 0
-            g = ("< -50%" if dh < -50 else "-50~-25%" if dh < -25
-                 else "-25~-10%" if dh < -10 else "> -10%")
+            g = pa.high_bucket(dh)
             layers[g].append(((closes[i + 5] / closes[i] - 1) * 100,
                               (closes[i + 10] / closes[i] - 1) * 100))
     out = {}
