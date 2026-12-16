@@ -131,6 +131,16 @@ def rs_path(date):
     return os.path.join(rs_dir(), date + ".json")
 
 
+def rs_history_dir():
+    """历史 RS 原始快照目录（对方 release 的 columns+rows，按日归档）。"""
+    return os.path.join(data_root(), "rs-history")
+
+
+def rs_history_path(date):
+    """某天的历史 RS 原始快照路径。目录不存在也返回路径。"""
+    return os.path.join(rs_history_dir(), date + ".json")
+
+
 def _put_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as f:

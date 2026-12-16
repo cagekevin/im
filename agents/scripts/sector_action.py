@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""板块层技术分析：用 32 天 RS 历史 + 日线 K 线回答板块级背景问题。
+"""板块层技术分析：用逐日 RS 历史（rs-history/）+ 日线 K 线回答板块级背景问题。
 
 只算事实，不做判断。与 price_action.py 同构：
 - 核心公式复用 L2 indicators（return_over_n / distance_from_high），不重写；
@@ -35,10 +35,12 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 _L2 = os.path.join(_ROOT, "l2-compute")
 _L1 = os.path.join(_ROOT, "l1-base")
-for _p in (_L2, _L1):
+_SCREENER = os.path.join(_L1, "stock-screener")
+for _p in (_L2, _L1, _SCREENER):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import adapter      # noqa: E402  复用 select_rows：RS 投影口径唯一
 import indicators  # noqa: E402  复用 L2 公式
 import l1_out       # noqa: E402  L1 总输出口（路径）
 import l2_in        # noqa: E402  L2 总输入口
@@ -75,11 +77,20 @@ def members_of(cfg, group):
 
 
 def load_rs_all():
-    """全部 RS 快照 → {date: doc}，按日期升序。"""
-    d = l1_out.rs_dir()
+    """历史 RS 原始快照 → {date: doc}，按日期升序。
+
+    只读 rs-history/（download_rs_history.py 的原样 columns+rows），
+    现场投影成 bySymbol，投影口径复用 adapter.select_rows（不另写一份）。
+    页面用的 rs/（adapter.py 的筛选 bySymbol）是另一个用途，这里不碰。
+    """
+    d = l1_out.rs_history_dir()
     out = {}
     if not os.path.isdir(d):
         return out
+    wanted = set()
+    cfg = watchlist()
+    for g in concepts(cfg):
+        wanted.update(members_of(cfg, g))
     for fn in sorted(os.listdir(d)):
         if not fn.endswith(".json") or fn.startswith("_"):
             continue
@@ -88,8 +99,20 @@ def load_rs_all():
                 doc = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        date = doc.get("date") or fn[:-5]
-        out[date] = doc
+        cols = doc.get("columns") or []
+        rows = doc.get("rows") or []
+        dict_rows = [dict(zip(cols, r)) for r in rows]
+        # universe 从原样的 rs_universe_size 列取（每行同值，取首行）；
+        # 没有该列就留 None，不填 0——报告头的异常日检测依赖真实值。
+        universe = None
+        if "rs_universe_size" in cols and rows:
+            universe = rows[0][cols.index("rs_universe_size")]
+        date = doc.get("as_of_date") or fn[:-5]
+        out[date] = {
+            "date": date,
+            "universe": universe,
+            "bySymbol": adapter.select_rows(dict_rows, wanted),
+        }
     return out
 
 
@@ -238,22 +261,31 @@ def fetch_earnings(symbols, begin, end, timeout=60):
 
 
 def load_market_health():
-    """全部历史大盘健康快照 → {date: exposure_score}（l1_out 路径）。"""
+    """历史大盘健康 exposure → {date: exposure_score}（l1_out 路径）。
+
+    读最新快照里的 `history` 数组（对方权威历史，实测 125 天），不是每份
+    文件的顶层 exposure_score（那只是当天一个值，扫目录也拼不出历史）。
+    """
     d = l1_out.market_health_dir()
-    out = {}
     if not os.path.isdir(d):
-        return out
-    for fn in sorted(os.listdir(d)):
-        if not fn.endswith(".json") or fn.startswith("_"):
-            continue
-        try:
-            with open(os.path.join(d, fn), encoding="utf-8") as f:
-                doc = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            continue
-        date = doc.get("date") or fn[:-5]
-        if doc.get("exposure_score") is not None:
-            out[date] = doc["exposure_score"]
+        return {}
+    names = [n for n in sorted(os.listdir(d))
+             if n.endswith(".json") and not n.startswith("_")]
+    if not names:
+        return {}
+    try:
+        with open(os.path.join(d, names[-1]), encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    out = {}
+    for row in doc.get("history") or []:
+        date, e = row.get("date"), row.get("exposure_score")
+        if date is not None and e is not None:
+            out[date] = e
+    if not out and doc.get("exposure_score") is not None:
+        # 老快照没有 history 时退回顶层单点，不凭空造历史
+        out[doc.get("date") or names[-1][:-5]] = doc["exposure_score"]
     return out
 
 
@@ -323,7 +355,8 @@ def group_continuity(cfg, groups, valid_bars):
     """按概念组统计组等权日收益的「涨→续涨 / 跌→续跌」与 lag1 自相关。
 
     阈值 = 组自身日收益绝对值中位数（下限 0.5%）——组被平滑，固定 1% 会太少。
-    返回 [(组, days, uu, u, dd, dn, lag1, lean)]，按 lag1 降序。
+    返回 [(组, days, uu, u, dd, dn, lag1)]，按 lag1 降序。
+    只出数字，不贴「趋势/反转」标签——那是读数据的人按 SOP 做的判断。
     """
     ret_map = {s: {_norm_date(x["date"]): x.get("change_rate") for x in b}
                for s, b in valid_bars.items()}
@@ -361,8 +394,7 @@ def group_continuity(cfg, groups, valid_bars):
         pairs = [(gr[i], gr[i + 1]) for i in range(len(gr) - 1)
                  if gr[i] is not None and gr[i + 1] is not None]
         c = _corr([p[0] for p in pairs], [p[1] for p in pairs]) if len(pairs) > 2 else None
-        lean = "趋势" if (c or 0) > 0.05 else ("反转" if (c or 0) < -0.05 else "中性")
-        out.append((g, len(vv), uu, uu + ud, dd, dd + du, c, lean))
+        out.append((g, len(vv), uu, uu + ud, dd, dd + du, c))
     out.sort(key=lambda r: -(r[6] or 0))
     return out
 
@@ -599,7 +631,8 @@ def cmd_all(events=False):
     print()
 
     # ---------- C. 动态与演化 ----------
-    print("=== C. 动态与演化（32 天 RS 历史；排名为组间 RS 均值排名，1=最强）===")
+    print("=== C. 动态与演化（%d 天 RS 历史；排名为组间 RS 均值排名，1=最强）==="
+          % len(dates))
     print("概念        RS最新  5日Δ   20日Δ  排名最新  排名%d日前  排名变化  组内RS同向(最近一日)"
           % LOOKBACK)
     print("-" * 100)
@@ -784,7 +817,7 @@ def cmd_all(events=False):
         cur_e = mh_now.get(cur_date) if cur_date else None
         cur_bkt = _exp_bucket(cur_e)
         print("  当前 exposure=%s (%s) -> 档位 %s" % (cur_e, cur_date, cur_bkt))
-        print("  重叠交易日=%d  | 档位  天数 | 涨>1%%→续涨 | 跌<-1%%→续跌 | lag1相关 | 倾向" % ndays)
+        print("  重叠交易日=%d  | 档位  天数 | 涨>1%%→续涨 | 跌<-1%%→续跌 | lag1相关" % ndays)
         order = ["<20", "20-40", "40-60", "60-80", ">=80"]
         for bkt in order:
             s = buckets.get(bkt)
@@ -795,37 +828,24 @@ def cmd_all(events=False):
             up_pct = s["up_up"] / u * 100 if u else None
             dn_pct = s["dn_dn"] / d * 100 if d else None
             cc = sum(s["corrs"]) / len(s["corrs"]) if s["corrs"] else None
-            # 倾向：涨续涨、跌续跌都高 = 趋势；都低 = 均值回归
-            sign = ""
-            if up_pct is not None and dn_pct is not None:
-                if up_pct > 55 and dn_pct > 55:
-                    sign = "趋势偏多"
-                elif up_pct < 45 and dn_pct < 45:
-                    sign = "均值回归"
-                elif dn_pct > 55:
-                    sign = "跌延续更强"
-                elif up_pct > 55:
-                    sign = "涨延续更强"
-                else:
-                    sign = "中性"
-            print("  %-6s %4d | %5s%% | %5s%% | %s | %s  (单日样本量小,仅作倾向)"
+            print("  %-6s %4d | %5s%% | %5s%% | %s"
                   % (bkt, s["days"],
                      ("%5.1f" % up_pct) if up_pct is not None else "  n/a",
                      ("%5.1f" % dn_pct) if dn_pct is not None else "  n/a",
-                     ("%+.3f" % cc) if cc is not None else " n/a ",
-                     sign))
+                     ("%+.3f" % cc) if cc is not None else " n/a "))
     print()
-    print("  板块级倾向（组等权日收益；阈值=组自身|日收益|中位数(≥0.5%)；125日样本）:")
-    print("  概念        天 | 组涨→续涨      组跌→续跌      | lag1相关 | 倾向")
     gc = group_continuity(cfg, groups, valid_bars)
-    for g, n, uu, u, dd, dn, c, lean in gc:
+    gc_days = [n for _, n, *_ in gc]
+    print("  板块级延续性（组等权日收益；阈值=组自身|日收益|中位数(≥0.5%%)；样本 %d 组、每组 %s 日）"
+          % (len(gc), ("%d~%d" % (min(gc_days), max(gc_days))) if gc_days else "0"))
+    print("  概念        天 | 组涨→续涨      组跌→续跌      | lag1相关")
+    for g, n, uu, u, dd, dn, c in gc:
         up_pct = uu / u * 100 if u else 0
         dn_pct = dd / dn * 100 if dn else 0
-        print("  %-11s %3d | %3d/%-3d %5.1f%%  %3d/%-3d %5.1f%% | %s | %s"
+        print("  %-11s %3d | %3d/%-3d %5.1f%%  %3d/%-3d %5.1f%% | %s"
               % (g, n, uu, u, up_pct, dd, dn, dn_pct,
-                 ("%+.3f" % c) if c is not None else " n/a ",
-                 lean))
-    print("  (样本仅 125 个交易日、单档天数 9-53 天，统计含噪声；这是倾向不是预测)")
+                 ("%+.3f" % c) if c is not None else " n/a "))
+    print("  (统计含噪声、样本有限；只列事实数字，不做趋势/反转判断)")
     print()
 
     print("注：等权平均不是板块指数；RS 快照晚于 K 线；历史概率非预测、未按当前大盘环境分层。"
@@ -835,7 +855,7 @@ def cmd_all(events=False):
 def main():
     ap = argparse.ArgumentParser(
         description="板块层技术分析（只算事实，不做判断；RS 历史 + K 线 + 统计倾向）")
-    ap.add_argument("--out", help="把完整结果写入文件，屏幕只回显一行路径；长输出用它避免截断")
+    ap.add_argument("--out", help="把完整结果写入文件，屏幕只回显一行路径；长输出用它避免截断；相对路径锚定仓库根")
     ap.add_argument("--events", action="store_true",
                     help="附带查询未来 5 个交易日财报日历（调 calendar.py earnings；失败进 errors 不冒充空）")
     args = ap.parse_args()
@@ -845,7 +865,7 @@ def main():
         cmd_all(events=args.events)
     text = buf.getvalue()
     if args.out:
-        path = os.path.abspath(args.out)
+        path = os.path.abspath(os.path.join(_ROOT, args.out))
         parent = os.path.dirname(path)
         if parent and not os.path.isdir(parent):
             os.makedirs(parent, exist_ok=True)

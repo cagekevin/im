@@ -57,6 +57,8 @@ l1-base/data/futu-watchlist.rar
 # 外部快照（stock-screener）：可重拉，按日覆盖
 l1-base/data/market-health/
 l1-base/data/rs/
+# 历史 RS 原始快照（对方 release 逐日归档，30 份约 640MB，可重下）
+l1-base/data/rs-history/
 
 # 交易账本是本地状态，不进 git（TRADING_STATE_DIR 可覆盖到别处）
 l3-analysis/trading_system/state/events.jsonl
