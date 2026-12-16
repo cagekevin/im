@@ -6,6 +6,7 @@
 
 用临时目录隔离 config/state，mock 掉 Telegram——测试绝不往真状态写假信号。
 """
+import datetime
 import json
 import os
 import sys
@@ -429,10 +430,14 @@ class TestEventAndWindow(AlertCase):
                            "window": "5day", "match": "all",
                            "conditions": [{"level": "30m", "field": "cdBuy",
                                            "op": "==", "value": True}]}])
-        # 最后一根没 CD，但窗口前面某根有 → 5day 命中
+        # 最后一根没 CD，但窗口前面某根有 → 5day 命中。
+        # asOf 用相对 now 的日期：写死日期会随真实时间流逝越过 SEEN_DAYS 被 prune，
+        # 测试就与时间相关、必然腐坏（2026-12-16 实测踩到）。
+        now = timeutil.parse(timeutil.now_iso())
+        yesterday = (now - datetime.timedelta(days=1)).isoformat()
         facts = {("30m", "US.CLSK"): [
-            self._bar("2026-12-09T10:00:00-05:00", 10.0, cd=True),
-            self._bar("2026-12-10T10:00:00-05:00", 10.0, cd=False),
+            self._bar(yesterday, 10.0, cd=True),
+            self._bar(timeutil.now_iso(), 10.0, cd=False),
         ]}
         self.assertEqual(alert_service.evaluate(self.ctx(facts), ["US.CLSK"]), 1)
 

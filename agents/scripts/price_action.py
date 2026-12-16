@@ -67,6 +67,7 @@ LEVEL_LOOKBACK = 250  # 静态关键位回看根数
 LEVEL_TOL = 0.015     # 同一试探带的价格容差（1.5%）
 LEVEL_MIN_TOUCHES = 2 # 至少被摆动点试探 N 次才算多次试探带
 LEVEL_SWING_K = 1     # 关键位聚类用的摆动窗口（相邻1根，覆盖更全）
+LEVEL_RECENT = 60     # 近期试探窗口（根）：近筹码权重单列，不改 x 总计数
 LEVEL_MAX_SHOW = 6    # 上方/下方各最多显示 N 个带
 PLAN_HORIZON = 20     # 基准胜率回测的持有窗口（交易日）
 
@@ -237,6 +238,7 @@ def key_level_zones(bars, lookback=LEVEL_LOOKBACK, tol=LEVEL_TOL,
     if len(window) < 2 * k + 2:
         return {"above": [], "below": []}
     close = bars[-1]["close"]
+    recent_dates = {b["date"] for b in bars[-LEVEL_RECENT:]}   # 近窗口日期集合
     pts = sorted((p[3], p[0], p[2]) for p in swings(window, k))
     clusters = []
     for price, kind, date in pts:
@@ -244,6 +246,7 @@ def key_level_zones(bars, lookback=LEVEL_LOOKBACK, tol=LEVEL_TOL,
         for c in clusters:
             if abs(price - c["avg"]) / c["avg"] <= tol:
                 c["vals"].append(price)
+                c["dates"].append(date)
                 c["avg"] = sum(c["vals"]) / len(c["vals"])
                 c["highs"] += 1 if kind == "高" else 0
                 c["lows"] += 1 if kind == "低" else 0
@@ -252,7 +255,7 @@ def key_level_zones(bars, lookback=LEVEL_LOOKBACK, tol=LEVEL_TOL,
                 placed = True
                 break
         if not placed:
-            clusters.append({"vals": [price], "avg": price,
+            clusters.append({"vals": [price], "dates": [date], "avg": price,
                              "highs": 1 if kind == "高" else 0,
                              "lows": 1 if kind == "低" else 0,
                              "touches": 1, "last_date": date})
@@ -262,16 +265,17 @@ def key_level_zones(bars, lookback=LEVEL_LOOKBACK, tol=LEVEL_TOL,
             continue
         zones.append({"avg": c["avg"], "lo": min(c["vals"]), "hi": max(c["vals"]),
                       "touches": c["touches"], "highs": c["highs"],
-                      "lows": c["lows"], "last_date": c["last_date"]})
+                      "lows": c["lows"], "last_date": c["last_date"],
+                      "recent_touches": sum(1 for d in c["dates"] if d in recent_dates)})
     above = sorted([z for z in zones if z["avg"] > close], key=lambda z: z["avg"])
     below = sorted([z for z in zones if z["avg"] <= close], key=lambda z: -z["avg"])
     return {"above": above[:LEVEL_MAX_SHOW], "below": below[:LEVEL_MAX_SHOW]}
 
 
 def _zone_text(z):
-    return "%.2f-%.2f x%d(高%d/低%d) 最近%s" % (
+    return "%.2f-%.2f x%d(高%d/低%d) 近%d根:%d 最近%s" % (
         z["lo"], z["hi"], z["touches"], z["highs"], z["lows"],
-        str(z["last_date"])[4:])
+        LEVEL_RECENT, z.get("recent_touches", 0), str(z["last_date"])[4:])
 
 
 def flip_levels(bars, lookback=LEVEL_LOOKBACK, k=LEVEL_SWING_K):
@@ -304,9 +308,9 @@ def flip_levels(bars, lookback=LEVEL_LOOKBACK, k=LEVEL_SWING_K):
 
 def static_levels_lines(bars, level="daily"):
     zones = key_level_zones(bars)
-    lines = ["  静态关键位(%s: 近%d根摆动聚类 k=%d ±%.1f%% ≥%d次):" % (
+    lines = ["  静态关键位(%s: 近%d根摆动聚类 k=%d ±%.1f%% ≥%d次; x=全窗试探, 近%d根:N=近期试探):" % (
         level, min(len(bars), LEVEL_LOOKBACK), LEVEL_SWING_K,
-        LEVEL_TOL * 100, LEVEL_MIN_TOUCHES)]
+        LEVEL_TOL * 100, LEVEL_MIN_TOUCHES, LEVEL_RECENT)]
     if len(bars) >= 20:
         hi20 = max(b["high"] for b in bars[-20:])
         lo20 = min(b["low"] for b in bars[-20:])
