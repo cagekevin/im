@@ -196,10 +196,33 @@ def price_percentile(closes, n=250):
     return sum(1 for x in w if x < w[-1]) / len(w) * 100
 
 
+def atr(highs, lows, closes, n=14):
+    """Wilder ATR（真实波幅均值）。返回与输入等长列表，前 n-1 个为 None。
+
+    出处：Wilder (1978) New Concepts in Technical Trading Systems。
+    TR = max(high-low, |high-前收|, |low-前收|)；ATR = TR 的 Wilder RMA。
+    长度不齐或 size < n 返回 None（不补 0）。
+    """
+    size = len(closes)
+    if size != len(highs) or size != len(lows) or size < n:
+        return None
+    tr = [max(highs[i] - lows[i],
+              abs(highs[i] - closes[i - 1]),
+              abs(lows[i] - closes[i - 1])) if i else highs[i] - lows[i]
+          for i in range(size)]
+    out = [None] * size
+    seed = sum(tr[:n]) / n
+    out[n - 1] = seed
+    for i in range(n, size):
+        seed = (seed * (n - 1) + tr[i]) / n
+        out[i] = seed
+    return out
+
+
 def fib_levels(highs, lows, closes, n=14, mult=5):
     """5ATR 反转认段，取最后一段算斐波那契回撤位与扩展位。
 
-    ATR = TR 的 Wilder RMA（n 根）。从极值反向走满 mult×ATR 确认转折点；
+    ATR = TR 的 Wilder RMA（n 根，见 atr()）。从极值反向走满 mult×ATR 确认转折点；
     起点取最后两个转折点中的第一个，终点取它之后的最新极值。
     0 为段终点、1 为段起点，各档位 = 终点 − r × (终点 − 起点)；
     黄金带 = 0.618~0.65。算不出返回 None。
@@ -208,22 +231,15 @@ def fib_levels(highs, lows, closes, n=14, mult=5):
     if size != len(highs) or size != len(lows) or size <= n:
         return None
 
-    tr = [max(highs[i] - lows[i],
-              abs(highs[i] - closes[i - 1]),
-              abs(lows[i] - closes[i - 1])) if i else highs[i] - lows[i]
-          for i in range(size)]
-    atr = [None] * size
-    seed = sum(tr[:n]) / n
-    atr[n - 1] = seed
-    for i in range(n, size):
-        seed = (seed * (n - 1) + tr[i]) / n
-        atr[i] = seed
+    atr_vals = atr(highs, lows, closes, n)
+    if atr_vals is None:
+        return None
 
     direction = 1
     ext, ext_i = highs[0], 0
     pivots = []
     for i in range(n, size):
-        threshold = mult * atr[i]
+        threshold = mult * atr_vals[i]
         if direction == 1:
             if highs[i] > ext:
                 ext, ext_i = highs[i], i
