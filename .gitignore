@@ -56,8 +56,9 @@ l1-base/data/futu-watchlist.rar
 
 # 外部快照（stock-screener）：可重拉，按日覆盖
 l1-base/data/market-health/
+l1-base/data/market-breadth/
 l1-base/data/rs/
-# 历史 RS 原始快照（对方 release 逐日归档，30 份约 640MB，可重下）
+# 历史 RS 原始快照（对方 release 逐日归档，30 份约 640MB，可重下；本地投影源）
 l1-base/data/rs-history/
 
 # 交易账本是本地状态，不进 git（TRADING_STATE_DIR 可覆盖到别处）
@@ -88,6 +89,9 @@ output/price_action/
 
 # 板块层分析输出：可重算（sector_action.py --out），不入库
 output/sector/
+
+# 大盘宽度分析输出：可重算（breadth_action.py --out），不入库
+output/breadth/
 
 # futu skill 运行产物：SDK 日志目录重定向 + 环境检查缓存戳，都是本机临时态
 .tmp-appdata/

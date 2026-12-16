@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""板块层技术分析：用逐日 RS 历史（rs-history/）+ 日线 K 线回答板块级背景问题。
+"""板块层技术分析：用逐日 RS（rs/）+ 日线 K 线回答板块级背景问题。
 
 只算事实，不做判断。与 price_action.py 同构：
 - 核心公式复用 L2 indicators（return_over_n / distance_from_high），不重写；
@@ -35,12 +35,10 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 _L2 = os.path.join(_ROOT, "l2-compute")
 _L1 = os.path.join(_ROOT, "l1-base")
-_SCREENER = os.path.join(_L1, "stock-screener")
-for _p in (_L2, _L1, _SCREENER):
+for _p in (_L2, _L1):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import adapter      # noqa: E402  复用 select_rows：RS 投影口径唯一
 import indicators  # noqa: E402  复用 L2 公式
 import l1_out       # noqa: E402  L1 总输出口（路径）
 import l2_in        # noqa: E402  L2 总输入口
@@ -77,20 +75,15 @@ def members_of(cfg, group):
 
 
 def load_rs_all():
-    """历史 RS 原始快照 → {date: doc}，按日期升序。
+    """全部 RS 快照 → {date: doc}，按日期升序。
 
-    只读 rs-history/（download_rs_history.py 的原样 columns+rows），
-    现场投影成 bySymbol，投影口径复用 adapter.select_rows（不另写一份）。
-    页面用的 rs/（adapter.py 的筛选 bySymbol）是另一个用途，这里不碰。
+    读 rs/（{date, universe, bySymbol}）：adapter.py 写每日最新，
+    download_rs_history.py 补历史，两者同格式同路径。
     """
-    d = l1_out.rs_history_dir()
+    d = l1_out.rs_dir()
     out = {}
     if not os.path.isdir(d):
         return out
-    wanted = set()
-    cfg = watchlist()
-    for g in concepts(cfg):
-        wanted.update(members_of(cfg, g))
     for fn in sorted(os.listdir(d)):
         if not fn.endswith(".json") or fn.startswith("_"):
             continue
@@ -99,24 +92,38 @@ def load_rs_all():
                 doc = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        cols = doc.get("columns") or []
-        rows = doc.get("rows") or []
-        dict_rows = [dict(zip(cols, r)) for r in rows]
-        # universe 从原样的 rs_universe_size 列取（每行同值，取首行）；
-        # 没有该列就留 None，不填 0——报告头的异常日检测依赖真实值。
-        universe = None
-        if "rs_universe_size" in cols and rows:
-            universe = rows[0][cols.index("rs_universe_size")]
-        date = doc.get("as_of_date") or fn[:-5]
-        out[date] = {
-            "date": date,
-            "universe": universe,
-            "bySymbol": adapter.select_rows(dict_rows, wanted),
-        }
+        date = doc.get("date") or fn[:-5]
+        out[date] = doc
     return out
 
 
 # --------------------------------------------------------------------------- 计算
+def rs_coverage(cfg, rs_all):
+    """清单成员在 RS 快照里的覆盖自检。
+
+    返回 {"members": N, "days": M, "full": 完整覆盖只数,
+          "missing_all": [整天都缺的代码...],
+          "partial": [(代码, 有值天数, [缺失日期...])...]}
+    """
+    member_list = sorted({s for g in concepts(cfg) for s in members_of(cfg, g)})
+    dates = sorted(rs_all.keys())
+    days = len(dates)
+    full = 0
+    missing_all = []
+    partial = []
+    for s in member_list:
+        missing = [d for d in dates
+                   if s not in (rs_all[d].get("bySymbol") or {})]
+        if not missing:
+            full += 1
+        elif len(missing) == days:
+            missing_all.append(s)
+        else:
+            partial.append((s, days - len(missing), missing))
+    return {"members": len(member_list), "days": days, "full": full,
+            "missing_all": missing_all, "partial": partial}
+
+
 def _mean(vals):
     return statistics.mean(vals) if vals else None
 
@@ -535,6 +542,33 @@ def cmd_all(events=False):
     print("      RS universe 异常日（>6000，基准池口径不同，跨日比较 RS 要留意）: %s"
           % (", ".join(uni_anom) if uni_anom else "无"))
     print("      组内成员的价位类字段（斐波那契/梯子/CD 日期）不平均——不是同一尺度；只计数。")
+    print()
+
+    # ---------- 0. RS 覆盖自检 ----------
+    cov = rs_coverage(cfg, rs_all)
+    print("=== 0. RS 覆盖自检（清单 %d 只 × %d 天快照）==="
+          % (cov["members"], cov["days"]))
+    if cov["missing_all"] or cov["partial"]:
+        print("完整覆盖 %d/%d；整只缺 %d 只：%s"
+              % (cov["full"], cov["members"], len(cov["missing_all"]),
+                 ", ".join(cov["missing_all"]) or "无"))
+        if cov["partial"]:
+            print("部分日期缺 %d 只：" % len(cov["partial"]))
+            for s, got, missing in cov["partial"]:
+                if len(missing) <= 3:
+                    miss_txt = ", ".join(missing)
+                else:
+                    miss_txt = "%s 等%d天" % (", ".join(missing[:3]), len(missing))
+                print("  %-8s %d/%d 缺 %s"
+                      % (s, got, cov["days"], miss_txt))
+        print("有缺口先本地重投影（0 流量，读 rs-history/ 原始）: "
+              "python3 agents/scripts/download_rs_history.py --rebuild")
+        print("rs-history/ 缺这些日期原始时才下载一次 --days 30；"
+              "rebuild 后仍缺 = 源端无 RS（ETF 不在排名池 / 新股不足 12 个月 "
+              "rs_rating=None / 源无此票），照实写缺、不填 0。")
+    else:
+        print("清单成员在全部快照日均有 RS：%d/%d"
+              % (cov["full"], cov["members"]))
     print()
 
     # ---------- A. 状态与位置 ----------

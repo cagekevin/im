@@ -61,6 +61,16 @@ def _rs(date, by_symbol, universe=5000):
     return {"date": date, "universe": universe, "bySymbol": by_symbol}
 
 
+def _breadth(date):
+    return {
+        "market": "US",
+        "current": {"date": date, "stocks_up_4pct": 123, "stocks_down_4pct": 239},
+        "history_90d": [{"date": date, "stocks_up_4pct": 123}],
+        "chart_data": [{"date": date, "stocks_up_4pct": 123}],
+        "spy_overlay": [{"date": date, "close": 697.43}],
+    }
+
+
 class TempData(unittest.TestCase):
     """把 l1_out 的数据根指到临时目录，避免测试污染真实产物。"""
 
@@ -78,6 +88,7 @@ class TestPaths(unittest.TestCase):
 
     def test_paths_under_l1_data(self):
         for path in (l1_out.market_health_path("2026-12-09"),
+                     l1_out.breadth_path("2026-12-09"),
                      l1_out.rs_path("2026-12-09")):
             self.assertTrue(path.endswith("2026-12-09.json"))
             self.assertIn(os.path.join("l1-base", "data"), path)
@@ -94,8 +105,13 @@ class TestRoundTrip(TempData):
         l1_out.put_rs("2026-12-09", rs)
         self.assertEqual(l1_out.latest_rs(), rs)
 
+        br = _breadth("2026-12-09")
+        l1_out.put_breadth("2026-12-09", br)
+        self.assertEqual(l1_out.latest_breadth(), br)
+
     def test_missing_returns_none(self):
         self.assertIsNone(l1_out.latest_market_health())
+        self.assertIsNone(l1_out.latest_breadth())
         self.assertIsNone(l1_out.latest_rs())
 
     def test_same_day_overwrites_not_appends(self):
@@ -109,6 +125,10 @@ class TestRoundTrip(TempData):
         l1_out.put_rs("2026-12-08", _rs("2026-12-08", {"US.A": {"rs": 10}}))
         l1_out.put_rs("2026-12-09", _rs("2026-12-09", {"US.A": {"rs": 90}}))
         self.assertEqual(l1_out.latest_rs()["bySymbol"]["US.A"]["rs"], 90)
+
+        l1_out.put_breadth("2026-12-08", _breadth("2026-12-08"))
+        l1_out.put_breadth("2026-12-09", _breadth("2026-12-09"))
+        self.assertEqual(l1_out.latest_breadth()["current"]["date"], "2026-12-09")
 
 
 class TestContext(TempData):

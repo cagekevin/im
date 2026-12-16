@@ -43,6 +43,17 @@ If both platforms return empty, or if only this skill is installed (no moomoo co
 
 ## Workflow
 
+> **先跑现成脚本，别手输 curl**：`scripts/news_search.py`（相对本指南所在目录）已封装查询、时间戳转 UTC 日期、去 `<em>` 高亮、URL 输出、`--since` 过滤、免责声明。除非脚本跑不通，否则下面第 2 节的 curl 只是 API 参考，不是让你手敲。
+>
+> ```bash
+> python3 scripts/news_search.py "关键词"                         # 默认 20 条新闻，按时间排序
+> python3 scripts/news_search.py "关键词" --size 10 --since 2026-11-01
+> python3 scripts/news_search.py "关键词" --type 2                # 2=公告 3=研报
+> python3 scripts/news_search.py "关键词" --lang en --json       # 原始 JSON
+> ```
+>
+> 脚本已按本指南的格式输出（标题 + 时间 + URL + 免责声明），直接用它的结果组织回复即可。
+
 ### 1. Parse User Input
 
 Extract the following from the user's request:

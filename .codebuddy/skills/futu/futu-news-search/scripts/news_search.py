@@ -29,11 +29,12 @@ def clean(s):
 
 
 def fmt_time(ts):
+    """Unix 秒 → UTC 可读时间。时间戳口径不明，统一标 UTC，不臆造时区。"""
     try:
         return datetime.datetime.fromtimestamp(
-            int(ts), datetime.timezone.utc).strftime("%Y-%m-%d")
+            int(ts), datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     except (ValueError, TypeError, OSError):
-        return str(ts)[:10]
+        return str(ts)[:16]
 
 
 def fetch(keyword, size, news_type, lang, sort_type):
@@ -76,14 +77,20 @@ def main():
 
     if not rows:
         print("无相关资讯")
+        print("\n以上内容基于公开信息整理，不构成投资建议。")
         return 0
 
+    shown = 0
     for x in rows:
         day = fmt_time(x.get("publish_time"))
-        if a.since and day < a.since:
+        if a.since and day[:10] < a.since:      # 日期部分比较，时分不参与
             continue
-        print("%s | %s" % (day, clean(x.get("title"))))
+        shown += 1
+        print("%s UTC | %s" % (day, clean(x.get("title"))))
         print("   %s" % x.get("url", ""))
+    if shown == 0:
+        print("该日期之后无相关资讯")
+    print("\n以上内容基于公开信息整理，不构成投资建议。")
     return 0
 
 

@@ -122,6 +122,15 @@ def market_health_path(date):
     return os.path.join(market_health_dir(), date + ".json")
 
 
+def breadth_dir():
+    return os.path.join(data_root(), "market-breadth")
+
+
+def breadth_path(date):
+    """某天的大盘宽度快照路径（stock-screener breadth.json）。"""
+    return os.path.join(breadth_dir(), date + ".json")
+
+
 def rs_dir():
     return os.path.join(data_root(), "rs")
 
@@ -153,6 +162,11 @@ def put_market_health(date, obj):
     return _put_json(market_health_path(date), obj)
 
 
+def put_breadth(date, obj):
+    """写/覆盖某天的大盘宽度快照。"""
+    return _put_json(breadth_path(date), obj)
+
+
 def put_rs(date, obj):
     """写/覆盖某天的全市场 RS 快照。"""
     return _put_json(rs_path(date), obj)
@@ -182,6 +196,16 @@ def _read_json(path):
 def latest_market_health():
     """大盘健康快照：永远读最新一期。没有返回 None。"""
     return _read_json(_latest_path(market_health_dir()))
+
+
+def latest_breadth_path():
+    """大盘宽度快照最新一期的路径。没有返回 None。"""
+    return _latest_path(breadth_dir())
+
+
+def latest_breadth():
+    """大盘宽度快照：永远读最新一期。没有返回 None。"""
+    return _read_json(latest_breadth_path())
 
 
 def latest_rs():
