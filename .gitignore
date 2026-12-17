@@ -93,6 +93,9 @@ output/sector/
 # 大盘宽度分析输出：可重算（breadth_action.py --out），不入库
 output/breadth/
 
+# 大盘层（四指数）分析输出：可重算（price_action.py market/symbol/levels --out），不入库
+output/market/
+
 # futu skill 运行产物：SDK 日志目录重定向 + 环境检查缓存戳，都是本机临时态
 .tmp-appdata/
 .futu_env_ok
