@@ -28,12 +28,12 @@ import timeutil
 import writer
 
 # 「大盘」是一个普通概念，成员从清单来，不给它特殊通道。
-# 概念名在 intent.json（意图）：写死在这里的那天，你在清单里给它改个名，
-# 破位判定会静默变成"找不到成员"——不报错，四档额度跟着按最坏情况算。
+# 概念名在 intent.json（意图）。它只用于展示大盘指数卡，不参与开仓判定
+# （2026-12-17 起破位概念移除，额度与四个指数无关）。
 
 
 def indices(ctx):
-    """大盘成员。清单里没有这个概念 → 空列表（破位数算不出，异常会报）。
+    """大盘成员（展示大盘指数卡用）。清单里没有这个概念 → 空列表。
 
     成员是清单的一部分，从 ctx 拿（清单一次请求只读一次）。
     """
@@ -66,46 +66,6 @@ def _days(a, b):
 def _lag_min(signal_at, observed_at):
     """[转发] 账本要记晚醒了多久，owner 在 timeutil。"""
     return timeutil.lag_min(signal_at, observed_at)
-
-
-def breach_state(facts, ctx):
-    """大盘破位情况。**只认日线**，不看调用方传的是哪个周期。
-
-    口径（2026-12-09 用户定）：「额度上限不就一份吗，就是大盘的日线，
-    不看大盘小周期。」
-
-    破位数是**风控参数**，决定额度比例（quotaByBreach）。风控口径不能因为
-    "这次判的是 60m 还是 weekly"而变——同一时刻大盘破几个是同一个客观事实。
-    原来按调用方周期的 Fact 算，实测同一时刻 weekly 4/4（额度 0%）、
-    60m 1/4（额度 75%），6 个周期的额度上限加起来 2250 万，
-    而页面展示的是 daily 的 250 万——展示与实际差 9 倍。
-
-    所以本函数**自己读日线 Fact**；日线取不到时才退回调用方的 facts，
-    缺的照样计入 missing（宁可少开，不可多开）。
-
-    缺指数时按**最坏情况**计（当成它也跌破）并报异常：
-    缺的那只正好是跌破的那只，4/4 会被算成 3/4，额度从 0 变成 25%（审计第 7 条）。
-    """
-    idx = indices(ctx)
-    # 日线 Fact：破位口径的唯一来源。ctx 已缓存，同一轮重复调用不重复读盘。
-    pairs, _gaps = ctx.latest_facts("daily", idx) if idx else ({}, {})
-    daily = {sym: p[1] for sym, p in pairs.items() if p and p[1]}
-    # 兜底：L1 没给日线时用调用方的 facts
-    fallback = {f.symbol: f for f in facts if f.symbol in idx}
-    seen = {}
-    for sym in idx:
-        f = daily.get(sym) or fallback.get(sym)
-        if f is not None:
-            seen[sym] = f.position
-    missing = [s for s in idx if s not in seen]
-    return {
-        "actual": sum(1 for s in idx if seen.get(s) == 0),
-        "effective": sum(1 for s in idx if seen.get(s) == 0) + len(missing),
-        "found": len(seen),
-        "total": len(idx),
-        "missing": missing,
-        "level": "daily",     # 口径自述：额度按日线大盘算
-    }
 
 
 def closed_range(ctx, symbol, level, since_date):
@@ -205,7 +165,7 @@ def merge_into_watchlist(state, cd_signals, observed_at, resonance_map=None):
         })
 
 
-def collect_anomalies(facts, state, breach, params, latest,
+def collect_anomalies(facts, state, params, latest,
                       missing_files=(), level="daily"):
     """把"数据没到"如实收集。只记录，不处理（架构 3.9）。
 
@@ -228,12 +188,6 @@ def collect_anomalies(facts, state, breach, params, latest,
             "kind": "missing_data", "symbol": None, "level": "daily",
             "detail": "清单里 %d 只没有 K 线文件（%s）"
                       % (len(missing_files), "、".join(sorted(missing_files)[:3])),
-        })
-
-    for sym in breach["missing"]:
-        out.append({
-            "kind": "missing_index", "symbol": sym, "level": "daily",
-            "detail": "四指数缺一只，破位数按最坏情况计",
         })
 
     for f in facts:
@@ -419,8 +373,6 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         if prev:
             signals.extend(scan.signals_between(sym, level, prev, cur,
                                                 observed_at))
-    breach = breach_state(facts, ctx)
-
     latest = decide_mod.market_latest(facts)
 
     # 补"CD 与穿出挤在同一根"的时序缺口（2026-12-08）：
@@ -464,13 +416,13 @@ def build(level="daily", date=None, ctx=None, coverage=True):
 
     decisions = decide_mod.decide(
         date=today, facts=facts, signals=signals, state=state,
-        params=params, breach_count=breach["effective"], concepts=concept_index,
+        params=params, concepts=concept_index,
         observed_at=observed_at)
 
     return {
         "params": params, "version": version, "concepts": concept_index,
         "facts": facts, "signals": signals, "gaps": gaps, "state": state,
-        "breach": breach, "observed_at": observed_at, "today": today,
+        "observed_at": observed_at, "today": today,
         "fresh_cd": fresh_cd, "decisions": decisions,
         "fact_index": {(f.symbol, f.level): f for f in facts},
         "as_of": latest, "latest": latest,
@@ -481,7 +433,7 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         # 多周期构建时由 build_levels() 在合并之后统一跑一次：它逐周期跑的结果
         # 会被整体丢掉（level_* 三条都被过滤），那是纯白算——3 个周期 × 81 只
         # 的 kline_exists 探测，一次都不留。
-        "anomalies": collect_anomalies(facts, state, breach, params, latest,
+        "anomalies": collect_anomalies(facts, state, params, latest,
                                        missing_files, level=level)
                      + (decide_mod.check_coverage(ctx, decide_mod.want_levels())
                         if coverage else []),
@@ -506,7 +458,6 @@ def build_levels(levels=None, date=None, ctx=None):
       facts / signals  直接拼起来（带 level 字段，天然不冲突）
       decisions        按周期分别判定后拼起来
       anomalies        合并 + 跨周期对账（check_coverage 只在合并时跑一次）
-      breach           只用 defaultLevel 的破位（额度是全局的，不能按周期各算一份）
       as_of            取所有周期里最新的那个（页面显示"数据截止"）
     """
     levels = list(levels or decide_mod.want_levels())
@@ -549,7 +500,8 @@ def build_levels(levels=None, date=None, ctx=None):
                 seen_anomaly.add(key)
                 anomalies.append(a)
 
-    # 破位与额度是**全局**的：用 defaultLevel 算一次，不能让每个周期各报一个
+    # 全局只有一份的那几块（state / params / 展示用默认值）取 defaultLevel 那份，
+    # 不能让每个周期各报一个。
     main = per_level.get(decide_mod.default_level()) or per_level[levels[0]]
     latest_all = max((b["as_of"] for b in per_level.values() if b["as_of"]),
                      default=None)
@@ -647,7 +599,6 @@ def build_levels(levels=None, date=None, ctx=None):
         "concepts": main["concepts"],
         "facts": facts, "signals": signals, "decisions": decisions,
         "state": main["state"],
-        "breach": main["breach"],
         "observed_at": main["observed_at"], "today": main["today"],
         "fresh_cd": fresh_cd,
         "fact_index": {(f.symbol, f.level): f for f in facts},
@@ -730,7 +681,7 @@ def run(level="daily", write=False, date=None, limit=40):
         b = build(level, date, ctx)
     params, state, decisions = b["params"], b["state"], b["decisions"]
     today, observed_at, as_of = b["today"], b["observed_at"], b["as_of"]
-    breach, gaps, facts = b["breach"], b["gaps"], b["facts"]
+    gaps, facts = b["gaps"], b["facts"]
 
     if not facts:
         print("没有可判定的标的（缺口：%s）" % (gaps or "无"))
@@ -738,10 +689,7 @@ def run(level="daily", write=False, date=None, limit=40):
 
     head = "=== %s 判定（%s）===" % (today, "写入" if write else "dry-run，未写事件")
     print(head)
-    print("数据截止 %s · 参数 %s · 破位 %d/%d%s · 额度比例 %.0f%%"
-          % (as_of, b["version"], breach["effective"], breach["total"],
-             ("（缺 %s，按最坏计）" % "、".join(breach["missing"])) if breach["missing"] else "",
-             decide_mod.quota_ratio(breach["effective"], params) * 100))
+    print("数据截止 %s · 参数 %s" % (as_of, b["version"]))
     print("观察池 %d 只（本轮新增 CD %d 只）" % (len(state["watchlist"]), len(b["fresh_cd"])))
     # 周期过期由下面「异常」段如实逐条列出（哪个周期、停在哪）。
     # 不再用整轮 latest 拼"全市场…本轮不开不平"——与事实矛盾且重复。
@@ -933,7 +881,6 @@ def main():
             "date": b["today"],
             "paramsVersion": b["version"],
             "asOf": b["as_of"],
-            "breach": b["breach"],
             "watchlist": b["state"]["watchlist"],
             "positions": b["state"]["positions"],
             "decisions": decide_mod.to_dicts(b["decisions"]),

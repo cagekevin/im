@@ -29,8 +29,7 @@ import read_model  # noqa: E402
 import store       # noqa: E402
 import writer      # noqa: E402
 
-PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2,
-          "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0]}
+PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2}
 
 
 class TestScanScope(unittest.TestCase):
@@ -44,9 +43,7 @@ class TestScanScope(unittest.TestCase):
         import data_ctx
 
         def fake_latest(_self, level, symbols):
-            # breach_state 会额外调一次 latest_facts("daily", 四指数) 算额度上限
-            # （2026-12-09 用户定：只认大盘日线）。只记**第一次**调用——
-            # 那是 build() 的扫描范围，也是本用例要断言的契约。
+            # 只记**第一次**调用：那是 build() 的扫描范围，也是本用例要断言的契约。
             if "symbols" not in seen:
                 seen["symbols"] = list(symbols or [])
             return {}, {"US.GONE": "no_fact"}
@@ -91,7 +88,7 @@ class TestReadModelShape(unittest.TestCase):
     def test_daily_required_keys(self):
         d = self.d
         for k in ("date", "asOf", "market", "watchlist", "anomalies",
-                  "quotaPct", "brief", "positions", "ledger",
+                  "brief", "positions", "ledger",
                   "g3Passed", "eventsCount", "scope"):
             self.assertIn(k, d)
         self.assertEqual(len(d["market"]), 4)

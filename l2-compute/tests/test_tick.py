@@ -27,8 +27,7 @@ def _sample_b():
     return {
         "today": "2026-12-04",
         "as_of": "2026-12-04T16:00:00-05:00",
-        "params": {"quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0]},
-        "breach": {"effective": 2, "total": 4},
+        "params": {},
         "state": {
             "watchlist": [{"symbol": "US.QQQ", "level": "daily",
                            "cdDate": "2026-12-02"}],
@@ -203,8 +202,7 @@ class TestDiscord(unittest.TestCase):
 
     def test_message_carries_the_numbers(self):
         text = self._text(notify_discord.compose(_sample_b(), "16:03"))
-        self.assertIn("破位 2/4", text)
-        self.assertIn("额度 50%", text)
+        self.assertIn("数据截止 2026-12-04T16:00", text)
         self.assertIn("开仓 1", text)
         self.assertIn("QQQ", text)
         self.assertIn("+1.24%", text)

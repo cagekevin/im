@@ -249,7 +249,7 @@
   }
 
   // 全站数据时间只在顶部显示一次，去框化行内遥测条（2026-12-06）。
-  // status 支持 "标签 值 · 标签 值" 形式，值自动加粗；破位/额度按语义着色。
+  // status 支持 "标签 值 · 标签 值" 形式，值自动加粗。
   var _lastRefreshAt = null;
   var _refreshTimer = null;
 
@@ -277,7 +277,7 @@
       metaEl.appendChild(dateStat);
     }
 
-    // 刷新时刻徽章：放到顶部正中的独立槽位，不跟破位/额度挤在左边。
+    // 刷新时刻徽章：放到顶部正中的独立槽位，不跟 status 挤在左边。
     var clockEl = document.getElementById("clock-slot");
     if (clockEl) clockEl.textContent = "";
     if (_lastRefreshAt) {
@@ -303,8 +303,7 @@
         var seg = parts[i];
         var m = seg.match(/^(.*?) ([-+0-9—.]+.*)$/);
         if (m) {
-          var cls = /破位/.test(m[1]) ? "warn" : (/额度/.test(m[1]) ? "good" : "");
-          metaEl.appendChild(stat(m[1], m[2], cls));
+          metaEl.appendChild(stat(m[1], m[2]));
         } else {
           metaEl.appendChild(h("span", "tb-stat", seg));
         }
@@ -1537,7 +1536,6 @@
     sec.setAttribute("data-anchor", "market");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "大盘指数"));
-    head.appendChild(h("span", "sec-count", "破位 " + d.breachCount + "/4"));
     sec.appendChild(head);
 
     if (!d.market || !d.market.length) {
@@ -2939,8 +2937,6 @@
       posCount ? "按对应级别蓝梯下沿盯盘" : "当前无持仓"));
     sumGrid.appendChild(statCard("异常数", anomCount,
       anomCount ? "见数据维护" : "无异常", anomCount > 0 ? "down" : ""));
-    sumGrid.appendChild(statCard("大盘额度", num(d.quotaPct, 0) + "%",
-      "破位 " + (d.breachCount ?? "—") + "/4 · 有效破位 " + (d.breachEffective ?? "—")));
     return sumGrid;
   }
 
@@ -2955,7 +2951,7 @@
     var picked = capturePoolLevels(viewEl);
 
     renderStatus(d.g3Passed, d);
-    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf, d.refreshedAt);
+    setMeta("", d.asOf, d.refreshedAt);
 
     var oldSum = viewEl.querySelector(".grid-summary");
     if (oldSum && oldSum.parentNode) oldSum.parentNode.replaceChild(summaryGrid(d), oldSum);
@@ -3008,7 +3004,7 @@
     renderStatus(d.g3Passed, d);
     // 先出日期选择器：setMeta 靠它判断"日期已经有人显示了"，不再重复输出一个日期。
     datePicker(d);
-    setMeta("破位 " + (d.breachCount ?? "—") + "/4 · 额度 " + num(d.quotaPct, 0) + "%", d.asOf, d.refreshedAt);
+    setMeta("", d.asOf, d.refreshedAt);
     runCleanups(viewEl);
     clear(viewEl);
 

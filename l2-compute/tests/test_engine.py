@@ -7,7 +7,6 @@
   4. 一次入池投多次      → test_lifecycle_used_survives_close
   5. skipped 太宽        → test_skip_write_whitelist
   6. 孤儿 close 无痕迹   → test_orphan_close_is_recorded / test_close_requires_trade_id
-外加：7 破位缺指数按最坏计
 
 跑法（在 l2-compute/ 下）：
     python -m unittest discover -s tests -v
@@ -38,7 +37,6 @@ PARAMS = {
     "capital": 100000,
     "positionSize": 10000,
     "maxPerConcept": 2,
-    "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0],
 }
 
 
@@ -143,7 +141,7 @@ class TestCloseAccounting(unittest.TestCase):
         }
         return decide.decide(
             date="2026-12-03", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=0, concepts={},
+            params=PARAMS, concepts={},
             observed_at="2026-12-03T16:30:00-05:00")
 
     def test_close_releases_cost_once(self):
@@ -175,7 +173,7 @@ class TestSignalExpiry(BaseCase):
         }
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=0, concepts={},
+            params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
 
         self.assertEqual(len(out), 1)
@@ -198,7 +196,7 @@ class TestSignalExpiry(BaseCase):
         }
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=0, concepts={},
+            params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
 
         self.assertEqual(out[0].action, "open",
@@ -207,9 +205,8 @@ class TestSignalExpiry(BaseCase):
     def test_market_wide_stale_no_longer_blocks(self):
         """全场都停在 11-27 也不再整体拦：market_stale 闸门 2026-12-12 取消。
 
-        本例 breach_count=4 → 额度 0，所以信号被正常的 quota_insufficient 拦下，
-        而不是被 expired 拦。这正是闸门取消后的正确表现：不再有"过期"这个
-        优先理由，信号回到它该走的业务判定链上。
+        四指数全破位（position=0）也不再压额度：2026-12-17 起开仓与破位无关，
+        信号回到正常业务判定链——在池、无持仓、钱够 → 开仓。
         """
         facts = [make_fact(s, close=100, lower=101, position=0,
                            as_of="2026-11-27T16:00:00-05:00")
@@ -224,11 +221,11 @@ class TestSignalExpiry(BaseCase):
         }
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=4, concepts={},
+            params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
 
-        # 不再 expired：闸门取消后回到正常业务判定（本例破位满额 → 额度 0）
-        self.assertEqual(out[0].reason, "quota_insufficient")
+        # 破位满额不再是拦截理由：闸门取消后回到正常业务判定 → 开仓
+        self.assertEqual(out[0].action, "open")
 
     def test_fresh_signal_still_opens(self):
         facts = [make_fact("US.FRESH", close=10.0, lower=9.0, upper=9.5, age=0)]
@@ -240,7 +237,7 @@ class TestSignalExpiry(BaseCase):
         }
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=0, concepts={},
+            params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
         self.assertEqual(out[0].action, "open")
 
@@ -285,7 +282,7 @@ class TestLifecycle(BaseCase):
         st["anomalies"] = []
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=st,
-            params=PARAMS, breach_count=0, concepts={},
+            params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
 
         self.assertEqual(len(out), 1)
@@ -378,7 +375,7 @@ class TestCommission(BaseCase):
         }
         out = decide.decide(
             date="2026-12-05", facts=facts, signals=[], state=state,
-            params=self.PARAMS, breach_count=0, concepts={},
+            params=self.PARAMS, concepts={},
             observed_at="2026-12-05T16:30:00-05:00")
         self.assertEqual([d.action for d in out], ["close"])
 
@@ -464,6 +461,11 @@ class TestRunBehaviour(BaseCase):
         def fake_latest(_self, level, symbols):
             return ({s: pairs[s] for s in symbols if s in pairs}, {})
 
+        # 小额本金制造真实的额度不足：capital 5000 < 单笔 10000，
+        # 所以 INPOOL 落 quota_insufficient。不再靠"四指数破位压额度"——
+        # 2026-12-17 起开仓与破位无关，额度只由钱和本金上限决定。
+        tight_params = {"capital": 5000, "positionSize": 10000,
+                        "maxPerConcept": 2, "commission": {"perOrder": 1.0}}
         return [
             mock.patch.object(executor, "fill_facts"),    # 不写真事实表
             mock.patch.object(executor.events, "derive", return_value=state),
@@ -471,6 +473,8 @@ class TestRunBehaviour(BaseCase):
                               return_value=(["US.INPOOL", "US.OUTPOOL"], [], [])),
             mock.patch.object(data_ctx.RoundContext, "latest_facts",
                               new=fake_latest),
+            mock.patch.object(decide, "load_params",
+                              return_value=(tight_params, "tight")),
         ]
 
     def _rows(self):
@@ -593,7 +597,7 @@ class TestConceptMultiplicity(unittest.TestCase):
         }
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=0, concepts=index,
+            params=PARAMS, concepts=index,
             observed_at="2026-12-04T16:30:00-05:00")
 
         self.assertEqual(out[0].reason, "concept_limit",
@@ -611,80 +615,9 @@ class TestConceptMultiplicity(unittest.TestCase):
         }
         out = decide.decide(
             date="2026-12-04", facts=facts, signals=signals, state=state,
-            params=PARAMS, breach_count=0, concepts=index,
+            params=PARAMS, concepts=index,
             observed_at="2026-12-04T16:30:00-05:00")
         self.assertEqual(out[0].action, "open")
-
-
-class _IndexCtx(object):
-    """只回答"大盘是哪几只" + 日线 Fact。破位是**算术契约**，不该绑在真实清单上。
-
-    `latest_facts` 是 breach_state 的日线口径入口（2026-12-09 用户定：
-    额度上限只认大盘日线，不看小周期）。默认返回空 → 走 fallback 到入参 facts，
-    这样"缺指数按最坏计"的算术契约仍能单独验证。
-    """
-
-    def __init__(self, daily=None):
-        self._daily = daily or {}
-
-    def members(self, _concept):
-        return ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]
-
-    def latest_facts(self, _level, symbols):
-        pairs = {s: (None, self._daily[s]) for s in symbols if s in self._daily}
-        return pairs, {}
-
-
-class TestBreachCount(unittest.TestCase):
-
-    def test_missing_index_counts_as_breach(self):
-        """四指数缺一只时按最坏计，且报出来（审计第 7 条）。
-
-        缺的那只如果正好是跌破的那只，4/4 会被算成 3/4，额度从 0 变 25%。
-        """
-        facts = [
-            make_fact("US.SPY", close=100, lower=101, position=0),   # 跌破
-            make_fact("US.QQQ", close=100, lower=101, position=0),   # 跌破
-            make_fact("US.IWM", close=100, lower=101, position=0),   # 跌破
-        ]
-        b = executor.breach_state(facts, _IndexCtx())
-
-        self.assertEqual(b["actual"], 3)
-        self.assertEqual(b["found"], 3)
-        self.assertEqual(b["missing"], ["US.DIA"])
-        self.assertEqual(b["effective"], 4, "缺一只必须按最坏情况补齐")
-
-    def test_all_four_present(self):
-        facts = [make_fact(s, close=100, lower=101, position=0)
-                 for s in ("US.SPY", "US.QQQ", "US.DIA", "US.IWM")]
-        b = executor.breach_state(facts, _IndexCtx())
-        self.assertEqual(b["missing"], [])
-        self.assertEqual(b["effective"], 4)
-
-    def test_breach_uses_daily_not_caller_level(self):
-        """额度上限只认**大盘日线**，不看调用方传的是哪个周期。
-
-        2026-12-09 用户定：「额度上限不就一份吗，就是大盘的日线，
-        不看大盘小周期。」
-
-        契约：入参 facts 是 30m 的数据（4 只全站上 → 0/4），
-        但 ctx 的日线里 3 只跌破 → breach 必须是 3，不是 0。
-        违反它的后果：同一时刻各周期算出不同额度比例，
-        60m 拿 75% 额度、daily 拿 25%，额度上限被放大数倍。
-        """
-        caller_facts = [make_fact(s, close=200, lower=100, position=3)
-                        for s in ("US.SPY", "US.QQQ", "US.DIA", "US.IWM")]
-        daily = {
-            "US.SPY": make_fact("US.SPY", close=100, lower=101, position=0),
-            "US.QQQ": make_fact("US.QQQ", close=100, lower=101, position=0),
-            "US.DIA": make_fact("US.DIA", close=100, lower=101, position=0),
-            "US.IWM": make_fact("US.IWM", close=200, lower=100, position=3),
-        }
-        b = executor.breach_state(caller_facts, _IndexCtx(daily=daily))
-        self.assertEqual(b["effective"], 3,
-                         "必须用日线算，不能跟着调用方周期走")
-        self.assertEqual(b["level"], "daily", "口径要自述")
-        self.assertEqual(b["missing"], [])
 
 
 class TestFactKeepsOptionalMetrics(unittest.TestCase):

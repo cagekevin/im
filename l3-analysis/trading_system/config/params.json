@@ -1,17 +1,10 @@
 {
-  "version": "2026-12-12.1",
-  "effectiveFrom": "2026-12-12",
+  "version": "2026-12-17.1",
+  "effectiveFrom": "2026-12-17",
   "params": {
     "capital": 10000000,
     "positionSize": 10000,
     "maxPerConcept": 2,
-    "quotaByBreach": [
-      1.0,
-      0.75,
-      0.5,
-      0.25,
-      0.0
-    ],
     "conceptHitMin": 2,
     "conceptPctMin": 0.3,
     "conceptCoverageMin": 0.6,
@@ -23,6 +16,12 @@
   },
   "_version说明": "版本号只在「会影响判断的参数」变了才加一。改什么时候跑不会动它——那些搬到 intent.json 了。",
   "changelog": [
+    {
+      "version": "2026-12-17.1",
+      "date": "2026-12-17",
+      "change": "删 quotaByBreach：开仓额度不再随大盘四个指数破位数打折，上限固定为本金−未平仓市值，只受现金约束。破位概念整个移除（不再参与判定、不再展示）。",
+      "by": "用户"
+    },
     {
       "version": "2026-12-12.1",
       "date": "2026-12-12",

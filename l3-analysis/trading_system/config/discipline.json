@@ -1,7 +1,7 @@
 {
-  "_说明": "六条核心纪律的唯一 owner。文案在这里，判定逻辑在 decide/账本（HANDOFF A-3，尚未实现）。前端不许自己写一份。",
+  "_说明": "核心纪律的唯一 owner。文案在这里，判定逻辑在 decide/账本（HANDOFF A-3，尚未实现）。前端不许自己写一份。",
   "_来源": "蓝黄梯子-执行手册.md · 纪律总表 / PRD 3.3",
-  "version": "2026-12-05.1",
+  "version": "2026-12-17.1",
   "items": [
     {
       "id": "break_and_go",
@@ -21,32 +21,31 @@
       "id": "quota_cap",
       "no": 3,
       "title": "不超额度开仓",
-      "rule": "开仓时未平仓市值 ≤ 额度上限",
-      "auto": true
-    },
-    {
-      "id": "no_open_at_full_breach",
-      "no": 4,
-      "title": "4/4 破位不开新仓",
-      "rule": "四指数全跌破当天没有 open 事件",
+      "rule": "开仓时未平仓市值 ≤ 本金",
       "auto": true
     },
     {
       "id": "same_level_close",
-      "no": 5,
+      "no": 4,
       "title": "同级别闭环",
       "rule": "开仓级别 = 平仓时参考的级别",
       "auto": true
     },
     {
       "id": "no_rotate",
-      "no": 6,
+      "no": 5,
       "title": "不卖弱换强",
       "rule": "需人工判断（机器只看数字，看不到上下文）",
       "auto": false
     }
   ],
   "changelog": [
+    {
+      "version": "2026-12-17.1",
+      "date": "2026-12-17",
+      "change": "删 no_open_at_full_breach（4/4 破位不开新仓）：开仓不再看大盘破位，破位概念整体移除。剩余纪律重新编号，quota_cap 口径改为≤本金。",
+      "by": "用户"
+    },
     {
       "version": "2026-12-05.1",
       "date": "2026-12-05",

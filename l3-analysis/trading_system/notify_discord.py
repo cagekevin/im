@@ -21,7 +21,6 @@ import urllib.request
 
 import _boot_trading  # noqa: E402,F401  sys.path 只 here 设一次
 
-import decide         # noqa: E402
 import envfile        # noqa: E402  凭据唯一读写口
 import paths_l3 as paths  # noqa: E402  advice.txt 路径
 
@@ -60,8 +59,6 @@ def compose(b, slot=None):
 
     Discord embed 没有 HTML 转义问题（文本就是纯文本），票名里的 & < > 原样即可。
     """
-    params = b["params"]
-    breach = b["breach"]
     state = b["state"]
     idx = b.get("fact_index") or {}
     decisions = b.get("decisions") or []
@@ -69,12 +66,11 @@ def compose(b, slot=None):
 
     opens = sum(1 for d in decisions if d.action == "open")
     closes = sum(1 for d in decisions if d.action == "close")
-    quota = decide.quota_ratio(breach["effective"], params) * 100
     head = "%s %s" % (b["today"], slot) if slot else b["today"]
 
     fields = [
-        {"name": "概览", "value": "破位 %d/%d · 额度 %.0f%% · 数据截止 %s"
-         % (breach["effective"], breach["total"], quota, (b.get("as_of") or "—")[:16]),
+        {"name": "概览", "value": "数据截止 %s"
+         % ((b.get("as_of") or "—")[:16]),
          "inline": False},
         {"name": "判定", "value": "开仓 %d · 平仓 %d · 持仓 %d · 异常 %d"
          % (opens, closes, len(state.get("positions") or []), len(anomalies)),

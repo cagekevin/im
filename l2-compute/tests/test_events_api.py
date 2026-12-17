@@ -29,7 +29,6 @@ import executor     # noqa: E402
 import writer       # noqa: E402
 
 PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2,
-          "quotaByBreach": [1.0, 0.75, 0.5, 0.25, 0.0],
           "commission": {"perOrder": 1.0}}
 
 SYM = "US.TESTX"
@@ -52,7 +51,6 @@ def make_b(decisions, watchlist=None, positions=None, today=DAY,
         "facts": facts, "signals": [], "gaps": {},
         "state": {"watchlist": watchlist or [], "positions": positions or [],
                   "ledger": [], "anomalies": []},
-        "breach": {"actual": 0, "effective": 0, "total": 4, "missing": []},
         "observed_at": observed_at, "today": today, "fresh_cd": [],
         "decisions": decisions,
         "fact_index": {(f.symbol, f.level): f for f in facts},

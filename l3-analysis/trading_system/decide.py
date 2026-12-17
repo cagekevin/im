@@ -13,6 +13,10 @@
 
 五步（顺序不可换）：
   ① 先平仓 → ② 算额度（用平仓后的状态）→ ③ 列候选 → ④ 排序 → ⑤ 取仓
+
+额度上限 = 本金 − 未平仓市值，再受现金约束；与大盘破位数无关（2026-12-17 用户定）：
+开仓不再看四个指数破不破，破位这个概念已从系统移除。额度只回答
+"钱和本金上限够不够开下一笔"，不再是风控旋钮。
 """
 import json
 import os
@@ -358,12 +362,6 @@ def concepts_of(symbol, index, pos=None):
 # 判定
 # ---------------------------------------------------------------------------
 
-def quota_ratio(breach_count, params):
-    table = params["quotaByBreach"]
-    i = max(0, min(len(table) - 1, int(breach_count)))
-    return table[i]
-
-
 def market_latest(facts):
     """全市场最新一根已收盘 Bar 的时刻。"""
     return max((f.asOf for f in facts if f.asOf), default=None)
@@ -411,12 +409,11 @@ def resonance_text(r):
     return "共振 %d 级" % r
 
 
-def decide(date, facts, signals, state, params, breach_count,
+def decide(date, facts, signals, state, params,
            concepts=None, observed_at=None):
     """返回 Decision 列表。facts/signals 来自 scan，state 来自 events.derive。
 
     params: 来自 params.json
-    breach_count: 当日大盘破位数 0-4
     observed_at: 本轮观察时刻（ISO8601）。只用于报"落后几天"给人看。
                  绝对过期闸门 market_stale 已于 2026-12-12 取消（用户定）：
                  各周期按自己数据走，只靠 lagging() 相对比较拦旧价。
@@ -483,7 +480,11 @@ def decide(date, facts, signals, state, params, breach_count,
     cash = capital - open_cost + realized
     # 卖出费按笔算，不受价格影响。本轮平仓的票已经卖出，费率不能重算成买入——
     # 用 (成本/市值) 反推不出费率，所以单独走 money.sell()。
-    quota = min(cash, capital * quota_ratio(breach_count, params) - open_value)
+    # 额度上限 = 本金 − 未平仓市值，与大盘破位无关（2026-12-17 用户定）。
+    # 原来这里乘 quota_ratio(breach_count)，四个指数破几个就把上限压到
+    # 100%/75%/50%/25%/0%；现在开仓只看钱够不够、有没有超本金上限，
+    # 破位不再是一条规则，连参数都不进判定。
+    quota = min(cash, capital - open_value)
 
     # ---------- ③ 列候选 ----------
     # 开仓资格按 **(symbol, level)** 判，不是按 symbol。**别改成 symbol。**

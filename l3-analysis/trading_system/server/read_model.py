@@ -935,7 +935,6 @@ def _anomalies(rows):
 
 
 def _payload(ctx, b):
-    breach = b["breach"]
     # 收藏清单读一次：信号池卡片按钮状态与收藏区用的是同一份。
     starred = starred_symbols()
     return {
@@ -950,10 +949,6 @@ def _payload(ctx, b):
         "g3Passed": g3_passed(),
         "eventsCount": len(ctx.events),
         "market": _market(ctx, b),
-        "breachCount": breach["actual"],
-        "breachEffective": breach["effective"],
-        "breachMissing": breach["missing"],
-        "quotaPct": round(decide.quota_ratio(breach["effective"], b["params"]) * 100, 4),
         "watchlist": _watchlist(ctx, b),
         "starred": _starred_rows(ctx, b, starred),
         "positions": [_with_text(p) for p in b["state"]["positions"]],
@@ -1037,8 +1032,8 @@ def _payload_from_archive(ctx, date):
     t = _account_totals(st["positions"], st["ledger"])
 
     # 每只票在 date 当天（或之前最近一根）的事实。
-    # 记下结果而不是重算：指数在 market 里查过一遍，breachMissing 又要问一次，
-    # 观察池的票也可能和指数重叠。None 也要记住（"确认没有"也是结论）。
+    # 记下结果而不是重算：同一只票可能既是观察池成员又在 market 里查过。
+    # None 也要记住（"确认没有"也是结论）。
     fact_index = {}
     archive_gaps = []
 
@@ -1139,10 +1134,6 @@ def _payload_from_archive(ctx, date):
         "g3Passed": g3_passed(),
         "eventsCount": len(evs),
         "market": market,
-        "breachCount": sum(1 for m in market if m["position"] == 0),
-        "breachEffective": sum(1 for m in market if m["position"] == 0),
-        "breachMissing": [s for s in executor.indices(ctx) if not _fact_at(s, "daily")],
-        "quotaPct": None,
         "watchlist": watchlist,
         "positions": [_with_text(p) for p in st["positions"]],
         "ledger": [_with_text(x) for x in st["ledger"]],
