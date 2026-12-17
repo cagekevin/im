@@ -2372,7 +2372,6 @@ td.td-rs {
   box-shadow: var(--shadow-sm);
   padding: 14px 18px;
 }
-.mh-summary { margin-top: 14px; }
 .mh-grid {
   display: grid;
   grid-template-columns: minmax(210px, 1fr) minmax(0, 1.6fr) minmax(190px, 0.9fr);

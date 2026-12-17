@@ -2916,32 +2916,8 @@
     });
   }
 
-  // 汇总卡：每次都从传入的 overview 数据重算，不沿用旧值。
-  function summaryGrid(d) {
-    var watchlist = Array.isArray(d.watchlist) ? d.watchlist : [];
-    var positions = Array.isArray(d.positions) ? d.positions : [];
-    var anomalies = Array.isArray(d.anomalies) ? d.anomalies : [];
-
-    var openCount = 0;
-    for (var i = 0; i < watchlist.length; i++) {
-      if (watchlist[i].canOpen === true) openCount++;
-    }
-    var posCount = positions.length;
-    var anomCount = anomalies.length;
-    var openLabel = (UI.decisionAction && UI.decisionAction.open) || "可开仓";
-
-    var sumGrid = h("div", "grid grid-summary");
-    sumGrid.appendChild(statCard(openLabel, openCount,
-      openCount ? "canOpen = true 标的数" : "当前无可开仓标的", openCount > 0 ? "up" : ""));
-    sumGrid.appendChild(statCard("持仓数", posCount,
-      posCount ? "按对应级别蓝梯下沿盯盘" : "当前无持仓"));
-    sumGrid.appendChild(statCard("异常数", anomCount,
-      anomCount ? "见数据维护" : "无异常", anomCount > 0 ? "down" : ""));
-    return sumGrid;
-  }
-
   // 写操作（开仓 / 移出观察池）后：数据仍从服务端重取，但不推倒整页。
-  // 只就地重建汇总卡、按 data-sym 复用信号池卡片，最后恢复滚动位置和各卡选中周期。
+  // 只按 data-sym 复用信号池卡片，最后恢复滚动位置和各卡选中周期。
   async function refreshDailyPools(date, onPoolChange) {
     closeDailyMenu();
     var query = date ? "?date=" + encodeURIComponent(date) : "";
@@ -2952,9 +2928,6 @@
 
     renderStatus(d.g3Passed, d);
     setMeta("", d.asOf, d.refreshedAt);
-
-    var oldSum = viewEl.querySelector(".grid-summary");
-    if (oldSum && oldSum.parentNode) oldSum.parentNode.replaceChild(summaryGrid(d), oldSum);
 
     // 异常清单也跟数据走：开仓后 held 变化会让 stale_data / position_without_bar 互换。
     // 用签名判断，变了才替换；只动清单和计数，不重建 opsPanel（保留折叠状态和轮询计时器）。
@@ -3014,12 +2987,7 @@
     var frag = document.createDocumentFragment();
     frag.appendChild(opsPanel(d, refreshFn));
 
-    // 大盘健康与仓位在上，汇总卡在下；两块合成一个板块。
-    var healthSec = marketHealthSection();
-    var sumWrap = h("div", "mh-summary");
-    sumWrap.appendChild(summaryGrid(d));
-    healthSec.appendChild(sumWrap);
-    frag.appendChild(healthSec);
+    frag.appendChild(marketHealthSection());
 
     frag.appendChild(marketSection(d));
 
