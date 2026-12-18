@@ -17,6 +17,8 @@
 两者都进 `l3-analysis/trading_system/config/reminders/{code}.md` 的触发器区；富途侧只放自动截短的 note。
 台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` 第四节。
 """
+import json
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -27,6 +29,7 @@ REPO = futu_env.REPO
 SET_SCRIPT = futu_env.SKILL_SCRIPTS / "set_price_reminder.py"
 GET_SCRIPT = futu_env.SKILL_SCRIPTS / "get_price_reminder.py"
 LEDGERS_DIR = REPO / "l3-analysis" / "trading_system" / "config" / "reminders"
+WATCHLIST = REPO / "l3-analysis" / "trading_system" / "config" / "watchlist.json"
 
 NOTE_LIMIT = 40          # 富途服务端限制：note 40 个"单位"，中文占 2、ASCII 占 1（=纯中文 20 字）
 
@@ -87,17 +90,58 @@ def _append_ledger(code, direction, price, key, note, why, watch):
         f.write(block)
 
 
-def cmd_list(args):
-    res = futu_env.run(GET_SCRIPT, [args.code])
+def _fetch(code):
+    """单只票的闹钟行。全量查询 API 不支持（必须给 code），故按清单逐只拉。"""
+    res = futu_env.run(GET_SCRIPT, [code])
     if res.get("ret") not in (0, "0") and "error" in res:
-        sys.exit("[ERROR] %s" % res["error"])
-    rows = res.get("data") or res.get("reminders") or []
+        sys.exit("[ERROR] %s: %s" % (code, res["error"]))
+    return res.get("data") or res.get("reminders") or []
+
+
+def _codes_to_scan(code):
+    """指定票则只扫它；否则扫 watchlist 全部成员（富途闹钟围绕清单设）。"""
+    if code:
+        return [code]
+    cfg = json.load(open(WATCHLIST, encoding="utf-8"))
+    out = set()
+    for node in cfg.values():
+        if not isinstance(node, dict):
+            continue
+        for members in (node.get("subs") or {}).values():
+            out.update(members)
+    return sorted(out)
+
+
+def _all_rows(code):
+    """[(code, row)]：逐只拉。富途是唯一真源，这里只投影、不落状态。"""
+    rows = []
+    for c in _codes_to_scan(code):
+        for r in _fetch(c):
+            rows.append((c, r))
+    return rows
+
+
+def cmd_list(args):
+    rows = _all_rows(args.code)
     if not rows:
-        print("%s 当前没有到价提醒" % args.code)
+        print("当前没有到价提醒")
         return
-    for r in rows:
+    if args.out:
+        # 只读投影：富途是源，快照是某一刻的投影，不作为输入、不入库
+        snap = [{"code": c, "key": r.get("key"),
+                 "type": r.get("reminder_type"), "value": r.get("value"),
+                 "note": r.get("note")} for c, r in rows]
+        path = os.path.abspath(args.out)
+        parent = os.path.dirname(path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False, indent=2)
+        print("富途闹钟快照已写入 %s (%d 条)" % (path, len(snap)))
+        return
+    for c, r in rows:
         print("%-9s %-11s %10s  key=%s  note=%s"
-              % (args.code, r.get("reminder_type"), r.get("value"),
+              % (c, r.get("reminder_type"), r.get("value"),
                  r.get("key"), r.get("note") or "-"))
 
 
@@ -133,12 +177,31 @@ def cmd_add(args):
              _ledger_path(args.code).relative_to(REPO)))
 
 
-def cmd_del(args):
-    res = futu_env.run(SET_SCRIPT, [args.code, "--op", "DEL", "--reminder-id", str(args.id)])
+def _del_one(code, key):
+    res = futu_env.run(SET_SCRIPT, [code, "--op", "DEL", "--reminder-id", str(key)])
     if "error" in res:
-        sys.exit("[ERROR] 富途拒绝：%s" % res["error"])
-    print("已删除 %s 的闹钟 key=%s\n记得同步删掉 %s 里对应那行触发器"
-          % (args.code, args.id, _ledger_path(args.code).relative_to(REPO)))
+        sys.exit("[ERROR] 富途拒绝 %s key=%s: %s" % (code, key, res["error"]))
+    print("已删除 %s 的闹钟 key=%s" % (code, key))
+
+
+def cmd_del(args):
+    if args.keys:
+        # 批量：key→code 映射必须来自当次富途全量，不读本地快照（快照可能过期）
+        index = {}
+        for c, r in _all_rows(None):
+            if r.get("key") is not None:
+                index[str(r["key"])] = c
+        missing = [k for k in args.keys if k not in index]
+        if missing:
+            sys.exit("[ERROR] 这些 key 在富途当前快照里找不到：%s" % ", ".join(missing))
+        for k in args.keys:
+            _del_one(index[k], k)
+        print("批量删除完成 %d 条；记得同步删掉台账里对应触发器" % len(args.keys))
+        return
+    if not args.code:
+        sys.exit("[ERROR] --id 单条删必须给 code；批量删用 --keys")
+    _del_one(args.code, args.id)
+    print("记得同步删掉 %s 里对应那行触发器" % _ledger_path(args.code).relative_to(REPO))
 
 
 def main():
@@ -147,8 +210,9 @@ def main():
     p = argparse.ArgumentParser(description="富途闹钟（到价提醒）单命令入口")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    pl = sub.add_parser("list", help="列出某只票现有的闹钟")
-    pl.add_argument("code")
+    pl = sub.add_parser("list", help="列出闹钟：给 code 只看一只，不给扫全清单；--out 落快照")
+    pl.add_argument("code", nargs="?", default=None)
+    pl.add_argument("--out", help="把全量快照写入 JSON（富途只读投影，非输入）")
     pl.set_defaults(func=cmd_list)
 
     pa = sub.add_parser("add", help="加一条闹钟（必须带理由）")
@@ -162,9 +226,11 @@ def main():
                     help="富途 App 上显示的短标签，≤20 字；不给则自动从 --why 截短")
     pa.set_defaults(func=cmd_add)
 
-    pd = sub.add_parser("del", help="删一条闹钟")
-    pd.add_argument("code")
-    pd.add_argument("--id", type=int, required=True, help="富途 key，从 list 取")
+    pd = sub.add_parser("del", help="删闹钟：--id 单条（配 code）或 --keys 批量")
+    pd.add_argument("code", nargs="?", default=None)
+    g2 = pd.add_mutually_exclusive_group(required=True)
+    g2.add_argument("--id", type=int, help="单条富途 key（需配 code）")
+    g2.add_argument("--keys", help="批量 key，逗号分隔；key→code 从富途当次全量解析")
     pd.set_defaults(func=cmd_del)
 
     args = p.parse_args()

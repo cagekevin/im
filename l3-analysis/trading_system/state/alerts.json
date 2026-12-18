@@ -3,47 +3,57 @@
   "enabled": true,
   "rules": {
     "CLSK 4h 今天穿蓝梯上沿": {
-      "seen": {},
-      "configMtime": 1797177168
+      "seen": {
+        "CLSK 4h 今天穿蓝梯上沿|US.CLSK|ts=2026-12-17T16:00:00-05:00|mtime=1797215998": true
+      },
+      "configMtime": 1797215998
     },
     "SPCX 30m 跌进蓝梯内": {
       "seen": {
         "SPCX 30m 跌进蓝梯内|US.SPCX|ts=2026-12-11T15:30:00-05:00|mtime=1797177168": true,
         "SPCX 30m 跌进蓝梯内|US.SPCX|ts=2026-12-11T10:00:00-05:00|mtime=1797177168": true
       },
-      "configMtime": 1797177168
+      "configMtime": 1797215998
     },
     "NFLX 日线站上蓝梯 · 观察5交易日": {
       "seen": {},
-      "configMtime": 1797177168
+      "configMtime": 1797215998
     },
     "NFLX 30m 回到蓝梯内": {
       "seen": {
         "NFLX 30m 回到蓝梯内|US.NFLX|ts=2026-12-11T10:00:00-05:00|mtime=1797177168": true,
         "NFLX 30m 回到蓝梯内|US.NFLX|ts=2026-12-15T15:30:00-05:00|mtime=1797215998": true,
-        "NFLX 30m 回到蓝梯内|US.NFLX|ts=2026-12-15T15:00:00-05:00|mtime=1797215998": true
+        "NFLX 30m 回到蓝梯内|US.NFLX|ts=2026-12-15T15:00:00-05:00|mtime=1797215998": true,
+        "NFLX 30m 回到蓝梯内|US.NFLX|ts=2026-12-17T11:00:00-05:00|mtime=1797215998": true,
+        "NFLX 30m 回到蓝梯内|US.NFLX|ts=2026-12-17T10:30:00-05:00|mtime=1797215998": true
       },
-      "configMtime": 1797177168
+      "configMtime": 1797215998
     },
     "大盘 30m 集体站上蓝梯": {
-      "seen": {},
-      "configMtime": 1797177168
+      "seen": {
+        "大盘 30m 集体站上蓝梯|group=US.DIA,US.IWM,US.QQQ,US.SPY|mtime=1797215998": {
+          "ts": "2026-12-17T20:03:01.050401-05:00"
+        }
+      },
+      "configMtime": 1797215998
     },
     "ATEN 日线高于 39": {
-      "seen": {},
-      "configMtime": 1797177168
+      "seen": {
+        "ATEN 日线高于 39|US.ATEN|ts=2026-12-17T16:00:00-05:00|mtime=1797215998": true
+      },
+      "configMtime": 1797215998
     },
     "AVAV 4h 回到蓝梯内": {
       "seen": {},
-      "configMtime": 1797177168
+      "configMtime": 1797215998
     },
     "SPY 日线跌破 686.75": {
       "seen": {},
-      "configMtime": 1797177168
+      "configMtime": 1797215998
     },
     "SPY 日线涨破 722.21": {
       "seen": {},
-      "configMtime": 1797177168
+      "configMtime": 1797215998
     }
   }
 }
