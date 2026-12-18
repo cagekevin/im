@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """全市场日线回测：固定数据 + 固定口径，任何机器跑出同一结果。
 
-数据源（唯一，禁止替换）：对方仓库 release `daily-price-data` 的
-`daily-price-us-20261217.json.gz`，落在本仓库 `l1-base/data/backtest/`。
-这是全市场 10040 只 × 每只 502 根日线 OHLCV（含 open/high/low/close/adj_close）。
+数据源（唯一，禁止替换）：GitHub `xang1234/stock-screener` 的 release
+`daily-price-data`（"Daily Price Data"，tag= daily-price-data），资产
+`daily-price-us-20261217.json.gz`，下载地址：
+
+  https://github.com/xang1234/stock-screener/releases/download/daily-price-data/daily-price-us-20261217.json.gz
+
+落在本仓库 `l1-base/data/backtest/`。这是全市场 10040 只 × 每只 502 根日线
+OHLCV（含 open/high/low/close/adj_close，2024-12-17 ~ 2026-12-17）。
 换机器先跑 `--fetch` 下载；sha256 对不上直接报错——"固定用这份数据"由校验保证，
-不靠 git 追踪 120MB 二进制。口径/结论见 `agents/回测分析师.md`。
+不靠 git 追踪 120MB 二进制。来源全貌、下载步骤、勿用错的数据见
+`agents/回测分析师.md`「数据：固定、唯一、可校验」一节。
 
 用法（仓库任意目录可跑）：
     python3 agents/scripts/backtest.py                 # 默认跑主策略结论
