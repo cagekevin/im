@@ -24,6 +24,12 @@ import live_state  # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import timeutil  # noqa: E402
 
+# 冻结“现在”：本文件的夹具 asOf 是固定的 2026-12-10~12-17；真实时钟一过
+# SEEN_DAYS(=7) 天，_hits_for 的 age 过滤就会把夹具当陈旧数据丢掉（2026-12-18 实测
+# 20 条全挂）。这里是测契约，不是测日历——统一把 timeutil.now_iso 钉死在 12-16，
+# 夹具就与真实时间解耦。
+FROZEN_NOW_ISO = "2026-12-16T16:00:00-05:00"
+
 
 def _row(ts, pos=1, cd=False, field=None, value=None):
     r = {"asOf": ts, "position": pos, "cdBuy": cd, "cdSell": False,
@@ -41,10 +47,13 @@ class AlertCase(unittest.TestCase):
         self.state = os.path.join(self.tmp, "state.json")
         self._cfg_p = mock.patch.object(paths, "alerts_config_path", return_value=self.cfg)
         self._state_p = mock.patch.object(paths, "alerts_state_path", return_value=self.state)
+        self._now_p = mock.patch.object(timeutil, "now_iso", return_value=FROZEN_NOW_ISO)
         self._cfg_p.start()
         self._state_p.start()
+        self._now_p.start()
         self.addCleanup(self._cfg_p.stop)
         self.addCleanup(self._state_p.stop)
+        self.addCleanup(self._now_p.stop)
 
         live_state.clear()
         self.addCleanup(live_state.clear)
@@ -295,6 +304,19 @@ class TestEvaluation(AlertCase):
         self.assertEqual(alert_service.evaluate(c, ["US.A"]), 1, "命中数照记")
         self.assertEqual(self.sent, [], "缺配置跳过发送")
         self.assertEqual(alert_service.evaluate(c, ["US.A"]), 0, "没发出去也算 seen，不补推")
+
+    def test_stale_bar_older_than_seen_days_not_pushed(self):
+        """陈旧 Bar（距 now 超过 SEEN_DAYS 的 7 天）不得推——age 过滤是契约。
+
+        冻结时钟下这条才可重复：旧夹具是 12-01（距冻结 now 15 天），必须 0 命中。
+        """
+        self.enable()
+        old = "2026-12-01T09:30:00-05:00"
+        self.write_rules([self.rule([
+            {"level": "30m", "field": "cdBuy", "op": "==", "value": True}])])
+        c = self.ctx({("30m", "US.A"): [_row(old, cd=True)]})
+        self.assertEqual(alert_service.evaluate(c, ["US.A"]), 0)
+        self.assertEqual(self.sent, [], "陈旧信号不推")
 
 
 class TestScope(AlertCase):

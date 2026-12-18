@@ -26,6 +26,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
 import statistics
 import sys
@@ -318,8 +319,10 @@ def _exp_bucket(e):
 def regime_winrates(valid_bars):
     """按 exposure 档位统计均值回归 vs 趋势延续的胜率（重叠交易日）。
 
+    池化跨票样本（同日多只同向、相邻日重叠），观测非独立：只给事件数、其余日基准与差，
+    不报显著性 p。
     返回 (buckets, overlap_days)。buckets[档位] = {
-      days, up_cont:(num,total), dn_cont:(num,total), lag1_mean }
+      days, up_up, up_dn, dn_dn, dn_up, pairs, up_all, dn_all, corrs }
     """
     mh = load_market_health()
     if not mh:
@@ -333,7 +336,8 @@ def regime_winrates(valid_bars):
         d, nd = days[i], days[i + 1]
         bkt = _exp_bucket(mh.get(d))
         st = buckets.setdefault(bkt, {"days": 0, "up_up": 0, "up_dn": 0,
-                                      "dn_dn": 0, "dn_up": 0, "corrs": []})
+                                      "dn_dn": 0, "dn_up": 0, "corrs": [],
+                                      "pairs": 0, "up_all": 0, "dn_all": 0})
         st["days"] += 1
         xs, ys = [], []
         for s, rm in ret_map.items():
@@ -342,6 +346,11 @@ def regime_winrates(valid_bars):
                 continue
             xs.append(a)
             ys.append(b)
+            st["pairs"] += 1
+            if b > 0:
+                st["up_all"] += 1
+            elif b < 0:
+                st["dn_all"] += 1
             if a > 1.0:
                 if b > 0:
                     st["up_up"] += 1
@@ -359,19 +368,17 @@ def regime_winrates(valid_bars):
 
 
 def group_continuity(cfg, groups, valid_bars):
-    """按概念组统计组等权日收益的「涨→续涨 / 跌→续跌」与 lag1 自相关。
+    """按概念组统计组等权日收益的延续性（条件概率 + 基准率 + 95%CI + 循环移位置换检验）。
 
-    阈值 = 组自身日收益绝对值中位数（下限 0.5%）——组被平滑，固定 1% 会太少。
-    返回 [(组, days, uu, u, dd, dn, lag1)]，按 lag1 降序。
-    只出数字，不贴「趋势/反转」标签——那是读数据的人按 SOP 做的判断。
+    样本 = 全部日线共同日期（当日有值成员等权；新上市成员上市后才进入组均值）；
+    阈值 = 组自身日收益绝对值中位数（下限 0.5%）。
+    另算「组收益 − 大盘组当日收益」的超额版（剔除共同因子；无大盘组时用全组当日等权均值）。
+    返回 [dict, ...]，按 lag1 相关降序；只出事实数字，不贴趋势/反转标签。
     """
     ret_map = {s: {_norm_date(x["date"]): x.get("change_rate") for x in b}
                for s, b in valid_bars.items()}
-    mh = load_market_health()
     alldates = sorted({d for rm in ret_map.values() for d in rm})
-    if mh:
-        alldates = [d for d in alldates if d in mh]
-    out = []
+    series = {}
     for g in groups:
         ms = members_of(cfg, g)
         gr = []
@@ -379,30 +386,36 @@ def group_continuity(cfg, groups, valid_bars):
             vals = [ret_map[s].get(d) for s in ms
                     if s in ret_map and ret_map[s].get(d) is not None]
             gr.append(statistics.mean(vals) if vals else None)
+        series[g] = gr
+    mkt = series.get("大盘")
+    if mkt is None:
+        mkt = []
+        for i in range(len(alldates)):
+            vs = [series[g][i] for g in series if series[g][i] is not None]
+            mkt.append(statistics.mean(vs) if vs else None)
+    out = []
+    for g in groups:
+        gr = series[g]
         vv = [x for x in gr if x is not None]
         if len(vv) < 20:
             continue
         th = max(statistics.median([abs(x) for x in vv]), 0.5)
-        uu = ud = dd = du = 0
-        for i in range(len(gr) - 1):
-            a, b = gr[i], gr[i + 1]
-            if a is None or b is None:
-                continue
-            if a > th:
-                if b > 0:
-                    uu += 1
-                else:
-                    ud += 1
-            elif a < -th:
-                if b < 0:
-                    dd += 1
-                else:
-                    du += 1
-        pairs = [(gr[i], gr[i + 1]) for i in range(len(gr) - 1)
-                 if gr[i] is not None and gr[i + 1] is not None]
-        c = _corr([p[0] for p in pairs], [p[1] for p in pairs]) if len(pairs) > 2 else None
-        out.append((g, len(vv), uu, uu + ud, dd, dd + du, c))
-    out.sort(key=lambda r: -(r[6] or 0))
+        st = _rotation_stats(vv, th)
+        if not st:
+            continue
+        st["group"] = g
+        if g != "大盘":
+            mv = {d: v for d, v in zip(alldates, mkt) if v is not None}
+            ex = [v - mv[d] for d, v in zip(alldates, gr) if v is not None and d in mv]
+            if len(ex) >= 20:
+                thx = max(statistics.median([abs(x) for x in ex]), 0.5)
+                st["excess"] = _rotation_stats(ex, thx)
+            else:
+                st["excess"] = None
+        else:
+            st["excess"] = None
+        out.append(st)
+    out.sort(key=lambda r: -((r["lag1"].get("r") if r["lag1"] else None) or -9))
     return out
 
 
@@ -418,14 +431,168 @@ def _corr(a, b):
     return sum((a[i] - ma) * (b[i] - mb) for i in range(n)) / (va * vb) ** 0.5
 
 
+Z95 = 1.959963984540054
+
+
+def _wilson(k, n, z=Z95):
+    """二项比例 Wilson 95%CI（0..1）；n=0 返回 None。"""
+    if not n:
+        return None
+    p = k / n
+    den = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / den
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / den
+    return (max(0.0, c - h), min(1.0, c + h))
+
+
+def _corr_ci(r, n, z=Z95):
+    """Pearson r 的 Fisher-z 95%CI（n=样本对数）；n<=3 或 |r|>=1 返回 None。"""
+    if r is None or n <= 3 or abs(r) >= 1:
+        return None
+    zr = 0.5 * math.log((1 + r) / (1 - r))
+    se = 1 / math.sqrt(n - 3)
+    return (math.tanh(zr - z * se), math.tanh(zr + z * se))
+
+
+def _bh_q(pvals):
+    """Benjamini-Hochberg FDR q 值（与输入同序）；None 位置保留 None。"""
+    idx = [i for i, p in enumerate(pvals) if p is not None]
+    qs = [None] * len(pvals)
+    m = len(idx)
+    if not m:
+        return qs
+    order = sorted(idx, key=lambda i: pvals[i])
+    prev = 1.0
+    for rank in range(m, 0, -1):
+        i = order[rank - 1]
+        prev = min(prev, pvals[i] * m / rank)
+        qs[i] = prev
+    return qs
+
+
+def _rotation_stats(vals, th, fwd=5):
+    """单序列延续性统计 + 循环移位置换检验（保留序列自相关、排除同期、双侧）。
+
+    - 条件概率：组涨(>th)→续涨 / 组跌(<-th)→续跌；基准 = 其余日同向占比；
+      差 = 事件率 − 其余日率（置换统计量相同定义，避免把 50% 当基准）。
+    - 置换：结果序列相对条件日循环移位 k=1..n-fwd-1；双侧 p = (1+超限次数)/(1+有效移位数)，
+      最小可达 p≈1/(n-fwd)。
+    - lag1 相关：Pearson r + Fisher-z 95%CI + 同一置换分布 p。
+    - 条件均值：事件后次日收益 / 后 fwd 日累计收益（%）的事件均值 − 其余日均值 + 置换 p。
+    - 分段：前/后半段（同一阈值）条件概率，不给 p。
+    序列 <20 或移位不足 5 个返回 None。
+    """
+    n = len(vals)
+    if n < 20:
+        return None
+    n_shift = n - fwd
+    if n_shift < 5:
+        return None
+    doubled = list(vals) * 2
+    pref = [0.0]
+    for x in doubled:
+        pref.append(pref[-1] + x)
+    idx = list(range(n - 1))
+    up_idx = [i for i in idx if vals[i] > th]
+    dn_idx = [i for i in idx if vals[i] < -th]
+    rest_up = [i for i in idx if not (vals[i] > th)]
+    rest_dn = [i for i in idx if not (vals[i] < -th)]
+    fidx = list(range(n - fwd))
+    fup = [i for i in fidx if vals[i] > th]
+    frest = [i for i in fidx if not (vals[i] > th)]
+
+    def _m(xs):
+        return sum(xs) / len(xs) if xs else None
+
+    def _one(k):
+        nxt = [doubled[i + 1 + k] for i in idx]
+        res = {}
+        for key, ev, rst, positive in (("up", up_idx, rest_up, True),
+                                       ("dn", dn_idx, rest_dn, False)):
+            if not ev or not rst:
+                res[key] = None
+                continue
+            if positive:
+                ke = sum(1 for i in ev if nxt[i] > 0)
+                kr = sum(1 for i in rst if nxt[i] > 0)
+            else:
+                ke = sum(1 for i in ev if nxt[i] < 0)
+                kr = sum(1 for i in rst if nxt[i] < 0)
+            rate, base = ke / len(ev), kr / len(rst)
+            res[key] = {"k": ke, "n": len(ev), "rate": rate,
+                        "base_k": kr, "base_n": len(rst), "base": base,
+                        "diff": rate - base}
+        res["lag1"] = _corr(vals[:n - 1], nxt)
+        m_ev = _m([nxt[i] for i in up_idx])
+        m_rest = _m([nxt[i] for i in rest_up])
+        res["day_ev"], res["day_base"] = m_ev, m_rest
+        res["day"] = (m_ev - m_rest) if (m_ev is not None and m_rest is not None) else None
+        fsum = [pref[i + 1 + k + fwd] - pref[i + 1 + k] for i in fidx]
+        f_ev = _m([fsum[i] for i in fup])
+        f_rest = _m([fsum[i] for i in frest])
+        res["fwd_ev"], res["fwd_base"] = f_ev, f_rest
+        res["fwd"] = (f_ev - f_rest) if (f_ev is not None and f_rest is not None) else None
+        return res
+
+    obs = _one(0)
+    perms = [_one(k) for k in range(1, n_shift)]
+
+    def _p(ob, perm):
+        vp = [x for x in perm if x is not None]
+        if ob is None or not vp:
+            return None
+        ex = sum(1 for x in vp if abs(x) >= abs(ob) - 1e-12)
+        return (1 + ex) / (1 + len(vp))
+
+    out = {"n": n, "th": th, "shifts": len(perms)}
+    for key in ("up", "dn"):
+        o = obs[key]
+        if not o:
+            out[key] = None
+            continue
+        out[key] = {
+            "k": o["k"], "n": o["n"], "rate": o["rate"],
+            "ci": _wilson(o["k"], o["n"]),
+            "base": o["base"], "base_k": o["base_k"], "base_n": o["base_n"],
+            "diff_pp": o["diff"] * 100,
+            "p_perm": _p(o["diff"], [p[key]["diff"] if p[key] else None for p in perms]),
+        }
+    r = obs["lag1"]
+    out["lag1"] = {"r": r, "ci": _corr_ci(r, n - 1),
+                   "p_perm": _p(r, [p["lag1"] for p in perms])}
+    out["day"] = {"ev": obs["day_ev"], "base": obs["day_base"], "diff": obs["day"],
+                  "p_perm": _p(obs["day"], [p["day"] for p in perms])}
+    out["fwd"] = {"ev": obs["fwd_ev"], "base": obs["fwd_base"], "diff": obs["fwd"],
+                  "p_perm": _p(obs["fwd"], [p["fwd"] for p in perms])}
+    half = n // 2
+    halves = []
+    for a, b in ((0, half), (half, n)):
+        seg = vals[a:b]
+        h = {"n": len(seg), "up": None, "dn": None}
+        if len(seg) >= 5:
+            up_i = [i for i in range(len(seg) - 1) if seg[i] > th]
+            dn_i = [i for i in range(len(seg) - 1) if seg[i] < -th]
+            if up_i:
+                h["up"] = (sum(1 for i in up_i if seg[i + 1] > 0), len(up_i))
+            if dn_i:
+                h["dn"] = (sum(1 for i in dn_i if seg[i + 1] < 0), len(dn_i))
+        halves.append(h)
+    out["halves"] = halves
+    return out
+
+
 def continuity(bars_by_symbol, window=CONTINUITY_DAYS):
-    """全池日间涨跌延续性：自相关 lag1-5 + 条件概率。"""
+    """全池日间涨跌延续性：自相关 lag1-5 + 条件概率（附其余日基准）。
+
+    池化样本跨票同向、相邻日重叠，观测非独立——只给基准与差值，不报显著性 p。
+    """
     series = []
     for bars in bars_by_symbol.values():
         r = [b.get("change_rate") for b in bars]
         if len(r) >= window + 6 and all(isinstance(x, (int, float)) for x in r[-window - 6:]):
             series.append([float(x) for x in r])
-    out = {"n": len(series), "lags": {}, "up_cont": None, "dn_cont": None}
+    out = {"n": len(series), "lags": {}, "up_cont": None, "dn_cont": None,
+           "base_up": None, "base_dn": None}
     for lag in range(1, 6):
         cs = []
         for r in series:
@@ -440,9 +607,15 @@ def continuity(bars_by_symbol, window=CONTINUITY_DAYS):
         }
     # 条件概率：今日涨>1% 明日续涨；今日跌<-1% 明日续跌
     up_up = up_dn = dn_dn = dn_up = 0
+    pairs = up_all = dn_all = 0
     for r in series:
         for i in range(len(r) - window - 1, len(r) - 1):
             t, nx = r[i], r[i + 1]
+            pairs += 1
+            if nx > 0:
+                up_all += 1
+            elif nx < 0:
+                dn_all += 1
             if t > 1.0:
                 if nx > 0:
                     up_up += 1
@@ -457,6 +630,8 @@ def continuity(bars_by_symbol, window=CONTINUITY_DAYS):
         out["up_cont"] = (up_up, up_up + up_dn)
     if dn_dn + dn_up:
         out["dn_cont"] = (dn_dn, dn_dn + dn_up)
+    out["base_up"] = (up_all, pairs)
+    out["base_dn"] = (dn_all, pairs)
     return out
 
 
@@ -500,6 +675,48 @@ def _fmt(v, suffix="%", digits=1):
     if v is None:
         return "n/a"
     return ("%+." + str(digits) + "f") % v + suffix
+
+
+def _fmt_cond(x):
+    if not x:
+        return "n/a"
+    ci = x.get("ci")
+    ci_txt = "[%4.1f,%4.1f]" % (ci[0] * 100, ci[1] * 100) if ci else "[ n/a, n/a]"
+    p = x.get("p_perm")
+    return "%d/%d %5.1f%% %s 其余日%5.1f%% %+6.1fpp p=%.3f" % (
+        x["k"], x["n"], x["rate"] * 100, ci_txt, x["base"] * 100, x["diff_pp"],
+        p if p is not None else float("nan"))
+
+
+def _fmt_lag1(x):
+    if not x or x.get("r") is None:
+        return "n/a"
+    ci = x.get("ci")
+    ci_txt = "[%+.3f,%+.3f]" % (ci[0], ci[1]) if ci else "[ n/a , n/a ]"
+    p = x.get("p_perm")
+    return "%+.3f %s p=%.3f" % (x["r"], ci_txt, p if p is not None else float("nan"))
+
+
+def _fmt_mean_cond(d):
+    if not d or d.get("ev") is None or d.get("base") is None:
+        return "n/a"
+    p = d.get("p_perm")
+    return "事件%+6.2f%% 其余%+6.2f%% 差%+6.2fpp p=%.3f" % (
+        d["ev"], d["base"], d["diff"], p if p is not None else float("nan"))
+
+
+def _fmt_half(halves, idx):
+    h = halves[idx] if halves and len(halves) > idx else None
+    if not h:
+        return "n/a"
+    parts = []
+    for key in ("up", "dn"):
+        v = h.get(key)
+        if v and v[1]:
+            parts.append("%.1f%%(%d/%d)" % (v[0] / v[1] * 100, v[0], v[1]))
+        else:
+            parts.append("n/a")
+    return "涨后%s 跌后%s" % (parts[0], parts[1])
 
 
 def cmd_all(events=False):
@@ -730,10 +947,19 @@ def cmd_all(events=False):
               % (lag, v["mean"], v["median"], (v["pos_pct"] or 0) * 100))
     if cont["up_cont"]:
         n, t = cont["up_cont"]
-        print("  今日涨>1%% → 明日续涨: %d/%d = %.1f%%" % (n, t, n / t * 100))
+        bu, bt = cont["base_up"]
+        rk, rn = bu - n, bt - t
+        rp = rk / rn * 100 if rn else float("nan")
+        print("  今日涨>1%% → 明日续涨: %d/%d = %.1f%% | 其余日基准(次日>0): %d/%d = %.1f%% 差 %+.1fpp"
+              % (n, t, n / t * 100, rk, rn, rp, n / t * 100 - rp))
     if cont["dn_cont"]:
         n, t = cont["dn_cont"]
-        print("  今日跌<-1%% → 明日续跌: %d/%d = %.1f%%" % (n, t, n / t * 100))
+        bd, bt = cont["base_dn"]
+        rk, rn = bd - n, bt - t
+        rp = rk / rn * 100 if rn else float("nan")
+        print("  今日跌<-1%% → 明日续跌: %d/%d = %.1f%% | 其余日基准(次日<0): %d/%d = %.1f%% 差 %+.1fpp"
+              % (n, t, n / t * 100, rk, rn, rp, n / t * 100 - rp))
+    print("  (池化样本：同日多只同向、相邻日重叠，观测非独立；只报基准与差值，不报显著性 p)")
     print()
     print("横盘后走向（5日累计与单日|变动|<3% 算横盘；按横盘时距 250 日高分；全历史统计，非预测）:")
     fo = flat_outcome(valid_bars)
@@ -850,7 +1076,7 @@ def cmd_all(events=False):
         cur_e = mh_now.get(cur_date) if cur_date else None
         cur_bkt = _exp_bucket(cur_e)
         print("  当前 exposure=%s (%s) -> 档位 %s" % (cur_e, cur_date, cur_bkt))
-        print("  重叠交易日=%d  | 档位  天数 | 涨>1%%→续涨 | 跌<-1%%→续跌 | lag1相关" % ndays)
+        print("  重叠交易日=%d  | 档位  天数 | 涨>1%%→续涨 (事件n) 其余日基准 差pp | 跌<-1%%→续跌 (事件n) 其余日基准 差pp | lag1相关" % ndays)
         order = ["<20", "20-40", "40-60", "60-80", ">=80"]
         for bkt in order:
             s = buckets.get(bkt)
@@ -860,25 +1086,85 @@ def cmd_all(events=False):
             d = s["dn_dn"] + s["dn_up"]
             up_pct = s["up_up"] / u * 100 if u else None
             dn_pct = s["dn_dn"] / d * 100 if d else None
+            ru = s["pairs"] - u
+            up_base = (s["up_all"] - s["up_up"]) / ru * 100 if ru else None
+            rd = s["pairs"] - d
+            dn_base = (s["dn_all"] - s["dn_dn"]) / rd * 100 if rd else None
+            up_diff = ("%+5.1f" % (up_pct - up_base)) if (up_pct is not None and up_base is not None) else "  n/a"
+            dn_diff = ("%+5.1f" % (dn_pct - dn_base)) if (dn_pct is not None and dn_base is not None) else "  n/a"
             cc = sum(s["corrs"]) / len(s["corrs"]) if s["corrs"] else None
-            print("  %-6s %4d | %5s%% | %5s%% | %s"
+            print("  %-6s %4d | %5s%% (n=%-4d) 基%5s%% %spp | %5s%% (n=%-4d) 基%5s%% %spp | %s"
                   % (bkt, s["days"],
-                     ("%5.1f" % up_pct) if up_pct is not None else "  n/a",
-                     ("%5.1f" % dn_pct) if dn_pct is not None else "  n/a",
+                     ("%5.1f" % up_pct) if up_pct is not None else "  n/a", u,
+                     ("%5.1f" % up_base) if up_base is not None else " n/a", up_diff,
+                     ("%5.1f" % dn_pct) if dn_pct is not None else "  n/a", d,
+                     ("%5.1f" % dn_base) if dn_base is not None else " n/a", dn_diff,
                      ("%+.3f" % cc) if cc is not None else " n/a "))
+        print("  (档位内为跨票池化样本，非独立；只报其余日基准与差值，不报显著性 p)")
     print()
     gc = group_continuity(cfg, groups, valid_bars)
-    gc_days = [n for _, n, *_ in gc]
-    print("  板块级延续性（组等权日收益；阈值=组自身|日收益|中位数(≥0.5%%)；样本 %d 组、每组 %s 日）"
-          % (len(gc), ("%d~%d" % (min(gc_days), max(gc_days))) if gc_days else "0"))
-    print("  概念        天 | 组涨→续涨      组跌→续跌      | lag1相关")
-    for g, n, uu, u, dd, dn, c in gc:
-        up_pct = uu / u * 100 if u else 0
-        dn_pct = dd / dn * 100 if dn else 0
-        print("  %-11s %3d | %3d/%-3d %5.1f%%  %3d/%-3d %5.1f%% | %s"
-              % (g, n, uu, u, up_pct, dd, dn, dn_pct,
-                 ("%+.3f" % c) if c is not None else " n/a "))
-    print("  (统计含噪声、样本有限；只列事实数字，不做趋势/反转判断)")
+    gc_days = [s["n"] for s in gc]
+    if gc_days and min(gc_days) == max(gc_days):
+        day_txt = "%d 日" % gc_days[0]
+    elif gc_days:
+        day_txt = "%d~%d 日" % (min(gc_days), max(gc_days))
+    else:
+        day_txt = "0 日"
+    print("  板块级延续性（组等权日收益；全部日线共同日期；阈值=组自身|日收益|中位数(≥0.5%%)；样本 %d 组、每组 %s）"
+          % (len(gc), day_txt))
+    print("  口径：率=事件次日同向占比；[..]=Wilson 95%CI（未校正相邻对重叠，仅供量级）；基准=其余日同向占比；")
+    print("        p=循环移位置换检验（保留序列自相关、排除同期、双侧；最小可达 1/(N-5)）；lag1 相关 95%CI 用 Fisher-z；")
+    print("        分段=前/后半段（同一阈值）；幅度=事件后条件均值差（收益率百分点）；汇总按 BH-FDR；")
+    print("        窗口=各成员全部日线共同日期（有值成员等权；新上市成员上市后才进入组均值；单窗口非样本外）。")
+    print("  概念        天 | 组涨→续涨（事件 k/n）                                      | 组跌→续跌（事件 k/n）")
+    for s in gc:
+        print("  %-11s %3d | %-58s | %-58s"
+              % (s["group"], s["n"], _fmt_cond(s["up"]), _fmt_cond(s["dn"])))
+    print("  概念        lag1 相关                      | 涨后次日均值                           | 涨后5日均值                            | 前半段 | 后半段")
+    for s in gc:
+        print("  %-11s %-30s | %-38s | %-38s | %s | %s"
+              % (s["group"], _fmt_lag1(s["lag1"]),
+                 _fmt_mean_cond(s["day"]), _fmt_mean_cond(s["fwd"]),
+                 _fmt_half(s["halves"], 0), _fmt_half(s["halves"], 1)))
+    print("  --- 剔除共同因子：组日收益 − 大盘组日收益（各自阈值=超额收益|日收益|中位数(≥0.5%)）---")
+    print("  概念        天 | 超额涨后（事件 k/n）                                      | 超额跌后（事件 k/n）                                      | 超额 lag1 相关")
+    for s in gc:
+        ex = s.get("excess")
+        if not ex:
+            print("  %-11s %3d | （大盘基准本身）" % (s["group"], s["n"]))
+            continue
+        print("  %-11s %3d | %-56s | %-56s | %s"
+              % (s["group"], ex["n"], _fmt_cond(ex["up"]), _fmt_cond(ex["dn"]),
+                 _fmt_lag1(ex["lag1"])))
+
+    def _pvals(key, excess=False):
+        ps = []
+        for s in gc:
+            d = s.get("excess") if excess else s
+            if not d:
+                continue
+            if key == "lag1":
+                ps.append(d["lag1"]["p_perm"])
+            else:
+                ps.append(d[key]["p_perm"] if d.get(key) else None)
+        return ps
+
+    def _sig_count(ps):
+        valid = [p for p in ps if p is not None]
+        if not valid:
+            return (0, 0, 0)
+        qs = _bh_q(ps)
+        return (len(valid), sum(1 for p in valid if p < 0.05),
+                sum(1 for q in qs if q is not None and q < 0.05))
+
+    print("  多重检验汇总（BH-FDR，逐组独立检验；随机期望假阳性≈0.05×m）：")
+    for scope, ex_flag in (("原始", False), ("剔除大盘", True)):
+        parts = []
+        for title, key in (("组涨→续涨", "up"), ("组跌→续跌", "dn"), ("lag1相关", "lag1")):
+            m, k1, k2 = _sig_count(_pvals(key, excess=ex_flag))
+            parts.append("%s p<0.05 %d/%d 组(q<0.05 %d)" % (title, k1, m, k2))
+        print("    %s：%s" % (scope, "；".join(parts)))
+    print("  (描述性统计、单窗口非样本外；p/q 不显著只能写「未见显著差异」，不得贴均值回归/趋势延续标签)")
     print()
 
     print("注：等权平均不是板块指数；RS 快照晚于 K 线；历史概率非预测、未按当前大盘环境分层。"
