@@ -55,6 +55,9 @@ l1-base/data/kline/
 l1-base/data/futu-watchlist/
 l1-base/data/futu-watchlist.rar
 
+# 回测固定数据（对方 release daily-price-data，120MB 解压 778MB，可重下；sha256 校验见 agents/回测分析师.md）
+l1-base/data/backtest/
+
 # 外部快照（stock-screener）：可重拉，按日覆盖
 l1-base/data/market-health/
 l1-base/data/market-breadth/
