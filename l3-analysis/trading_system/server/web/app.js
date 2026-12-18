@@ -120,6 +120,7 @@
         return "/?view=daily" + (params.date ? "&date=" + encodeURIComponent(params.date) : "");
       }
       if (view === "ledger") return "/?view=ledger";
+      if (view === "scanner") return "/?view=scanner";
       if (view === "concept") {
         return "/?view=concept&name=" + encodeURIComponent(params.name || "") +
           (params.sub ? "&sub=" + encodeURIComponent(params.sub) : "");
@@ -2697,7 +2698,7 @@
 
   // 会实时刷新的页面：只要是"今天"的在线视图就算；历史回看（带 date）走归档，不刷。
   // 设置页没有行情数字、静态页物理上不可变，都不纳入。
-  var LIVE_VIEWS = { daily: true, concept: true, symbol: true, ledger: true };
+  var LIVE_VIEWS = { daily: true, concept: true, symbol: true, ledger: true, scanner: false };
 
   function autoRefreshAllowed() {
     if (STATIC) return false;
@@ -2718,6 +2719,7 @@
       return renderStock(r.value, sel, r.params.back);
     }
     if (r.view === "ledger") return renderLedger();
+    if (r.view === "scanner") return renderScanner();
     return renderDaily("");
   }
 
@@ -3008,6 +3010,173 @@
 
     var srcName = (d.market && d.market[0] && d.market[0].source) || "—";
     footSrcEl.textContent = "数据源 " + srcName + (d.scope ? " · " + d.scope : "");
+  }
+
+  // ---------- 视图：股票筛选器（对方评级字段 + 预设 + 用户组合） ----------
+  // 数据源/表达式口径在服务端（scanner_expr.py），前端只收集条件、显示结果，零计算。
+  async function renderScanner() {
+    var boot = await api("/api/scanner");   // 无预设：拿全部字段/预设/全部清单票
+    renderStatus(!!(boot && boot.g3Passed), boot || {});
+    var presets = Array.isArray(boot.presets) ? boot.presets : [];
+    var fields = boot.fields || {};
+    var conds = [];                          // 自定义条件 [{field,op,value}]
+
+    var sec = h("section");
+    sec.setAttribute("data-anchor", "scanner");
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "股票筛选器"));
+    head.appendChild(h("span", "sec-count", "清单票 · 对方评级字段"));
+    sec.appendChild(head);
+
+    var note = h("div", "empty",
+      "用对方 stock-screener 的评级字段筛自己的清单票。预设原样取自对方；自定义条件字段与对方一致。数据日期 " +
+      (boot.asOf || "无") + "（对方更新到哪天用哪天）。");
+    sec.appendChild(note);
+
+    // 控制条：预设下拉 + 应用
+    var bar = h("div", "scan-bar");
+    var sel = document.createElement("select");
+    sel.className = "scan-select";
+    var optAll = document.createElement("option");
+    optAll.value = ""; optAll.textContent = "全部清单票（不筛选）";
+    sel.appendChild(optAll);
+    [1, 2, 3].forEach(function (tier) {
+      var grouped = presets.filter(function (p) { return p.tier === tier; });
+      if (!grouped.length) return;
+      var og = document.createElement("optgroup");
+      og.label = "档 " + tier + (tier === 1 ? " · 评分型" : tier === 2 ? " · 组合型" : " · Super Scanners");
+      grouped.forEach(function (p) {
+        var o = document.createElement("option");
+        o.value = p.id; o.textContent = p.name + " — " + p.short_name;
+        sel.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+    bar.appendChild(sel);
+    var apply = h("button", "btn", "应用预设");
+    apply.type = "button";
+    bar.appendChild(apply);
+    sec.appendChild(bar);
+
+    // 自定义条件区
+    var cbox = h("div", "scan-conds");
+    var chead = h("div", "mh-col-head", "自定义条件（可选，与预设叠加；字段同对方）");
+    cbox.appendChild(chead);
+    var condList = h("div", "scan-cond-list");
+    cbox.appendChild(condList);
+    var addBtn = h("button", "btn", "+ 加条件");
+    addBtn.type = "button";
+    cbox.appendChild(addBtn);
+    var joinWrap = h("div", "scan-join");
+    var joinSel = document.createElement("select");
+    [["any", "满足任一"], ["all", "全部满足"]].forEach(function (kv) {
+      var o = document.createElement("option"); o.value = kv[0]; o.textContent = kv[1];
+      joinSel.appendChild(o);
+    });
+    joinWrap.appendChild(h("span", null, "条件组："));
+    joinWrap.appendChild(joinSel);
+    cbox.appendChild(joinWrap);
+    sec.appendChild(cbox);
+
+    // 结果区
+    var result = h("div", "scan-result");
+    sec.appendChild(result);
+
+    function fieldOptions() {
+      var frag = document.createDocumentFragment();
+      Object.keys(fields).sort().forEach(function (camel) {
+        var o = document.createElement("option");
+        o.value = camel; o.textContent = (fields[camel].label || camel) + " (" + camel + ")";
+        frag.appendChild(o);
+      });
+      return frag;
+    }
+    function paintConds() {
+      clear(condList);
+      conds.forEach(function (c, i) {
+        var row = h("div", "scan-cond-row");
+        var fs = document.createElement("select");
+        fs.appendChild(fieldOptions());
+        fs.value = c.field;
+        fs.onchange = function () { c.field = fs.value; c.op = (fields[c.field] || {}).kind === "boolean" ? "true" : "range"; };
+        var os = document.createElement("select");
+        [["range", "区间"], ["true", "=是"], ["false", "=否"], ["cat", "属于"]].forEach(function (kv) {
+          var o = document.createElement("option"); o.value = kv[0]; o.textContent = kv[1];
+          os.appendChild(o);
+        });
+        os.value = c.op || "range";
+        os.onchange = function () { c.op = os.value; };
+        var val = document.createElement("input");
+        val.type = "text"; val.value = c.value || "";
+        val.placeholder = c.op === "range" ? "min,max（如 90, 或 ,40）" : c.op === "cat" ? "值1,值2" : "";
+        val.oninput = function () { c.value = val.value; };
+        var del = h("button", "btn-ghost", "×");
+        del.type = "button";
+        del.onclick = function () { conds.splice(i, 1); paintConds(); };
+        row.appendChild(fs); row.appendChild(os); row.appendChild(val); row.appendChild(del);
+        condList.appendChild(row);
+      });
+    }
+    function buildCustomFilters() {
+      if (!conds.length) return null;
+      var out = {};
+      conds.forEach(function (c) {
+        if (!c.field) return;
+        var kind = (fields[c.field] || {}).kind || "range";
+        if (c.op === "true" || c.op === "false") { out[c.field] = c.op === "true"; return; }
+        var raw = c.value || "";
+        if (c.op === "cat") { out[c.field] = raw.split(",").map(function (x) { return x.trim(); }).filter(Boolean); return; }
+        var parts = raw.split(",").map(function (x) { return x.trim(); });
+        var lo = parts[0] === "" ? null : Number(parts[0]);
+        var hi = parts.length > 1 && parts[1] !== "" ? Number(parts[1]) : null;
+        out[c.field] = { min: isNaN(lo) ? null : lo, max: isNaN(hi) ? null : hi };
+      });
+      return out;
+    }
+
+    async function run() {
+      var preset = sel.value || null;
+      var custom = buildCustomFilters();
+      var body = { presetId: preset, groupJoin: joinSel.value };
+      if (custom) body.filters = custom;
+      var d = await post("/api/scanner", body);
+      if (d.error) { clear(result); result.appendChild(h("div", "empty", d.error)); return; }
+      paintResult(d);
+    }
+    function paintResult(d) {
+      clear(result);
+      var sum = h("div", "mh-col-head",
+        "命中 " + d.total + " / 扫描 " + d.scanned + " 只 · " + (d.presetName || "自定义") +
+        " · 数据 " + (d.asOf || "—"));
+      result.appendChild(sum);
+      var rows = Array.isArray(d.rows) ? d.rows : [];
+      if (!rows.length) { result.appendChild(h("div", "empty", "没有命中的清单票")); return; }
+      var cols = [["symbol", "标的"], ["rs_rating", "RS"], ["stage", "阶段"],
+                  ["minervini_score", "Minervini"], ["canslim_score", "CANSLIM"],
+                  ["rating", "评级"], ["pct_day", "当日%"], ["perf_week", "周%"],
+                  ["perf_3m", "3月%"], ["week_52_high_distance", "距52高%"]];
+      var tbl = h("table", "cards");
+      var thead = document.createElement("thead"); var trh = document.createElement("tr");
+      cols.forEach(function (c) { trh.appendChild(h("th", null, c[1])); });
+      thead.appendChild(trh); tbl.appendChild(thead);
+      var tbody = document.createElement("tbody");
+      rows.forEach(function (r) {
+        var tr = document.createElement("tr");
+        cols.forEach(function (c) {
+          var v = r[c[0]];
+          tr.appendChild(h("td", c[0] === "symbol" ? "" : "num",
+            v === null || v === undefined ? "—" : String(v)));
+        });
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody); result.appendChild(tbl);
+    }
+
+    apply.onclick = function () { run().catch(function (e) { clear(result); result.appendChild(h("div", "empty", String(e.message || e))); }); };
+    addBtn.onclick = function () { conds.push({ field: "rsRating", op: "range", value: "" }); paintConds(); };
+    clear(viewEl);
+    viewEl.appendChild(sec);
+    paintResult(boot);
   }
 
   // ---------- 视图 2：模拟账本 ----------
@@ -4319,6 +4488,8 @@
         await renderConcept(name, sub);
       } else if (viewName === "ledger") {
         await renderLedger();
+      } else if (viewName === "scanner") {
+        await renderScanner();
       } else if (viewName === "settings") {
         await renderSettings();
       } else {

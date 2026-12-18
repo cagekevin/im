@@ -238,6 +238,87 @@ def _rs_payload(ctx):
     }
 
 
+def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
+                    group_join="any", sort_by=None, sort_order="desc"):
+    """股票筛选器：对**清单成员**用对方评级字段筛选。
+
+    数据源 = `ctx.rs`（rs/ 派生物，每票含 `full` 全部字段），不读盘、不碰全市场
+    21MB 原始数据。筛选逻辑在 scanner_expr（照搬对方口径），本函数只组装。
+
+    preset_id: 对方 28 预设之一，用它的 filters 求值；
+    filters/groups: 用户自定义表达式（camelCase 字段），给了就覆盖预设。
+    两者都不给 → 返回全部清单票（不过滤）。
+    """
+    import scanner_expr as sx
+
+    ctx = ctx or _ctx()
+    doc = ctx.rs
+    cfg = decide._config_json("scanner_presets.json", "筛选器预设")
+    presets = cfg.get("presets") or []
+    fields = sx._fields()
+
+    preset = None
+    use_filters = filters
+    if preset_id and not use_filters:
+        preset = next((p for p in presets if p.get("id") == preset_id), None)
+        if preset:
+            use_filters = preset.get("filters")
+
+    if not preset and preset_id:
+        return {"error": "未知预设 %s" % preset_id}
+
+    by_symbol = (doc or {}).get("bySymbol") or {}
+    members = ctx.watch_symbols          # 清单全部成员（去重，property）
+    rows = []
+    for sym in members:
+        rec = by_symbol.get(sym)
+        if not isinstance(rec, dict):
+            continue
+        full = rec.get("full")
+        if not isinstance(full, dict):
+            continue
+        hit = sx.evaluate_expression(full, sx.legacy_to_conditions(use_filters),
+                                     groups, group_join)
+        if not hit:
+            continue
+        # 输出：身份 + 常用列 + 命中预设；字段值直接来自 full（snake_case 真列名）
+        row = {"symbol": sym, "name": full.get("company_name"),
+               "concept": ctx.concept_of(sym)}
+        for col in ("rs_rating", "rs_rating_1m", "rs_rating_3m", "stage",
+                    "composite_score", "minervini_score", "canslim_score",
+                    "rating", "current_price", "pct_day", "perf_week",
+                    "perf_month", "perf_3m", "week_52_high_distance",
+                    "vcp_detected", "ma_alignment", "gics_sector"):
+            row[col] = full.get(col)
+        row["rs"] = rec.get("rs")        # 兼容页面现有 RS 显示
+        rows.append(row)
+
+    # 排序：预设的 sort_by 优先，否则按 RS 降序；None 永远排最后
+    sfield = sort_by or (preset or {}).get("sort_by") or "rs_rating"
+    sfield = sx.column_of(sfield) or sfield
+    desc = (sort_order or (preset or {}).get("sort_order") or "desc") == "desc"
+    rows.sort(key=lambda r: _sort_key(r.get(sfield), desc))
+
+    return {
+        "asOf": (doc or {}).get("date"),
+        "universe": (doc or {}).get("universe"),
+        "presetId": preset_id or "custom",
+        "presetName": (preset or {}).get("name") if preset else "自定义筛选",
+        "presets": presets,
+        "fields": fields,
+        "rows": rows,
+        "total": len(rows),
+        "scanned": len(members),
+    }
+
+
+def _sort_key(value, desc):
+    """None 永远排最后，不受升降序影响。"""
+    if value is None:
+        return (1, 0)
+    return (0, -value if desc else value)
+
+
 def health_payload(ctx=None):
     """**全站共享展示数据的唯一入口。** live 与静态快照共用这一份。
 

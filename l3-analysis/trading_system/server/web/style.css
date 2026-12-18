@@ -2475,3 +2475,22 @@ td.td-rs {
 @media (max-width: 900px) {
   .mh-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- 股票筛选器 ---------- */
+.scan-bar { display: flex; gap: 10px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+.scan-select, .scan-cond-row select, .scan-cond-row input {
+  font: inherit; font-size: 12.5px; padding: 5px 8px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.scan-select { min-width: 260px; }
+.scan-conds { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 14px; }
+.scan-cond-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
+.scan-cond-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.scan-cond-row input { flex: 1; min-width: 160px; }
+.scan-join { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.scan-result { margin-top: 8px; }
+.scan-result table.cards { width: 100%; border-collapse: collapse; }
+.scan-result th, .scan-result td { padding: 6px 9px; border-bottom: 1px solid var(--line); font-size: 12px; text-align: left; }
+.scan-result th { color: var(--muted); font-weight: 600; }
+.scan-result td.num { text-align: right; font-family: var(--font-mono); }

@@ -67,28 +67,66 @@ def _wanted():
 
 
 def _assets():
-    """release 里全部交易日快照：[(date, download_url)]，按日期升序。"""
+    """release 里全部交易日快照：[(date, download_url, meta)]，按日期升序。
+
+    meta 记录对方资产的 size+updated_at，用于本地检测修正版（同日重发）。
+    """
     rel = json.loads(_get(API))
     out = []
     for a in rel.get("assets") or []:
         name = a.get("name") or ""
         if name.startswith(PREFIX) and name.endswith(SUFFIX) and len(name) == NAME_LEN:
             date = name[len(PREFIX):-len(SUFFIX)]
-            out.append((date, a["browser_download_url"]))
+            meta = {"name": name, "size": a.get("size"),
+                    "updated_at": a.get("updated_at")}
+            out.append((date, a["browser_download_url"], meta))
     out.sort()
     return out
 
 
-def _download_one(date, url):
-    """原样解压落 rs-history/（不筛选、不转格式）。已存在直接跳过，不重复拉流量。"""
+def _meta_path(path):
+    """数据文件旁的元数据文件（同名 .meta.json）。"""
+    return path + ".meta.json"
+
+
+def _read_meta(path):
+    mp = _meta_path(path)
+    if not os.path.exists(mp):
+        return None
+    try:
+        with open(mp, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _download_one(date, url, meta):
+    """原样解压落 rs-history/（不筛选、不转格式）。
+
+    已存在且 meta 匹配 → 静默跳过；meta 变化 → 修正版，重下覆盖；
+    旧文件无 meta → 提示但跳过（不自动重下 32 份历史）。
+    """
     path = l1_out.rs_history_path(date)
     if os.path.exists(path):
-        return path, None
+        old = _read_meta(path)
+        if old is None:
+            return path, None, "unknown"     # 旧文件，版本未知
+        if old.get("size") == meta.get("size") and old.get("updated_at") == meta.get("updated_at"):
+            return path, None, "skip"        # 一致，跳过
+        # 修正版：重下覆盖
+        raw = gzip.decompress(_get(url))
+        with open(path, "wb") as f:
+            f.write(raw)
+        with open(_meta_path(path), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        return path, len(raw), "revised"
     raw = gzip.decompress(_get(url))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(raw)
-    return path, len(raw)
+    with open(_meta_path(path), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    return path, len(raw), "new"
 
 
 def _to_projected(doc, date, wanted):
@@ -117,7 +155,7 @@ def rebuild_from_local():
     wanted = _wanted()
     n = 0
     for fn in sorted(os.listdir(d)):
-        if not fn.endswith(".json") or fn.startswith("_"):
+        if not fn.endswith(".json") or fn.startswith("_") or fn.endswith(".meta.json"):
             continue
         try:
             with open(os.path.join(d, fn), encoding="utf-8") as f:
@@ -154,7 +192,7 @@ def main(argv=None):
         return 1
 
     if args.date:
-        pick = [(d, u) for d, u in assets if d == args.date]
+        pick = [(d, u, m) for d, u, m in assets if d == args.date]
         if not pick:
             print("!! 没有 %s，可用范围 %s ~ %s"
                   % (args.date, assets[0][0], assets[-1][0]), file=sys.stderr)
@@ -165,10 +203,15 @@ def main(argv=None):
             return 1
         pick = assets[-args.days:]
 
-    for date, url in pick:
-        path, size = _download_one(date, url)
-        if size is None:
-            print("[skip] %s 已有原始快照" % date, flush=True)
+    for date, url, meta in pick:
+        path, size, state = _download_one(date, url, meta)
+        if state == "skip":
+            continue
+        if state == "unknown":
+            print("[unknown] %s 旧文件无版本记录，未自动重下；"
+                  "如怀疑是修正版，删 %s 后重跑" % (date, path), flush=True)
+        elif state == "revised":
+            print("[修正版] %s 对方已更新，重下覆盖 → %s" % (date, path), flush=True)
         else:
             print("[rs-history] %s  %d bytes  →  %s" % (date, size, path), flush=True)
     print("→ 原始快照已落 rs-history/；要更新 rs/ 投影请跑 "

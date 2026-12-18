@@ -214,9 +214,12 @@ class TestAdapterSelection(unittest.TestCase):
         ]
         out = mod.select_rows(rows, {"US.AAA", "US.BBB"})
         self.assertEqual(set(out), {"US.AAA"})
-        self.assertEqual(out["US.AAA"], {
+        got = out["US.AAA"]
+        # 顶层 5 字段保持兼容；full 是对方该行全部字段（筛选器用）
+        self.assertEqual({k: v for k, v in got.items() if k != "full"}, {
             "rs": 80, "rs1m": 70, "rs3m": 90, "rs12m": 85, "stage": 2,
         })
+        self.assertEqual(got["full"], rows[0])
 
 
 class TestHomePayloadDoesNotMixRS(unittest.TestCase):
@@ -228,6 +231,57 @@ class TestHomePayloadDoesNotMixRS(unittest.TestCase):
         for row in d.get("brief") or []:
             self.assertNotIn("rs", row)
             self.assertNotIn("marketHealth", row)
+
+
+class TestScannerExpr(unittest.TestCase):
+    """筛选器表达式求值：照搬对方口径，缺值策略与 any/all 组合。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import scanner_expr as sx
+        cls.sx = sx
+
+    def test_field_mapping(self):
+        sx = self.sx
+        self.assertEqual(sx.column_of("rsRating"), "rs_rating")
+        self.assertEqual(sx.column_of("perfDay"), "price_change_1d")
+        self.assertEqual(sx.column_of("epsGrowth"), "eps_growth_qq")
+        self.assertEqual(sx.column_of("minVolume"), "adv_usd")
+        self.assertIsNone(sx.column_of("noSuchField"))
+
+    def test_range_missing_is_false(self):
+        sx = self.sx
+        cond = sx.normalize_condition("rsRating", "range", {"min": 90, "max": None})
+        self.assertFalse(sx.evaluate_expression({}, [cond]))          # 缺值不算命中
+        self.assertTrue(sx.evaluate_expression({"rs_rating": 95}, [cond]))
+        self.assertFalse(sx.evaluate_expression({"rs_rating": 80}, [cond]))
+
+    def test_boolean_and_categorical_exclude_missing(self):
+        sx = self.sx
+        b = sx.normalize_condition("vcpDetected", "boolean", True)
+        self.assertTrue(sx.evaluate_expression({"vcp_detected": True}, [b]))
+        self.assertFalse(sx.evaluate_expression({"vcp_detected": False}, [b]))
+        self.assertFalse(sx.evaluate_expression({}, [b]))
+        ex = sx.normalize_condition("gicsSector", "categorical",
+                                    {"values": ["Tech"], "mode": "exclude"})
+        self.assertTrue(sx.evaluate_expression({}, [ex]))             # exclude 缺值=true
+        self.assertFalse(sx.evaluate_expression({"gics_sector": "Tech"}, [ex]))
+
+    def test_groups_any_all(self):
+        sx = self.sx
+        a = sx.normalize_condition("rsRating", "range", {"min": 90})
+        b = sx.normalize_condition("vcpDetected", "boolean", True)
+        grp = {"match": "any", "conditions": [a, b]}
+        self.assertTrue(sx.evaluate_expression({"rs_rating": 95, "vcp_detected": False},
+                                               [], [grp], "any"))
+        self.assertFalse(sx.evaluate_expression({"rs_rating": 80, "vcp_detected": False},
+                                                [], [grp], "any"))
+
+    def test_preset_filters_evaluate(self):
+        sx = self.sx
+        row = {"rs_rating": 95, "stage": 2, "ma_alignment": True, "minervini_score": 92}
+        self.assertTrue(sx.evaluate_flat(row, {"stage": 2, "rsRating": {"min": 90}}))
+        self.assertFalse(sx.evaluate_flat(row, {"stage": 1}))
 
 
 if __name__ == "__main__":

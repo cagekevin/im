@@ -249,6 +249,44 @@ def api_overview(date: str = None, concept: str = None, sub: str = None,
                     {"concept": concept, "sub": sub})
 
 
+@app.get("/api/scanner")
+def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "desc"):
+    """筛选器 GET：预设快速查询（一屏一 ctx）。自定义条件走 POST。"""
+    try:
+        ctx = data_ctx.RoundContext()
+        return read_model.scanner_payload(ctx, preset_id=preset,
+                                          sort_by=sortBy, sort_order=sortOrder)
+    except Exception as exc:                       # noqa: BLE001
+        return _err(400, "scanner_failed", str(exc))
+
+
+@app.post("/api/scanner")
+async def api_scanner_post(request: Request):
+    """筛选器 POST：预设 + 用户自定义表达式（required/groups）。
+
+    body: {"presetId": "vcp"|null, "filters": {...}, "groups": [...],
+           "groupJoin": "any"|"all", "sortBy": ..., "sortOrder": ...}
+    filters/groups 用对方 camelCase 字段名；给了就覆盖预设条件。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        ctx = data_ctx.RoundContext()
+        return read_model.scanner_payload(
+            ctx,
+            preset_id=body.get("presetId"),
+            filters=body.get("filters"),
+            groups=body.get("groups"),
+            group_join=body.get("groupJoin") or "any",
+            sort_by=body.get("sortBy"),
+            sort_order=body.get("sortOrder") or "desc",
+        )
+    except Exception as exc:                       # noqa: BLE001
+        return _err(400, "scanner_failed", str(exc))
+
+
 # ---------------------------------------------------------------------------
 # 静态快照：单文件 HTML，收盘后生成，手机断网也能开（PRD 3.5）
 # ---------------------------------------------------------------------------

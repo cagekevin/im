@@ -1,20 +1,23 @@
 """外部数据适配器：stock-screener 盘后快照 → L1 落盘。只搬运，不判断。
 
-数据源（2026-12-10 实测）：
+本脚本**只同步 static-data 独有的两个产物**（2026-12-19 收口）：
   https://xang1234.github.io/stock-screener/static-data/manifest.json
     → data_root（形如 g/20261210T110812Z-50f5f4a1/）
     → <data_root>markets/us/home.json          大盘健康
     → <data_root>markets/us/breadth.json       大盘宽度（4%涨跌/比率/站上均线…自带历史）
-    → <data_root>markets/us/scan/chunks/chunk-0001..0011.json  全市场 RS
 
-产物由 `l1_out.put_market_health / put_breadth / put_rs` 写，路径不在本文件拼。
-manifest 的 as_of 那天三个快照都已落盘 → 直接跳过，一个 chunk 都不拉；
-否则照常拉、同日覆盖（可重算的外部快照，不做原子写、不做内容指纹）。
+**RS 不再从这里拉**：RS 唯一来源是对方 release `market-history-us-v1`，
+由 `agents/scripts/download_rs_history.py --days` 下载原始到 rs-history/、
+`--rebuild` 投影到 rs/。本脚本若也拉 chunks 里的 RS，会和 release 形成两个
+源、两个"最新日期"的分叉。
+
+`select_rows` 保留：它是 RS 投影的唯一实现，被 download_rs_history.py 复用。
 
 用法：
-  python adapter.py --symbols US.AAPL,US.NVDA   # 清单 ∪ 持仓，逗号串
+  python adapter.py --symbols US.AAPL,US.NVDA
+  （--symbols 为兼容旧调用保留；本脚本已不用它筛选，RS 筛选在 --rebuild 按当前清单做。）
 
-三个产物各自独立：一条失败不回滚其它，仅以退出码报告。
+两个产物各自独立：一条失败不回滚其它，仅以退出码报告。
 """
 import argparse
 import json
@@ -30,8 +33,6 @@ import _boot_l1  # noqa: E402,F401  sys.path 只在这里设一次
 import l1_out  # noqa: E402
 
 BASE_URL = "https://xang1234.github.io/stock-screener/static-data/"
-# 实测 11 片（1000 × 10 + 50）。片数由对方发布约定决定，不在这里猜。
-CHUNK_COUNT = 11
 
 
 def _get_json(url):
@@ -50,7 +51,13 @@ def _rating(v):
 
 
 def select_rows(rows, wanted):
-    """从一片 chunk 里筛出 wanted 的票。没拿到 RS 的票不写入。"""
+    """从一片 chunk 里筛出 wanted 的票。没拿到 RS 的票不写入。
+
+    两层输出（2026-12-19）：
+    - 顶层 5 字段是历史投影，页面/板块层/测试都读它，保持兼容不删；
+    - `full` 是对方该行的**全部原始字段**（125 列原样），供筛选器按任意字段过滤。
+      字段以对方快照为准，不在我们这边维护第二份字段清单——对方加字段自动可用。
+    """
     out = {}
     for row in rows:
         code = row.get("symbol")
@@ -68,6 +75,7 @@ def select_rows(rows, wanted):
             "rs3m": _rating(row.get("rs_rating_3m")),
             "rs12m": _rating(row.get("rs_rating_12m")),
             "stage": row.get("stage"),
+            "full": row,
         }
     return out
 
@@ -78,7 +86,8 @@ def main(argv=None):
                     help="逗号串，如 US.AAPL,US.NVDA（清单 ∪ 持仓）")
     args = ap.parse_args(argv)
 
-    wanted = {s.strip() for s in args.symbols.split(",") if s.strip()}
+    # --symbols 为兼容旧调用保留；本脚本已不用它筛选（RS 投影在 --rebuild 时
+    # 按当前清单做）。manifest 里只取 health/breadth，不碰 RS。
 
     try:
         manifest = _get_json(BASE_URL + "manifest.json")
@@ -91,17 +100,13 @@ def main(argv=None):
         data_root += "/"
     as_of = manifest.get("as_of_date")
 
-    # manifest 一个请求就能判断。三个都在才跳：只存在一部分时照常全拉，
-    # 不让半截状态被当成完成。对方同日修正内容（as_of 不变、data_root 变了）
-    # 也会被跳过——这是"日期相同就不拉"的取舍，要修正版就手工删那天的三个 json。
+    # 两个快照都在才跳（RS 不归本脚本管）。对方同日修正（as_of 不变、
+    # data_root 变了）也会被跳过——health/breadth 是快照，要修正版就手工删。
     if (as_of and os.path.exists(l1_out.market_health_path(as_of))
-            and os.path.exists(l1_out.breadth_path(as_of))
-            and os.path.exists(l1_out.rs_path(as_of))):
-        print("[skip] %s 三个快照都已存在，不重拉" % as_of, flush=True)
+            and os.path.exists(l1_out.breadth_path(as_of))):
+        print("[skip] %s health/breadth 都已存在，不重拉" % as_of, flush=True)
         return 0
 
-    us = (manifest.get("markets") or {}).get("US") or {}
-    universe = us.get("rs_universe_size")
     root_url = BASE_URL + data_root
 
     failed = False
@@ -132,29 +137,9 @@ def main(argv=None):
         failed = True
         print("!! 大盘宽度同步失败：%s" % exc, file=sys.stderr, flush=True)
 
-    # 3) 全市场 RS（顺序取片，只留清单 ∪ 持仓）
-    try:
-        if universe is None:
-            raise ValueError("manifest 缺 markets.US.rs_universe_size")
-        by_symbol = {}
-        rs_date = as_of
-        for i in range(1, CHUNK_COUNT + 1):
-            doc = _get_json(root_url + "markets/us/scan/chunks/chunk-%04d.json" % i)
-            if i == 1:
-                rs_date = doc.get("rs_as_of_date") or as_of
-            got = select_rows(doc.get("rows") or [], wanted)
-            by_symbol.update(got)
-            print("[ %d/%d] chunk-%04d 命中 %d"
-                  % (i, CHUNK_COUNT, i, len(got)), flush=True)
-        path = l1_out.put_rs(rs_date, {
-            "date": rs_date,
-            "universe": universe,
-            "bySymbol": by_symbol,
-        })
-        print("[rs] %s · %d 只 → %s" % (rs_date, len(by_symbol), path), flush=True)
-    except Exception as exc:                       # noqa: BLE001
-        failed = True
-        print("!! RS 同步失败：%s" % exc, file=sys.stderr, flush=True)
+    # 3) RS 不再从这里拉（2026-12-19 收口）：RS 唯一来源是对方 release 的
+    #    rs-history/，由 download_rs_history.py --days 下载、--rebuild 投影到 rs/。
+    #    本脚本只同步 static-data 独有的 health/breadth，避免两个 RS 源分叉。
 
     return 1 if failed else 0
 
