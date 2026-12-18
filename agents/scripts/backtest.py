@@ -27,6 +27,11 @@ OHLCV（含 open/high/low/close/adj_close，2024-12-17 ~ 2026-12-17）。
 - 买点：次日开盘买（T+1），或次日收涨确认后第三天开盘买（T+2）。
 - 滑点：单边 0.1%，买卖各扣一次。
 - 持有到信号日第 N 个交易日收盘卖出；止损止盈日内双触保守算止损。
+
+两个子命令（数据源不同，各管各的，别混）：
+- 默认 / --stops：全市场固定快照，回答"某类形态后买、持有 N 天表现"。
+- plan-base：本地清单 kline，回答"某个具体交易计划（entry/stop/target）的
+  同条件历史基准胜率/期望R"，供技术分析师出计划时参考（非判决）。
 """
 import argparse
 import gzip
@@ -40,6 +45,8 @@ from collections import Counter
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)   # plan-base 复用 price_action 的公共口径
 DATA_DIR = os.path.join(_ROOT, "l1-base", "data", "backtest")
 NAME = "daily-price-us-20261217.json.gz"
 PATH = os.path.join(DATA_DIR, NAME)
@@ -194,16 +201,173 @@ def show(label, m):
           % (label, m["n"], m["mean"], m["med"], m["wr"]))
 
 
+# --------------------------------------------------------------------------- plan-base：本地清单 kline 的交易计划基准
+def plan_base(symbol, stop_pct, target_pct, horizon=None):
+    """某个交易计划(entry/stop/target)的同条件历史基准胜率/期望R。
+
+    数据源是本地清单 kline（不是全市场固定快照）——服务实盘清单票的当下计划判断。
+    复用 price_action 的公共口径：high_bucket 分档、_is_confirm_bar 确认过滤、
+    PLAN_SLIP_PCT 滑点、load_bars 取数；复用 sector_action 的 exposure 分档。
+    这些都只引用不重写，避免同一概念两处实现。
+    真实成交口径 + 非重叠（同一标的入场间隔 >= horizon）+ 收盘触发次日开盘卖。
+    """
+    import price_action as pa
+    horizon = horizon or pa.PLAN_HORIZON
+    from sector_action import _exp_bucket, load_market_health
+
+    bars, gap = pa.load_bars(symbol, "daily")
+    if gap:
+        return None
+    closes = [b["close"] for b in bars]
+    cur_dh = pa.indicators.distance_from_high(closes, 250)
+    if cur_dh is None:
+        return None
+    bucket = pa.high_bucket(cur_dh)
+
+    mh = load_market_health()
+    cur_date = max(mh) if mh else None
+    cur_e = mh.get(cur_date) if cur_date else None
+    cur_bkt = _exp_bucket(cur_e)
+
+    def norm_date(d):
+        s = str(d)
+        return "%s-%s-%s" % (s[:4], s[4:6], s[6:]) if len(s) == 8 else s
+
+    cfg = pa.watchlist()
+    all_bars = []
+    for s in pa._watchlist_symbols(cfg):
+        b, g = pa.load_bars(s, "daily")
+        if not g and b:
+            all_bars.append(b)
+
+    groups = {}           # bkt -> {"base":[...], "confirm":[...]}
+    day_sets = {}         # bkt -> 有 exposure 的交易日集合
+    slip = pa.PLAN_SLIP_PCT
+    for b_list in all_bars:
+        cl = [x["close"] for x in b_list]
+        op = [x["open"] for x in b_list]
+        dates = [norm_date(x["date"]) for x in b_list]
+        last_i = -10 ** 9
+        for i in range(250, len(cl) - horizon - 2):
+            if i - last_i < horizon:      # 非重叠
+                continue
+            dh = pa.indicators.distance_from_high(cl[:i + 1], 250)
+            if dh is None or pa.high_bucket(dh) != bucket:
+                continue
+            e = mh.get(dates[i])
+            if e is None:
+                continue
+            bkt = _exp_bucket(e)
+            day_sets.setdefault(bkt, set()).add(dates[i])
+            entry = op[i + 1] * (1 + slip / 100)
+            sp = entry * (1 + stop_pct / 100)
+            tp = entry * (1 + target_pct / 100)
+            risk = entry - sp
+            if risk <= 0:
+                continue
+            res = None
+            for j in range(i + 1, i + horizon + 1):
+                c = cl[j]
+                if c <= sp:
+                    ex = op[j + 1] * (1 - slip / 100)
+                    res = ("stop", (ex - entry) / risk)
+                    break
+                if c >= tp:
+                    ex = op[j + 1] * (1 - slip / 100)
+                    res = ("win", (ex - entry) / risk)
+                    break
+            if res is None:
+                j = i + horizon
+                ex = op[j + 1] * (1 - slip / 100)
+                res = ("timeout", (ex - entry) / risk)
+            last_i = i
+            for key in ("base", "confirm"):
+                if key == "confirm" and not pa._is_confirm_bar(b_list, i):
+                    continue
+                groups.setdefault(bkt, {"base": [], "confirm": []})[key].append(res)
+                groups.setdefault("ALL", {"base": [], "confirm": []})[key].append(res)
+
+    summary = {}
+    for bkt, g in groups.items():
+        summary[bkt] = {k: _summarize_r(v) for k, v in g.items()}
+    days = {bkt: len(ds) for bkt, ds in day_sets.items()}
+    days["ALL"] = len(mh)
+    return {"bucket": bucket, "cur_dh": cur_dh,
+            "cur_date": cur_date, "cur_exposure": cur_e, "cur_exp_bucket": cur_bkt,
+            "days": days, "summary": summary, "horizon": horizon, "slip": slip}
+
+
+def _summarize_r(rows):
+    """rows: [(结果, R)]；结果取 win/stop/timeout。"""
+    n = len(rows)
+    if not n:
+        return None
+    wins = sum(1 for k, _ in rows if k == "win")
+    stops = sum(1 for k, _ in rows if k == "stop")
+    tos = sum(1 for k, _ in rows if k == "timeout")
+    return {"n": n, "win": wins / n * 100, "stop": stops / n * 100,
+            "timeout": tos / n * 100,
+            "avg_r": sum(r for _, r in rows) / n}
+
+
+def cmd_plan_base(symbol, entry, stop, target, horizon):
+    if entry <= stop or target <= entry:
+        print("[ERROR] 要求 entry > stop 且 target > entry")
+        return
+    import price_action as pa
+    m1 = pa.plan_rr(entry, stop, target)
+    rates = plan_base(symbol, (stop / entry - 1) * 100,
+                      (target / entry - 1) * 100, horizon)
+    if rates is None:
+        print("  基准胜率: 无数据（缺该标的日线或距250日高算不出）")
+        return
+    print("  plan-base（真实成交口径；同距250日高分档 %s；本地清单kline；%d个交易日；T1；非预测）:"
+          % (rates["bucket"], rates["horizon"]))
+    print("  当前 exposure=%s (%s) -> 档位 %s" % (
+        rates["cur_exposure"], rates["cur_date"], rates["cur_exp_bucket"]))
+    print("  %-7s %4s | %-27s | %s" % (
+        "档位", "天数", "无确认: N/T1先到/止损先到/平均R", "确认: N/T1先到/止损先到/平均R"))
+    for bkt in ("<20", "20-40", "40-60", "60-80", ">=80", "ALL"):
+        st = rates["summary"].get(bkt)
+        if not st:
+            continue
+        b, c = st["base"], st["confirm"]
+        b_txt = ("%d / %.1f%% / %.1f%% / %+.2f" % (
+            b["n"], b["win"], b["stop"], b["avg_r"])) if b else "样本 0"
+        c_txt = ("%d / %.1f%% / %.1f%% / %+.2f" % (
+            c["n"], c["win"], c["stop"], c["avg_r"])) if c else "样本 0"
+        print("  %-7s %4d | %-27s | %s" % (
+            bkt, rates["days"].get(bkt, 0), b_txt, c_txt))
+    print("  口径: 信号收盘确认→次日开盘成交(单边滑点%.1f%%)；收盘触发→次日开盘成交；"
+          "同一标的入场间隔>=%d日；成本已计入R；非个股预测、样本含噪声。"
+          % (rates["slip"], rates["horizon"]))
+    print("  局限: 本地清单kline、两年级历史、大概率参考非判决；R/R=%.2f。" % m1["rr"])
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="全市场日线回测（固定数据固定口径）")
+    ap = argparse.ArgumentParser(description="回测：默认全市场形态，plan-base 交易计划基准")
     ap.add_argument("--fetch", action="store_true", help="下载并校验固定数据")
     ap.add_argument("--confirm", nargs=2, type=float, metavar=("LO", "HI"),
                     help="次日确认涨幅区间，默认 0 2（微涨确认）")
     ap.add_argument("--stops", action="store_true", help="跑止损止盈网格")
+    ap.add_argument("--plan-base", action="store_true", help="切到交易计划基准模式")
+    ap.add_argument("--symbol", help="plan-base 模式：统一代码 US.X")
+    ap.add_argument("--entry", type=float, help="plan-base 模式：入场价")
+    ap.add_argument("--stop", type=float, help="plan-base 模式：收盘失效价")
+    ap.add_argument("--target", type=float, help="plan-base 模式：T1 目标价")
+    ap.add_argument("--horizon", type=int, default=None, help="plan-base 模式：持有窗口，默认跟随 price_action")
     args = ap.parse_args(argv)
 
     if args.fetch:
         return fetch()
+
+    if args.plan_base:
+        if not all((args.symbol, args.entry is not None,
+                    args.stop is not None, args.target is not None)):
+            print("[ERROR] --plan-base 需要 --symbol --entry --stop --target", file=sys.stderr)
+            return 1
+        cmd_plan_base(args.symbol, args.entry, args.stop, args.target, args.horizon)
+        return 0
 
     doc = load()
     sigs = signals(doc)

@@ -34,7 +34,7 @@ git 根目录自动定位，从任意目录都能跑。
     symbol  单标的指定周期（默认全部 6 个周期）的完整价格行为（daily 附带静态关键位）
     full    大盘 → 个股所属板块 → 个股全部周期，自上而下一次跑完
     levels  静态关键位：摆动高低点聚类（多次试探带）；蓝梯等均线价不算关键位
-    plan    交易计划算数：止损幅度、盈亏比、仓位反推、历史同条件基准胜率/期望 R
+    plan    交易计划算数：止损幅度、盈亏比、仓位反推（历史基准胜率属回测，见 backtest.py --plan-base）
 
     --out 为可选参数（所有子命令通用）：把完整结果写入文件，只在屏幕回显一行路径。
     长输出（full / 多周期全历史背驰）走 --out 落盘后分段读，不会被终端/工具截断，
@@ -69,7 +69,7 @@ LEVEL_MIN_TOUCHES = 2 # 至少被摆动点试探 N 次才算多次试探带
 LEVEL_SWING_K = 1     # 关键位聚类用的摆动窗口（相邻1根，覆盖更全）
 LEVEL_RECENT = 60     # 近期试探窗口（根）：近筹码权重单列，不改 x 总计数
 LEVEL_MAX_SHOW = 6    # 上方/下方各最多显示 N 个带
-PLAN_HORIZON = 20     # 基准胜率回测的持有窗口（交易日）
+PLAN_HORIZON = 20     # 交易计划基准回测的持有窗口（交易日）。owner：backtest.py --plan-base 引用此值
 PLAN_SLIP_PCT = 0.1   # 真实成交口径：单边滑点%（买加、卖减），成本已计入成交价
                       # owner。同源：backtest.py 的 SLIP（全市场回测），改此处需同步它。
 
@@ -372,19 +372,6 @@ def _watchlist_symbols(cfg):
     return sorted(out)
 
 
-def _summarize_r(rows):
-    """rows: [(结果, R)]；结果取 win/stop/timeout。"""
-    n = len(rows)
-    if not n:
-        return None
-    wins = sum(1 for k, _ in rows if k == "win")
-    stops = sum(1 for k, _ in rows if k == "stop")
-    tos = sum(1 for k, _ in rows if k == "timeout")
-    return {"n": n, "win": wins / n * 100, "stop": stops / n * 100,
-            "timeout": tos / n * 100,
-            "avg_r": sum(r for _, r in rows) / n}
-
-
 def _is_confirm_bar(bars, i):
     """确认过滤：阳线 + 收盘位置>=0.6 + 量比>=1.2x（前20根均量）。"""
     b = bars[i]
@@ -397,98 +384,6 @@ def _is_confirm_bar(bars, i):
         return False
     avg = sum(x.get("volume", 0) for x in bars[i - VOL_WINDOW:i]) / VOL_WINDOW
     return bool(avg) and b.get("volume", 0) / avg >= 1.2
-
-
-def base_rates_for_plan(symbol, stop_pct, target_pct, horizon=PLAN_HORIZON):
-    """真实成交口径的同条件首达基准（池内日线，非预测）。
-
-    人不可能精确买在信号收盘：信号日 i 收盘确认 → 下一交易日开盘成交（+单边滑点）；
-    收盘先到目标/止损 → 下一交易日开盘成交（-滑点）；都没到 = 第 horizon 日收盘判定，
-    次日开盘卖。成交价与成本都计入 R，不是"收盘首达"的理想价。
-    按 exposure 档分层（复用 sector_action 的唯一口径）；同一标的入场间隔 >= horizon，
-    不再把同一段行情重复计成独立样本。
-    """
-    from sector_action import _exp_bucket, load_market_health  # 延迟 import：复用唯一分档口径
-
-    bars, gap = load_bars(symbol, "daily")
-    if gap:
-        return None
-    closes = [b["close"] for b in bars]
-    cur_dh = indicators.distance_from_high(closes, 250)
-    if cur_dh is None:
-        return None
-    bucket = high_bucket(cur_dh)
-
-    mh = load_market_health()
-    cur_date = max(mh) if mh else None
-    cur_e = mh.get(cur_date) if cur_date else None
-    cur_bkt = _exp_bucket(cur_e)
-
-    def norm_date(d):
-        s = str(d)
-        return "%s-%s-%s" % (s[:4], s[4:6], s[6:]) if len(s) == 8 else s
-
-    cfg = watchlist()
-    all_bars = []
-    for s in _watchlist_symbols(cfg):
-        b, g = load_bars(s, "daily")
-        if not g and b:
-            all_bars.append(b)
-
-    groups = {}          # bkt -> {"base":[...], "confirm":[...]}
-    day_sets = {}        # bkt -> 有 exposure 的交易日集合（不是标的×天）
-    for b_list in all_bars:
-        cl = [x["close"] for x in b_list]
-        op = [x["open"] for x in b_list]
-        dates = [norm_date(x["date"]) for x in b_list]
-        last_i = -10 ** 9
-        for i in range(250, len(cl) - horizon - 2):
-            if i - last_i < horizon:      # 非重叠：同一标的入场间隔 >= 持有窗口
-                continue
-            dh = indicators.distance_from_high(cl[:i + 1], 250)
-            if dh is None or high_bucket(dh) != bucket:
-                continue
-            e = mh.get(dates[i])
-            if e is None:                  # 没有 exposure 的日期不进分层（与 H 节同口径）
-                continue
-            bkt = _exp_bucket(e)
-            day_sets.setdefault(bkt, set()).add(dates[i])
-            entry = op[i + 1] * (1 + PLAN_SLIP_PCT / 100)
-            sp = entry * (1 + stop_pct / 100)
-            tp = entry * (1 + target_pct / 100)
-            risk = entry - sp
-            if risk <= 0:
-                continue
-            res = None
-            for j in range(i + 1, i + horizon + 1):
-                c = cl[j]
-                if c <= sp:
-                    ex = op[j + 1] * (1 - PLAN_SLIP_PCT / 100)
-                    res = ("stop", (ex - entry) / risk)
-                    break
-                if c >= tp:
-                    ex = op[j + 1] * (1 - PLAN_SLIP_PCT / 100)
-                    res = ("win", (ex - entry) / risk)
-                    break
-            if res is None:
-                j = i + horizon
-                ex = op[j + 1] * (1 - PLAN_SLIP_PCT / 100)
-                res = ("timeout", (ex - entry) / risk)
-            last_i = i
-            for key in ("base", "confirm"):
-                if key == "confirm" and not _is_confirm_bar(b_list, i):
-                    continue
-                groups.setdefault(bkt, {"base": [], "confirm": []})[key].append(res)
-                groups.setdefault("ALL", {"base": [], "confirm": []})[key].append(res)
-
-    summary = {}
-    for bkt, g in groups.items():
-        summary[bkt] = {k: _summarize_r(v) for k, v in g.items()}
-    days = {bkt: len(ds) for bkt, ds in day_sets.items()}
-    days["ALL"] = len(mh)
-    return {"bucket": bucket, "cur_dh": cur_dh,
-            "cur_date": cur_date, "cur_exposure": cur_e, "cur_exp_bucket": cur_bkt,
-            "days": days, "summary": summary}
 
 
 # --------------------------------------------------------------------------- 子命令
@@ -622,7 +517,12 @@ def cmd_levels(symbol, level):
         print(line)
 
 
-def cmd_plan(symbol, entry, stop, target, target2, horizon, risk_budget):
+def cmd_plan(symbol, entry, stop, target, target2, risk_budget):
+    """交易计划算数（纯技术分析）：盈亏比 + 仓位反推。
+
+    历史基准胜率/期望R 属回测，已搬到 backtest.py --plan-base；
+    本命令只算"这个价位的计划本身划不划算"，不查历史。
+    """
     if entry <= stop:
         print("[ERROR] 多头计划要求 entry > stop")
         return
@@ -645,33 +545,10 @@ def cmd_plan(symbol, entry, stop, target, target2, horizon, risk_budget):
             print("  T2 %g: %s R/R %.2f" % (target2, pct(m2["reward_pct"]), m2["rr"]))
         else:
             print("  T2 %g: 无效（必须 > entry）" % target2)
-    rates = base_rates_for_plan(symbol, (stop / entry - 1) * 100,
-                                (target / entry - 1) * 100, horizon)
-    if rates is None:
-        print("  基准胜率: 无数据（缺该标的日线或距250日高算不出）")
-        return
-    print("  基准胜率（真实成交口径；同距250日高分档 %s；池内日线；%d个交易日；T1；非预测）:" % (
-        rates["bucket"], horizon))
-    print("  当前 exposure=%s (%s) -> 档位 %s" % (
-        rates["cur_exposure"], rates["cur_date"], rates["cur_exp_bucket"]))
-    print("  %-7s %4s | %-27s | %s" % (
-        "档位", "天数", "无确认: N/T1先到/止损先到/平均R", "确认: N/T1先到/止损先到/平均R"))
-    for bkt in ("<20", "20-40", "40-60", "60-80", ">=80", "ALL"):
-        st = rates["summary"].get(bkt)
-        if not st:
-            continue
-        b = st["base"]
-        c = st["confirm"]
-        b_txt = ("%d / %.1f%% / %.1f%% / %+.2f" % (
-            b["n"], b["win"], b["stop"], b["avg_r"])) if b else "样本 0"
-        c_txt = ("%d / %.1f%% / %.1f%% / %+.2f" % (
-            c["n"], c["win"], c["stop"], c["avg_r"])) if c else "样本 0"
-        print("  %-7s %4d | %-27s | %s" % (
-            bkt, rates["days"].get(bkt, 0), b_txt, c_txt))
-    print("  口径: 信号收盘确认→次日开盘成交(单边滑点%.1f%%)；收盘触发→次日开盘成交；"
-          "同一标的入场间隔>=%d日；成本已计入R；非个股预测、样本含噪声。"
-          % (PLAN_SLIP_PCT, horizon))
     print("  盈亏比公式: R/R=(目标-入场)/(入场-收盘失效)；仓位%=单笔风险预算%/止损幅度%。")
+    print("  历史基准胜率/期望R 属回测：python3 agents/scripts/backtest.py "
+          "--plan-base --symbol %s --entry %g --stop %g --target %g" % (
+              symbol, entry, stop, target))
 
 
 def dispatch(args):
@@ -687,7 +564,7 @@ def dispatch(args):
         cmd_levels(args.symbol, args.period)
     elif args.cmd == "plan":
         cmd_plan(args.symbol, args.entry, args.stop, args.target, args.target2,
-                 args.horizon, args.risk_budget)
+                 args.risk_budget)
 
 
 def main():
@@ -710,14 +587,12 @@ def main():
     p_levels.add_argument("symbol", help="统一代码，如 US.COHR")
     p_levels.add_argument("--period", default="daily", help="周期，默认 daily")
     parsers.append(p_levels)
-    p_plan = sub.add_parser("plan", help="交易计划算数：盈亏比/仓位/基准胜率期望值")
+    p_plan = sub.add_parser("plan", help="交易计划算数：盈亏比/仓位（历史基准见 backtest.py --plan-base）")
     p_plan.add_argument("symbol", help="统一代码，如 US.COHR")
     p_plan.add_argument("--entry", type=float, required=True, help="入场价（静态关键位）")
     p_plan.add_argument("--stop", type=float, required=True, help="收盘失效位（静态关键位）")
     p_plan.add_argument("--target", type=float, required=True, help="T1 目标位")
     p_plan.add_argument("--target2", type=float, default=None, help="T2 目标位（可选）")
-    p_plan.add_argument("--horizon", type=int, default=PLAN_HORIZON,
-                        help="基准胜率回测持有窗口（交易日，默认 %d）" % PLAN_HORIZON)
     p_plan.add_argument("--risk-budget", type=float, default=0.5,
                         help="单笔风险预算占总资金%%（默认 0.5）")
     parsers.append(p_plan)
