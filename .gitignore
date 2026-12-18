@@ -15,6 +15,7 @@ build/
 .futu-appdata/
 *.bak
 *.bak-*
+tmp/
 
 # 本地凭据（绝不上传）
 .env
