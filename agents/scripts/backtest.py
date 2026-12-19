@@ -47,6 +47,10 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)   # plan-base 复用 price_action 的公共口径
+_L2 = os.path.join(_ROOT, "l2-compute")
+if _L2 not in sys.path:
+    sys.path.insert(0, _L2)     # ladder-cross 复用 L2 的梯子公式（不重写）
+import indicators  # noqa: E402  公式 owner = l2-compute/indicators.py，唯一实现
 DATA_DIR = os.path.join(_ROOT, "l1-base", "data", "backtest")
 NAME = "daily-price-us-20261217.json.gz"
 PATH = os.path.join(DATA_DIR, NAME)
@@ -136,6 +140,91 @@ def signals(doc):
 
 def next_day_pct(bars, i):
     return (bars[i + 1]["c"] / bars[i]["c"] - 1) * 100
+
+
+# --- ladder-cross：黄蓝梯子重合(收缩)后的蓝上穿黄（--ladder-cross） ---
+# 用户假设：波动收缩 → 要么上要么下 → 下一根 blueMid 上穿 yellowMid → 买。
+# 拆成两个事件：① 收缩(gap/band 小) ② 上穿(blueMid 从<=yellowMid 变 >yellowMid)。
+# 口径全部复用 L2：梯子=indicators.ladder，gap 定义=PLAN-29 §3.3
+# (gap/band，band=max(蓝带宽,黄带宽))，成交=hold()(次日开盘+滑点)，统计=metrics()。
+LADDER_WARM = 90                  # EMA(89/90) 预热：前 90 根不算信号
+SQUEEZE_RATIO = 0.5               # 收缩阈值：gap/band < 0.5（PLAN-29 参考值）
+LOOKBACK = 3                      # 上穿日前 N 根内出现过收缩即算"收缩后上穿"
+
+
+def ladder_series(bars):
+    """复权 bars → 每根梯子值（dict of list）。公式只调 L2，不在本脚本重写。"""
+    return indicators.ladder([b["h"] for b in bars], [b["l"] for b in bars])
+
+
+def ladder_cross_signals(doc, squeeze_only=True):
+    """返回 [(symbol, bars, i)]：i=上穿日。
+
+    squeeze_only=True：上穿日前 LOOKBACK 根内出现过收缩（gap/band<SQUEEZE_RATIO）。
+    squeeze_only=False：对照组——所有上穿，不要求收缩。
+    上穿定义：blueMid[i-1] <= yellowMid[i-1] 且 blueMid[i] > yellowMid[i]。
+    """
+    out = []
+    for r in doc["rows"]:
+        bars = build_bars(r["prices"])
+        if len(bars) < LADDER_WARM + 25:
+            continue
+        ld = ladder_series(bars)
+        bu, bl = ld["blue_upper"], ld["blue_lower"]
+        yu, yl = ld["yellow_upper"], ld["yellow_lower"]
+        bm, ym = ld["blue_mid"], ld["yellow_mid"]
+        for i in range(LADDER_WARM, len(bars) - 21):
+            b = bars[i]
+            if b["o"] < MIN_PRICE or b["h"] <= b["l"]:
+                continue
+            if (b["h"] - b["l"]) / b["l"] > MAX_AMP:
+                continue
+            if bm[i - 1] > ym[i - 1] or bm[i] <= ym[i]:
+                continue                      # 不是上穿
+            if not squeeze_only:
+                out.append((r["symbol"], bars, i))
+                continue
+            band = max(bu[i] - bl[i], yu[i] - yl[i])
+            if band <= 0:
+                continue
+            # 上穿日前 LOOKBACK 根（含上穿前一根）内出现过收缩
+            squeezed = any(
+                (lambda bd: bd > 0 and abs(bm[j] - ym[j]) / bd < SQUEEZE_RATIO)(
+                    max(bu[j] - bl[j], yu[j] - yl[j]))
+                for j in range(max(LADDER_WARM, i - LOOKBACK), i)
+            )
+            if squeezed:
+                out.append((r["symbol"], bars, i))
+    return out
+
+
+def cmd_ladder_cross():
+    doc = load()
+    sq = ladder_cross_signals(doc, squeeze_only=True)
+    allc = ladder_cross_signals(doc, squeeze_only=False)
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("梯子预热 %d 根；收缩阈值 gap/band<%.2f；上穿前 %d 根内有收缩"
+          % (LADDER_WARM, SQUEEZE_RATIO, LOOKBACK))
+    print("上穿信号：收缩后 %d 个 | 全部上穿 %d 个（对照组）\n" % (len(sq), len(allc)))
+    print("=== 蓝上穿黄后买入（次日开盘+滑点0.1%/边，持有到第N日收盘）===")
+    for N in (5, 10, 20):
+        show("第%d日 收缩后上穿" % N, metrics(hold(sq, 1, N)))
+        show("第%d日 全部上穿(对照)" % N, metrics(hold(allc, 1, N)))
+    # 非重叠：同一标的两次信号间隔 >= 20 根，避免同一段行情重复计数
+    def nonoverlap(sigs, gap=20):
+        seen = {}
+        out = []
+        for sym, bars, i in sigs:
+            if i - seen.get(sym, -10 ** 9) < gap:
+                continue
+            seen[sym] = i
+            out.append((sym, bars, i))
+        return out
+    print("\n=== 非重叠（同一标的间隔>=20根）===")
+    for N in (5, 10, 20):
+        show("第%d日 收缩后上穿" % N, metrics(hold(nonoverlap(sq), 1, N)))
+        show("第%d日 全部上穿(对照)" % N, metrics(hold(nonoverlap(allc), 1, N)))
+    return 0
 
 
 def hold(sigs, buy_off, N):
@@ -351,6 +440,8 @@ def main(argv=None):
                     help="次日确认涨幅区间，默认 0 2（微涨确认）")
     ap.add_argument("--stops", action="store_true", help="跑止损止盈网格")
     ap.add_argument("--plan-base", action="store_true", help="切到交易计划基准模式")
+    ap.add_argument("--ladder-cross", action="store_true",
+                    help="黄蓝梯子收缩后上穿回测（全市场冻结快照）")
     ap.add_argument("--symbol", help="plan-base 模式：统一代码 US.X")
     ap.add_argument("--entry", type=float, help="plan-base 模式：入场价")
     ap.add_argument("--stop", type=float, help="plan-base 模式：收盘失效价")
@@ -360,6 +451,9 @@ def main(argv=None):
 
     if args.fetch:
         return fetch()
+
+    if args.ladder_cross:
+        return cmd_ladder_cross()
 
     if args.plan_base:
         if not all((args.symbol, args.entry is not None,
