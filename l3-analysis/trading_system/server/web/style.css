@@ -31,6 +31,29 @@
   --grid: #f1f2f4;
   --grid-soft: #f5f6f8;
 
+  /* 分数 heatmap 背景分档（对方 scoreHeat.js：alpha(success/main, 0.08+0.42*step/5)
+     与 alpha(error/main, 0.08+0.26*step/3)。文字色统一用 --ink，不反白。
+     绿 5 档，边界 60/68/76/84/92；红 3 档，边界 ≤40/27/14；40-60 中性；0=算不出=不着色。 */
+  --heat-up-1: rgba(21, 128, 61, 0.16);
+  --heat-up-2: rgba(21, 128, 61, 0.25);
+  --heat-up-3: rgba(21, 128, 61, 0.33);
+  --heat-up-4: rgba(21, 128, 61, 0.42);
+  --heat-up-5: rgba(21, 128, 61, 0.50);
+  --heat-down-1: rgba(185, 28, 28, 0.17);
+  --heat-down-2: rgba(185, 28, 28, 0.25);
+  --heat-down-3: rgba(185, 28, 28, 0.34);
+
+  /* 语义文字色分档（对方 colorUtils.js）：成功/警告/错误/中性。 */
+  --tone-good: var(--up);       /* success.main */
+  --tone-warn: var(--warn);     /* warning.main */
+  --tone-bad: var(--down);      /* error.main */
+  --tone-muted: var(--muted);   /* text.secondary */
+
+  /* 字重分档（对方 rt-strong=600 / rt-stage=500 / 其余 400），单一 owner */
+  --fw-strong: 600;
+  --fw-medium: 500;
+  --fw-normal: 400;
+
   --radius: 10px;
   --radius-sm: 6px;
   --tag-radius: 999px;
@@ -2478,19 +2501,191 @@ td.td-rs {
 
 /* ---------- 股票筛选器 ---------- */
 .scan-bar { display: flex; gap: 10px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
-.scan-select, .scan-cond-row select, .scan-cond-row input {
+.scan-select, .scan-cond-row select, .scan-cond-row input,
+.scan-group-head input, .scan-val-wrap input, .scan-val-wrap select {
   font: inherit; font-size: 12.5px; padding: 5px 8px;
-  background: var(--panel); color: var(--text);
-  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
 }
 .scan-select { min-width: 260px; }
+.scan-meta { margin: 6px 0 12px; }
+.scan-meta-bar { font-size: 12px; color: var(--muted); }
 .scan-conds { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 14px; }
 .scan-cond-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
 .scan-cond-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.scan-cond-row input { flex: 1; min-width: 160px; }
-.scan-join { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.scan-cond-row select:first-child { min-width: 190px; }
+.scan-val-wrap { display: flex; gap: 5px; align-items: center; flex: 1; min-width: 180px; }
+.scan-val-wrap input { flex: 1; min-width: 70px; }
+.scan-val-sep { color: var(--faint); }
+.scan-hint { font-size: 12px; color: var(--faint); padding: 4px 0; }
+.scan-join { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); margin: 10px 0; }
 .scan-result { margin-top: 8px; }
 .scan-result table.cards { width: 100%; border-collapse: collapse; }
 .scan-result th, .scan-result td { padding: 6px 9px; border-bottom: 1px solid var(--line); font-size: 12px; text-align: left; }
 .scan-result th { color: var(--muted); font-weight: 600; }
 .scan-result td.num { text-align: right; font-family: var(--font-mono); }
+.scan-sortable { cursor: pointer; user-select: none; }
+.scan-sortable:hover { color: var(--ink); }
+.scan-sortable.sort-desc::after { content: " ↓"; color: var(--blue); }
+.scan-sortable.sort-asc::after { content: " ↑"; color: var(--blue); }
+.scan-score-hi { color: var(--up); font-weight: 600; }
+.scan-score-mid { color: var(--neutral); }
+.scan-score-lo { color: var(--down); }
+.scan-rating { font-weight: var(--fw-strong); color: var(--tone-muted); }
+.scan-rating.rating-strong-buy, .scan-rating.rating-buy { color: var(--tone-good); }
+.scan-rating.rating-watch { color: var(--tone-warn); }
+
+/* 快捷层 / 弹窗共用的只读 chip */
+.scan-chip {
+  display: inline-block; padding: 3px 8px; margin: 2px 4px 2px 0;
+  font-size: 11.5px; color: var(--ink); background: var(--subtle);
+  border: 1px solid var(--line); border-radius: var(--tag-radius);
+}
+.scan-req-readonly { margin: 8px 0 12px; padding: 8px; border: 1px dashed var(--line); border-radius: var(--radius-sm); }
+
+/* 高级组合弹窗 */
+.scan-builder { min-width: 520px; max-width: 860px; }
+.scan-groups { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; }
+.scan-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+.scan-group-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.scan-group-head input { flex: 1; min-width: 140px; }
+
+/* 轻量危险/删除按钮（弹窗与条件行共用；旧代码用了未定义的同类名） */
+.btn-ghost {
+  font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer;
+  color: var(--muted); background: transparent;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.btn-ghost:hover { color: var(--down); border-color: var(--down-line); background: var(--down-bg); }
+
+/* ---------- 筛选器：贴近对方的展示形态（PLAN-27 §14） ---------- */
+
+/* 预设 chip 排 */
+/* 单行横向滚动：对方 28 预设就一行，超出往右延伸，绝不换行占三行 */
+.scan-chips {
+  display: flex; flex-wrap: nowrap; gap: 6px; margin: 8px 0;
+  overflow-x: auto; overflow-y: hidden; padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.scan-chip-btn {
+  flex: 0 0 auto; white-space: nowrap;
+  font: inherit; font-size: 11.5px; padding: 4px 10px; cursor: pointer;
+  color: var(--muted); background: var(--card);
+  border: 1px solid var(--line-strong); border-radius: var(--tag-radius);
+}
+.scan-chip-btn:hover { border-color: var(--blue); color: var(--blue); }
+.scan-chip-btn.on { color: var(--white); background: var(--blue); border-color: var(--blue); }
+
+/* 计数条 */
+.scan-count {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  margin: 4px 0 10px; padding: 10px 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+}
+.scan-count-num { font-size: 26px; font-weight: var(--fw-strong); color: var(--ink); line-height: 1; }
+.scan-count-unit { font-size: 13px; color: var(--muted); }
+.scan-count-preset { font-size: 11.5px; color: var(--faint); margin-left: auto; }
+
+/* Filters 头 */
+.scan-conds { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; }
+.scan-fhead { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.scan-fhead-icon { color: var(--muted); font-size: 14px; }
+.scan-fhead-title { font-weight: var(--fw-strong); color: var(--ink); }
+.scan-fhead-count { min-width: 18px; }
+.scan-fhead .btn, .scan-fhead .btn-ghost { margin-left: 2px; }
+.scan-fhead-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.scan-expand-btn {
+  font: inherit; font-size: 14px; cursor: pointer; padding: 2px 8px;
+  color: var(--blue); background: transparent; border: 0;
+}
+.scan-filter-body { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+.scan-filter-body[hidden] { display: none; }
+.scan-active-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 10px 0 4px; }
+.scan-active-label { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.scan-active-row .scan-chip { padding: 3px 6px; }
+.scan-active-row .btn-ghost { padding: 0 4px; margin-left: 5px; border: 0; }
+
+/* 三段折叠 */
+.scan-fgroup { border: 1px solid var(--line); border-radius: var(--radius-sm); margin-bottom: 5px; overflow: hidden; }
+.scan-fgroup-head {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 5px 10px; background: var(--subtle); font-size: 11.5px;
+}
+.scan-fgroup-head:hover { background: var(--bg); }
+.scan-fgroup-icon { color: var(--muted); font-size: 13px; }
+.scan-fgroup-title { font-weight: var(--fw-strong); letter-spacing: .03em; color: var(--ink); }
+.scan-fgroup-caret { margin-left: auto; color: var(--muted); }
+.scan-fgroup-body { padding: 10px 12px; }
+.scan-active-badge {
+  display: inline-block; padding: 1px 8px; font-size: 11px; font-weight: var(--fw-strong);
+  color: var(--white); background: var(--blue); border-radius: var(--tag-radius);
+}
+
+/* 两行结果网格 */
+.scan-result .tbl-wrap { overflow-x: auto; }
+.scan-grid { width: 100%; border-collapse: collapse; }
+.scan-grid th, .scan-grid td { padding: 3px 7px; border-bottom: 1px solid var(--line); font-size: 11.5px; line-height: 1.25; }
+.scan-grid th { color: var(--muted); font-weight: var(--fw-strong); white-space: nowrap; }
+/* 表头与数据列同对齐：文字左、数字右、分数居中，否则看起来"没对齐" */
+.scan-grid th.scan-th-left { text-align: left; }
+.scan-grid th.scan-th-right { text-align: right; }
+.scan-grid th.scan-th-center, .scan-grid td.scan-heat { text-align: center; }
+.scan-grid td.num { text-align: right; font-family: var(--font-mono); }
+.scan-sym-cell { min-width: 130px; }
+.scan-sym-top { display: flex; align-items: center; gap: 6px; }
+.scan-sym-code { font-weight: var(--fw-strong); color: var(--ink); font-size: 12px; }
+.scan-sym-name { font-size: 10px; color: var(--faint); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+/* 阶段 Stage：照对方 stageFill = 实心色 + getContrastText(白字)，小徽章 */
+.scan-stage-cell { text-align: center; }
+.scan-stage {
+  display: inline-block; padding: 1px 4px;
+  font-family: var(--font-mono); font-size: 10px; font-weight: var(--fw-medium);
+  line-height: 1.2; border-radius: 2px;
+  color: var(--white);            /* 实心深底配白字，对方 getContrastText 口径 */
+}
+/* 对方 rt-stage-{n}：2=success绿 3=warning橙 4=error红 1/未知=grey */
+.stage-1 { background: var(--muted); }
+.stage-2 { background: var(--up); }
+.stage-3 { background: var(--warn); }
+.stage-4 { background: var(--down); }
+/* RS 趋势四档：当前/1月/3月/12月，用竖线分隔 */
+.scan-rs-trend { text-align: center; font-family: var(--font-mono); white-space: nowrap; }
+.scan-rs-seg { display: inline-block; min-width: 22px; padding: 0 3px; color: var(--ink); }
+.scan-rs-seg + .scan-rs-seg { border-left: 1px solid var(--line); color: var(--muted); font-size: 10.5px; }
+.scan-price-cell { min-width: 100px; }
+.scan-spark { width: 58px; height: 18px; vertical-align: middle; }
+.scan-chg { font-family: var(--font-mono); font-size: 11px; margin-left: 5px; }
+.scan-text-cell { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.scan-pattern { font-family: var(--font-mono); font-size: 11px; }
+.scan-action { text-align: center; font-size: 11px; white-space: nowrap; cursor: help; }
+.scan-trend { color: var(--tone-good); font-size: 12px; font-weight: var(--fw-strong); }
+
+/* 语义色分档（对方 colorUtils：good/warn/bad/muted），全站一处 owner */
+.tone-good { color: var(--tone-good); }
+.tone-warn { color: var(--tone-warn); }
+.tone-bad { color: var(--tone-bad); }
+.tone-muted { color: var(--tone-muted); }
+.rt-strong { font-weight: var(--fw-strong); }
+
+/* 结果区：右上角 Market Cap display 行 + 卡片化 */
+.scan-result { margin-top: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+.scan-result-bar {
+  display: flex; justify-content: flex-end; align-items: center;
+  padding: 6px 12px; border-bottom: 1px solid var(--line);
+}
+.scan-result-cap { font-size: 11.5px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; }
+
+/* 分数 heatmap：背景分档用变量、文字统一深色（对方 scoreHeat.js 口径） */
+.scan-heat {
+  text-align: center; font-family: var(--font-mono); font-weight: var(--fw-normal);
+  border-radius: 0; min-width: 44px; color: var(--ink);
+}
+.heat-up-1 { background: var(--heat-up-1); }
+.heat-up-2 { background: var(--heat-up-2); }
+.heat-up-3 { background: var(--heat-up-3); }
+.heat-up-4 { background: var(--heat-up-4); }
+.heat-up-5 { background: var(--heat-up-5); }
+.heat-down-1 { background: var(--heat-down-1); }
+.heat-down-2 { background: var(--heat-down-2); }
+.heat-down-3 { background: var(--heat-down-3); }
+.heat-na { background: transparent; color: var(--muted); }

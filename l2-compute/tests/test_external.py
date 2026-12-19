@@ -283,6 +283,48 @@ class TestScannerExpr(unittest.TestCase):
         self.assertTrue(sx.evaluate_flat(row, {"stage": 2, "rsRating": {"min": 90}}))
         self.assertFalse(sx.evaluate_flat(row, {"stage": 1}))
 
+    def test_filters_to_expression_matches_flat(self):
+        """预设转 canonical expression 后求值，与原扁平 filters 等价。"""
+        sx = self.sx
+        row = {"rs_rating": 95, "stage": 2, "ma_alignment": True, "minervini_score": 92}
+        filters = {"stage": 2, "rsRating": {"min": 90}, "maAlignment": True}
+        expr = sx.filters_to_expression(filters)
+        self.assertEqual(expr["required"]["id"], "required")
+        self.assertEqual(expr["group_join"], "any")
+        self.assertEqual(expr["groups"], [])
+        self.assertTrue(sx.evaluate_from_expression(row, expr))
+        self.assertEqual(sx.evaluate_from_expression(row, expr),
+                         sx.evaluate_flat(row, filters))
+
+    def test_expression_field_is_snake_and_groups(self):
+        """前端 canonical：field 用 snake 真列；groups any/all 生效；未知字段忽略。"""
+        sx = self.sx
+        expr = {
+            "expression_version": 1,
+            "required": {"id": "required", "conditions": [
+                {"kind": "range", "field": "rs_rating", "min": 90},
+                {"kind": "range", "field": "noSuchField", "min": 1},  # 忽略
+            ]},
+            "group_join": "any",
+            "groups": [
+                {"match": "all", "enabled": True, "conditions": [
+                    {"kind": "boolean", "field": "vcp_detected", "value": True}]},
+                {"match": "all", "enabled": True, "conditions": [
+                    {"kind": "boolean", "field": "ma_alignment", "value": True}]},
+            ],
+        }
+        self.assertTrue(sx.evaluate_from_expression(
+            {"rs_rating": 95, "vcp_detected": True, "ma_alignment": False}, expr))
+        self.assertFalse(sx.evaluate_from_expression(
+            {"rs_rating": 80, "vcp_detected": True}, expr))          # required 不满足
+        self.assertFalse(sx.evaluate_from_expression(
+            {"rs_rating": 95, "vcp_detected": False, "ma_alignment": False}, expr))
+
+    def test_boolean_value_must_be_bool(self):
+        sx = self.sx
+        self.assertIsNone(sx.condition_from_frontend(
+            {"kind": "boolean", "field": "vcp_detected", "value": 1}))  # 非 bool 不猜
+
 
 if __name__ == "__main__":
     unittest.main()

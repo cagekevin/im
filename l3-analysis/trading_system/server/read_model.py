@@ -238,16 +238,31 @@ def _rs_payload(ctx):
     }
 
 
+# 筛选器价格迷你走势图的窗口（自己的 daily 事实表，不用对方盘后快照）。
+# 20 根 ≈ 一个月，和截图里的迷你走势长度相当；只做显示，不进任何判定。
+SCANNER_SPARK_BARS = 20
+
+
+def _scanner_spark(ctx, symbol):
+    """某票最近 N 根日线收盘价；没有就返回空数组（不画假图、不填 0）。"""
+    rows = ctx.facts("daily", symbol) or []
+    return [round(float(r["close"]), 4)
+            for r in rows[-SCANNER_SPARK_BARS:] if r.get("close") is not None]
+
+
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
-                    group_join="any", sort_by=None, sort_order="desc"):
+                    group_join="any", sort_by=None, sort_order="desc",
+                    expression=None):
     """股票筛选器：对**清单成员**用对方评级字段筛选。
 
     数据源 = `ctx.rs`（rs/ 派生物，每票含 `full` 全部字段），不读盘、不碰全市场
     21MB 原始数据。筛选逻辑在 scanner_expr（照搬对方口径），本函数只组装。
 
-    preset_id: 对方 28 预设之一，用它的 filters 求值；
-    filters/groups: 用户自定义表达式（camelCase 字段），给了就覆盖预设。
-    两者都不给 → 返回全部清单票（不过滤）。
+    expression: 前端 canonical expression（对方 shape）。给了就整份替换
+        preset_id/filters/groups 的筛选语义（唯一生效来源）。
+    preset_id / filters / groups: 旧入口兼容（GET 预设快查、脚本调用）。
+        preset_id 用预设 filters；filters 给了覆盖预设；两者都不给 → 全部清单票。
+    preset_id 即使与 expression 同给，也只用于 presetName 与默认排序，不参与求值。
     """
     import scanner_expr as sx
 
@@ -256,19 +271,51 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     cfg = decide._config_json("scanner_presets.json", "筛选器预设")
     presets = cfg.get("presets") or []
     fields = sx._fields()
-
-    preset = None
-    use_filters = filters
-    if preset_id and not use_filters:
-        preset = next((p for p in presets if p.get("id") == preset_id), None)
-        if preset:
-            use_filters = preset.get("filters")
-
-    if not preset and preset_id:
-        return {"error": "未知预设 %s" % preset_id}
-
     by_symbol = (doc or {}).get("bySymbol") or {}
     members = ctx.watch_symbols          # 清单全部成员（去重，property）
+
+    # 预设 → canonical expression：前端选预设直接深拷贝，零字段转换。
+    preset_expressions = {
+        p.get("id"): sx.filters_to_expression(p.get("filters"))
+        for p in presets if p.get("id")
+    }
+
+    # 预设命中数：对方 chip 上带"(N)"。纯内存求值，28 预设实测 0.003s。
+    # 用同一份清单口径（members），与筛选结果一致；不读盘、不算业务。
+    preset_counts = {}
+    for p in presets:
+        conds = sx.legacy_to_conditions(p.get("filters"))
+        n = 0
+        for sym in members:
+            rec = by_symbol.get(sym)
+            full = rec.get("full") if isinstance(rec, dict) else None
+            if isinstance(full, dict) and sx.evaluate_expression(full, conds):
+                n += 1
+        preset_counts[p.get("id")] = n
+
+    # 字段可用性：以当前快照任一票的 full 实际列为准，缺列标 available=False。
+    # 前端据此显示"无数据"，不填 0（ADR-0000）；快照无票时 available=None（未知）。
+    sample_full = next((rec.get("full") for rec in by_symbol.values()
+                        if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
+    have = set(sample_full) if sample_full is not None else None
+    fields = {name: dict(rec, available=(rec["column"] in have) if have is not None else None)
+              for name, rec in fields.items()}
+
+    use_expression = isinstance(expression, dict)
+    preset = None
+    use_filters = filters
+    if not use_expression:
+        if preset_id and not use_filters:
+            preset = next((p for p in presets if p.get("id") == preset_id), None)
+            if preset:
+                use_filters = preset.get("filters")
+        if not preset and preset_id:
+            return {"error": "未知预设 %s" % preset_id}
+    else:
+        # expression 生效时 preset_id 只用于显示名与默认排序，不再决定筛选条件。
+        if preset_id:
+            preset = next((p for p in presets if p.get("id") == preset_id), None)
+
     rows = []
     for sym in members:
         rec = by_symbol.get(sym)
@@ -277,20 +324,27 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         full = rec.get("full")
         if not isinstance(full, dict):
             continue
-        hit = sx.evaluate_expression(full, sx.legacy_to_conditions(use_filters),
-                                     groups, group_join)
+        if use_expression:
+            hit = sx.evaluate_from_expression(full, expression)
+        else:
+            hit = sx.evaluate_expression(full, sx.legacy_to_conditions(use_filters),
+                                         groups, group_join)
         if not hit:
             continue
-        # 输出：身份 + 常用列 + 命中预设；字段值直接来自 full（snake_case 真列名）
+        # 输出：身份 + 展示列 + 命中预设；字段值直接来自 full（snake_case 真列名）
         row = {"symbol": sym, "name": full.get("company_name"),
                "concept": ctx.concept_of(sym)}
-        for col in ("rs_rating", "rs_rating_1m", "rs_rating_3m", "stage",
+        for col in ("rs_rating", "rs_rating_1m", "rs_rating_3m", "rs_rating_12m", "stage",
                     "composite_score", "minervini_score", "canslim_score",
-                    "rating", "current_price", "pct_day", "perf_week",
+                    "ipo_score", "custom_score", "volume_breakthrough_score",
+                    "se_setup_score", "ibd_group_rank", "ibd_industry_group",
+                    "gics_sector", "se_pattern_primary", "action_state", "rating",
+                    "current_price", "pct_day", "price_change_1d", "perf_week",
                     "perf_month", "perf_3m", "week_52_high_distance",
-                    "vcp_detected", "ma_alignment", "gics_sector"):
+                    "vcp_detected", "ma_alignment"):
             row[col] = full.get(col)
         row["rs"] = rec.get("rs")        # 兼容页面现有 RS 显示
+        row["spark"] = _scanner_spark(ctx, sym)   # 自己的日线收盘序列，显示用
         rows.append(row)
 
     # 排序：预设的 sort_by 优先，否则按 RS 降序；None 永远排最后
@@ -305,6 +359,9 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         "presetId": preset_id or "custom",
         "presetName": (preset or {}).get("name") if preset else "自定义筛选",
         "presets": presets,
+        "presetExpressions": preset_expressions,
+        "presetCounts": preset_counts,
+        "expression": expression if use_expression else None,
         "fields": fields,
         "rows": rows,
         "total": len(rows),
@@ -313,10 +370,26 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
 
 
 def _sort_key(value, desc):
-    """None 永远排最后，不受升降序影响。"""
+    """None 永远排最后，不受升降序影响。数字按数值、字符串按字典序。"""
     if value is None:
         return (1, 0)
+    if isinstance(value, str):
+        # 板块/行业/形态是字符串列：-字符串会得 NaN，必须按字典序排。
+        key = value.casefold()
+        return (0, _ReverseStr(key) if desc else key)
     return (0, -value if desc else value)
+
+
+class _ReverseStr:
+    """字符串降序包装：让 __lt__ 反向，供 sorted 比较。"""
+
+    __slots__ = ("key",)
+
+    def __init__(self, key):
+        self.key = key
+
+    def __lt__(self, other):
+        return self.key > other.key
 
 
 def health_payload(ctx=None):

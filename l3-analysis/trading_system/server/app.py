@@ -264,9 +264,11 @@ def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "de
 async def api_scanner_post(request: Request):
     """筛选器 POST：预设 + 用户自定义表达式（required/groups）。
 
-    body: {"presetId": "vcp"|null, "filters": {...}, "groups": [...],
-           "groupJoin": "any"|"all", "sortBy": ..., "sortOrder": ...}
-    filters/groups 用对方 camelCase 字段名；给了就覆盖预设条件。
+    body: {"presetId": "vcp"|null, "expression": {...},
+           "filters": {...}, "groups": [...], "groupJoin": "any"|"all",
+           "sortBy": ..., "sortOrder": ...}
+    expression 是前端 canonical expression（对方 shape），给了就整份替换
+    presetId/filters/groups 的筛选语义；filters/groups 为旧入口兼容。
     """
     try:
         body = await request.json()
@@ -277,6 +279,7 @@ async def api_scanner_post(request: Request):
         return read_model.scanner_payload(
             ctx,
             preset_id=body.get("presetId"),
+            expression=body.get("expression"),
             filters=body.get("filters"),
             groups=body.get("groups"),
             group_join=body.get("groupJoin") or "any",

@@ -22,9 +22,24 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _FIELDS_PATH = os.path.join(_HERE, "config", "scanner_fields.json")
 
 
+_fields_cache = None
+_known_cols_cache = None
+
+
 def _fields():
-    with open(_FIELDS_PATH, encoding="utf-8") as f:
-        return json.load(f)["fields"]
+    global _fields_cache
+    if _fields_cache is None:
+        with open(_FIELDS_PATH, encoding="utf-8") as f:
+            _fields_cache = json.load(f)["fields"]
+    return _fields_cache
+
+
+def _known_columns():
+    """字段表里的全部真列名（供前端 condition 校验字段是否已知）。"""
+    global _known_cols_cache
+    if _known_cols_cache is None:
+        _known_cols_cache = set(rec["column"] for rec in _fields().values())
+    return _known_cols_cache
 
 
 def column_of(camel):
@@ -161,3 +176,113 @@ def evaluate_expression(row, required, groups=None, group_join="any"):
 def evaluate_flat(row, filters):
     """便捷入口：扁平 filters 直接求值（预设用）。"""
     return evaluate_expression(row, legacy_to_conditions(filters))
+
+
+# --- canonical expression（对方 shape：required group + group_join + groups） ---
+# 前端只传 canonical expression；这里负责转成内部 {kind,column,...} 条件。
+# 字段表只有一份（scanner_fields.json），不因两种 shape 复制第二份。
+
+def condition_from_frontend(raw):
+    """前端 canonical condition（field=snake 真列名）→ 内部 {kind,column,...}。
+
+    未知字段返回 None（不猜、忽略），缺值策略与 normalize_condition 一致。
+    """
+    if not isinstance(raw, dict):
+        return None
+    kind = raw.get("kind")
+    field = raw.get("field")
+    if not isinstance(field, str):
+        return None
+    # field 是 snake 真列名时 column_of 返回 None，此时必须校验它在已知列里；
+    # 不能盲目 `or field`——那样未知字段会蒙混进去、拿缺值当不命中（静默造假）。
+    col = column_of(field) or (field if field in _known_columns() else None)
+    if col is None:
+        return None
+    if kind == "range":
+        return {"kind": "range", "column": col,
+                "min": raw.get("min"), "max": raw.get("max")}
+    if kind == "categorical":
+        vals = raw.get("values") or []
+        return {"kind": "categorical", "column": col,
+                "values": [str(v) for v in vals],
+                "mode": raw.get("mode", "include")}
+    if kind == "boolean":
+        want = raw.get("value")
+        return {"kind": "boolean", "column": col, "value": bool(want)} if isinstance(want, bool) else None
+    if kind == "text":
+        return {"kind": "text", "column": col, "pattern": str(raw.get("pattern") or "")}
+    return None
+
+
+def expression_required_conditions(expression):
+    """从 canonical expression 取 required 条件（已归一为内部 shape）。"""
+    if not isinstance(expression, dict):
+        return []
+    req = expression.get("required")
+    conds = (req or {}).get("conditions") if isinstance(req, dict) else None
+    out = []
+    for raw in (conds or []):
+        c = condition_from_frontend(raw)
+        if c is not None:
+            out.append(c)
+    return out
+
+
+def expression_groups(expression):
+    """从 canonical expression 取 groups（已归一为内部 shape）。"""
+    if not isinstance(expression, dict):
+        return []
+    out = []
+    for g in (expression.get("groups") or []):
+        if not isinstance(g, dict):
+            continue
+        conds = []
+        for raw in (g.get("conditions") or []):
+            c = condition_from_frontend(raw)
+            if c is not None:
+                conds.append(c)
+        out.append({"match": g.get("match", "all"),
+                    "enabled": g.get("enabled", True),
+                    "conditions": conds})
+    return out
+
+
+def evaluate_from_expression(row, expression):
+    """对一行数据求值 canonical expression（required + groups + group_join）。"""
+    required = expression_required_conditions(expression)
+    groups = expression_groups(expression)
+    join = (expression or {}).get("group_join", "any") if isinstance(expression, dict) else "any"
+    return evaluate_expression(row, required, groups, join)
+
+
+def _condition_to_frontend(cond):
+    """内部 {kind,column,...} 条件 → 前端 canonical condition（field=真列名）。"""
+    out = {"kind": cond["kind"], "field": cond["column"]}
+    for key in ("min", "max", "values", "mode", "value", "pattern"):
+        if key in cond:
+            out[key] = cond[key]
+    return out
+
+
+def filters_to_expression(filters):
+    """预设扁平 filters（camelCase）→ canonical expression（对方 shape，field=真列名）。
+
+    用 legacy_to_conditions 走字段表映射得到内部条件，再翻成前端 shape。
+    required.enabled 恒 True；groups 空、group_join=any（预设只用 required）。
+    """
+    conds = [_condition_to_frontend(c) for c in legacy_to_conditions(filters)]
+    return {
+        "expression_version": 1,
+        "required": {"id": "required", "name": "Always require", "match": "all",
+                     "enabled": True, "conditions": conds},
+        "group_join": "any",
+        "groups": [],
+    }
+
+
+def empty_expression():
+    """不筛选的空表达式。"""
+    return {"expression_version": 1,
+            "required": {"id": "required", "name": "Always require", "match": "all",
+                         "enabled": True, "conditions": []},
+            "group_join": "any", "groups": []}

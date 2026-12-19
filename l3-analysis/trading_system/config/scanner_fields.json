@@ -5,482 +5,578 @@
     "compositeScore": {
       "column": "composite_score",
       "kind": "range",
-      "label": "Composite score"
+      "label": "Composite score",
+      "group": "rating"
     },
     "resilienceScore": {
       "column": "resilience_score",
       "kind": "range",
-      "label": "Resilience score"
+      "label": "Resilience score",
+      "group": "rating"
     },
     "minerviniScore": {
       "column": "minervini_score",
       "kind": "range",
-      "label": "Minervini score"
+      "label": "Minervini score",
+      "group": "rating"
     },
     "canslimScore": {
       "column": "canslim_score",
       "kind": "range",
-      "label": "CANSLIM score"
+      "label": "CANSLIM score",
+      "group": "rating"
     },
     "ipoScore": {
       "column": "ipo_score",
       "kind": "range",
-      "label": "ipoScore"
+      "label": "ipoScore",
+      "group": "rating"
     },
     "customScore": {
       "column": "custom_score",
       "kind": "range",
-      "label": "customScore"
+      "label": "customScore",
+      "group": "rating"
     },
     "volBreakthroughScore": {
       "column": "volume_breakthrough_score",
       "kind": "range",
-      "label": "volBreakthroughScore"
+      "label": "volBreakthroughScore",
+      "group": "rating"
     },
     "seSetupScore": {
       "column": "se_setup_score",
       "kind": "range",
-      "label": "Setup score"
+      "label": "Setup score",
+      "group": "rating"
     },
     "seQualityScore": {
       "column": "se_quality_score",
       "kind": "range",
-      "label": "seQualityScore"
+      "label": "seQualityScore",
+      "group": "rating"
     },
     "seReadinessScore": {
       "column": "se_readiness_score",
       "kind": "range",
-      "label": "seReadinessScore"
+      "label": "seReadinessScore",
+      "group": "rating"
     },
     "sePatternConfidence": {
       "column": "se_pattern_confidence",
       "kind": "range",
-      "label": "sePatternConfidence"
+      "label": "sePatternConfidence",
+      "group": "technical"
     },
     "seDistanceToPivot": {
       "column": "se_distance_to_pivot_pct",
       "kind": "range",
-      "label": "Distance to pivot %"
+      "label": "Distance to pivot %",
+      "group": "technical"
     },
     "seBaseLengthWeeks": {
       "column": "se_base_length_weeks",
       "kind": "range",
-      "label": "seBaseLengthWeeks"
+      "label": "seBaseLengthWeeks",
+      "group": "technical"
     },
     "seBaseDepthPct": {
       "column": "se_base_depth_pct",
       "kind": "range",
-      "label": "seBaseDepthPct"
+      "label": "seBaseDepthPct",
+      "group": "technical"
     },
     "seSupportTestsCount": {
       "column": "se_support_tests_count",
       "kind": "range",
-      "label": "seSupportTestsCount"
+      "label": "seSupportTestsCount",
+      "group": "technical"
     },
     "seTightClosesCount": {
       "column": "se_tight_closes_count",
       "kind": "range",
-      "label": "seTightClosesCount"
+      "label": "seTightClosesCount",
+      "group": "technical"
     },
     "seAtr14Pct": {
       "column": "se_atr14_pct",
       "kind": "range",
-      "label": "seAtr14Pct"
+      "label": "seAtr14Pct",
+      "group": "technical"
     },
     "seAtr14PctTrend": {
       "column": "se_atr14_pct_trend",
       "kind": "range",
-      "label": "seAtr14PctTrend"
+      "label": "seAtr14PctTrend",
+      "group": "technical"
     },
     "seBbWidthPct": {
       "column": "se_bb_width_pct",
       "kind": "range",
-      "label": "seBbWidthPct"
+      "label": "seBbWidthPct",
+      "group": "technical"
     },
     "seBbSqueeze": {
       "column": "se_bb_squeeze",
       "kind": "boolean",
-      "label": "seBbSqueeze"
+      "label": "seBbSqueeze",
+      "group": "technical"
     },
     "seVolumeVs50d": {
       "column": "se_volume_vs_50d",
       "kind": "range",
-      "label": "seVolumeVs50d"
+      "label": "seVolumeVs50d",
+      "group": "technical"
     },
     "seUpDownVolume": {
       "column": "se_up_down_volume_ratio_10d",
       "kind": "range",
-      "label": "seUpDownVolume"
+      "label": "seUpDownVolume",
+      "group": "technical"
     },
     "seQuietDays10d": {
       "column": "se_quiet_days_10d",
       "kind": "range",
-      "label": "seQuietDays10d"
+      "label": "seQuietDays10d",
+      "group": "technical"
     },
     "seRs": {
       "column": "se_rs",
       "kind": "range",
-      "label": "seRs"
+      "label": "seRs",
+      "group": "technical"
     },
     "seRsVsSpy65d": {
       "column": "se_rs_vs_spy_65d",
       "kind": "range",
-      "label": "seRsVsSpy65d"
+      "label": "seRsVsSpy65d",
+      "group": "technical"
     },
     "seRsVsSpyTrend20d": {
       "column": "se_rs_vs_spy_trend_20d",
       "kind": "range",
-      "label": "seRsVsSpyTrend20d"
+      "label": "seRsVsSpyTrend20d",
+      "group": "technical"
     },
     "rsRating": {
       "column": "rs_rating",
       "kind": "range",
-      "label": "RS rating"
+      "label": "RS rating",
+      "group": "rating"
     },
     "rs1m": {
       "column": "rs_rating_1m",
       "kind": "range",
-      "label": "RS rating 1M"
+      "label": "RS rating 1M",
+      "group": "technical"
     },
     "rs3m": {
       "column": "rs_rating_3m",
       "kind": "range",
-      "label": "RS rating 3M"
+      "label": "RS rating 3M",
+      "group": "technical"
     },
     "rs12m": {
       "column": "rs_rating_12m",
       "kind": "range",
-      "label": "rs12m"
+      "label": "rs12m",
+      "group": "technical"
     },
     "price": {
       "column": "current_price",
       "kind": "range",
-      "label": "Price"
+      "label": "Price",
+      "group": "fundamental"
     },
     "adrPercent": {
       "column": "adr_percent",
       "kind": "range",
-      "label": "ADR %"
+      "label": "ADR %",
+      "group": "fundamental"
     },
     "epsGrowth": {
       "column": "eps_growth_qq",
       "kind": "range",
-      "label": "EPS growth Q/Q %"
+      "label": "EPS growth Q/Q %",
+      "group": "fundamental"
     },
     "salesGrowth": {
       "column": "sales_growth_qq",
       "kind": "range",
-      "label": "Sales growth Q/Q %"
+      "label": "Sales growth Q/Q %",
+      "group": "fundamental"
     },
     "epsGrowthYy": {
       "column": "eps_growth_yy",
       "kind": "range",
-      "label": "epsGrowthYy"
+      "label": "epsGrowthYy",
+      "group": "fundamental"
     },
     "salesGrowthYy": {
       "column": "sales_growth_yy",
       "kind": "range",
-      "label": "salesGrowthYy"
+      "label": "salesGrowthYy",
+      "group": "fundamental"
     },
     "pegRatio": {
       "column": "peg_ratio",
       "kind": "range",
-      "label": "pegRatio"
+      "label": "pegRatio",
+      "group": "fundamental"
     },
     "epsRating": {
       "column": "eps_rating",
       "kind": "range",
-      "label": "EPS rating"
+      "label": "EPS rating",
+      "group": "rating"
     },
     "ibdGroupRank": {
       "column": "ibd_group_rank",
       "kind": "range",
-      "label": "IBD group rank"
+      "label": "IBD group rank",
+      "group": "rating"
     },
     "volume": {
       "column": "volume",
       "kind": "range",
-      "label": "volume"
+      "label": "volume",
+      "group": "fundamental"
     },
     "listingAwareVolume": {
       "column": "listing_aware_volume",
       "kind": "range",
-      "label": "listingAwareVolume"
+      "label": "listingAwareVolume",
+      "group": "fundamental"
     },
     "marketCap": {
       "column": "market_cap",
       "kind": "range",
-      "label": "marketCap"
+      "label": "marketCap",
+      "group": "fundamental"
     },
     "marketCapUsd": {
       "column": "market_cap_usd",
       "kind": "range",
-      "label": "Market cap USD"
+      "label": "Market cap USD",
+      "group": "fundamental"
     },
     "advUsd": {
       "column": "adv_usd",
       "kind": "range",
-      "label": "Average dollar volume USD"
+      "label": "Average dollar volume USD",
+      "group": "fundamental"
     },
     "vcpScore": {
       "column": "vcp_score",
       "kind": "range",
-      "label": "vcpScore"
+      "label": "vcpScore",
+      "group": "rating"
     },
     "vcpPivot": {
       "column": "vcp_pivot",
       "kind": "range",
-      "label": "vcpPivot"
+      "label": "vcpPivot",
+      "group": "technical"
     },
     "perfDay": {
       "column": "price_change_1d",
       "kind": "range",
-      "label": "perfDay"
+      "label": "perfDay",
+      "group": "technical"
     },
     "perfWeek": {
       "column": "perf_week",
       "kind": "range",
-      "label": "perfWeek"
+      "label": "perfWeek",
+      "group": "technical"
     },
     "perfMonth": {
       "column": "perf_month",
       "kind": "range",
-      "label": "1-month performance %"
+      "label": "1-month performance %",
+      "group": "technical"
     },
     "perf3m": {
       "column": "perf_3m",
       "kind": "range",
-      "label": "3-month performance %"
+      "label": "3-month performance %",
+      "group": "technical"
     },
     "perf6m": {
       "column": "perf_6m",
       "kind": "range",
-      "label": "perf6m"
+      "label": "perf6m",
+      "group": "technical"
     },
     "ema10Distance": {
       "column": "ema_10_distance",
       "kind": "range",
-      "label": "ema10Distance"
+      "label": "ema10Distance",
+      "group": "technical"
     },
     "ema20Distance": {
       "column": "ema_20_distance",
       "kind": "range",
-      "label": "ema20Distance"
+      "label": "ema20Distance",
+      "group": "technical"
     },
     "ema50Distance": {
       "column": "ema_50_distance",
       "kind": "range",
-      "label": "ema50Distance"
+      "label": "ema50Distance",
+      "group": "technical"
     },
     "week52HighDistance": {
       "column": "week_52_high_distance",
       "kind": "range",
-      "label": "week52HighDistance"
+      "label": "week52HighDistance",
+      "group": "technical"
     },
     "week52LowDistance": {
       "column": "week_52_low_distance",
       "kind": "range",
-      "label": "week52LowDistance"
+      "label": "week52LowDistance",
+      "group": "technical"
     },
     "ipoDate": {
       "column": "ipo_date",
       "kind": "range",
-      "label": "ipoDate"
+      "label": "ipoDate",
+      "group": "fundamental"
     },
     "beta": {
       "column": "beta",
       "kind": "range",
-      "label": "beta"
+      "label": "beta",
+      "group": "fundamental"
     },
     "betaAdjRs": {
       "column": "beta_adj_rs",
       "kind": "range",
-      "label": "betaAdjRs"
+      "label": "betaAdjRs",
+      "group": "fundamental"
     },
     "betaAdjRs1m": {
       "column": "beta_adj_rs_1m",
       "kind": "range",
-      "label": "betaAdjRs1m"
+      "label": "betaAdjRs1m",
+      "group": "fundamental"
     },
     "betaAdjRs3m": {
       "column": "beta_adj_rs_3m",
       "kind": "range",
-      "label": "betaAdjRs3m"
+      "label": "betaAdjRs3m",
+      "group": "fundamental"
     },
     "betaAdjRs12m": {
       "column": "beta_adj_rs_12m",
       "kind": "range",
-      "label": "betaAdjRs12m"
+      "label": "betaAdjRs12m",
+      "group": "fundamental"
     },
     "gapPercent": {
       "column": "gap_percent",
       "kind": "range",
-      "label": "gapPercent"
+      "label": "gapPercent",
+      "group": "technical"
     },
     "volumeSurge": {
       "column": "volume_surge",
       "kind": "range",
-      "label": "volumeSurge"
+      "label": "volumeSurge",
+      "group": "fundamental"
     },
     "stage": {
       "column": "stage",
       "kind": "range",
-      "label": "Stage"
+      "label": "Stage",
+      "group": "technical"
     },
     "rating": {
       "column": "rating",
       "kind": "categorical",
-      "label": "Rating"
+      "label": "Rating",
+      "group": "rating"
     },
     "ibdIndustryGroup": {
       "column": "ibd_industry_group",
       "kind": "categorical",
-      "label": "IBD industry"
+      "label": "IBD industry",
+      "group": "fundamental"
     },
     "gicsSector": {
       "column": "gics_sector",
       "kind": "categorical",
-      "label": "GICS sector"
+      "label": "GICS sector",
+      "group": "fundamental"
     },
     "market": {
       "column": "market",
       "kind": "categorical",
-      "label": "Market"
+      "label": "Market",
+      "group": "fundamental"
     },
     "sePatternPrimary": {
       "column": "se_pattern_primary",
       "kind": "categorical",
-      "label": "Setup pattern"
+      "label": "Setup pattern",
+      "group": "technical"
     },
     "actionState": {
       "column": "action_state",
       "kind": "categorical",
-      "label": "Action state"
+      "label": "Action state",
+      "group": "rating"
     },
     "correctionSurvivor": {
       "column": "correction_survivor",
       "kind": "boolean",
-      "label": "Correction survivor"
+      "label": "Correction survivor",
+      "group": "technical"
     },
     "vcpDetected": {
       "column": "vcp_detected",
       "kind": "boolean",
-      "label": "VCP detected"
+      "label": "VCP detected",
+      "group": "technical"
     },
     "vcpReady": {
       "column": "vcp_ready_for_breakout",
       "kind": "boolean",
-      "label": "VCP ready"
+      "label": "VCP ready",
+      "group": "technical"
     },
     "maAlignment": {
       "column": "ma_alignment",
       "kind": "boolean",
-      "label": "MA alignment"
+      "label": "MA alignment",
+      "group": "technical"
     },
     "pocketPivot": {
       "column": "pocket_pivot",
       "kind": "boolean",
-      "label": "Pocket pivot"
+      "label": "Pocket pivot",
+      "group": "technical"
     },
     "powerTrend": {
       "column": "power_trend",
       "kind": "boolean",
-      "label": "Power trend"
+      "label": "Power trend",
+      "group": "technical"
     },
     "passesTemplate": {
       "column": "passes_template",
       "kind": "boolean",
-      "label": "passesTemplate"
+      "label": "passesTemplate",
+      "group": "rating"
     },
     "seSetupReady": {
       "column": "se_setup_ready",
       "kind": "boolean",
-      "label": "Setup ready"
+      "label": "Setup ready",
+      "group": "technical"
     },
     "seRsLineNewHigh": {
       "column": "se_rs_line_new_high",
       "kind": "boolean",
-      "label": "seRsLineNewHigh"
+      "label": "seRsLineNewHigh",
+      "group": "technical"
     },
     "seRsLineBlueDot": {
       "column": "se_rs_line_blue_dot",
       "kind": "boolean",
-      "label": "seRsLineBlueDot"
+      "label": "seRsLineBlueDot",
+      "group": "technical"
     },
     "rsLineNewHigh": {
       "column": "rs_line_new_high",
       "kind": "boolean",
-      "label": "rsLineNewHigh"
+      "label": "rsLineNewHigh",
+      "group": "technical"
     },
     "rsLineNewHighBeforePrice": {
       "column": "rs_line_new_high_before_price",
       "kind": "boolean",
-      "label": "rsLineNewHighBeforePrice"
+      "label": "rsLineNewHighBeforePrice",
+      "group": "technical"
     },
     "rsLineBlueDotRecent": {
       "column": "rs_line_blue_dot_recent",
       "kind": "boolean",
-      "label": "rsLineBlueDotRecent"
+      "label": "rsLineBlueDotRecent",
+      "group": "technical"
     },
     "seInEarlyZone": {
       "column": "se_in_early_zone",
       "kind": "boolean",
-      "label": "seInEarlyZone"
+      "label": "seInEarlyZone",
+      "group": "technical"
     },
     "seExtendedFromPivot": {
       "column": "se_extended_from_pivot",
       "kind": "boolean",
-      "label": "seExtendedFromPivot"
+      "label": "seExtendedFromPivot",
+      "group": "technical"
     },
     "symbol": {
       "column": "symbol",
       "kind": "text",
-      "label": "symbol"
+      "label": "symbol",
+      "group": "technical"
     },
     "listingSearch": {
       "column": "listing_search",
       "kind": "text",
-      "label": "Symbol or company contains"
+      "label": "Symbol or company contains",
+      "group": "fundamental"
     },
     "gicsIndustry": {
       "column": "gics_industry",
       "kind": "categorical",
-      "label": "gicsIndustry"
+      "label": "gicsIndustry",
+      "group": "fundamental"
     },
     "pctDay": {
       "column": "pct_day",
       "kind": "range",
-      "label": "pctDay"
+      "label": "pctDay",
+      "group": "technical"
     },
     "pctWeek": {
       "column": "pct_week",
       "kind": "range",
-      "label": "pctWeek"
+      "label": "pctWeek",
+      "group": "technical"
     },
     "pctMonth": {
       "column": "pct_month",
       "kind": "range",
-      "label": "pctMonth"
+      "label": "pctMonth",
+      "group": "technical"
     },
     "currentPrice": {
       "column": "current_price",
       "kind": "range",
-      "label": "currentPrice"
+      "label": "currentPrice",
+      "group": "fundamental"
     },
     "rsTrend": {
       "column": "rs_trend",
       "kind": "range",
-      "label": "rsTrend"
+      "label": "rsTrend",
+      "group": "technical"
     },
     "sePivotPrice": {
       "column": "se_pivot_price",
       "kind": "range",
-      "label": "sePivotPrice"
+      "label": "sePivotPrice",
+      "group": "technical"
     },
     "minVolume": {
       "column": "adv_usd",
       "kind": "range",
-      "label": "Min dollar volume"
+      "label": "Min dollar volume",
+      "group": "fundamental"
     }
   }
 }
