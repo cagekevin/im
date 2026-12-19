@@ -578,41 +578,67 @@ def _external_symbols():
 
 
 def _run_external(jid, symbols):
-    """后台跑 stock-screener 适配器。**独立 job，不碰 tick 锁。**
+    """后台跑三类外部数据：大盘健康/宽度 + RS 原始 + RS 投影。
 
-    外部依赖 5–15 秒；挂在 tick 锁里会让页面按钮在这段时间全返回 busy。
-    失败不碰账本、不影响下一次点击，只把异常写进任务日志。
+    **独立 job，不碰 tick 锁。** 外部依赖 5–15 秒；挂在 tick 锁里会让页面按钮
+    在这段时间全返回 busy。失败不碰账本、不影响下一次点击，只把异常写进任务日志。
+    三段串行、已成功的产物保留：一段失败即停（后续段依赖前段的产物），
+    不回滚已成功的段，与 adapter 两产物独立同性质。
     """
     import subprocess
 
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-    script = os.path.join(l2_in.adapter_dir("stock-screener"), "adapter.py")
-    try:
+    adapter = os.path.join(l2_in.adapter_dir("stock-screener"), "adapter.py")
+    rs_hist = os.path.join(root, "agents", "scripts", "download_rs_history.py")
+
+    def run(cmd, progress_total=None):
+        """跑一段子进程：stdout → _job_log；返回退出码。
+
+        进度只有两种形态：adapter 的 "[ x/y]"（chunk），RS 的 "[rs-history]/[rebuild]"
+        按文件计数。两种输出形态不同，不强行套同一个解析（那是调用方重复实现）。
+        """
         proc = subprocess.Popen(
-            [sys.executable, script, "--symbols", ",".join(symbols)],
-            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1)
+        done = 0
         for line in proc.stdout:
             line = line.rstrip()
             if not line:
                 continue
             _job_log(jid, line)
-            # 进度：适配器输出 "[ 3/11] chunk-0003 ..."
-            if line.startswith("[") and "/" in line[:12]:
+            if line.startswith("[") and "/" in line[:12]:        # adapter chunk 进度
                 try:
-                    done = int(line[1:line.index("/")].strip())
+                    d = int(line[1:line.index("/")].strip())
                     tail = line[line.index("/") + 1:]
-                    total = int(tail[:tail.index("]")].strip())
+                    t = int(tail[:tail.index("]")].strip())
                     with _JOB_LOCK:
                         if jid in _RUN_JOBS:
-                            _RUN_JOBS[jid]["progress"] = {"done": done, "total": total}
+                            _RUN_JOBS[jid]["progress"] = {"done": d, "total": t}
                 except (ValueError, IndexError):
                     pass
+            elif progress_total and (line.startswith("[rs-history] ")
+                                     or line.startswith("[rebuild] ")):
+                done += 1
+                with _JOB_LOCK:
+                    if jid in _RUN_JOBS:
+                        _RUN_JOBS[jid]["progress"] = {"done": done,
+                                                       "total": progress_total}
         proc.wait()
-        if proc.returncode != 0:
-            _job_done(jid, "failed", "适配器退出码 %d" % proc.returncode)
-        else:
-            _job_done(jid, "done", "已同步 %d 只标的的外部数据" % len(symbols))
+        return proc.returncode
+
+    try:
+        steps = [
+            ("大盘健康/宽度", [sys.executable, adapter, "--symbols", ",".join(symbols)], None),
+            ("RS 原始下载", [sys.executable, rs_hist, "--days", "5"], 5),
+            ("RS 投影", [sys.executable, rs_hist, "--rebuild"], None),
+        ]
+        for label, cmd, total in steps:
+            _job_log(jid, "=== %s ===" % label)
+            rc = run(cmd, total)
+            if rc != 0:
+                _job_done(jid, "failed", "%s 退出码 %d" % (label, rc))
+                return
+        _job_done(jid, "done", "已同步大盘健康/宽度 + RS（近 5 个交易日）")
     except Exception as exc:                      # noqa: BLE001
         _job_log(jid, "!! 异常：%s" % exc)
         _job_done(jid, "failed", str(exc))

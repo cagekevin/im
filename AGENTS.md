@@ -176,6 +176,7 @@ cd l2-compute && python -m unittest discover -s tests
 | **台本 / 台账** | 假设台账 `l3-analysis/trading_system/config/reminders/{code}.md`：一票一文件，模型维护立论/验证/失效/观察窗，`alarm.py` 维护触发器；一票同一时刻只有一条活跃假设（技术分析师第四节） |
 | **每日观察** | 技术分析师第四节：在活跃假设下每天追加一行判定，只有 `成立` / `失效` / `未定`，盘中不算、一律看收盘 |
 | **重新分析 / 数据已经拉下来了 / 重做** | K 线已在 `l1-base/data/kline/`，直接跑上面的 `full --out`，**不用重新抓**；先读 `agents/技术分析师.md` + `advice.txt` 再判 |
+| **回测 / 历史胜率 / 期望R / 这类信号值不值得做 / plan 基准** | `agents/回测分析师.md`（SOP）：唯一工具 `agents/scripts/backtest.py`，默认模式=全市场冻结快照、`--plan-base`=本地清单 kline；**按需查、大概率参考不是判决**，不是每个判断都回测。盈亏比/仓位仍在 `price_action.py plan`，两者别混 |
 | **板块轮动 / 概念强弱排序 / 哪些板块适合追 / 适合抄底 / 板块相关性 / 板块财报** | 板块层专用：`python3 agents/scripts/sector_action.py --out output/sector/analysis.txt`（加 `--events` 带未来5日财报）；八节 A-H 见 `agents/技术分析师.md` 的"板块层"节。**板块层只回答背景问题**（强弱/分化/相对位置/统计倾向），买不买仍是个股层 |
 | **共振** | 用户说的"共振"有三种、落点不同，见 `docs/plan/PLAN-24-2026-12-12-告警作用域-按票与多票共振.md`，别混 |
 | **写明白一点** | = 写详细，不是写短（蓝黄梯子-Plan7 的教训） |

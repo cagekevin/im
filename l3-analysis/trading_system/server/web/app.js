@@ -2381,7 +2381,7 @@
     var wrap = h("div", "op-bar");
     var btn = h("button", "btn", "同步外部数据");
     btn.type = "button";
-    var hint = h("span", "op-hint", "拉取全市场 RS 与大盘健康评分");
+    var hint = h("span", "op-hint", "拉取大盘健康 / 宽度与 RS（近 5 个交易日）");
 
     var progWrap = h("div", "progress-wrap");
     progWrap.hidden = true;

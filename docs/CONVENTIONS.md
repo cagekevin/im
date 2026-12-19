@@ -20,6 +20,7 @@
 | L2 `l2-compute` | L1（经由 `l1_out`） | L3 | 指标与事实计算，**不下结论** |
 | L3 `trading_system` | L2 | **L1** | 决策判定与账本/服务，**不重算指标** |
 
+* **离线分析不进运行时**：`agents/scripts/` 下的回测等统计脚本是**离线分析**，不进 L1/L2/L3 运行时链路、不进判定/账本；其数据（回测冻结快照、本地清单 kline）与口径 owner 见 `agents/回测分析师.md`，与运行时数据分开。统计是大概率参考，不是判决。
 * **兄弟隔离**：父目录 `l3-analysis/` 不加入任何 `sys.path`，各兄弟线之间互不可见。
 * **向内/向外门禁**：
   * `l2_in` 是 L2 读取外部世界（L1 及 L2 既有产物）的输入口，**不可读取 L3**，也不作为 L2 向 L3 输出的门。L3 直接 import 下层属于既有合法模式。
@@ -151,6 +152,9 @@
 | 判定逻辑 | `trading_system/decide.py` |
 | CD 事件（这一根有没有，用于入池） | `new_cd_signals()` 取 `latest` 的末根 |
 | CD 状态（窗口内有没有，用于共振/简表/概念） | `ctx.window()` 是 5 日窗口唯一实现，`window_hits()` 是它的布尔视图；都读 `Fact.cdBuy`，别处不自己切窗口 |
+| 外部 RS 数据（唯一真相源） | `l1-base/data/rs-history/`（对方 release 原样，唯一真相源）；`rs/` 只由 `agents/scripts/download_rs_history.py --rebuild` 从真相源确定性派生，**不许直接写 `rs/`**。`adapter.py` 不再拉 RS |
+| 真实成交口径（回测/plan 基准共用） | `price_action.py::PLAN_SLIP_PCT`（滑点）/ `_is_confirm_bar`（确认）/ `high_bucket`（分档）；`backtest.py` 两种模式引用不重写，`--plan-base` 默认模式口径一致。改口径两处同步 |
+| 筛选器表达式与字段形状 | `scanner_expr.py`（求值 + `field→column` 归一，唯一实现）；字段元数据 `config/scanner_fields.json`、预设 `config/scanner_presets.json`；一屏组装 `read_model.scanner_payload`。前端零计算、不复制字段映射表 |
 
 **事件与状态是两种语义，各自唯一**：入池必须用事件（用窗口会让同一段下跌连续 5 天入池，生命周期乱）；共振/简表/概念必须用状态（CD 平均 65 根才一次，只看末根 92% 漏掉）。同名不同义是 bug 源头。`window()` 返回命中的那一行而非布尔——`new_cd_signals` 还要用它的 `asOf`，只给布尔会逼它再切一次窗口（第四份实现）。
 
