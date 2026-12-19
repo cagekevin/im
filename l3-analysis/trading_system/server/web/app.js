@@ -4346,6 +4346,7 @@
     STATIC: STATIC,
     h: h, clear: clear, api: api, post: post, openModal: openModal,
     pct: pct, num: num, isMissing: isMissing, shortSym: shortSym,
+    linkTo: linkTo,
     views: {}
   };
 

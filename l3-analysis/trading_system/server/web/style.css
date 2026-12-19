@@ -2633,12 +2633,14 @@ td.td-rs {
 .scan-grid td.num { text-align: right; font-family: var(--font-mono); }
 .scan-sym-cell { min-width: 130px; }
 .scan-sym-top { display: flex; align-items: center; gap: 6px; }
-.scan-sym-code { font-weight: var(--fw-strong); color: var(--ink); font-size: 12px; }
-.scan-sym-name { font-size: 10px; color: var(--faint); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.scan-sym-code { font-weight: var(--fw-strong); color: var(--ink); font-size: 12px; text-decoration: none; }
+.scan-sym-code:hover { color: var(--blue); }
+.scan-sym-name { display: block; font-size: 10px; color: var(--faint); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.scan-sym-name:hover { color: var(--blue); }
 /* 阶段 Stage：照对方 stageFill = 实心色 + getContrastText(白字)，小徽章 */
 .scan-stage-cell { text-align: center; }
 .scan-stage {
-  display: inline-block; padding: 1px 4px;
+  display: inline-block; padding: 0 2px;
   font-family: var(--font-mono); font-size: 10px; font-weight: var(--fw-medium);
   line-height: 1.2; border-radius: 2px;
   color: var(--white);            /* 实心深底配白字，对方 getContrastText 口径 */

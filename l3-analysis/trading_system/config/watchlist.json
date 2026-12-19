@@ -51,7 +51,8 @@
         "US.MPWR",
         "US.SWKS",
         "US.ARM",
-        "US.MRVL"
+        "US.MRVL",
+        "US.TER"
       ]
     }
   },
@@ -173,7 +174,8 @@
         "US.TTD",
         "US.APP",
         "US.SNAP",
-        "US.CRTO"
+        "US.CRTO",
+        "US.MGNI"
       ]
     }
   },
@@ -194,8 +196,8 @@
         "US.TSLA",
         "US.ISRG",
         "US.ROK",
-        "US.TER",
-        "US.SYM"
+        "US.SYM",
+        "US.RR"
       ]
     }
   },

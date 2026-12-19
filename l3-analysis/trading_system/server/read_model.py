@@ -370,9 +370,13 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
 
 
 def _sort_key(value, desc):
-    """None 永远排最后，不受升降序影响。数字按数值、字符串按字典序。"""
+    """None 永远排最后，不受升降序影响。数字按数值、字符串/数组按字典序。"""
     if value is None:
         return (1, 0)
+    if isinstance(value, list):
+        # 概念列是多值数组：按显示值（顿号连接）排序，与字符串列同一口径，
+        # 不另造分支。空数组 join 成空串，等同字符串列的空值行为。
+        value = "、".join(str(x) for x in value)
     if isinstance(value, str):
         # 板块/行业/形态是字符串列：-字符串会得 NaN，必须按字典序排。
         key = value.casefold()

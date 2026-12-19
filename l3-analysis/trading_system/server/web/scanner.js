@@ -16,7 +16,7 @@
   }
   var h = APP.h, clear = APP.clear, api = APP.api, post = APP.post;
   var openModal = APP.openModal, pct = APP.pct, num = APP.num;
-  var isMissing = APP.isMissing, shortSym = APP.shortSym;
+  var isMissing = APP.isMissing, shortSym = APP.shortSym, linkTo = APP.linkTo;
 
   // 模块级单例：一屏只有一个筛选器视图。
   var S = {
@@ -63,13 +63,7 @@
   };
   function presetName(p) { return PRESET_CN[p.id] || p.short_name; }
 
-  // 板块/行业/形态中文展示映射（GICS 与 IBD 分类的中文译名；不改数据源真值）。
-  var SECTOR_CN = {
-    "Basic Materials": "基础材料", "Communication Services": "通信服务",
-    "Consumer Cyclical": "可选消费", "Consumer Defensive": "必需消费",
-    "Financial": "金融", "Healthcare": "医疗", "Industrials": "工业",
-    "Technology": "科技", "Utilities": "公用事业"
-  };
+  // 行业/形态中文展示映射（IBD 分类的中文译名；不改数据源真值）。
   var PATTERN_CN = {
     cup_with_handle: "杯柄", high_tight_flag: "高位紧旗",
     nr7_inside_day: "NR7内包", three_weeks_tight: "三周紧致"
@@ -517,7 +511,7 @@
     th("阶段", "stage", false, "center");
     th("RS 趋势", "rs_rating", true, "center");   // 四档：当前/1M/3M/12M
     th("价格 / 当日", "price_change_1d", true, "left");
-    th("板块", "gics_sector", true, "left");
+    th("概念", "concept", true, "left");    // 服务端 _sort_key 按显示值（顿号连接）排序
     th("行业", "ibd_industry_group", true, "left");
     th("行业排名", "ibd_group_rank", true, "right");
     SCORE_COLS.forEach(function (c) { th(c.label, c.id, c.sortable, "center"); });
@@ -531,14 +525,18 @@
     rows.forEach(function (r) {
       var tr = document.createElement("tr");
 
-      // SYM：代码 + 概念（公司名放次行）
+      // SYM：代码 + 公司名（都可点进个股详情，走 linkTo 唯一入口）
       var sym = document.createElement("td");
       sym.className = "scan-sym-cell";
       var symTop = h("div", "scan-sym-top");
       if (r.stage === 2) symTop.appendChild(h("span", "scan-trend", "↗"));
-      symTop.appendChild(h("span", "scan-sym-code", shortSym(r.symbol)));
+      var codeLink = h("a", "scan-sym-code", shortSym(r.symbol));
+      codeLink.href = linkTo("symbol", { symbol: r.symbol });
+      symTop.appendChild(codeLink);
       sym.appendChild(symTop);
-      sym.appendChild(h("div", "scan-sym-name", dashOr(r.name)));
+      var nameLink = h("a", "scan-sym-name", dashOr(r.name));
+      nameLink.href = linkTo("symbol", { symbol: r.symbol });
+      sym.appendChild(nameLink);
       tr.appendChild(sym);
 
       // 阶段 Stage：对方 rt-stage-{n} 带底色徽章（2绿/3黄/4红/1·未知灰）
@@ -576,12 +574,13 @@
       px.appendChild(chg);
       tr.appendChild(px);
 
-      // 板块 / IBD 行业
-      var secTd = document.createElement("td");
-      secTd.className = "scan-text-cell";
-      secTd.textContent = cn(SECTOR_CN, r.gics_sector);
-      secTd.title = dashOr(r.gics_sector);   // 悬停看英文原值
-      tr.appendChild(secTd);
+      // 概念（清单反查，可能多个）
+      var cptTd = document.createElement("td");
+      cptTd.className = "scan-text-cell";
+      var cpts = Array.isArray(r.concept) ? r.concept : [];
+      cptTd.textContent = cpts.length ? cpts.join("、") : "—";
+      cptTd.title = cptTd.textContent;
+      tr.appendChild(cptTd);
       var indTd = document.createElement("td");
       indTd.className = "scan-text-cell";
       indTd.textContent = cn(INDUSTRY_CN, r.ibd_industry_group);
