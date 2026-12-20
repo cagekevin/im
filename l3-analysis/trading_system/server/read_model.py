@@ -241,6 +241,7 @@ def _rs_payload(ctx):
 # 筛选器价格迷你走势图的窗口（自己的 daily 事实表，不用对方盘后快照）。
 # 20 根 ≈ 一个月，和截图里的迷你走势长度相当；只做显示，不进任何判定。
 SCANNER_SPARK_BARS = 20
+SCANNER_DEFAULT_SORT = "rs_rating"   # 筛选器默认排序字段唯一 owner
 
 
 def _scanner_spark(ctx, symbol):
@@ -248,6 +249,37 @@ def _scanner_spark(ctx, symbol):
     rows = ctx.facts("daily", symbol) or []
     return [round(float(r["close"]), 4)
             for r in rows[-SCANNER_SPARK_BARS:] if r.get("close") is not None]
+
+
+def scanner_row(ctx, sym, full, level="daily"):
+    """筛选器**统一行**：按字段表 source 逐条取值，条件求值/排序/展示共用它。
+
+    `scanner_fields.json` 是数据定义的唯一 owner，每条声明 column/source/shape：
+      - source=external → 取 `full[column]`（外部 RS 快照）
+      - source=local + shape=scalar → 取 `ctx.facts(level,sym)` 末根的 `column`
+      - source=local + shape=series → 目前只有 spark = 近 20 根日线收盘数组
+    加数据/改来源只改字段表，本函数不变；本地缺 facts 取值 None（不拿外部兜底，ADR-0000）。
+    身份列（symbol/name/concept/rs）不是筛选项，固定附上。
+    """
+    import scanner_expr as sx
+    fields = sx._fields()
+    facts = ctx.facts(level, sym) or []
+    last = facts[-1] if facts else {}
+    row = {}
+    for _name, rec in fields.items():
+        col = rec["column"]
+        if rec.get("source") == "local":
+            if rec.get("shape") == "series":
+                row[col] = _scanner_spark(ctx, sym) if col == "spark" else None
+            else:
+                row[col] = last.get(col)
+        else:
+            row[col] = full.get(col)
+    row["symbol"] = sym
+    row["name"] = full.get("company_name")
+    row["concept"] = ctx.concept_of(sym)
+    row["rs"] = None  # 由调用方从 rec 补（bySymbol 的 rs 不在 full 里）
+    return row
 
 
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
@@ -270,6 +302,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     doc = ctx.rs
     cfg = decide._config_json("scanner_presets.json", "筛选器预设")
     presets = cfg.get("presets") or []
+    labels = decide._config_json("scanner_labels.json", "筛选器展示文案")
     fields = sx._fields()
     by_symbol = (doc or {}).get("bySymbol") or {}
     members = ctx.watch_symbols          # 清单全部成员（去重，property）
@@ -289,17 +322,29 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         for sym in members:
             rec = by_symbol.get(sym)
             full = rec.get("full") if isinstance(rec, dict) else None
-            if isinstance(full, dict) and sx.evaluate_expression(full, conds):
+            if not isinstance(full, dict):
+                continue
+            # 与筛选结果同一口径：吃统一行（ctx.facts 有缓存，重复取是内存命中）
+            if sx.evaluate_expression(scanner_row(ctx, sym, full), conds):
                 n += 1
         preset_counts[p.get("id")] = n
 
-    # 字段可用性：以当前快照任一票的 full 实际列为准，缺列标 available=False。
-    # 前端据此显示"无数据"，不填 0（ADR-0000）；快照无票时 available=None（未知）。
+    # 字段可用性：按 source 分别判定——external 看快照 full 的列，local 看本地事实表末根。
+    # 前端据此显示"无数据"，不填 0（ADR-0000）；无样本时 available=None（未知）。
     sample_full = next((rec.get("full") for rec in by_symbol.values()
                         if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
-    have = set(sample_full) if sample_full is not None else None
-    fields = {name: dict(rec, available=(rec["column"] in have) if have is not None else None)
-              for name, rec in fields.items()}
+    sample_sym = next((sym for sym, rec in by_symbol.items()
+                       if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
+    sample_facts = ctx.facts("daily", sample_sym) or [] if sample_sym else []
+    have_ext = set(sample_full) if sample_full is not None else None
+    have_loc = set(sample_facts[-1]) if sample_facts else (set() if sample_sym else None)
+    def _available(rec):
+        if rec.get("source") == "local":
+            if rec.get("shape") == "series":
+                return bool(sample_facts) if sample_sym else None
+            return (rec["column"] in have_loc) if have_loc is not None else None
+        return (rec["column"] in have_ext) if have_ext is not None else None
+    fields = {name: dict(rec, available=_available(rec)) for name, rec in fields.items()}
 
     use_expression = isinstance(expression, dict)
     preset = None
@@ -324,38 +369,30 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         full = rec.get("full")
         if not isinstance(full, dict):
             continue
+        # 统一行：按字段表 source 取值，求值/排序/展示共用（不再直接吃 full）
+        row = scanner_row(ctx, sym, full)
+        row["rs"] = rec.get("rs")        # 兼容页面现有 RS 显示（bySymbol 的 rs 不在 full 里）
         if use_expression:
-            hit = sx.evaluate_from_expression(full, expression)
+            hit = sx.evaluate_from_expression(row, expression)
         else:
-            hit = sx.evaluate_expression(full, sx.legacy_to_conditions(use_filters),
+            hit = sx.evaluate_expression(row, sx.legacy_to_conditions(use_filters),
                                          groups, group_join)
         if not hit:
             continue
-        # 输出：身份 + 展示列 + 命中预设；字段值直接来自 full（snake_case 真列名）
-        row = {"symbol": sym, "name": full.get("company_name"),
-               "concept": ctx.concept_of(sym)}
-        for col in ("rs_rating", "rs_rating_1m", "rs_rating_3m", "rs_rating_12m", "stage",
-                    "composite_score", "minervini_score", "canslim_score",
-                    "ipo_score", "custom_score", "volume_breakthrough_score",
-                    "se_setup_score", "ibd_group_rank", "ibd_industry_group",
-                    "gics_sector", "se_pattern_primary", "action_state", "rating",
-                    "current_price", "pct_day", "price_change_1d", "perf_week",
-                    "perf_month", "perf_3m", "week_52_high_distance",
-                    "vcp_detected", "ma_alignment"):
-            row[col] = full.get(col)
-        row["rs"] = rec.get("rs")        # 兼容页面现有 RS 显示
-        row["spark"] = _scanner_spark(ctx, sym)   # 自己的日线收盘序列，显示用
         rows.append(row)
 
     # 排序：预设的 sort_by 优先，否则按 RS 降序；None 永远排最后
-    sfield = sort_by or (preset or {}).get("sort_by") or "rs_rating"
+    sfield = sort_by or (preset or {}).get("sort_by") or SCANNER_DEFAULT_SORT
     sfield = sx.column_of(sfield) or sfield
     desc = (sort_order or (preset or {}).get("sort_order") or "desc") == "desc"
     rows.sort(key=lambda r: _sort_key(r.get(sfield), desc))
 
     return {
-        "asOf": (doc or {}).get("date"),
+        "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
+        "localAsOf": (sample_facts[-1].get("asOf") or "")[:10] if sample_facts else None,  # 本地事实表日期
         "universe": (doc or {}).get("universe"),
+        "labels": labels,                  # 展示文案唯一来源，前端零内嵌
+        "defaultSort": SCANNER_DEFAULT_SORT,  # 默认排序字段唯一来源（前端不硬编码）
         "presetId": preset_id or "custom",
         "presetName": (preset or {}).get("name") if preset else "自定义筛选",
         "presets": presets,

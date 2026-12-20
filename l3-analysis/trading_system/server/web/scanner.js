@@ -42,72 +42,36 @@
     }, COMMIT_DELAY);
   }
 
-  var GROUPS = [
-    { id: "fundamental", label: "基本面" },
-    { id: "technical", label: "技术面" },
-    { id: "rating", label: "评级 / 评分" }
-  ];
-
-  // 预设中文展示名：按 id 映射，只改显示、不改对方原样搬运的预设定义。
-  var PRESET_CN = {
-    minervini: "米勒维尼趋势", canslim: "CANSLIM", vcp: "VCP 形态",
-    blue_dot_leaders: "蓝点龙头", correction_survivors: "抗跌幸存者",
-    vol_break: "放量突破", episodic_pivot: "事件拐点", momentum: "动量龙头",
-    kell_growth: "凯尔成长", rs_power: "RS 强势", leaders_in_leading_groups: "强势行业龙头",
-    new_highs: "新高放量", growth: "成长火箭", tight: "紧致形态", ipo: "新股",
-    pocket_pivot: "口袋枢轴", power_trend: "强势趋势", accumulation: "吸筹",
-    se_cup_handle: "杯柄形态", se_double_bottom: "双底形态", se_high_tight_flag: "高位紧旗",
-    se_first_pullback: "首次回踩", se_three_weeks_tight: "三周紧致",
-    se_nr7_inside_day: "NR7 内包日", gainers_4pct: "涨超4%", movers_9m: "9月异动",
-    movers_20_weekly: "周涨20%", club_97: "97 俱乐部"
-  };
-  function presetName(p) { return PRESET_CN[p.id] || p.short_name; }
-
-  // 行业/形态中文展示映射（IBD 分类的中文译名；不改数据源真值）。
-  var PATTERN_CN = {
-    cup_with_handle: "杯柄", high_tight_flag: "高位紧旗",
-    nr7_inside_day: "NR7内包", three_weeks_tight: "三周紧致"
-  };
-  // 对方 action_state（操作状态）中文映射。仅显示参考，不进我们的判定。
-  var ACTION_CN = {
-    exit_risk: "退出风险", deteriorating: "恶化中", event_risk: "事件风险",
-    extended: "过度延伸", data_limited: "数据不足", setup_ready: "形态就绪",
-    watch: "观察"
-  };
-  var INDUSTRY_CN = {
-    "Aerospace/Defense": "航空航天/国防", "Auto Manufacturers": "汽车制造",
-    "Banks-Foreign": "外资银行", "Bldg-Heavy Construction": "重型建筑",
-    "Chemicals-Specialty": "特种化工", "Comml Svcs-Advertising": "广告服务",
-    "Comp Sftwr-Spec Enterprs": "专用企业级软件", "Computer Sftwr-Database": "数据库软件",
-    "Computer Sftwr-Design": "设计软件", "Computer Sftwr-Desktop": "桌面软件",
-    "Computer Sftwr-Edu/Media": "教育/媒体软件", "Computer Sftwr-Enterprse": "企业级软件",
-    "Computer Sftwr-Financial": "金融软件", "Computer Sftwr-Security": "安全软件",
-    "Computer-Data Storage": "数据存储", "Computer-Hardware/Perip": "计算机硬件/外设",
-    "Computer-Integrated Syst": "集成系统", "Computer-Networking": "网络设备",
-    "Computer-Tech Services": "技术服务", "Diversified Operations": "多元经营",
-    "Elec-Contract Mfg": "电子代工", "Elec-Semicondctor Fablss": "无晶圆半导体",
-    "Elec-Semiconductor Equip": "半导体设备", "Elec-Semiconductor Mfg": "半导体制造",
-    "Electrical-Power/Equipmt": "电力设备", "Electronic-Parts": "电子元件",
-    "Energy-Alternative/Other": "替代能源", "Finance-Consumer Loans": "消费信贷",
-    "Finance-CrdtCard/PmtPr": "信用卡/支付", "Finance-ETF / ETN": "ETF/ETN",
-    "Finance-Invest Bnk/Bkrs": "投资银行/券商", "Finance-Investment Mgmt": "投资管理",
-    "Financial Svcs-Specialty": "特色金融服务", "Group not available": "无行业分组",
-    "Internet-Content": "互联网内容", "Internet-Network Sltns": "网络解决方案",
-    "Leisure-Movies & Related": "影视娱乐", "Machinery-Gen Industrial": "通用工业机械",
-    "Media-Diversified": "多元媒体", "Media-Radio/Tv": "广播电视",
-    "Medical-Biomed/Biotech": "生物医药", "Medical-Diversified": "多元医疗",
-    "Medical-Ethical Drugs": "处方药", "Medical-Systems/Equip": "医疗系统/设备",
-    "Metal Proc & Fabrication": "金属加工", "Mining-Gold/Silver/Gems": "金银宝石采矿",
-    "Mining-Metal Ores": "金属矿采", "Retail-Internet": "互联网零售",
-    "Retail-Major Disc Chains": "大型折扣连锁", "Retail/Whlsle-Bldg Prds": "建材零售/批发",
-    "Telecom Svcs-Cable/Satl": "有线/卫星通信", "Telecom Svcs-Wireless": "无线通信",
-    "Telecom-Consumer Prods": "电信消费产品", "Telecom-Fiber Optics": "光纤",
-    "Telecom-Infrastructure": "电信基础设施", "Utility-Electric Power": "电力"
-  };
-  function cn(map, v) {
+  // 展示文案全部来自服务端下发的 labels（config/scanner_labels.json），前端零内嵌。
+  // label 组名：fields / groups / preset / sePatternPrimary / actionState / ibdIndustryGroup。
+  function label(group, v) {
     if (v === null || v === undefined || v === "") return "—";
+    var map = (S.labels || {})[group] || {};
     return map[v] || String(v);   // 未收录的原样显示，不伪造
   }
+  function presetName(p) {
+    var cn = label("preset", p.id);
+    return cn === String(p.id) ? (p.short_name || p.id) : cn;
+  }
+  function defaultSort() { return S.boot.defaultSort; }   // 唯一来源：服务端 boot
+  // 枚举值下拉：value 是真实存储值，显示文案从 labels.enum 取（无映射则原样）。
+  function enumSelect(values, current, onChange, labelGroup) {
+    var sel = document.createElement("select");
+    values.forEach(function (v) {
+      var o = document.createElement("option");
+      o.value = v; o.textContent = label(labelGroup || "enum", v);
+      if (current === v) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.onchange = function () { onChange(sel.value); };
+    return sel;
+  }
+  // 分组渲染图标（纯展示细节）；文案从 labels.groups 取。
+  var GROUPS = [
+    { id: "fundamental", icon: "▤" },
+    { id: "technical", icon: "⌁" },
+    { id: "rating", icon: "★" }
+  ];
 
   function clone(v) {
     if (typeof structuredClone === "function") return structuredClone(v);
@@ -132,7 +96,8 @@
       if (!col) return;
       // 同一真列被多个 camel 映射时（如 currentPrice/price）取首个，不复制第二份。
       if (!meta[col]) {
-        meta[col] = { camel: camel, kind: rec.kind, label: rec.label || col,
+        // 展示文案从 labels.fields 按 camel 取（字段表不再带 label）；这里只存数据属性。
+        meta[col] = { camel: camel, kind: rec.kind,
                       available: rec.available, group: rec.group || "technical" };
       }
     });
@@ -141,7 +106,8 @@
   function fieldLabel(field) {
     var m = S.columnMeta && S.columnMeta[field];
     if (!m) return field;
-    return m.label + (m.available === false ? "（无数据）" : "");
+    var txt = label("fields", m.camel);
+    return txt + (m.available === false ? "（无数据）" : "");
   }
 
   // ---------- 状态 action ----------
@@ -154,12 +120,12 @@
       S.draft = clone(expr);
       S.presetSnapshot = clone(expr);
       var p = (S.boot.presets || []).filter(function (x) { return x.id === id; })[0];
-      S.sortBy = (p && p.sort_by) || "rs_rating";
+      S.sortBy = (p && p.sort_by) || defaultSort();
       S.sortOrder = (p && p.sort_order) || "desc";
     } else {
       S.draft = emptyExpression();
       S.presetSnapshot = clone(S.draft);
-      S.sortBy = "rs_rating";
+      S.sortBy = defaultSort();
       S.sortOrder = "desc";
     }
     S.committed = clone(S.draft);
@@ -241,26 +207,16 @@
   function valueNode(cond, onChange) {
     var kind = cond.kind;
     if (kind === "boolean") {
-      var sel = document.createElement("select");
-      [["true", "是"], ["false", "否"]].forEach(function (kv) {
-        var o = document.createElement("option");
-        o.value = kv[0]; o.textContent = kv[1];
-        if ((cond.value ? "true" : "false") === kv[0]) o.selected = true;
-        sel.appendChild(o);
+      var sel = enumSelect(["true", "false"], cond.value ? "true" : "false", function (v) {
+        cond.value = v === "true"; onChange();
       });
-      sel.onchange = function () { cond.value = sel.value === "true"; onChange(); };
       return sel;
     }
     if (kind === "categorical") {
       var wrap = h("div", "scan-val-wrap");
-      var mode = document.createElement("select");
-      [["include", "属于"], ["exclude", "不属于"]].forEach(function (kv) {
-        var o = document.createElement("option");
-        o.value = kv[0]; o.textContent = kv[1];
-        if ((cond.mode || "include") === kv[0]) o.selected = true;
-        mode.appendChild(o);
+      var mode = enumSelect(["include", "exclude"], cond.mode || "include", function (v) {
+        cond.mode = v; onChange();
       });
-      mode.onchange = function () { cond.mode = mode.value; onChange(); };
       var inp = document.createElement("input");
       inp.type = "text";
       inp.value = (cond.values || []).join(",");
@@ -351,9 +307,8 @@
       });
       var box = h("div", "scan-fgroup");
       var head = h("div", "scan-fgroup-head");
-      var icon = g.id === "fundamental" ? "▤" : (g.id === "technical" ? "⌁" : "★");
-      head.appendChild(h("span", "scan-fgroup-icon", icon));
-      head.appendChild(h("span", "scan-fgroup-title", g.label));
+      head.appendChild(h("span", "scan-fgroup-icon", g.icon));
+      head.appendChild(h("span", "scan-fgroup-title", label("groups", g.id)));
       if (mine.length) head.appendChild(h("span", "scan-active-badge", mine.length + " 项"));
       var caret = h("span", "scan-fgroup-caret", S.collapsed[g.id] ? "⌄" : "⌃");
       head.appendChild(caret);
@@ -364,7 +319,7 @@
         var body = h("div", "scan-fgroup-body");
         // 本段条件就地改引用；值变化/增删都 300ms 防抖提交（对方口径）。
         body.appendChild(condList(mine, function () { paintRequired(); scheduleCommit(); }, conds));
-        var add = h("button", "btn", "+ 加 " + g.label + " 条件");
+        var add = h("button", "btn", "+ 加 " + label("groups", g.id) + " 条件");
         add.type = "button";
         add.onclick = function () {
           var cols = Object.keys(S.columnMeta).filter(function (col) {
@@ -421,7 +376,9 @@
     })[0];
     var name = activePreset ? presetName(activePreset) : "自定义筛选";
     big.appendChild(h("span", "scan-count-preset",
-      name + (hasUnsaved() ? " [已修改]" : "") + " · 数据 " + ((S.result && S.result.asOf) || "—")));
+      name + (hasUnsaved() ? " [已修改]" : "") +
+      " · 外部数据 " + ((S.result && S.result.asOf) || "—") +
+      " · 本地数据 " + ((S.result && S.result.localAsOf) || "—")));
     host.appendChild(big);
   }
 
@@ -455,39 +412,128 @@
     return svg;
   }
 
-  // 分数 heatmap 列（对方截图右侧色块）；RS 是数字、不做柱状图。
-  var SCORE_COLS = [
-    { id: "composite_score", label: "综合", sortable: true },
-    { id: "minervini_score", label: "米勒维尼", sortable: true },
-    { id: "canslim_score", label: "CANSLIM", sortable: true },
-    { id: "ipo_score", label: "新股", sortable: true },
-    { id: "custom_score", label: "自定义", sortable: true },
-    { id: "volume_breakthrough_score", label: "放量突破", sortable: true },
-    { id: "se_setup_score", label: "形态", sortable: true }
+  // 展示列定义（加列/改列唯一入口）。fields 用字段表 camelCase key，经 columnMeta 查真列。
+  // 复合列由多个字段在展示层组合；renderer 是固定渲染器名（见 renderCell）。
+  var DISPLAY_COLS = [
+    { header: "标的",       fields: ["symbol"],                         renderer: "sym",       align: "left",   sort: "symbol" },
+    { header: "阶段",       fields: ["stage"],                          renderer: "stage",     align: "center" },
+    { header: "RS 趋势",    fields: ["rsRating","rs1m","rs3m","rs12m"],  renderer: "rs",        align: "center", sort: "rs_rating" },
+    { header: "价格 / 当日", fields: ["localChg","spark"],               renderer: "price",     align: "left",   sort: "chg" },
+    { header: "概念",       fields: ["concept"],                        renderer: "concept",   align: "left",   sort: "concept" },
+    { header: "行业",       fields: ["ibdIndustryGroup"],               renderer: "text",      align: "left",   sort: "ibd_industry_group" },
+    { header: "行业排名",   fields: ["ibdGroupRank"],                   renderer: "grouprank", align: "right",  sort: "ibd_group_rank" },
+    { header: "综合",       fields: ["compositeScore"],                 renderer: "score",     align: "center", sort: "composite_score", heat: true },
+    { header: "米勒维尼",   fields: ["minerviniScore"],                 renderer: "score",     align: "center", sort: "minervini_score", heat: true },
+    { header: "CANSLIM",    fields: ["canslimScore"],                   renderer: "score",     align: "center", sort: "canslim_score", heat: true },
+    { header: "新股",       fields: ["ipoScore"],                       renderer: "score",     align: "center", sort: "ipo_score", heat: true },
+    { header: "自定义",     fields: ["customScore"],                    renderer: "score",     align: "center", sort: "custom_score", heat: true },
+    { header: "放量突破",   fields: ["volBreakthroughScore"],           renderer: "score",     align: "center", sort: "volume_breakthrough_score", heat: true },
+    { header: "形态分",     fields: ["seSetupScore"],                   renderer: "score",     align: "center", sort: "se_setup_score", heat: true },
+    { header: "形态",       fields: ["sePatternPrimary"],               renderer: "text",      align: "left",   sort: "se_pattern_primary", pattern: true },
+    { header: "操作状态",   fields: ["actionState"],                    renderer: "action",    align: "center", sort: "action_state" },
+    { header: "评级",       fields: ["rating"],                         renderer: "rating",    align: "center" }
   ];
+  function colValue(r, camel) {
+    var rec = (S.fields || {})[camel];
+    var col = rec ? rec.column : null;
+    return col ? r[col] : r[camel];
+  }
 
   function sortMark(id) {
     if (S.sortBy !== id) return "";
     return S.sortOrder === "desc" ? " ↓" : " ↑";
   }
   // 分数 heat 分档照搬对方 scoreHeat.js：绿 5 档(60/68/76/84/92)、红 3 档(≤40/27/14)、
+  // 分数热图档位。档位数必须与 CSS --heat-up-1..5 / --heat-down-1..3 一致（PLAN-27 §14.3.1）。
+  var HEAT_BANDS = { up: [60, 68, 76, 84, 92], down: [40, 27, 14], neutral: [40, 60] };
   // 40-60 中性；0 表示"算不出"不着色（不是弱分）。颜色本身在 CSS 变量里，这里只给档位类名。
   function heatLevel(v) {
     if (isMissing(v)) return "na";
     var n = Number(v);
     if (Number(n.toFixed(1)) === 0) return "na";   // 0 = 算不出，不着色
-    if (n >= 60) {
-      var step = [60, 68, 76, 84, 92].filter(function (e) { return n >= e; }).length;
-      return "up-" + step;
-    }
-    if (n <= 40) {
-      var dstep = [40, 27, 14].filter(function (e) { return n <= e; }).length;
-      return "down-" + dstep;
-    }
-    return "na";   // 40-60 中性
+    if (n >= HEAT_BANDS.up[0]) return "up-" + HEAT_BANDS.up.filter(function (e) { return n >= e; }).length;
+    if (n <= HEAT_BANDS.down[0]) return "down-" + HEAT_BANDS.down.filter(function (e) { return n <= e; }).length;
+    return "na";   // 中性区不着色
   }
   function dashOr(v) {
     return (v === null || v === undefined || v === "") ? "—" : String(v);
+  }
+
+  // 单元格渲染器：按渲染器名分派，返回 td。新展示形态才在这里加一处（不是散在 paintResult）。
+  function renderCell(col, r) {
+    var td = document.createElement("td");
+    var v = function (camel) { return colValue(r, camel); };
+    var raw = col.fields.length ? v(col.fields[0]) : null;
+    if (col.renderer === "sym") {
+      td.className = "scan-sym-cell";
+      var top = h("div", "scan-sym-top");
+      if (v("stage") === 2) top.appendChild(h("span", "scan-trend", "↗"));
+      var codeLink = h("a", "scan-sym-code", shortSym(v("symbol")));
+      codeLink.href = linkTo("symbol", { symbol: v("symbol") });
+      top.appendChild(codeLink);
+      td.appendChild(top);
+      var nameLink = h("a", "scan-sym-name", dashOr(r.name));
+      nameLink.href = linkTo("symbol", { symbol: v("symbol") });
+      td.appendChild(nameLink);
+    } else if (col.renderer === "stage") {
+      td.className = "scan-stage-cell";
+      td.appendChild(h("span", "scan-stage stage-" + dashOr(raw), dashOr(raw)));
+    } else if (col.renderer === "rs") {
+      td.className = "scan-rs-trend";
+      var segs = [["rsRating",""],["rs1m","1月"],["rs3m","3月"],["rs12m","12月"]];
+      segs.forEach(function (pair) {
+        var seg = h("span", "scan-rs-seg" + (pair[1] === "" ? " rt-strong" : ""), dashOr(v(pair[0])));
+        seg.title = pair[1] || "当前";
+        td.appendChild(seg);
+      });
+    } else if (col.renderer === "price") {
+      td.className = "scan-price-cell";
+      var dayChg = raw;  // localChg（本地当日涨幅）
+      td.appendChild(sparkline(v("spark"), !isMissing(dayChg) && Number(dayChg) >= 0));
+      var tone = "muted";
+      if (!isMissing(dayChg)) {
+        var cv = Number(dayChg);
+        tone = cv >= 0 ? "good" : (cv >= -10 ? "warn" : "bad");
+      }
+      td.appendChild(h("span", "scan-chg tone-" + tone, pct(dayChg)));
+    } else if (col.renderer === "concept") {
+      td.className = "scan-text-cell";
+      var cpts = Array.isArray(raw) ? raw : [];
+      td.textContent = cpts.length ? cpts.join("、") : "—";
+      td.title = td.textContent;
+    } else if (col.renderer === "text") {
+      td.className = "scan-text-cell" + (col.pattern ? " scan-pattern" : "");
+      td.textContent = col.pattern ? label("sePatternPrimary", raw) : label("ibdIndustryGroup", raw);
+      td.title = dashOr(raw);
+    } else if (col.renderer === "grouprank") {
+      var gt = "muted";
+      if (!isMissing(raw)) {
+        var gv = Number(raw);
+        gt = gv <= 20 ? "good" : (gv >= 177 ? "bad" : "warn");
+      }
+      td.className = "num scan-grp tone-" + gt + (gt === "good" ? " rt-strong" : "");
+      td.textContent = dashOr(raw);
+    } else if (col.renderer === "score") {
+      td.className = "scan-heat heat-" + heatLevel(raw) + (col.heat ? " rt-strong" : "");
+      td.textContent = isMissing(raw) ? "—" : String(Math.round(Number(raw) * 10) / 10);
+    } else if (col.renderer === "action") {
+      var at = "muted";
+      if (raw === "exit_risk" || raw === "deteriorating") at = "bad";
+      else if (raw === "event_risk" || raw === "extended") at = "warn";
+      else if (raw === "setup_ready") at = "good";
+      td.className = "scan-action tone-" + at;
+      td.textContent = raw === "data_limited" ? "—" : label("actionState", raw);
+      td.title = raw === "data_limited"
+        ? "对方财报日历数据缺失，无法判定（非本票问题）"
+        : "对方口径，仅供参考，不进我们的判定";
+    } else if (col.renderer === "rating") {
+      td.className = "scan-rating rating-" + String(raw || "none").toLowerCase().split(" ").join("-");
+      td.textContent = dashOr(raw);
+    } else {
+      td.className = "scan-text-cell";
+      td.textContent = "—";   // 未登记的 renderer：诚实显示，不临时加分支
+    }
+    return td;
   }
 
   function paintResult() {
@@ -501,139 +547,22 @@
     var tbl = h("table", "scan-grid");
     var thead = document.createElement("thead");
     var trh = document.createElement("tr");
-    // align 必须与对应 td 一致，否则表头居中、数据右/左对齐，看起来就是"没对齐"。
-    function th(label, id, sortable, align) {
-      var el = h("th", "scan-th-" + (align || "left"), label + (sortable ? sortMark(id) : ""));
-      if (sortable) { el.className += " scan-sortable"; el.onclick = function () { requestSort(id); }; }
+    DISPLAY_COLS.forEach(function (col) {
+      var el = h("th", "scan-th-" + (col.align || "left"),
+                 col.header + (col.sort ? sortMark(col.sort) : ""));
+      if (col.sort) {
+        el.className += " scan-sortable";
+        el.onclick = function () { requestSort(col.sort); };
+      }
       trh.appendChild(el);
-    }
-    th("标的", "symbol", true, "left");
-    th("阶段", "stage", false, "center");
-    th("RS 趋势", "rs_rating", true, "center");   // 四档：当前/1M/3M/12M
-    th("价格 / 当日", "price_change_1d", true, "left");
-    th("概念", "concept", true, "left");    // 服务端 _sort_key 按显示值（顿号连接）排序
-    th("行业", "ibd_industry_group", true, "left");
-    th("行业排名", "ibd_group_rank", true, "right");
-    SCORE_COLS.forEach(function (c) { th(c.label, c.id, c.sortable, "center"); });
-    th("形态", "se_pattern_primary", true, "left");
-    th("操作状态", "action_state", true, "center");
-    th("评级", "rating", false, "center");
+    });
     thead.appendChild(trh);
     tbl.appendChild(thead);
 
     var tbody = document.createElement("tbody");
     rows.forEach(function (r) {
       var tr = document.createElement("tr");
-
-      // SYM：代码 + 公司名（都可点进个股详情，走 linkTo 唯一入口）
-      var sym = document.createElement("td");
-      sym.className = "scan-sym-cell";
-      var symTop = h("div", "scan-sym-top");
-      if (r.stage === 2) symTop.appendChild(h("span", "scan-trend", "↗"));
-      var codeLink = h("a", "scan-sym-code", shortSym(r.symbol));
-      codeLink.href = linkTo("symbol", { symbol: r.symbol });
-      symTop.appendChild(codeLink);
-      sym.appendChild(symTop);
-      var nameLink = h("a", "scan-sym-name", dashOr(r.name));
-      nameLink.href = linkTo("symbol", { symbol: r.symbol });
-      sym.appendChild(nameLink);
-      tr.appendChild(sym);
-
-      // 阶段 Stage：对方 rt-stage-{n} 带底色徽章（2绿/3黄/4红/1·未知灰）
-      var stg = document.createElement("td");
-      stg.className = "scan-stage-cell";
-      var stageBadge = h("span", "scan-stage stage-" + dashOr(r.stage), dashOr(r.stage));
-      stg.appendChild(stageBadge);
-      tr.appendChild(stg);
-
-      // RS 趋势：当前 / 1M / 3M / 12M 四档（对方柱图我们改成数字，用户定不做柱图）
-      var rs = document.createElement("td");
-      rs.className = "scan-rs-trend";
-      [["rs_rating", ""], ["rs_rating_1m", "1月"], ["rs_rating_3m", "3月"], ["rs_rating_12m", "12月"]].forEach(function (kv) {
-        var cell = h("span", "scan-rs-seg" + (kv[1] === "" ? " rt-strong" : ""), dashOr(r[kv[0]]));
-        cell.title = kv[1] || "当前";
-        rs.appendChild(cell);
-      });
-      tr.appendChild(rs);
-
-      // 价格：迷你走势图 + 当日涨跌（用 price_change_1d=真实涨幅%，不是 pct_day=百分位）
-      var px = document.createElement("td");
-      px.className = "scan-price-cell";
-      var dayChg = r.price_change_1d;
-      var isUp = !isMissing(dayChg) && Number(dayChg) >= 0;
-      px.appendChild(sparkline(r.spark, isUp));
-      var chg = document.createElement("span");
-      // 对方 getGrowthColor：正绿 / ≥-10 黄 / <-10 红
-      var chgTone = "muted";
-      if (!isMissing(dayChg)) {
-        var cv = Number(dayChg);
-        chgTone = cv >= 0 ? "good" : (cv >= -10 ? "warn" : "bad");
-      }
-      chg.className = "scan-chg tone-" + chgTone;
-      chg.textContent = pct(dayChg);
-      px.appendChild(chg);
-      tr.appendChild(px);
-
-      // 概念（清单反查，可能多个）
-      var cptTd = document.createElement("td");
-      cptTd.className = "scan-text-cell";
-      var cpts = Array.isArray(r.concept) ? r.concept : [];
-      cptTd.textContent = cpts.length ? cpts.join("、") : "—";
-      cptTd.title = cptTd.textContent;
-      tr.appendChild(cptTd);
-      var indTd = document.createElement("td");
-      indTd.className = "scan-text-cell";
-      indTd.textContent = cn(INDUSTRY_CN, r.ibd_industry_group);
-      indTd.title = dashOr(r.ibd_industry_group);
-      tr.appendChild(indTd);
-
-      // GRP 行业排名
-      var grp = document.createElement("td");
-      var grpTone = "muted";
-      if (!isMissing(r.ibd_group_rank)) {
-        var gv = Number(r.ibd_group_rank);
-        grpTone = gv <= 20 ? "good" : (gv >= 177 ? "bad" : "warn");
-      }
-      grp.className = "num scan-grp tone-" + grpTone + (grpTone === "good" ? " rt-strong" : "");
-      grp.textContent = dashOr(r.ibd_group_rank);
-      tr.appendChild(grp);
-
-      // 7 个分数 heatmap 色块（对方：只 composite 粗体 rt-strong，其余默认 400）
-      SCORE_COLS.forEach(function (c) {
-        var v = r[c.id];
-        var td = document.createElement("td");
-        td.className = "scan-heat heat-" + heatLevel(v) +
-          (c.id === "composite_score" ? " rt-strong" : "");
-        td.textContent = isMissing(v) ? "—" : String(Math.round(Number(v) * 10) / 10);
-        tr.appendChild(td);
-      });
-
-      // 形态
-      var pat = document.createElement("td");
-      pat.className = "scan-text-cell scan-pattern";
-      pat.textContent = cn(PATTERN_CN, r.se_pattern_primary);
-      pat.title = dashOr(r.se_pattern_primary);
-      tr.appendChild(pat);
-
-      // 操作状态（对方口径，仅供参考；data_limited=对方缺财报日历，算不出显示—）
-      var act = document.createElement("td");
-      var actTone = "muted";
-      if (r.action_state === "exit_risk" || r.action_state === "deteriorating") actTone = "bad";
-      else if (r.action_state === "event_risk" || r.action_state === "extended") actTone = "warn";
-      else if (r.action_state === "setup_ready") actTone = "good";
-      act.className = "scan-action tone-" + actTone;
-      act.textContent = r.action_state === "data_limited" ? "—" : cn(ACTION_CN, r.action_state);
-      act.title = r.action_state === "data_limited"
-        ? "对方财报日历数据缺失，无法判定（非本票问题）"
-        : "对方口径，仅供参考，不进我们的判定";
-      tr.appendChild(act);
-
-      // 评级 Rate
-      var rate = document.createElement("td");
-      rate.className = "scan-rating rating-" + String(r.rating || "none").toLowerCase().split(" ").join("-");
-      rate.textContent = dashOr(r.rating);
-      tr.appendChild(rate);
-
+      DISPLAY_COLS.forEach(function (col) { tr.appendChild(renderCell(col, r)); });
       tbody.appendChild(tr);
     });
     tbl.appendChild(tbody);
@@ -660,14 +589,7 @@
     // group_join
     var joinWrap = h("div", "scan-join");
     joinWrap.appendChild(h("span", null, "条件组之间："));
-    var joinSel = document.createElement("select");
-    [["any", "满足任一"], ["all", "全部满足"]].forEach(function (kv) {
-      var o = document.createElement("option");
-      o.value = kv[0]; o.textContent = kv[1];
-      if ((next.group_join || "any") === kv[0]) o.selected = true;
-      joinSel.appendChild(o);
-    });
-    joinSel.onchange = function () { next.group_join = joinSel.value; };
+    var joinSel = enumSelect(["any", "all"], next.group_join || "any", function (v) { next.group_join = v; });
     joinWrap.appendChild(joinSel);
     body.appendChild(joinWrap);
 
@@ -682,14 +604,7 @@
         name.type = "text"; name.value = g.name || ("条件组 " + (gi + 1));
         name.onchange = function () { g.name = name.value; };
         head.appendChild(name);
-        var match = document.createElement("select");
-        [["all", "组内全部"], ["any", "组内任一"]].forEach(function (kv) {
-          var o = document.createElement("option");
-          o.value = kv[0]; o.textContent = kv[1];
-          if ((g.match || "all") === kv[0]) o.selected = true;
-          match.appendChild(o);
-        });
-        match.onchange = function () { g.match = match.value; };
+        var match = enumSelect(["all", "any"], g.match || "all", function (v) { g.match = v; }, "enumInner");
         head.appendChild(match);
         var dup = h("button", "btn-ghost", "复制");
         dup.type = "button";
@@ -739,8 +654,8 @@
   }
 
   function condText(c) {
-    if (c.kind === "boolean") return "= " + (c.value ? "是" : "否");
-    if (c.kind === "categorical") return (c.mode === "exclude" ? "不属于 " : "属于 ") + (c.values || []).join("/");
+    if (c.kind === "boolean") return "= " + label("enum", c.value ? "true" : "false");
+    if (c.kind === "categorical") return label("enum", c.mode === "exclude" ? "exclude" : "include") + " " + (c.values || []).join("/");
     if (c.kind === "text") return "含 " + (c.pattern || "");
     var lo = isMissing(c.min) ? "" : c.min;
     var hi = isMissing(c.max) ? "" : c.max;
@@ -764,6 +679,8 @@
 
     S.boot = await api("/api/scanner");
     if (!S.boot || S.boot.error) throw new Error((S.boot && S.boot.error) || "筛选器启动失败");
+    S.labels = S.boot.labels || {};   // 展示文案唯一来源（config/scanner_labels.json）
+    S.fields = S.boot.fields;         // camel→rec，展示列定义按 camel 查 column
     S.columnMeta = buildColumnMeta(S.boot.fields);
 
     var sec = h("section");
@@ -774,8 +691,8 @@
 
     // 预设 chip 排（对方形态：横向 chip，带真实命中数，选中高亮）
     var chips = h("div", "scan-chips");
-    function presetChip(id, label) {
-      var chip = h("button", "scan-chip-btn", label);
+    function presetChip(id, text) {
+      var chip = h("button", "scan-chip-btn", text);
       chip.type = "button";
       chip.setAttribute("data-preset", id || "");
       chip.onclick = function () { loadPreset(id); paintChips(); };
@@ -858,7 +775,7 @@
     S.draft = emptyExpression();
     S.presetSnapshot = clone(S.draft);
     S.committed = clone(S.draft);
-    S.sortBy = "rs_rating";
+    S.sortBy = defaultSort();
     S.sortOrder = "desc";
     S.result = S.boot;
     paintChips();

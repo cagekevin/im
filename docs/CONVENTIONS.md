@@ -155,6 +155,9 @@
 | 外部 RS 数据（唯一真相源） | `l1-base/data/rs-history/`（对方 release 原样，唯一真相源）；`rs/` 只由 `agents/scripts/download_rs_history.py --rebuild` 从真相源确定性派生，**不许直接写 `rs/`**。`adapter.py` 不再拉 RS |
 | 真实成交口径（回测/plan 基准共用） | `price_action.py::PLAN_SLIP_PCT`（滑点）/ `_is_confirm_bar`（确认）/ `high_bucket`（分档）；`backtest.py` 两种模式引用不重写，`--plan-base` 默认模式口径一致。改口径两处同步 |
 | 筛选器表达式与字段形状 | `scanner_expr.py`（求值 + `field→column` 归一，唯一实现）；字段元数据 `config/scanner_fields.json`、预设 `config/scanner_presets.json`；一屏组装 `read_model.scanner_payload`。前端零计算、不复制字段映射表 |
+| 筛选器数据定义（加数据/改来源唯一入口） | `config/scanner_fields.json` 每条记录：`column`/`kind`/`source`/`shape`/`group`/`label`。数据只有两种形态——`shape=scalar`（单值，默认）与 `shape=series`（数组，如 spark）；`source=external`→`rs/full`、`source=local`→`ctx.facts()`。`scanner_payload` 的唯一"统一行"函数按字段表逐条取值，**条件求值/排序/展示共用这一行**（禁再直接吃 `full`、禁静态投影白名单）。**加数据/改来源只改字段表一处** |
+| 筛选器展示列定义（加列/改展示唯一入口） | `server/web/scanner.js` 的一张列定义表：每列 `{header, order, fields:[字段名], renderer}`。单值字段直接渲染，复合列（SYM 链接 / RS 四档 / 价格=折线+涨幅）在展示层由多个字段组合。`fields` 用字段表的 camelCase key，前端经 `columnMeta` 查真列，不硬编码 snake 列名。**加列/改列只改这张表一处**；渲染器名固定，未登记显示"—"并登记，禁临时分支。两层职责不同不算分叉：数据管"从哪来"，展示管"怎么凑成一列"。理由见 `PLAN-29 §机制` |
+| 筛选器展示文案（英文→中文唯一入口） | `config/scanner_labels.json`：字段 label / 分组名 / 预设名 / 枚举值（形态、操作状态、行业、是/否、any/all）全部按组集中。服务端 boot 下发 `labels`，前端只有**一个** `label(group, value)` 查表函数，未收录原样显示，禁在 JS 内嵌映射表或第二套兜底写法。字段表不带 label（只有数据属性）。默认排序字段 owner = `read_model.SCANNER_DEFAULT_SORT`，经 boot 下发，前端不硬编码 |
 
 **事件与状态是两种语义，各自唯一**：入池必须用事件（用窗口会让同一段下跌连续 5 天入池，生命周期乱）；共振/简表/概念必须用状态（CD 平均 65 根才一次，只看末根 92% 漏掉）。同名不同义是 bug 源头。`window()` 返回命中的那一行而非布尔——`new_cd_signals` 还要用它的 `asOf`，只给布尔会逼它再切一次窗口（第四份实现）。
 
