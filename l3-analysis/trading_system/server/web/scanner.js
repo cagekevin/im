@@ -93,7 +93,8 @@
     Object.keys(fields || {}).forEach(function (camel) {
       var rec = fields[camel] || {};
       var col = rec.column;
-      if (!col) return;
+      // 只收可筛选字段：series（如 spark）无 kind，不进筛选下拉（数组不能比较大小）。
+      if (!col || !rec.kind) return;
       // 同一真列被多个 camel 映射时（如 currentPrice/price）取首个，不复制第二份。
       if (!meta[col]) {
         // 展示文案从 labels.fields 按 camel 取（字段表不再带 label）；这里只存数据属性。
