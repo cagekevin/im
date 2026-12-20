@@ -103,6 +103,10 @@ output/market/
 # 股票筛选器输出：可重算（scanner_action.py --out），不入库
 output/scanner/
 
+# 大盘背景分析：数据在 l1-base/data/context/（跟 K线/RS 同大本营，可重算不入库），产物在 output/context/
+l1-base/data/context/
+output/context/
+
 # futu skill 运行产物：SDK 日志目录重定向 + 环境检查缓存戳，都是本机临时态
 .tmp-appdata/
 .futu_env_ok

@@ -1164,7 +1164,7 @@
   function templateEntriesText(q) {
     var entries = q.new_template_entries;
     if (entries === null || entries === undefined) return null;
-    var counted = entries + " 个模板入场";
+    var counted = entries + " 只新进多头排列";
     var known = q.template_entry_sessions;
     var window = q.template_window_sessions;
     if (known === FTD_TEMPLATE_SESSIONS) {

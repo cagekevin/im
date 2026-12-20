@@ -109,13 +109,13 @@ overall_rs = percentile_ratings(weighted)                              ← 再�
 
 ### 3.1 Minervini 趋势模板（0–100）
 
-**Owner**: `backend/app/scanners/minervini_scanner.py`，汇总 `_calculate_minervini_score` L529–636
+**Owner**: `backend/app/scanners/minervini_scanner.py`，汇总 `_calculate_minervini_score` L532–636（docstring L540–546 列权威权重）
 
-| 项 | 满分 | 规则（L551–627） |
+| 项 | 满分 | 规则（L555–629） |
 |---|---:|---|
 | RS Rating | 20 | ≥80→20；≥70→15；≥60→10；否则 `RS/60×10`。通过线 70 |
 | Stage 2 | 20 | Stage2→20；Stage1→10；3/4→0 |
-| 均线排列 | 15 | `minervini_ma_score/100 × 15`。该 0–100 分来自 `criteria/moving_averages.py` L211–218：完美排列(价>50>150>200) +40、200日线一个月上行 +30、50日线高于150/200 +30 |
+| **均线排列（含 200 日线趋势）** | **25** | `minervini_ma_score/100 × 25`（L583–584）。该 0–100 分来自 `criteria/moving_averages.py` L211–218：完美排列(价>50>150>200) +40、200日线一个月上行 +30、50日线高于150/200 +30。**2026-12-20 修正：旧版本此处为 15 分，当前源码为 25** |
 | 52 周位置 | 15 | 高于52周低点≥30% → +7；距52周高点≤25% → +8 |
 | VCP 形态 | 20 | `vcp_score/100 × 20`；**未算 VCP 时其余 80 分按比例放大到 100**（L627） |
 
@@ -187,12 +187,12 @@ eps_growth≥20%, sales_growth≥15%, ma_alignment=True
 
 ### 3.6 Setup Engine（0–100）
 
-**Owner**: `backend/app/scanners/setup_engine_scanner.py`
+**Owner**: `backend/app/scanners/setup_engine_scanner.py` + `backend/app/analysis/patterns/`
 
-- 核心是一个形态引擎 payload，含 `setup_score / quality_score / readiness_score`（L568–572）
-- `setup_score` 缺失时用 `wq×quality + wr×readiness` 合成，clamp 到 0–100（L486–489）
-- 包装成 screener：`score = payload["setup_score"] or 0.0`（L283），`ScreenerResult(score=...)`（L298–301）
-- 周线数据不足时不启用（`scan_orchestrator.py` L203–212、L295–296）
+**完整算法不在本文**——当前实现的分数合成、校准包络、10 道 Gate、主形态选择都比旧版复杂，
+已在 `docs/参考-stock-screener交易体系.md` §6 逐条核对源码写清（含行号）。
+本文只留 screener 外壳：`score = payload["setup_score"] or 0.0`（`scanners/setup_engine_scanner.py:283`），
+周线数据不足时不启用（`scan_orchestrator.py` L203–212、L295–296）。
 
 ---
 
@@ -325,14 +325,23 @@ Leaders 是 Candidates 的更严子集，两榜会有重叠。
 ### 7.2 前置指标
 
 ```
-派发日       = 最近 25 个 session 内：跌幅 ≥ 0.2% 且 成交量 > 前一日（L35–36、L109–126）
-FTD          = 最近 15 个 session 内：涨幅 ≥ 1.5% 且 放量，
-               且在最近 20 session 低点之后 ≥ 4 天（L38–42、L129–164）
-MA50/MA200   = 收盘价简单均线（L45–46、L167–186）
+派发日       = 最近 25 个 session 内：跌幅 ≥ 0.2% 且 成交量 > 前一日
+               （DISTRIBUTION_LOOKBACK=25 / DOWN_THRESHOLD=0.002，L34-35）
+FTD          = 由市场周期状态机判定（owner: domain/markets/market_cycle.py）:
+               UPTREND→CORRECTION（收盘低于阶段高点 8% 或跌破 rally low）
+               → RALLY_ATTEMPT（首个收盘上涨日）
+               → 第 ≥4 天、涨幅 ≥1.5% 且放量 → 该日为 FTD
+               参数 correction_pct=0.08 / ftd_gain_pct=0.015 /
+               ftd_min_rally_day=4 / attempt_expiry_sessions=25（market_cycle.py L39-42）
+               失败：收盘跌破 rally low → failed_ftd_date（market_cycle.py L7-8、L86-88）
+               ⚠ 2026-12-20 修正：旧版本此处写"最近15个session内涨幅≥1.5%且放量，
+               在最近20session低点后≥4天"，是旧哈希算法；当前源码已改为状态机，
+               完整转移规则见 `参考-stock-screener交易体系.md` §3.2
+MA50/MA200   = 收盘价简单均线（MA_FAST=50 / MA_SLOW=200，L38-39）
 趋势         = price>ma50>ma200 → bullish；price<ma50<ma200 → bearish；否则 neutral
 ```
 
-### 7.3 评分（L189–247，基础 50 分）
+### 7.3 评分（`_score()` L175–234，基础 50 分）
 
 ```
 + clamp((price/ma200 − 1) × 250, −30, +30)     DIST_200_GAIN=250, CAP=30
@@ -350,14 +359,14 @@ price < ma200  → min(core, 50)    （CAP_BELOW_200DMA）
 派发日 ≥ 8     → min(core, 45)    （DIST_HEAVY / CAP_HEAVY_DISTRIBUTION）
 ```
 
-**FTD 保底**（L241–245）：
+**FTD 保底**（L229–231）：
 ```
 若 ftd 且 price <= ma50 且 core < 45 → core = 45
 ```
 
 最后 clamp 到 0–100。注释说与指数"距 200 日均线百分比"相关性约 0.93。
 
-### 7.4 分档（L87–94）
+### 7.4 分档（`_stance()` L236）
 
 | 分数 | stance |
 |---:|---|

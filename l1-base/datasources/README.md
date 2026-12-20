@@ -14,7 +14,7 @@
 "跑不通"判定：抛异常 / 无记录 / 全缺口。全部失败则输出空，不造假。
 
 ## 统一输出格式（硬契约）
-8 字段 JSON Lines，顺序固定：`symbol, name, value, unit, ts, source, field, raw`。详见 `rules/数据与教训.md` 第二节。
+8 字段 JSON Lines，顺序固定：`symbol, name, value, unit, ts, source, field, raw`。详见 `rules/数据规范.md` 第二节。
 - `value` 统一数值（两位）或 null；`raw` 保留源原值可追溯
 - 缺口写 `value:null + raw:"ERROR:原因"`
 - 契约校验结果写 stderr，数据写 stdout
