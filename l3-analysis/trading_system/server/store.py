@@ -136,3 +136,83 @@ def read_facts(level, symbol):
     return rows
 
 
+# ---------------------------------------------------------------------------
+# 全市场 CD 广度（展示用时间序列）
+#
+# 回答"每天有多少比例的股票出了 CD"。这是**横截面统计**——不是单只票的事实，
+# 也不是判定：只在观察台展示，不进账本、不进 build。
+# 数据来自 L2 事实表已有的 cdBuy/cdSell，不重算指标、不下判断。
+#
+# 不做聚合结果缓存：事实表追加后 read_facts 的 (mtime, size) 指纹会变并重读，
+# 于是每次请求现算的结果天然跟着数据更新——这就是"跟着每天数据自动更新"。
+# 一轮里 ctx 只调一次（惰性属性），所以一屏只算一次。
+# ---------------------------------------------------------------------------
+
+CD_BREADTH_SPY = "US.SPY"       # 对比基准：SPY 收盘价，与回测基准同一只
+CD_BREADTH_MIN_N = 20           # 当天有数据的股票少于此数，比例算不出（早期数据不足）
+
+
+def cd_breadth_symbols(level="daily"):
+    """事实表里某周期实际有哪些标的（扫目录，路径从 l2_out 拼，不硬编码）。"""
+    base = os.path.dirname(l2_out.facts_path(level, "_"))
+    if not os.path.isdir(base):
+        return []
+    return [name[:-6] for name in os.listdir(base)
+            if name.endswith(".jsonl") and not name.startswith("_")]
+
+
+def cd_breadth_series(level="daily"):
+    """全市场 CD 广度序列，按日期升序。
+
+    每天出两个 CD 口径的计数与比例（buy 抄底 / sell 卖出），外加涨跌家数的
+    净占比（涨-跌）÷当天总数，范围 -100~+100，0 轴居中。分母是**当天有数据
+    的股票数**——早期只有 82 只票有数据，用固定 188 会把比例系统性压低。
+    不足 MIN_N 只的日子比例为 None（"算不出"，不填 0）。
+
+    返回扁平 dict，等长数组供前端只读、零计算：
+      dates, spy, n, buyC/buyP, sellC/sellP, upC, downC, netP
+    """
+    by = {}                       # date -> [n, buy, sell, up, down]
+    spy_close = {}
+    for sym in cd_breadth_symbols(level):
+        for r in read_facts(level, sym):
+            dt = (r.get("asOf") or "")[:10]
+            if not dt:
+                continue
+            e = by.get(dt)
+            if e is None:
+                e = by[dt] = [0, 0, 0, 0, 0]
+            e[0] += 1
+            b, s = bool(r.get("cdBuy")), bool(r.get("cdSell"))
+            e[1] += b
+            e[2] += s
+            chg = r.get("chg")
+            if chg is not None:
+                if chg > 0:
+                    e[3] += 1
+                elif chg < 0:
+                    e[4] += 1
+            if sym == CD_BREADTH_SPY:
+                spy_close[dt] = r.get("close")
+
+    dates = sorted(by)
+    out = {
+        "dates": dates,
+        "spy": [], "n": [],
+        "buyC": [], "buyP": [], "sellC": [], "sellP": [],
+        "upC": [], "downC": [], "netP": [],
+    }
+    for dt in dates:
+        n, buy, sell, up, down = by[dt]
+        enough = n >= CD_BREADTH_MIN_N
+        out["n"].append(n)
+        out["spy"].append(spy_close.get(dt))
+        out["upC"].append(up)
+        out["downC"].append(down)
+        out["netP"].append(round(100.0 * (up - down) / n, 2) if enough else None)
+        for key, c in (("buy", buy), ("sell", sell)):
+            out[key + "C"].append(c)
+            out[key + "P"].append(round(100.0 * c / n, 2) if enough else None)
+    return out
+
+

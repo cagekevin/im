@@ -84,6 +84,7 @@ class RoundContext(object):
         self._rs = None
         self._rs_loaded = False
         self._rs_map = None
+        self._cd_breadth = None
 
     # ------------------------------------------------------------------
     # 事件流 / 账户状态
@@ -192,6 +193,17 @@ class RoundContext(object):
             self._rs = l2_in.rs_doc()
             self._rs_loaded = True
         return self._rs
+
+    @property
+    def cd_breadth(self):
+        """全市场 CD 广度序列（展示用，不进判定/账本）。
+
+        一轮读一次：store 按事实表 mtime/size 缓存，事实表没变就不重解析。
+        聚合本身每次请求现算，所以事实表一追加、下次请求自然就是新的。
+        """
+        if self._cd_breadth is None:
+            self._cd_breadth = store.cd_breadth_series()
+        return self._cd_breadth
 
     def rs_of(self, symbol):
         """某只票的 RS 整数（0-100）；没有返回 None。不填 0、不猜。"""

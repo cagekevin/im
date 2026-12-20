@@ -1564,6 +1564,280 @@
     return sec;
   }
 
+  // ---------- CD 广度：全市场每天有多少比例的票出了 CD（对比 SPY 收盘价） ----------
+  // 数据由后端从 L2 事实表现算，前端只读 d.cdBreadth 的几列数组，不重算任何指标。
+  // 上下两条矮折线共享横轴：上 SPY 收盘价、下当前口径的 CD 广度百分比。
+  function cdBreadthSection(d) {
+    var cb = d.cdBreadth;
+    var sec = h("section");
+    sec.setAttribute("data-anchor", "cd-breadth");
+    var head = h("div", "sec-head");
+    head.appendChild(h("h2", "sec-title", "CD 广度 · 全市场"));
+    if (!cb || !cb.dates || !cb.dates.length) {
+      sec.appendChild(head);
+      sec.appendChild(h("div", "empty", "无数据"));
+      return sec;
+    }
+
+    var N = cb.dates.length;
+    var MODES = [
+      { key: "buy", label: "买入", color: "var(--up)" },
+      { key: "sell", label: "卖出", color: "var(--down)" },
+      { key: "both", label: "同时", color: "var(--up)" },
+      { key: "net", label: "涨跌", color: "var(--neutral)", centered: true }
+    ];
+    var mode = "buy";
+    var view = { lo: 0, hi: N - 1 };   // 可见窗口（下标），内联图与放大图共用
+    var charts = [];                  // 所有图表实例，缩放/切换口径时一起重画
+    var tabBtns = [];
+    var W = 1000, H = 60, PADY = 5;
+
+    function modeOf(k) {
+      return MODES.filter(function (m) { return m.key === k; })[0];
+    }
+    function syncTabs() {
+      tabBtns.forEach(function (x) { x.el.classList.toggle("on", x.key === mode); });
+    }
+    function makeTabs() {
+      var tabs = h("div", "pool-seg cdb-tabs");
+      MODES.forEach(function (m) {
+        var b = h("button", "pool-seg-btn", m.label);
+        b.type = "button";
+        b.addEventListener("click", function () {
+          mode = m.key;
+          syncTabs();
+          draw();
+        });
+        tabs.appendChild(b);
+        tabBtns.push({ key: m.key, el: b });
+      });
+      return tabs;
+    }
+    head.appendChild(makeTabs());
+    var zoomBtn = h("button", "btn cdb-zoom-btn", "放大");
+    zoomBtn.type = "button";
+    zoomBtn.addEventListener("click", openModal);
+    head.appendChild(zoomBtn);
+    syncTabs();
+    sec.appendChild(head);
+
+    function xOf(i) { return (i - view.lo) / (view.hi - view.lo) * W; }
+    function lineOf(vals, yOf) {
+      var pts = [], run = [];
+      var from = Math.max(0, Math.floor(view.lo) - 1);
+      var to = Math.min(N - 1, Math.ceil(view.hi) + 1);
+      for (var i = from; i <= to; i++) {
+        var v = vals[i];
+        if (v === null || v === undefined) {
+          if (run.length > 1) pts.push(run.join(" "));
+          run = [];
+          continue;
+        }
+        run.push(xOf(i).toFixed(1) + "," + yOf(v).toFixed(1));
+      }
+      if (run.length > 1) pts.push(run.join(" "));
+      return pts;
+    }
+    function draw() {
+      var lo = Math.max(0, Math.floor(view.lo));
+      var hi = Math.min(N - 1, Math.ceil(view.hi));
+      var cur = modeOf(mode);
+      charts.forEach(function (c) {
+        // 上图 SPY：纵轴按当前可见区间定，放大后细节才撑得开
+        var spyVals = cb.spy, vlo = Infinity, vhi = -Infinity;
+        for (var i = lo; i <= hi; i++) {
+          var v = spyVals[i];
+          if (v === null || v === undefined) continue;
+          if (v < vlo) vlo = v;
+          if (v > vhi) vhi = v;
+        }
+        if (vlo === Infinity) { vlo = 0; vhi = 1; }
+        var spyY = function (v) { return H - PADY - (v - vlo) / (vhi - vlo || 1) * (H - 2 * PADY); };
+        var r0 = c.rows[0];
+        clear(r0.svg);
+        r0.svg.appendChild(svgEl("polyline", {
+          points: lineOf(spyVals, spyY).join(" "), fill: "none",
+          stroke: "var(--blue)", "stroke-width": 1.4, class: "cdb-line"
+        }));
+        clear(r0.ylab);
+        r0.ylab.appendChild(h("span", null, vhi.toFixed(0)));
+        r0.ylab.appendChild(h("span", "cdb-ylab-lo", vlo.toFixed(0)));
+
+        // 下图：CD 广度（0→峰值，0 在底）或涨跌净占比（-100→+100，0 居中）
+        var r1 = c.rows[1];
+        clear(r1.svg);
+        clear(r1.ylab);
+        if (mode === "net") {
+          // 涨-跌净占比：0 轴居中，上下 ±100%
+          var netY = function (v) { return H / 2 - v / 100 * (H / 2 - PADY); };
+          r1.svg.appendChild(svgEl("line", {
+            x1: 0, y1: H / 2, x2: W, y2: H / 2,
+            stroke: "var(--line-strong)", "stroke-width": 1, "stroke-dasharray": "4 4"
+          }));
+          r1.svg.appendChild(svgEl("polyline", {
+            points: lineOf(cb.netP, netY).join(" "), fill: "none",
+            stroke: cur.color, "stroke-width": 1.6, class: "cdb-line"
+          }));
+          r1.ylab.appendChild(h("span", null, "+100%"));
+          r1.ylab.appendChild(h("span", "cdb-ylab-mid", "0"));
+          r1.ylab.appendChild(h("span", "cdb-ylab-lo", "-100%"));
+        } else {
+          // CD 广度：0 到可见区间的峰值（至少 2%，平线也看得见）
+          // "同时"模式画两条线（买入绿 + 卖出红），纵轴取两者峰值。
+          var keys = mode === "both" ? ["buy", "sell"] : [mode];
+          var peak = 0;
+          keys.forEach(function (k) {
+            var arr = cb[k + "P"];
+            for (var j = lo; j <= hi; j++) { if (arr[j] !== null && arr[j] > peak) peak = arr[j]; }
+          });
+          peak = Math.max(2, Math.ceil(peak / 2) * 2);
+          var pctY = function (v) { return H - PADY - v / peak * (H - 2 * PADY); };
+          keys.forEach(function (k) {
+            var kc = modeOf(k);
+            r1.svg.appendChild(svgEl("polyline", {
+              points: lineOf(cb[k + "P"], pctY).join(" "), fill: "none",
+              stroke: kc.color, "stroke-width": 1.6, class: "cdb-line"
+            }));
+          });
+          r1.ylab.appendChild(h("span", null, peak + "%"));
+          r1.ylab.appendChild(h("span", "cdb-ylab-lo", "0"));
+        }
+      });
+    }
+    function clampView(lo, hi) {
+      var span = hi - lo;
+      lo = Math.max(0, Math.min(lo, N - 1 - span));
+      view.lo = lo;
+      view.hi = lo + span;
+    }
+    function zoomAt(frac, deltaY) {
+      var span = view.hi - view.lo;
+      var ns = Math.max(8, Math.min(N - 1, span * (deltaY < 0 ? 0.8 : 1.25)));
+      if (ns === span) return;
+      var anchor = view.lo + frac * span;
+      clampView(anchor - frac * ns, anchor + (1 - frac) * ns);
+      draw();
+    }
+    function resetView() {
+      view.lo = 0; view.hi = N - 1;
+      draw();
+    }
+    function bindInteractions(c) {
+      var host = c.host, plot = c.rows[0].plot, drag = null;
+      host.addEventListener("wheel", function (e) {
+        e.preventDefault();
+        var pr = plot.getBoundingClientRect();
+        zoomAt(Math.max(0, Math.min(1, (e.clientX - pr.left) / pr.width)), e.deltaY);
+      }, { passive: false });
+      host.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0) return;
+        drag = { x: e.clientX, span: view.hi - view.lo, lo: view.lo };
+        try { host.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      host.addEventListener("pointermove", function (e) {
+        if (drag) {
+          var pr = plot.getBoundingClientRect();
+          var d = (e.clientX - drag.x) / pr.width * drag.span;
+          clampView(drag.lo - d, drag.lo - d + drag.span);
+          draw();
+          c.cross.style.display = "none"; c.tip.style.display = "none";
+          return;
+        }
+        var br = host.getBoundingClientRect(), pr2 = plot.getBoundingClientRect();
+        var frac = (e.clientX - pr2.left) / pr2.width;
+        if (frac < 0 || frac > 1) { c.cross.style.display = "none"; c.tip.style.display = "none"; return; }
+        var i = Math.max(0, Math.min(N - 1, Math.round(view.lo + frac * (view.hi - view.lo))));
+        var px = (pr2.left - br.left) + frac * pr2.width;
+        c.cross.style.display = ""; c.cross.style.left = px + "px";
+        c.tip.style.display = "";
+        var total = cb.n[i], html = "<b>" + cb.dates[i] + "</b>"
+          + "<br>SPY " + (cb.spy[i] == null ? "—" : cb.spy[i].toFixed(2));
+        if (mode === "net") {
+          var np = cb.netP[i];
+          html += "<br><span style=\"color:var(--neutral)\">涨跌 "
+            + (np == null ? "—" : "涨 " + cb.upC[i] + " / 跌 " + cb.downC[i]
+               + " / 总 " + total + " = " + (np > 0 ? "+" : "") + np + "%") + "</span>";
+        } else {
+          var lines = mode === "both" ? ["buy", "sell"] : [mode];
+          lines.forEach(function (k) {
+            var kc = modeOf(k), p = cb[k + "P"][i], cnt = cb[k + "C"][i];
+            html += "<br><span style=\"color:" + kc.color + "\">" + kc.label
+              + " " + (p == null ? "—" : cnt + "/" + total + " = " + p + "%") + "</span>";
+          });
+        }
+        c.tip.innerHTML = html;
+        var tw = c.tip.offsetWidth, tx = px + 12;
+        if (tx + tw > br.width) tx = px - tw - 12;
+        c.tip.style.left = Math.max(0, tx) + "px";
+        c.tip.style.top = Math.max(0, e.clientY - br.top - 10) + "px";
+      });
+      function endDrag() { drag = null; }
+      host.addEventListener("pointerup", endDrag);
+      host.addEventListener("pointercancel", endDrag);
+      host.addEventListener("pointerleave", function () {
+        if (drag) return;
+        c.cross.style.display = "none"; c.tip.style.display = "none";
+      });
+      host.addEventListener("dblclick", resetView);
+    }
+    function makeChart(host) {
+      var rows = [];
+      ["spy", "breadth"].forEach(function () {
+        var row = h("div", "cdb-row");
+        var ylab = h("div", "cdb-ylab");
+        var plot = h("div", "cdb-plot");
+        var svg = svgEl("svg", { viewBox: "0 0 1000 60", preserveAspectRatio: "none", class: "cdb-svg" });
+        plot.appendChild(svg);
+        row.appendChild(ylab); row.appendChild(plot);
+        host.appendChild(row);
+        rows.push({ ylab: ylab, svg: svg, plot: plot });
+      });
+      var cross = h("div", "cdb-cross"); cross.style.display = "none";
+      var tip = h("div", "cdb-tip"); tip.style.display = "none";
+      host.appendChild(cross); host.appendChild(tip);
+      var c = { host: host, rows: rows, cross: cross, tip: tip };
+      bindInteractions(c);
+      return c;
+    }
+
+    var modal = null;
+    function onKey(e) { if (e.key === "Escape") closeModal(); }
+    function closeModal() {
+      if (!modal) return;
+      document.removeEventListener("keydown", onKey);
+      if (modal.parentNode) modal.parentNode.removeChild(modal);
+      charts = charts.filter(function (c) { return c.host.parentNode !== null; });
+      modal = null;
+    }
+    function openModal() {
+      if (modal) return;
+      modal = h("div", "cdb-modal");
+      var bar = h("div", "cdb-modal-bar");
+      bar.appendChild(h("span", "sec-title", "CD 广度 · 全市场"));
+      bar.appendChild(makeTabs());
+      bar.appendChild(h("span", "cdb-modal-hint", "滚轮缩放 · 拖拽平移 · 双击复位"));
+      var closeBtn = h("button", "btn cdb-modal-close", "关闭");
+      closeBtn.type = "button";
+      closeBtn.addEventListener("click", closeModal);
+      bar.appendChild(closeBtn);
+      modal.appendChild(bar);
+      var mBody = h("div", "cdb-body cdb-modal-body");
+      modal.appendChild(mBody);
+      charts.push(makeChart(mBody));
+      document.body.appendChild(modal);
+      document.addEventListener("keydown", onKey);
+      syncTabs();
+      draw();
+    }
+
+    var body = h("div", "cdb-body");
+    sec.appendChild(body);
+    charts.push(makeChart(body));
+    draw();
+    registerCleanup(function () { closeModal(); });
+    return sec;
+  }
+
   // ---------- 收藏区：与大盘同款卡，名单来自 config/starred.json ----------
   // 行情不是这里算的：每行的 byLevel 由 read_model 走 quote + _card_by_level 组装，
   // 和信号池 / 概念成员 / 大盘是同一份。前端只按周期切展示。
@@ -2992,6 +3266,8 @@
     frag.appendChild(marketHealthSection());
 
     frag.appendChild(marketSection(d));
+
+    frag.appendChild(cdBreadthSection(d));
 
     frag.appendChild(conceptSection(d, refreshFn));
 

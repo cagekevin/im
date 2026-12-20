@@ -1086,6 +1086,58 @@ td.why-cell {
 .cd-bar.sell { background: var(--down); }
 .cd-bar.both { background: linear-gradient(to right, var(--up) 50%, var(--down) 50%); }
 
+/* CD 广度：竖向 section，上下两条矮折线共享横轴，占满整宽 */
+.cdb-tabs { margin-top: 0; flex: 0 0 auto; }
+.cdb-tabs .pool-seg-btn { flex: 0 0 auto; padding: 4px 14px; }
+.cdb-body {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 10px 14px;
+}
+.cdb-row { display: flex; align-items: stretch; gap: 8px; }
+.cdb-row + .cdb-row { margin-top: 6px; }
+.cdb-ylab {
+  flex: 0 0 44px; display: flex; flex-direction: column;
+  justify-content: space-between; align-items: flex-end;
+  font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums;
+  padding: 2px 0;
+}
+.cdb-ylab-lo { color: var(--faint); }
+.cdb-plot { flex: 1 1 0; min-width: 0; height: 60px; border-bottom: 1px solid var(--line); }
+.cdb-svg { width: 100%; height: 100%; display: block; }
+.cdb-line { vector-effect: non-scaling-stroke; }
+.cdb-zoom-btn { margin-left: auto; }
+/* 放大弹层：整屏高度，两条折线各占一半 */
+.cdb-modal {
+  position: fixed; inset: 0; z-index: 1000;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  padding: 14px 20px 20px;
+}
+.cdb-modal-bar { display: flex; align-items: center; gap: 14px; flex: none; margin-bottom: 10px; }
+.cdb-modal-hint { color: var(--faint); font-size: 11px; }
+.cdb-modal-close { margin-left: auto; }
+.cdb-modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cdb-modal-body .cdb-row { flex: 1 1 0; min-height: 0; }
+.cdb-modal-body .cdb-plot { flex: 1 1 0; height: auto; }
+.cdb-modal-body .cdb-ylab { font-size: 12px; }
+.cdb-cross {
+  position: absolute; top: 0; bottom: 16px; width: 1px;
+  background: var(--line-strong); pointer-events: none;
+}
+.cdb-tip {
+  position: absolute; z-index: 5; pointer-events: none;
+  background: var(--card); border: 1px solid var(--line-strong);
+  border-radius: 6px; padding: 5px 8px;
+  font-size: 11px; line-height: 1.5; color: var(--muted);
+  box-shadow: 0 2px 8px rgba(15,23,42,.12);
+}
+.cdb-tip b { color: var(--ink); }
+.cdb-foot { margin-top: 8px; font-size: 10.5px; color: var(--faint); }
+
 /* 信号池卡片网格：与大盘卡同样自适应，正常一排 4 个 */
 .pool-grid {
   display: grid;
@@ -2579,6 +2631,7 @@ td.td-rs {
 .scan-level-row {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 8px;
 }
+.scan-level-row[hidden] { display: none; }   /* hidden 属性必须盖过 display:flex */
 .scan-level-label { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
 .scan-level-btn {
   font: inherit; font-size: 11px; padding: 3px 9px; cursor: pointer;

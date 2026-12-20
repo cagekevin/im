@@ -1204,6 +1204,8 @@ def _payload(ctx, b):
         "anomalies": _anomalies(b["anomalies"]),
         "brief": brief(ctx, b),
         "gaps": _gaps(b),
+        # 全市场 CD 广度序列（展示用，不进判定）。事实表一更新下次请求就是新的。
+        "cdBreadth": ctx.cd_breadth,
         # 日期条：最近 10 个交易日（最新在前）。前端据此渲染"回看"按钮。
         "recentDates": recent_dates(ctx, 10),
         "isToday": True,
@@ -1401,6 +1403,8 @@ def _payload_from_archive(ctx, date):
             "历史页 = 截断到该日的事件流 + 事实表里 asOf ≤ 该日的最后一根",
             "action/reason 当时未落盘，历史页留空，不补判",
         ],
+        # 全市场 CD 广度是全历史统计，与回看哪天无关（前端可在图里竖线标当天）。
+        "cdBreadth": ctx.cd_breadth,
         "recentDates": recent_dates(ctx, 10),
         "isToday": False,
     }
