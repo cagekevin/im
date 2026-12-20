@@ -21,15 +21,26 @@
 futu SDK 导入时固定往 `appdata/com.futunn.FutuOpenD` 写日志，本机该路径无权限。
 解决：`futu_common.py` 在 import futu 前把 `appdata` 指向工作区 `.futu-appdata/`。已验证可正常 import。
 
-## 现在的状态：缺 OpenD 程序 + 登录（2026-11-25 实测）
-OpenD 未启动时 `check.py` 报 `WSAECONNREFUSED`——先启动 GUI 版 OpenD 并登录。
-按编码准则第五条，这是缺口，如实记录，不假装能用。
+## 现在的状态：已就绪（2026-12-20 实测）
 
-## 要用起来（用户做，我做不了这部分）
-1. 安装 Futu OpenD 程序（GUI），用**你自己的富途账号**登录，确认界面显示已登录、行情权限已开通
-2. 确认监听 `127.0.0.1:11111`（默认端口；改了就设环境变量 `FUTU_OPEND_PORT`）
-3. 验证：`cd futu-opend && ../.venv/Scripts/python.exe check.py` → 看 `行情登录(qot_logined): True`
-4. 拉快照：`../.venv/Scripts/python.exe snapshot.py`
+> 本节取代 2026-11-25 的"缺程序/缺登录"旧记录——那份已过时，禁止再引用。
+> **OpenD 是我们的实时行情渠道**（报价/盘口/逐笔/推送，REST 拿不到）。
+
+实测：
+- `127.0.0.1:11111` 有 `Futu_OpenD` 进程在监听
+- `python3 check.py` → `行情登录(qot_logined): True`、`交易登录(trd_logined): True`、`program_status: READY`
+
+## 验证当前状态（以命令为准，不引用文档快照）
+```
+lsof -nP -iTCP:11111 -sTCP:LISTEN              # 看 OpenD 在听
+cd l1-base/futu-opend && python3 check.py      # 看 qot_logined / trd_logined / READY
+python3 snapshot.py                            # 拉实时快照
+```
+
+## 约束
+- OpenD 账号/行情权限绑用户本机，不共享。
+- 查新标的历史 K 线扣稀缺额度（每只首次扣 1、总 300、约一个月恢复）→ 先问用户（AGENTS 第七节第 5 条）。
+- 若哪天 OpenD 没启动：`check.py` 报 `WSAECONNREFUSED`，先启动 GUI 版 OpenD 并登录。
 
 ## 配置 / 规则
 - 改标的：只改 `futu-opend/富途标的配置.md`，不动代码
