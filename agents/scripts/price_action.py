@@ -313,10 +313,6 @@ def static_levels_lines(bars, level="daily"):
     lines = ["  静态关键位(%s: 近%d根摆动聚类 k=%d ±%.1f%% ≥%d次; x=全窗试探, 近%d根:N=近期试探):" % (
         level, min(len(bars), LEVEL_LOOKBACK), LEVEL_SWING_K,
         LEVEL_TOL * 100, LEVEL_MIN_TOUCHES, LEVEL_RECENT)]
-    if len(bars) >= 20:
-        hi20 = max(b["high"] for b in bars[-20:])
-        lo20 = min(b["low"] for b in bars[-20:])
-        lines.append("    近20日高/低: %g / %g" % (hi20, lo20))
     sw = swings(bars, SWING_K)
     highs = [p for p in sw if p[0] == "高"]
     lows = [p for p in sw if p[0] == "低"]
@@ -404,11 +400,9 @@ def print_symbol(symbol, level):
     print(divergence_history(bars, dif, LOCAL_K, "高"))
     print(divergence_history(bars, dif, LOCAL_K, "低"))
     print(local_extremes(bars, dif))
-    hi20 = max(b["high"] for b in bars[-20:])
-    lo20 = min(b["low"] for b in bars[-20:])
     vr = vol_ratio(bars)
-    print("  关键位: 近20日高/低=%g/%g  距250日高(收)=%s  量比(末根/前%d均)=%s" % (
-        hi20, lo20, pct(dist_high(bars), 1), VOL_WINDOW,
+    print("  关键位: 距250日高(收)=%s  量比(末根/前%d均)=%s" % (
+        pct(dist_high(bars), 1), VOL_WINDOW,
         ("%.2fx" % vr) if vr is not None else "NA"))
     if level == "daily":
         for line in static_levels_lines(bars, level):

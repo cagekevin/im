@@ -58,7 +58,7 @@ URL = ("https://github.com/xang1234/stock-screener/releases/download/"
        "daily-price-data/" + NAME)
 SHA256 = "3b7492e5de4cef144b59cc7340e459ba6e5ffb66c558982da751967ca8c07c03"
 SLIP = 0.001   # 单边滑点 0.1%。与 owner price_action.py::PLAN_SLIP_PCT 是同一真实成交口径，
-               # 改那边必须同步这里（技术分析师.md 第六节写明口径）。
+               # 改那边必须同步这里（技术分析师.md §5 写明口径）。
 MIN_PRICE = 1.0
 MAX_AMP = 1.0          # 当日振幅 >100% 排除
 SIGNAL_PCT = 5.0       # 信号日涨幅下限

@@ -15,7 +15,7 @@
 
 `--why` 和 `--watch` 必填：理由来自用户原话，观察项写清到时看什么。
 两者都进 `l3-analysis/trading_system/config/reminders/{code}.md` 的触发器区；富途侧只放自动截短的 note。
-台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` 第四节。
+台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` §6.2。
 """
 import json
 import os

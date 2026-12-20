@@ -262,7 +262,7 @@ def scanner_row(ctx, sym, full, level="daily"):
     身份列（symbol/name/concept/rs）不是筛选项，固定附上。
     """
     import scanner_expr as sx
-    fields = sx._fields()
+    fields = sx.fields()
     facts = ctx.facts(level, sym) or []
     last = facts[-1] if facts else {}
     row = {}
@@ -303,7 +303,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     cfg = decide._config_json("scanner_presets.json", "筛选器预设")
     presets = cfg.get("presets") or []
     labels = decide._config_json("scanner_labels.json", "筛选器展示文案")
-    fields = sx._fields()
+    fields = sx.fields()
     by_symbol = (doc or {}).get("bySymbol") or {}
     members = ctx.watch_symbols          # 清单全部成员（去重，property）
 
@@ -385,7 +385,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     sfield = sort_by or (preset or {}).get("sort_by") or SCANNER_DEFAULT_SORT
     sfield = sx.column_of(sfield) or sfield
     desc = (sort_order or (preset or {}).get("sort_order") or "desc") == "desc"
-    rows.sort(key=lambda r: _sort_key(r.get(sfield), desc))
+    rows.sort(key=lambda r: sort_key(r.get(sfield), desc))
 
     return {
         "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
@@ -406,7 +406,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     }
 
 
-def _sort_key(value, desc):
+def sort_key(value, desc):
     """None 永远排最后，不受升降序影响。数字按数值、字符串/数组按字典序。"""
     if value is None:
         return (1, 0)

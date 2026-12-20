@@ -668,7 +668,7 @@
       "shape": "scalar"
     },
     "minVolume": {
-      "column": "adv_usd",
+      "column": "volume",
       "kind": "range",
       "group": "fundamental",
       "source": "external",

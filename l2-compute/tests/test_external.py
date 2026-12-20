@@ -246,7 +246,7 @@ class TestScannerExpr(unittest.TestCase):
         self.assertEqual(sx.column_of("rsRating"), "rs_rating")
         self.assertEqual(sx.column_of("perfDay"), "price_change_1d")
         self.assertEqual(sx.column_of("epsGrowth"), "eps_growth_qq")
-        self.assertEqual(sx.column_of("minVolume"), "adv_usd")
+        self.assertEqual(sx.column_of("minVolume"), "volume")
         self.assertIsNone(sx.column_of("noSuchField"))
 
     def test_range_missing_is_false(self):
@@ -282,6 +282,30 @@ class TestScannerExpr(unittest.TestCase):
         row = {"rs_rating": 95, "stage": 2, "ma_alignment": True, "minervini_score": 92}
         self.assertTrue(sx.evaluate_flat(row, {"stage": 2, "rsRating": {"min": 90}}))
         self.assertFalse(sx.evaluate_flat(row, {"stage": 1}))
+
+    def test_min_volume_scalar_is_lower_bound(self):
+        """minVolume 标量是下限（volume >= N），对齐对方 legacy_filters_to_expression。"""
+        sx = self.sx
+        cond = sx.normalize_condition("minVolume", "range", 100000000)
+        self.assertEqual((cond["min"], cond["max"]), (100000000, None))
+        self.assertTrue(sx.evaluate_expression({"volume": 200000000}, [cond]))
+        self.assertFalse(sx.evaluate_expression({"volume": 99999999}, [cond]))
+
+    def test_listing_special_fields(self):
+        """listingSearch / listingAwareVolume 是计算字段，不在快照列里。"""
+        sx = self.sx
+        self.assertTrue(sx.evaluate_flat(
+            {"symbol": "AAPL", "company_name": "Apple Inc"}, {"listingSearch": "apple"}))
+        self.assertFalse(sx.evaluate_flat(
+            {"symbol": "AAPL", "company_name": "Apple Inc"}, {"listingSearch": "MSFT"}))
+        self.assertTrue(sx.evaluate_flat(
+            {"volume": 200000000, "scan_mode": "full"}, {"minVolume": 100000000}))
+        self.assertTrue(sx.evaluate_flat(
+            {"volume": 200000000, "scan_mode": "full"},
+            {"listingAwareVolume": {"min": 100000000}}))
+        self.assertTrue(sx.evaluate_flat(
+            {"volume": 1, "scan_mode": "listing_only"},
+            {"listingAwareVolume": {"min": 100000000}}))
 
     def test_filters_to_expression_matches_flat(self):
         """预设转 canonical expression 后求值，与原扁平 filters 等价。"""

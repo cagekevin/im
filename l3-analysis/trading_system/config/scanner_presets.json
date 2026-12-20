@@ -1,5 +1,5 @@
 {
-  "_说明": "对方仓库 xang1234/stock-screener backend/app/services/preset_screens.py::PRESET_SCREENS 原样搬运（2026-12-19）。筛选字段为 camelCase，映射见 scanner_expr.py。不要自行增删改预设条件——要改去对方仓库对齐。",
+  "_说明": "对方仓库 xang1234/stock-screener backend/app/services/preset_screens.py::PRESET_SCREENS 搬运（2026-12-19）；2026-12-20 按对方 resolve_preset_screens_for_defaults 对齐：leaders_in_leading_groups 的 filters 补 US 默认 minVolume=100000000（对方 STATIC_PRESET_DEFAULT_FILTER_KEYS），minVolume 按对方 legacy_filters_to_expression 映射为 volume>=N。筛选字段为 camelCase，映射见 scanner_expr.py。不要自行增删改预设条件——要改去对方仓库对齐。",
   "source": "xang1234/stock-screener PRESET_SCREENS",
   "presets": [
     {
@@ -218,7 +218,8 @@
         "rsRating": {
           "min": 80,
           "max": null
-        }
+        },
+        "minVolume": 100000000
       },
       "sort_by": "composite_score",
       "sort_order": "desc"

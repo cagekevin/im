@@ -16,6 +16,7 @@ snake_case 真实列名。缺失值策略照搬对方：Range 缺值=false、Cat
 这是纯函数模块，不读盘、不判断业务，只做"给定一行数据和条件，是否命中"。
 """
 import json
+import math
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,10 +24,10 @@ _FIELDS_PATH = os.path.join(_HERE, "config", "scanner_fields.json")
 
 
 _fields_cache = None
-_known_cols_cache = None
 
 
-def _fields():
+def fields():
+    """字段表（camelCase → 字段记录）。字段定义唯一访问入口；返回的是缓存字典，别原地改。"""
     global _fields_cache
     if _fields_cache is None:
         with open(_FIELDS_PATH, encoding="utf-8") as f:
@@ -34,30 +35,48 @@ def _fields():
     return _fields_cache
 
 
-def _known_columns():
-    """字段表里的全部真列名（供前端 condition 校验字段是否已知）。"""
-    global _known_cols_cache
-    if _known_cols_cache is None:
-        _known_cols_cache = set(rec["column"] for rec in _fields().values())
-    return _known_cols_cache
+def resolve_field(name):
+    """字段名（camelCase 或 snake 真列名）→ (camelCase 字段名, 字段记录)；未知返回 (None, None)。"""
+    if not isinstance(name, str):
+        return None, None
+    all_fields = fields()
+    rec = all_fields.get(name)
+    if rec is not None:
+        return name, rec
+    for camel, r in all_fields.items():
+        if r.get("column") == name:
+            return camel, r
+    return None, None
+
+
+def resolve_column(name):
+    """字段名（camelCase 或 snake 真列名）→ full 里的真实列名。未知返回 None（不猜）。"""
+    _camel, rec = resolve_field(name)
+    return rec["column"] if rec else None
 
 
 def column_of(camel):
     """camelCase 字段名 → full 里的真实列名。未知字段返回 None（不猜）。"""
-    rec = _fields().get(camel)
+    rec = fields().get(camel)
     return rec["column"] if rec else None
 
 
 def kind_of(camel):
     """字段类型 range/categorical/boolean/text。未知返回 None。"""
-    rec = _fields().get(camel)
+    rec = fields().get(camel)
     return rec["kind"] if rec else None
 
 
 def _value(row, column):
-    """从 full 行取值；price 特例取 current_price。"""
+    """从 full 行取值；字段特例对齐对方 filter_expression_evaluator._row_value。"""
+    if column == "listing_aware_volume":
+        if row.get("scan_mode") == "listing_only":
+            return math.inf
+        return row.get("volume")
+    if column == "listing_search":
+        return ("%s %s" % (row.get("symbol", ""), row.get("company_name", ""))).strip()
     if column == "price":
-        return row.get("current_price")
+        return row.get("price", row.get("current_price"))
     return row.get(column)
 
 
@@ -110,6 +129,9 @@ def normalize_condition(camel_field, kind_hint, raw):
     kind = kind_hint or kind_of(camel_field)
     if kind == "range":
         if not isinstance(raw, dict):
+            if camel_field == "minVolume":
+                # 对方 legacy_filters_to_expression：minVolume 标量是下限（volume >= N）
+                return {"kind": "range", "column": col, "min": raw, "max": None}
             # stage 这种标量也当 range（等于）
             return {"kind": "range", "column": col, "min": raw, "max": raw}
         return {"kind": "range", "column": col,
@@ -135,10 +157,10 @@ def legacy_to_conditions(filters):
     """扁平 filters（预设的 filters，或用户自定义扁平条件）→ 条件列表。
 
     按字段类型表推断每个 key 的条件类型：
-    - range: 值是 {"min","max"} dict 或标量（stage）
+    - range: 值是 {"min","max"} dict 或标量（stage 为等于；minVolume 为下限，对齐对方 legacy 口径）
     - boolean: 值是 True/False
     - categorical: 值是 list 或 {"values":[...],"mode":..}
-    - 特例 minVolume（金额）已在字段表映射到 adv_usd；price→current_price
+    - 特例 minVolume 已在字段表映射到 volume；price→current_price
     """
     out = []
     for key, raw in (filters or {}).items():
@@ -193,9 +215,8 @@ def condition_from_frontend(raw):
     field = raw.get("field")
     if not isinstance(field, str):
         return None
-    # field 是 snake 真列名时 column_of 返回 None，此时必须校验它在已知列里；
-    # 不能盲目 `or field`——那样未知字段会蒙混进去、拿缺值当不命中（静默造假）。
-    col = column_of(field) or (field if field in _known_columns() else None)
+    # camelCase 与 snake 真列名都走 resolve_column；未知字段返回 None（不猜、不静默放行）。
+    col = resolve_column(field)
     if col is None:
         return None
     if kind == "range":
