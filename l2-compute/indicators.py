@@ -219,6 +219,86 @@ def atr(highs, lows, closes, n=14):
     return out
 
 
+def ema50_retest(facts, x_atr=1.0, pullback_atr=1.0, ema_n=50, atr_n=14,
+                 window=20):
+    """摆动高点回踩形态（筛选器派生列）：趋势健康 → 涨够 → 从高点回落 → 待突破。
+
+    不使用"上穿 EMA50"事件（一次性、牛市集中爆发后长期失效）。EMA50 只做
+    **趋势背景**：现价在 EMA50 上方 = 趋势没坏；回踩从摆动高点量，与 EMA50 距离无关。
+
+    输入 facts = 一段按时间升序的 Fact dict（含 high/low/close）。
+    输出 dict：{hit, trigger, pullbackAtr, swingHigh, runupAtr}；算不出返回全 None。
+    判定（全在最新一根上，无窗口歧义）：
+    - 趋势背景：现价 close[-1] > EMA50[-1]
+    - 摆动高点 = 最近 window 根的最高 high
+    - 涨够：摆动高点距 EMA50 ≥ x_atr×ATR（证明涨上去过，不是横盘）
+    - 回踩：现价从摆动高点回落 ≥ pullback_atr×ATR
+    - trigger = 最新根 high（突破它即买点）
+    纯函数，不读盘、不下买卖结论。公式只用本文件的 ema()/atr()。
+    """
+    none = {"hit": None, "trigger": None, "pullbackAtr": None,
+            "swingHigh": None, "runupAtr": None}
+    need = ema_n + atr_n + 2
+    if not facts or len(facts) < need:
+        return none
+    try:
+        highs = [float(f["high"]) for f in facts]
+        lows = [float(f["low"]) for f in facts]
+        closes = [float(f["close"]) for f in facts]
+    except (KeyError, TypeError, ValueError):
+        return none
+    e = ema(closes, ema_n)
+    a = atr(highs, lows, closes, atr_n)
+    if a is None:
+        return none
+    d2 = len(facts) - 1
+    e2, a2 = e[d2], a[d2]
+    if e2 is None or e2 <= 0 or a2 is None or a2 <= 0:
+        return none
+    cur = closes[d2]
+    if cur <= e2:                              # 趋势背景：现价在 EMA50 上方
+        return none
+    swing = max(highs[max(0, d2 - window + 1):d2 + 1])   # 最近 window 根摆动高点
+    runup = (swing - e2) / a2
+    if runup < x_atr:                          # 涨够，排除横盘
+        return none
+    pullback = (swing - cur) / a2
+    if pullback < pullback_atr:                # 回踩够
+        return none
+    return {"hit": True, "trigger": highs[d2], "pullbackAtr": pullback,
+            "swingHigh": swing, "runupAtr": runup}
+
+
+def gap_fade(facts, close_pos=0.4):
+    """高开低走形态（筛选器派生列，仅日线）：今日高开 + 收盘落在当日区间下部。
+
+    输入 facts = 一段按时间升序的 Fact dict（含 open/high/low/close）。
+    输出 dict：{hit, gapPct, closePos}；算不出返回全 None。
+    - 高开：今日 open > 昨日 close
+    - 收盘位置：(close-low)/(high-low) < close_pos（默认 0.4 = 贴当日低点收，用户 C 档）
+    比 backtest.py 的 CLOSE_POS=0.6 更严；本函数只出事实，不下结论。
+    """
+    none = {"hit": None, "gapPct": None, "closePos": None}
+    if not facts or len(facts) < 2:
+        return none
+    try:
+        o = float(facts[-1]["open"])
+        h = float(facts[-1]["high"])
+        l = float(facts[-1]["low"])
+        c = float(facts[-1]["close"])
+        pc = float(facts[-2]["close"])
+    except (KeyError, TypeError, ValueError):
+        return none
+    if h <= l or pc <= 0:
+        return none
+    if o <= pc:                              # 必须高开
+        return none
+    pos = (c - l) / (h - l)
+    if pos >= close_pos:                     # 收盘位置不够低
+        return none
+    return {"hit": True, "gapPct": (o / pc - 1) * 100, "closePos": pos}
+
+
 def fib_levels(highs, lows, closes, n=14, mult=5):
     """5ATR 反转认段，取最后一段算斐波那契回撤位与扩展位。
 

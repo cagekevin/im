@@ -250,12 +250,14 @@ def api_overview(date: str = None, concept: str = None, sub: str = None,
 
 
 @app.get("/api/scanner")
-def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "desc"):
-    """筛选器 GET：预设快速查询（一屏一 ctx）。自定义条件走 POST。"""
+def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "desc",
+                    level: str = "daily"):
+    """筛选器 GET：预设快速查询（一屏一 ctx）。自定义条件走 POST。level=本地列周期。"""
     try:
         ctx = data_ctx.RoundContext()
         return read_model.scanner_payload(ctx, preset_id=preset,
-                                          sort_by=sortBy, sort_order=sortOrder)
+                                          sort_by=sortBy, sort_order=sortOrder,
+                                          level=level)
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))
 
@@ -285,6 +287,7 @@ async def api_scanner_post(request: Request):
             group_join=body.get("groupJoin") or "any",
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
+            level=body.get("level") or "daily",
         )
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))

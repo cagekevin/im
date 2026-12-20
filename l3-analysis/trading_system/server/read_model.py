@@ -244,33 +244,50 @@ SCANNER_SPARK_BARS = 20
 SCANNER_DEFAULT_SORT = "rs_rating"   # 筛选器默认排序字段唯一 owner
 
 
-def _scanner_spark(ctx, symbol):
-    """某票最近 N 根日线收盘价；没有就返回空数组（不画假图、不填 0）。"""
-    rows = ctx.facts("daily", symbol) or []
+def _scanner_spark(ctx, symbol, level):
+    """某票最近 N 根收盘价（选中周期）；没有就返回空数组（不画假图、不填 0）。"""
+    rows = ctx.facts(level, symbol) or []
     return [round(float(r["close"]), 4)
             for r in rows[-SCANNER_SPARK_BARS:] if r.get("close") is not None]
 
 
-def scanner_row(ctx, sym, full, level="daily"):
+# derived 字段的 column → L2 ema50_retest() 返回 key 的映射（唯一一处）
+_DERIVED_KEY = {
+    "ema50_retest": "hit",
+    "ema50_trigger": "trigger",
+    "ema50_pullback_atr": "pullbackAtr",
+    "ema50_swing_high": "swingHigh",
+    "gap_fade": "hit2",
+    "gap_fade_gap_pct": "gapPct",
+    "gap_fade_close_pos": "closePos",
+}
+
+
+def scanner_row(ctx, sym, full, level="daily", derived=None):
     """筛选器**统一行**：按字段表 source 逐条取值，条件求值/排序/展示共用它。
 
     `scanner_fields.json` 是数据定义的唯一 owner，每条声明 column/source/shape：
       - source=external → 取 `full[column]`（外部 RS 快照）
       - source=local + shape=scalar → 取 `ctx.facts(level,sym)` 末根的 `column`
-      - source=local + shape=series → 目前只有 spark = 近 20 根日线收盘数组
-    加数据/改来源只改字段表，本函数不变；本地缺 facts 取值 None（不拿外部兜底，ADR-0000）。
+      - source=local + shape=series → spark = 近 20 根选中周期收盘数组
+      - source=derived → 从 `derived[(level,sym)]` 取 L2 纯函数算好的值（显式传入，不在本函数现算）
+    加数据/改来源只改字段表；本地缺 facts 取值 None（不拿外部兜底，ADR-0000）。
     身份列（symbol/name/concept/rs）不是筛选项，固定附上。
     """
     import scanner_expr as sx
     fields = sx.fields()
     facts = ctx.facts(level, sym) or []
     last = facts[-1] if facts else {}
+    d = (derived or {}).get((level, sym)) or {}
     row = {}
     for _name, rec in fields.items():
         col = rec["column"]
-        if rec.get("source") == "local":
+        source = rec.get("source")
+        if source == "derived":
+            row[col] = d.get(_DERIVED_KEY.get(col, col))
+        elif source == "local":
             if rec.get("shape") == "series":
-                row[col] = _scanner_spark(ctx, sym) if col == "spark" else None
+                row[col] = _scanner_spark(ctx, sym, level) if col == "spark" else None
             else:
                 row[col] = last.get(col)
         else:
@@ -284,7 +301,7 @@ def scanner_row(ctx, sym, full, level="daily"):
 
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                     group_join="any", sort_by=None, sort_order="desc",
-                    expression=None):
+                    expression=None, level="daily"):
     """股票筛选器：对**清单成员**用对方评级字段筛选。
 
     数据源 = `ctx.rs`（rs/ 派生物，每票含 `full` 全部字段），不读盘、不碰全市场
@@ -307,11 +324,40 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     by_symbol = (doc or {}).get("bySymbol") or {}
     members = ctx.watch_symbols          # 清单全部成员（去重，property）
 
+    # derived 派生列：本次请求对选中周期的每个 sym 算一次，显式传给 all scanner_row。
+    # 不是缓存——是一次请求内的显式参数，请求结束即弃（PLAN-30 §4）。
+    import indicators
+    _retest_none = {"hit": None, "trigger": None, "pullbackAtr": None,
+                    "swingHigh": None, "runupAtr": None}
+    _fade_none = {"hit": None, "gapPct": None, "closePos": None}
+    derived = {}
+    for sym in members:
+        facts = ctx.facts(level, sym) or []
+        d = dict(indicators.ema50_retest(facts)) if facts else dict(_retest_none)
+        # 高开低走只筛日线：非日线不调、给 None（用户 2026-12-20 定）
+        fade = indicators.gap_fade(facts) if (level == "daily" and facts) else dict(_fade_none)
+        # 命中 key 分开放：retest 用 hit，gap_fade 用 hit2，避免两个形态互相覆盖
+        d["hit2"] = fade["hit"]
+        d["gapPct"] = fade["gapPct"]
+        d["closePos"] = fade["closePos"]
+        derived[(level, sym)] = d
+
     # 预设 → canonical expression：前端选预设直接深拷贝，零字段转换。
     preset_expressions = {
         p.get("id"): sx.filters_to_expression(p.get("filters"))
         for p in presets if p.get("id")
     }
+
+    # 本地形态胶囊（我们自己的派生形态，不混进对方预设文件）。
+    # levelLocked="daily" 的胶囊只筛日线、前端隐藏周期选择；None 表示可切周期。
+    local_screens = [
+        {"id": "ema50Retest", "name": "高点回踩",
+         "expression": sx.filters_to_expression({"ema50Retest": True}),
+         "levelLocked": None},
+        {"id": "gapFade", "name": "高开低走",
+         "expression": sx.filters_to_expression({"gapFade": True}),
+         "levelLocked": "daily"},
+    ]
 
     # 预设命中数：对方 chip 上带"(N)"。纯内存求值，28 预设实测 0.003s。
     # 用同一份清单口径（members），与筛选结果一致；不读盘、不算业务。
@@ -324,8 +370,8 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
             full = rec.get("full") if isinstance(rec, dict) else None
             if not isinstance(full, dict):
                 continue
-            # 与筛选结果同一口径：吃统一行（ctx.facts 有缓存，重复取是内存命中）
-            if sx.evaluate_expression(scanner_row(ctx, sym, full), conds):
+            # 与筛选结果同一口径：吃统一行；传 level 与 derived（PLAN-30 §4/§5）
+            if sx.evaluate_expression(scanner_row(ctx, sym, full, level, derived), conds):
                 n += 1
         preset_counts[p.get("id")] = n
 
@@ -335,10 +381,12 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                         if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
     sample_sym = next((sym for sym, rec in by_symbol.items()
                        if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
-    sample_facts = ctx.facts("daily", sample_sym) or [] if sample_sym else []
+    sample_facts = ctx.facts(level, sample_sym) or [] if sample_sym else []
     have_ext = set(sample_full) if sample_full is not None else None
     have_loc = set(sample_facts[-1]) if sample_facts else (set() if sample_sym else None)
     def _available(rec):
+        if rec.get("source") == "derived":
+            return True   # 派生列恒可求值；算不出返回 None，前端按"—"显示（ADR-0000）
         if rec.get("source") == "local":
             if rec.get("shape") == "series":
                 return bool(sample_facts) if sample_sym else None
@@ -370,7 +418,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         if not isinstance(full, dict):
             continue
         # 统一行：按字段表 source 取值，求值/排序/展示共用（不再直接吃 full）
-        row = scanner_row(ctx, sym, full)
+        row = scanner_row(ctx, sym, full, level, derived)
         row["rs"] = rec.get("rs")        # 兼容页面现有 RS 显示（bySymbol 的 rs 不在 full 里）
         if use_expression:
             hit = sx.evaluate_from_expression(row, expression)
@@ -389,7 +437,8 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
 
     return {
         "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
-        "localAsOf": (sample_facts[-1].get("asOf") or "")[:10] if sample_facts else None,  # 本地事实表日期
+        "localAsOf": (sample_facts[-1].get("asOf") or "")[:10] if sample_facts else None,  # 本地选中周期事实表日期
+        "level": level,                    # 当前选中周期（前端元信息条显示）
         "universe": (doc or {}).get("universe"),
         "labels": labels,                  # 展示文案唯一来源，前端零内嵌
         "defaultSort": SCANNER_DEFAULT_SORT,  # 默认排序字段唯一来源（前端不硬编码）
@@ -398,6 +447,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         "presets": presets,
         "presetExpressions": preset_expressions,
         "presetCounts": preset_counts,
+        "localScreens": local_screens,     # 本地形态胶囊（前端点选即筛，含周期锁定口径）
         "expression": expression if use_expression else None,
         "fields": fields,
         "rows": rows,

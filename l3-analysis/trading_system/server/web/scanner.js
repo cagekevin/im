@@ -22,8 +22,10 @@
   var S = {
     boot: null, static: !!APP.STATIC,
     activePresetId: null, presetSnapshot: null,
+    activeScreenId: null,   // 当前选中的本地形态胶囊（与预设互斥）
     draft: null, committed: null,
     sortBy: null, sortOrder: "desc",
+    level: "daily",        // 本地列周期（切周期整屏本地列切换）
     result: null,
     columnMeta: null,      // column(snake) -> {camel, kind, label, available, group}
     // 默认全收起：首屏直接看到结果表（对方形态；展开是例外，不是常态）。
@@ -117,6 +119,8 @@
     var expr = id && S.boot.presetExpressions
       ? S.boot.presetExpressions[id] : null;
     S.activePresetId = id || null;
+    S.activeScreenId = null;     // 点预设/全部 → 退出形态胶囊；对方预设全日线，隐藏周期行
+    syncLevelRow();
     if (expr) {
       S.draft = clone(expr);
       S.presetSnapshot = clone(expr);
@@ -131,6 +135,51 @@
     }
     S.committed = clone(S.draft);
     run().catch(showFatal);
+  }
+
+  // 选本地形态胶囊：设表达式 + 按 levelLocked 锁周期 + 跑筛选。
+  function loadLocalScreen(id) {
+    var scr = (S.boot.localScreens || []).filter(function (x) { return x.id === id; })[0];
+    if (!scr) return;
+    S.activeScreenId = id;
+    S.activePresetId = null;
+    S.draft = clone(scr.expression);
+    S.presetSnapshot = clone(S.draft);
+    S.sortBy = defaultSort();
+    S.sortOrder = "desc";
+    if (scr.levelLocked) S.level = scr.levelLocked;   // 高开低走强制日线
+    syncLevelRow();
+    paintLocalScreens();
+    paintLevels();
+    run().catch(showFatal);
+  }
+
+  // 周期行显隐：只有选中"高点回踩"（levelLocked=null 的本地形态）才显示；
+  // 对方预设全是日线口径、高开低走锁日线——都不显示周期选择（切了也不影响结果）。
+  function syncLevelRow() {
+    var row = document.getElementById("scanner-level-row");
+    if (!row) return;
+    var scr = S.activeScreenId
+      ? (S.boot.localScreens || []).filter(function (x) { return x.id === S.activeScreenId; })[0]
+      : null;
+    row.hidden = !(scr && !scr.levelLocked);
+    if (scr && scr.levelLocked) S.level = scr.levelLocked;   // 防御：锁日线的形态永远 daily
+  }
+
+  // 周期按钮高亮（模块级，DOM 定位；loadLocalScreen 在渲染外也要调）
+  function paintLevels() {
+    var row = document.getElementById("scanner-level-row");
+    if (!row) return;
+    row.querySelectorAll("[data-level]").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-level") === S.level);
+    });
+  }
+
+  // 形态胶囊高亮（与预设胶囊同一排，按 data-screen 定位）
+  function paintLocalScreens() {
+    document.querySelectorAll("[data-screen]").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-screen") === (S.activeScreenId || ""));
+    });
   }
 
   function applyBuilder(next) {
@@ -160,7 +209,8 @@
       presetId: S.activePresetId,
       expression: S.committed,
       sortBy: S.sortBy,
-      sortOrder: S.sortOrder
+      sortOrder: S.sortOrder,
+      level: S.level
     });
     if (d.error) throw new Error(d.error);
     S.result = d;
@@ -379,6 +429,7 @@
     big.appendChild(h("span", "scan-count-preset",
       name + (hasUnsaved() ? " [已修改]" : "") +
       " · 外部数据 " + ((S.result && S.result.asOf) || "—") +
+      " · 本地周期 " + (S.level || "—") +
       " · 本地数据 " + ((S.result && S.result.localAsOf) || "—")));
     host.appendChild(big);
   }
@@ -420,6 +471,8 @@
     { header: "阶段",       fields: ["stage"],                          renderer: "stage",     align: "center" },
     { header: "RS 趋势",    fields: ["rsRating","rs1m","rs3m","rs12m"],  renderer: "rs",        align: "center", sort: "rs_rating" },
     { header: "价格 / 当日", fields: ["localChg","spark"],               renderer: "price",     align: "left",   sort: "chg" },
+    { header: "高点回踩",   fields: ["ema50Retest","ema50Trigger","ema50PullbackAtr","ema50SwingHigh"], renderer: "retest", align: "left", sort: "ema50_trigger" },
+    { header: "高开低走",   fields: ["gapFade","gapFadeGapPct","gapFadeClosePos"], renderer: "gapfade", align: "left", sort: "gap_fade_close_pos" },
     { header: "概念",       fields: ["concept"],                        renderer: "concept",   align: "left",   sort: "concept" },
     { header: "行业",       fields: ["ibdIndustryGroup"],               renderer: "text",      align: "left",   sort: "ibd_industry_group" },
     { header: "行业排名",   fields: ["ibdGroupRank"],                   renderer: "grouprank", align: "right",  sort: "ibd_group_rank" },
@@ -530,6 +583,32 @@
     } else if (col.renderer === "rating") {
       td.className = "scan-rating rating-" + String(raw || "none").toLowerCase().split(" ").join("-");
       td.textContent = dashOr(raw);
+    } else if (col.renderer === "retest") {
+      // 高点回踩：命中显示触发价 + 从摆动高点回落ATR；未命中/算不出显示"—"。
+      td.className = "scan-text-cell";
+      if (raw === true || raw === 1) {
+        var trig = v("ema50Trigger"), pb = v("ema50PullbackAtr"), sw = v("ema50SwingHigh");
+        td.appendChild(h("span", "scan-retest-hit", "触发 " + num(trig)));
+        if (!isMissing(pb)) {
+          td.appendChild(h("span", "scan-retest-brk", " 回落 " + Number(pb).toFixed(2) + "ATR"));
+        }
+        td.title = "从摆动高点 " + dashOr(sw) + " 回落；突破触发价即买点";
+      } else {
+        td.textContent = "—";
+      }
+    } else if (col.renderer === "gapfade") {
+      // 高开低走：命中显示跳空幅度 + 收盘位置；未命中/非日线显示"—"。
+      td.className = "scan-text-cell";
+      if (raw === true || raw === 1) {
+        var gp = v("gapFadeGapPct"), cp = v("gapFadeClosePos");
+        td.appendChild(h("span", "scan-retest-hit", "高开 " + pct(gp)));
+        if (!isMissing(cp)) {
+          td.appendChild(h("span", "scan-retest-brk", " 收位 " + Number(cp).toFixed(2)));
+        }
+        td.title = "高开低走：收盘落在当日区间下部40%以内";
+      } else {
+        td.textContent = "—";
+      }
     } else {
       td.className = "scan-text-cell";
       td.textContent = "—";   // 未登记的 renderer：诚实显示，不临时加分支
@@ -701,6 +780,14 @@
     }
     var counts = S.boot.presetCounts || {};
     presetChip("", "全部股票 (" + (S.boot.total || 0) + ")");
+    // 本地形态胶囊与对方预设同一排（同一种东西）：点选即筛出符合条件的股票
+    (S.boot.localScreens || []).forEach(function (scr) {
+      var chip = h("button", "scan-chip-btn", scr.name);
+      chip.type = "button";
+      chip.setAttribute("data-screen", scr.id);
+      chip.onclick = function () { loadLocalScreen(scr.id); paintChips(); };
+      chips.appendChild(chip);
+    });
     (S.boot.presets || []).forEach(function (p) {
       presetChip(p.id, presetName(p) + " (" + (counts[p.id] || 0) + ")");
     });
@@ -708,8 +795,31 @@
       chips.querySelectorAll("[data-preset]").forEach(function (c) {
         c.classList.toggle("on", c.getAttribute("data-preset") === (S.activePresetId || ""));
       });
+      paintLocalScreens();   // 预设与形态胶囊互斥高亮
     }
     sec.appendChild(chips);
+
+    // 周期选择：只在"高点回踩"（多周期形态）下显示；对方预设/高开低走都是日线，隐藏。
+    var lvRow = h("div", "scan-level-row");
+    lvRow.id = "scanner-level-row";
+    lvRow.appendChild(h("span", "scan-level-label", "本地周期"));
+    var levels = (APP.levels ? APP.levels() : []).filter(function (lv) {
+      return lv && lv.key && Number(lv.symbols || 0) > 0;
+    });
+    levels.forEach(function (lv) {
+      var b = h("button", "scan-level-btn", lv.cn || lv.key);
+      b.type = "button";
+      b.setAttribute("data-level", lv.key);
+      b.onclick = function () {
+        if (S.level === lv.key) return;
+        S.level = lv.key;
+        paintLevels();
+        run().catch(showFatal);
+      };
+      lvRow.appendChild(b);
+    });
+    paintLevels();
+    sec.appendChild(lvRow);
 
     // 元信息条（计数）——对方是带边框的圆角卡片，大数字
     var meta = h("div", "scan-meta");
@@ -773,6 +883,7 @@
 
     // 初始：空表达式 = 用 GET 返回的 rows（全部清单票），不额外请求。
     S.activePresetId = null;
+    S.activeScreenId = null;
     S.draft = emptyExpression();
     S.presetSnapshot = clone(S.draft);
     S.committed = clone(S.draft);
@@ -780,6 +891,7 @@
     S.sortOrder = "desc";
     S.result = S.boot;
     paintChips();
+    syncLevelRow();
     paintRequired();
     paintActiveChips();
     paintResult();

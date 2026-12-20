@@ -17,6 +17,8 @@ OHLCV（含 open/high/low/close/adj_close，2024-12-17 ~ 2026-12-17）。
     python3 agents/scripts/backtest.py                 # 默认跑主策略结论
     python3 agents/scripts/backtest.py --confirm 0 2   # 改次日确认区间
     python3 agents/scripts/backtest.py --stops         # 止损止盈网格
+    python3 agents/scripts/backtest.py --ladder-cross  # 梯子收缩后上穿回测
+    python3 agents/scripts/backtest.py --ema50-retest  # EMA50突破→回踩→再突破买入
     python3 agents/scripts/backtest.py --fetch         # 下载并校验数据
 
 口径（改动前先读 agents/回测分析师.md，别在这里偷改）：
@@ -224,6 +226,293 @@ def cmd_ladder_cross():
     for N in (5, 10, 20):
         show("第%d日 收缩后上穿" % N, metrics(hold(nonoverlap(sq), 1, N)))
         show("第%d日 全部上穿(对照)" % N, metrics(hold(nonoverlap(allc), 1, N)))
+    return 0
+
+
+# --- ema50-retest：突破 EMA50 → 回踩 → 突破回踩日高点买入 ---
+# 用户形态（2026-12-20 确认）：D1 收盘上穿 EMA50；D1~D2 之间从 EMA50 起涨够 X 个 ATR
+# （滤掉横盘）；D2 包住 D1（high>D1.high 且 low<D1.low），low 回踩到 EMA50 附近；
+# D3 最高价 > D2 最高价，盘中突破 D2.high 买入；全程 20 根内。
+# ATR 用 Wilder 口径，本脚本内实现（L2 indicators 无 ATR，回测独立口径不写回 L2）。
+EMA_N = 50
+ATR_N = 14
+RET_TOL = 0.02          # 回踩"EMA50 附近"：|D2.low-EMA50|/EMA50 <= 2%
+PATTERN_WINDOW = 20     # D1→D2→D3 全程 20 根内
+ATR_LEVELS = (1.0, 1.5, 2.0)
+
+
+def atr_wilder(bars, n=ATR_N):
+    """Wilder ATR：首值用前 n 根 TR 均值，之后递推。"""
+    if len(bars) < n + 1:
+        return []
+    trs = []
+    for i in range(1, len(bars)):
+        tr = max(bars[i]["h"] - bars[i]["l"],
+                 abs(bars[i]["h"] - bars[i - 1]["c"]),
+                 abs(bars[i]["l"] - bars[i - 1]["c"]))
+        trs.append(tr)
+    out = [None] * len(bars)
+    out[n] = sum(trs[:n]) / n
+    for i in range(n + 1, len(bars)):
+        out[i] = (out[i - 1] * (n - 1) + trs[i - 1]) / n
+    return out
+
+
+def ema50_retest_signals(doc, x_atr):
+    """返回 [(symbol, bars, d2)]：d2=回踩日；买点在 d2+1 突破 d2.high。"""
+    out = []
+    for r in doc["rows"]:
+        bars = build_bars(r["prices"])
+        if len(bars) < EMA_N + ATR_N + PATTERN_WINDOW + 5:
+            continue
+        closes = [b["c"] for b in bars]
+        ema = indicators.ema(closes, EMA_N)
+        atr = atr_wilder(bars)
+        for d1 in range(EMA_N, len(bars) - 3):
+            b1 = bars[d1]
+            if b1["o"] < MIN_PRICE or b1["h"] <= b1["l"]:
+                continue
+            if (b1["h"] - b1["l"]) / b1["l"] > MAX_AMP:
+                continue
+            if atr[d1] is None or atr[d1] <= 0:
+                continue
+            # D1：收盘上穿 EMA50（前一根在下方，当根在上方）
+            if d1 == 0 or ema[d1 - 1] is None or closes[d1 - 1] > ema[d1 - 1]:
+                continue
+            if closes[d1] <= ema[d1]:
+                continue
+            # D2：D1 之后 1~PATTERN_WINDOW 根内，包住 D1 且 low 在 EMA50 附近
+            d2_hit = None
+            for d2 in range(d1 + 1, min(d1 + PATTERN_WINDOW, len(bars) - 2)):
+                b2 = bars[d2]
+                if b2["h"] <= b1["h"] or b2["l"] >= b1["l"]:
+                    continue                       # 必须包住 D1
+                if ema[d2] is None or ema[d2] <= 0:
+                    continue
+                if abs(b2["l"] - ema[d2]) / ema[d2] > RET_TOL:
+                    continue                       # low 没回踩到 EMA50 附近
+                # 高度过滤：D1 到 D2 之间最高价距 EMA50(D1) 涨够 X 个 ATR
+                peak = max(bars[j]["h"] for j in range(d1, d2 + 1))
+                if peak - ema[d1] < x_atr * atr[d1]:
+                    continue
+                d2_hit = d2
+                break
+            if d2_hit is None:
+                continue
+            # D3：最高价必须超过 D2 最高价（否则不触发买入）
+            d3 = d2_hit + 1
+            if bars[d3]["h"] <= bars[d2_hit]["h"]:
+                continue
+            out.append((r["symbol"], bars, d2_hit))
+    return out
+
+
+def hold_breakout(sigs, buy_off, N):
+    """突破买：entry=max(D2.high, D3.open)×(1+滑点)，持有到第 N 日收盘。"""
+    xs = []
+    for _sym, bars, i in sigs:
+        ib = i + buy_off
+        if i + N >= len(bars) or ib >= len(bars):
+            continue
+        entry = max(bars[i]["h"], bars[ib]["o"]) * (1 + SLIP)
+        ex = bars[i + N]["c"] * (1 - SLIP)
+        xs.append((ex / entry - 1) * 100)
+    return xs
+
+
+def hold_breakout_exit(sigs, buy_off, N, mode):
+    """突破买 + 退出条件。mode: hold / stop / ema20 / both。
+
+    - stop：止损 = D2.low（回踩根低点），盘中跌破按 min(stop, open) 成交（跳空保守）。
+    - ema20：收盘跌破 EMA20 → 次日开盘卖（收盘触发次日成交，符合项目纪律）。
+    - both：先判止损（同日双触保守算止损），再判 EMA20。
+    - 都没触发：持有到第 N 日收盘卖。
+    """
+    xs, why = [], Counter()
+    ema_cache = {}
+    for _sym, bars, i in sigs:
+        ib = i + buy_off
+        if i + N >= len(bars) or ib >= len(bars):
+            continue
+        entry = max(bars[i]["h"], bars[ib]["o"]) * (1 + SLIP)
+        stop = bars[i]["l"]                      # D2.low = 回踩根低点
+        key = id(bars)
+        if key not in ema_cache:
+            ema_cache[key] = indicators.ema([b["c"] for b in bars], 20)
+        ema20 = ema_cache[key]
+        ex, reason = None, "time"
+        for j in range(ib, i + N + 1):
+            if mode in ("stop", "both") and bars[j]["l"] <= stop:
+                ex = min(stop, bars[j]["o"])     # 跳空低开按开盘价，不美化
+                reason = "stop"
+                break
+            if (mode in ("ema20", "both") and j > ib and ema20[j] is not None
+                    and bars[j]["c"] < ema20[j]):
+                ex = bars[j + 1]["o"] if j + 1 < len(bars) else bars[j]["c"]
+                reason = "ema20"
+                break
+        if ex is None:
+            ex = bars[i + N]["c"]
+        xs.append((ex * (1 - SLIP) / entry - 1) * 100)
+        why[reason] += 1
+    return xs, why
+
+
+def hold_design(sigs, buy_off, N, stop_mode, confirm=False):
+    """退出设计对比。stop_mode: hold / ema50 / atr15 / atr20。
+
+    confirm=False：盘中破 D2.high 买，entry=max(D2.high, D3.open)。
+    confirm=True ：要求 D3 收盘站上 D2.high（过滤假突破），D4 开盘买。
+    ema50：收盘跌破 EMA50 → 次日开盘卖（形态失效位，收盘触发次日成交）。
+    atr15/atr20：entry - k×ATR(14) 止损，盘中触及按 stop 成交、跳空按开盘。
+    """
+    xs, why = [], Counter()
+    cache = {}
+    for _sym, bars, i in sigs:
+        if confirm and (i + 2 >= len(bars) or bars[i + 1]["c"] <= bars[i]["h"]):
+            continue                                  # D3 收盘没站上 D2.high
+        ib = i + buy_off
+        if i + N >= len(bars) or ib >= len(bars):
+            continue
+        if confirm:
+            entry = bars[ib]["o"] * (1 + SLIP)        # D4 开盘买
+        else:
+            entry = max(bars[i]["h"], bars[ib]["o"]) * (1 + SLIP)
+        key = id(bars)
+        if key not in cache:
+            cache[key] = (indicators.ema([b["c"] for b in bars], 50), atr_wilder(bars))
+        e50, atr = cache[key]
+        stop = None
+        if stop_mode == "atr15" and atr[i]:
+            stop = entry - 1.5 * atr[i]
+        elif stop_mode == "atr20" and atr[i]:
+            stop = entry - 2.0 * atr[i]
+        ex, reason = None, "time"
+        for j in range(ib, i + N + 1):
+            if stop and bars[j]["l"] <= stop:
+                ex = min(stop, bars[j]["o"])
+                reason = "stop"
+                break
+            if (stop_mode == "ema50" and j > ib and e50[j] is not None
+                    and bars[j]["c"] < e50[j]):
+                ex = bars[j + 1]["o"] if j + 1 < len(bars) else bars[j]["c"]
+                reason = "ema50"
+                break
+        if ex is None:
+            ex = bars[i + N]["c"]
+        xs.append((ex * (1 - SLIP) / entry - 1) * 100)
+        why[reason] += 1
+    return xs, why
+
+
+def cmd_exit_design():
+    doc = load()
+    print("数据 %s | as_of %s | 全市场 %d 只 | 非重叠样本" % (
+        NAME, doc["as_of_date"], len(doc["rows"])))
+    print("买点：盘中破D2.high / 确认=D3收盘站上D2.high后D4开盘买")
+    print("止损：ema50=收盘破EMA50次日卖 | atr15/20=entry-k×ATR(14) | 持有到N日收盘\n")
+    for x in ATR_LEVELS:
+        sigs = nonoverlap(ema50_retest_signals(doc, x), PATTERN_WINDOW)
+        print("=== X=%.1f×ATR：非重叠信号 %d 个 ===" % (x, len(sigs)))
+        for confirm, buy_off, tag in ((False, 1, "盘中突破"), (True, 2, "收盘确认")):
+            for N in (10, 20):
+                print("  --- %s | 持有 %d 日 ---" % (tag, N))
+                for mode, label in (("hold", "基准"), ("ema50", "破EMA50"),
+                                    ("atr15", "1.5ATR"), ("atr20", "2.0ATR")):
+                    xs, why = hold_design(sigs, buy_off, N, mode, confirm)
+                    m = metrics(xs)
+                    if not m:
+                        print("    %-10s 无样本" % label)
+                        continue
+                    p = m["wr"] / 100.0
+                    exp = p * m["aw"] - (1 - p) * m["al"]
+                    print("    %-10s n=%5d 胜率%3.0f%% 均盈%+6.2f%% 均亏%6.2f%% 赔率%5.2f "
+                          "期望%+6.2f%% 中位%+6.2f%% 截尾%+6.2f%% [止%d/EMA%d/期%d]"
+                          % (label, m["n"], m["wr"], m["aw"], m["al"], m["payoff"],
+                             exp, m["med"], trimmed_mean(xs),
+                             why["stop"], why["ema50"], why["time"]))
+                print()
+    return 0
+
+
+def cmd_exit_test():
+    doc = load()
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("退出对比：买点不变(D3突破D2.high) | stop=D2.low | EMA20收盘破→次日开盘卖 | 非重叠样本")
+    print("基准=持有N日；stop=破D2低点止损；ema20=破EMA20卖；both=两者取先到(同日双触算止损)\n")
+    for x in ATR_LEVELS:
+        sigs = nonoverlap(ema50_retest_signals(doc, x), PATTERN_WINDOW)
+        print("=== X=%.1f×ATR：非重叠信号 %d 个 ===" % (x, len(sigs)))
+        for N in (5, 10, 20):
+            print("  --- 持有窗口 %d 日 ---" % N)
+            for mode, label in (("hold", "基准"), ("stop", "止损D2低"),
+                                ("ema20", "破EMA20"), ("both", "两者结合")):
+                xs, why = hold_breakout_exit(sigs, 1, N, mode)
+                m = metrics(xs)
+                if not m:
+                    print("    %-10s 无样本" % label)
+                    continue
+                p = m["wr"] / 100.0
+                exp = p * m["aw"] - (1 - p) * m["al"]
+                print("    %-10s n=%5d 胜率%3.0f%% 均盈%+6.2f%% 均亏%6.2f%% 赔率%5.2f "
+                      "期望%+6.2f%% 中位%+6.2f%% 截尾%+6.2f%% [止%d/EMA%d/期%d]"
+                      % (label, m["n"], m["wr"], m["aw"], m["al"], m["payoff"],
+                         exp, m["med"], trimmed_mean(xs),
+                         why["stop"], why["ema20"], why["time"]))
+            print()
+    return 0
+
+
+def nonoverlap(sigs, gap):
+    """同一标的两次信号间隔 >= gap 根才留，避免同一段行情重复计数。"""
+    seen, out = {}, []
+    for sym, bars, i in sigs:
+        if i - seen.get(sym, -10 ** 9) < gap:
+            continue
+        seen[sym] = i
+        out.append((sym, bars, i))
+    return out
+
+
+def trimmed_mean(xs, frac=0.05):
+    """去掉两端各 frac 后的均值；分布尾部厚，均值不可单独信。"""
+    if not xs:
+        return None
+    s = sorted(xs)
+    k = int(len(s) * frac)
+    core = s[k:len(s) - k] if len(s) - 2 * k > 0 else s
+    return statistics.mean(core)
+
+
+def cmd_ema50_retest():
+    doc = load()
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("形态：D1 收盘上穿EMA50 → D1~D2 从EMA50起涨够X×ATR(14) → D2 包住D1且low距EMA50<=%.0f%%"
+          % (RET_TOL * 100))
+    print("      → D3 最高价>D2 最高价，盘中破 D2.high 买入（滑点%.1f%%/边）→ 持有N日收盘" % (SLIP * 100))
+    print("      全程 D1→D3 在 %d 根内；排除收盘<%.0f美元、振幅>%.0f%%\n"
+          % (PATTERN_WINDOW, MIN_PRICE, MAX_AMP * 100))
+    for x in ATR_LEVELS:
+        sigs = ema50_retest_signals(doc, x)
+        nonov = nonoverlap(sigs, PATTERN_WINDOW)
+        print("=== X=%.1f×ATR：信号 %d 个（非重叠间隔>=%d根后 %d 个）==="
+              % (x, len(sigs), PATTERN_WINDOW, len(nonov)))
+        for label, ss in (("全部", sigs), ("非重叠", nonov)):
+            for N in (5, 10, 20):
+                xs = hold_breakout(ss, 1, N)
+                m = metrics(xs)
+                if not m:
+                    print("  %-8s %-4s 无样本" % ("第%d日" % N, label))
+                    continue
+                # 赔率口径：均盈/均亏、盈亏比(payoff)、期望=p*均盈-(1-p)*均亏。
+                # 不用 metrics() 的 exp（那处胜率百分数与小数混算，单位不一致）。
+                p = m["wr"] / 100.0
+                exp = p * m["aw"] - (1 - p) * m["al"]
+                print("  %-8s %-4s n=%5d 胜率%3.0f%% 均盈%+6.2f%% 均亏%6.2f%% "
+                      "赔率%5.2f 期望%+6.2f%% 中位%+6.2f%% 截尾%+6.2f%%"
+                      % ("第%d日" % N, label, m["n"], m["wr"], m["aw"], m["al"],
+                         m["payoff"], exp, m["med"], trimmed_mean(xs)))
+            print()
     return 0
 
 
@@ -442,6 +731,12 @@ def main(argv=None):
     ap.add_argument("--plan-base", action="store_true", help="切到交易计划基准模式")
     ap.add_argument("--ladder-cross", action="store_true",
                     help="黄蓝梯子收缩后上穿回测（全市场冻结快照）")
+    ap.add_argument("--ema50-retest", action="store_true",
+                    help="EMA50突破→回踩→突破回踩日高点买入（全市场冻结快照）")
+    ap.add_argument("--exit-test", action="store_true",
+                    help="同形态下比较退出条件：止损D2低/破EMA20/两者结合")
+    ap.add_argument("--exit-design", action="store_true",
+                    help="退出设计对比：EMA50止损/ATR倍数止损/收盘确认买点")
     ap.add_argument("--symbol", help="plan-base 模式：统一代码 US.X")
     ap.add_argument("--entry", type=float, help="plan-base 模式：入场价")
     ap.add_argument("--stop", type=float, help="plan-base 模式：收盘失效价")
@@ -454,6 +749,15 @@ def main(argv=None):
 
     if args.ladder_cross:
         return cmd_ladder_cross()
+
+    if args.ema50_retest:
+        return cmd_ema50_retest()
+
+    if args.exit_test:
+        return cmd_exit_test()
+
+    if args.exit_design:
+        return cmd_exit_design()
 
     if args.plan_base:
         if not all((args.symbol, args.entry is not None,

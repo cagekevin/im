@@ -380,6 +380,55 @@
       "source": "external",
       "shape": "scalar"
     },
+    "ema50Retest": {
+      "column": "ema50_retest",
+      "kind": "boolean",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
+    "ema50Trigger": {
+      "column": "ema50_trigger",
+      "kind": "range",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
+    "ema50PullbackAtr": {
+      "column": "ema50_pullback_atr",
+      "kind": "range",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
+    "ema50SwingHigh": {
+      "column": "ema50_swing_high",
+      "kind": "range",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
+    "gapFade": {
+      "column": "gap_fade",
+      "kind": "boolean",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
+    "gapFadeGapPct": {
+      "column": "gap_fade_gap_pct",
+      "kind": "range",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
+    "gapFadeClosePos": {
+      "column": "gap_fade_close_pos",
+      "kind": "range",
+      "group": "technical",
+      "source": "derived",
+      "shape": "scalar"
+    },
     "week52HighDistance": {
       "column": "week_52_high_distance",
       "kind": "range",

@@ -2563,18 +2563,32 @@ td.td-rs {
 /* 预设 chip 排 */
 /* 单行横向滚动：对方 28 预设就一行，超出往右延伸，绝不换行占三行 */
 .scan-chips {
-  display: flex; flex-wrap: nowrap; gap: 6px; margin: 8px 0;
-  overflow-x: auto; overflow-y: hidden; padding-bottom: 4px;
-  scrollbar-width: thin;
+  display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0;
 }
 .scan-chip-btn {
   flex: 0 0 auto; white-space: nowrap;
-  font: inherit; font-size: 11.5px; padding: 4px 10px; cursor: pointer;
+  font: inherit; font-size: 10.5px; padding: 2px 7px; cursor: pointer;
   color: var(--muted); background: var(--card);
   border: 1px solid var(--line-strong); border-radius: var(--tag-radius);
+  line-height: 1.3;
 }
 .scan-chip-btn:hover { border-color: var(--blue); color: var(--blue); }
 .scan-chip-btn.on { color: var(--white); background: var(--blue); border-color: var(--blue); }
+
+/* 本地周期选择（PLAN-30）*/
+.scan-level-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 8px;
+}
+.scan-level-label { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
+.scan-level-btn {
+  font: inherit; font-size: 11px; padding: 3px 9px; cursor: pointer;
+  color: var(--muted); background: var(--card);
+  border: 1px solid var(--line-strong); border-radius: var(--tag-radius);
+}
+.scan-level-btn:hover { border-color: var(--blue); color: var(--blue); }
+.scan-level-btn.on { color: var(--white); background: var(--blue); border-color: var(--blue); }
+.scan-retest-hit { color: var(--good, #3fb950); font-weight: 600; }
+.scan-retest-brk { color: var(--muted); font-size: 11px; }
 
 /* 计数条 */
 .scan-count {

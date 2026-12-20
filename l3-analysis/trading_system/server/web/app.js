@@ -4347,6 +4347,7 @@
     h: h, clear: clear, api: api, post: post, openModal: openModal,
     pct: pct, num: num, isMissing: isMissing, shortSym: shortSym,
     linkTo: linkTo,
+    levels: function () { return LEVELS.slice(); },   // 公共层只读引用（筛选器周期选择用）
     views: {}
   };
 
