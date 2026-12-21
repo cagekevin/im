@@ -944,6 +944,160 @@ def trend_pullback_signals(level):
     return out
 
 
+# --- trend-pullback-weekly：周线上升趋势 + 日线 CD buy 回调入场 ---
+# 用户形态（2026-12-21）：前面 trend-pullback 的映射里没测的一档——信号在日线、
+# 过滤在周线（高一级）。周线低点抬高+高点抬高=上升趋势，日线回调出 CD buy=入场。
+# 数据：本地清单 kline（179 只，幸存者偏差）。周线 date 是周一，日线对齐用
+# "上一根已收盘周线"（date < 该日所在周周一）的趋势，无未来函数。
+def weekly_trend_by_date(wbars):
+    """返回 (week_start_date -> trend_up)：每根周线截至它是否已收盘，用最近两个已确认低点抬高。
+
+    周线 bar date 是周一（weekday=0）。trend_at[date] = 该周线收盘后的趋势状态。
+    日线对齐时取 date < 该日所在周周一的最后一根，即上一根已收盘周线。
+    """
+    wcloses = [b["close"] for b in wbars]
+    piv = indicators.swing_pivots([b["high"] for b in wbars],
+                                  [b["low"] for b in wbars], wcloses)
+    low_piv = [(idx, price, ci) for d, idx, price, ci in piv if d == -1]
+    trend_at = {}
+    for j in range(len(wbars)):
+        conf = [(idx, price) for idx, price, ci in low_piv if ci <= j]
+        trend_at[wbars[j]["date"]] = (len(conf) >= 2 and conf[-1][1] > conf[-2][1])
+    return trend_at
+
+
+def trend_pullback_weekly_signals():
+    """返回 [(symbol, bars, i)]：日线 i 是 CD buy，且上一根已收盘周线处上升趋势。"""
+    import l2_in
+    import datetime
+    out = []
+    for sym in l2_in.kline_symbols("daily"):
+        ddoc = l2_in.kline_doc(sym, "daily")
+        wdoc = l2_in.kline_doc(sym, "weekly")
+        if not ddoc or not wdoc:
+            continue
+        dbars, wbars = ddoc["bars"], wdoc["bars"]
+        if len(dbars) < CD_WARM + 5 or len(wbars) < 60:
+            continue
+        trend_at = weekly_trend_by_date(wbars)
+        wdates = sorted(trend_at.keys())
+        cl = [b["c" if "c" in b else "close"] for b in dbars]
+        hi = [b["h" if "h" in b else "high"] for b in dbars]
+        lo = [b["l" if "l" in b else "low"] for b in dbars]
+        cd = indicators.cd_signals(cl, hi, lo)
+        for i in range(CD_WARM, len(dbars) - 1):
+            if not cd["buy"][i]:
+                continue
+            d = dbars[i]["date"]
+            y, m, dd = int(str(d)[:4]), int(str(d)[4:6]), int(str(d)[6:8])
+            mon = datetime.date(y, m, dd).weekday()
+            this_mon = int((datetime.date(y, m, dd) - datetime.timedelta(days=mon)).strftime("%Y%m%d"))
+            prior = [w for w in wdates if w < this_mon]
+            if not prior or not trend_at.get(prior[-1], False):
+                continue
+            b = dbars[i]
+            c = b["c" if "c" in b else "close"]
+            if c < MIN_PRICE or b["h" if "h" in b else "high"] <= b["l" if "l" in b else "low"]:
+                continue
+            out.append((sym, dbars, i))
+    return out
+
+
+def _trend_pullback_check(level, N, sigs, label):
+    """趋势回调的 alpha/beta 对照：策略 vs 当日市场基准 + 收益集中度。
+    level: 信号周期("30m"/"daily")；N: 持有根数；sigs: 信号列表；label: 打印标签。"""
+    import l2_in
+    from collections import defaultdict
+
+    strat = []  # (buy_date, ret)
+    for _sym, bars, i in sigs:
+        ib = i + 1
+        if i + N >= len(bars) or ib >= len(bars):
+            continue
+        entry = bars[ib]["open"] * (1 + SLIP)
+        ex = bars[i + N]["close"] * (1 - SLIP)
+        ret = (ex / entry - 1) * 100
+        strat.append((bars[ib]["date"], ret))
+
+    # 当日市场基准：每个交易日，清单所有票所有该周期 bar 的"次日开盘买持有N根"平均
+    bench = defaultdict(list)
+    for sym in l2_in.kline_symbols(level):
+        doc = l2_in.kline_doc(sym, level)
+        if not doc:
+            continue
+        bars = doc["bars"]
+        for j in range(1, len(bars) - N):
+            ib = j + 1
+            if ib >= len(bars) or j + N >= len(bars):
+                continue
+            entry = bars[ib]["open"] * (1 + SLIP)
+            ex = bars[j + N]["close"] * (1 - SLIP)
+            bench[bars[j]["date"]].append((ex / entry - 1) * 100)
+    bench_mean = {d: statistics.mean(v) for d, v in bench.items() if v}
+
+    print("数据：本地清单 kline（有幸存者偏差）；%s 信号 %d 个" % (label, len(sigs)))
+    print("策略：次日开盘买，持有 %d 根；基准：同日全清单所有%s bar同口径平均（当日市场beta）\n" % (N, level))
+
+    # 1) 策略 vs 基准
+    paired = [(d, r, bench_mean.get(d)) for d, r in strat if bench_mean.get(d) is not None]
+    sr = [r for _d, r, _b in paired]
+    br = [b for _d, _r, b in paired]
+    alpha = [r - b for _d, r, b in paired]
+    def line(label, xs):
+        if not xs:
+            print("  %-18s 无样本" % label)
+            return
+        print("  %-18s n=%4d 均值%+7.2f%% 中位%+7.2f%% 胜率%3.0f%%"
+              % (label, len(xs), statistics.mean(xs), statistics.median(xs),
+                 100.0 * sum(1 for x in xs if x > 0) / len(xs)))
+    line("策略", sr)
+    line("当日市场基准", br)
+    line("超额(策略-基准)", alpha)
+    print()
+
+    # 2) 收益集中度：按日期分组，看多少天的贡献占了大头
+    by_date = defaultdict(list)
+    for d, r in strat:
+        by_date[d].append(r)
+    day_sum = sorted(((d, statistics.mean(rs), len(rs)) for d, rs in by_date.items()),
+                     key=lambda x: x[1], reverse=True)
+    total = sum(r for _d, r in strat)
+    n_days = len(day_sum)
+    top3 = sum(r * n for _d, r, n in day_sum[:3])
+    top20pct = max(1, int(n_days * 0.2))
+    top20 = sum(r * n for _d, r, n in day_sum[:top20pct])
+    print("收益集中度：%d 个信号分布在 %d 个交易日" % (len(strat), n_days))
+    print("  总收益(简单加总) %+.1f%%；贡献最高的3天占 %.0f%%；最高的20%%天占 %.0f%%"
+          % (total, 100.0 * top3 / total if total else 0,
+             100.0 * top20 / total if total else 0))
+    print("\n  全部交易日（日期 / 当日平均收益 / 信号数）：")
+    for d, r, n in day_sum:
+        print("    %s  %+6.2f%%  %3d个" % (d, r, n))
+    return 0
+
+
+def cmd_trend_pullback_check():
+    return _trend_pullback_check("30m", 16, trend_pullback_signals("30m"),
+                                 "30m 日线趋势+CD buy")
+
+
+def cmd_trend_pullback_weekly_check():
+    return _trend_pullback_check("daily", 10, trend_pullback_weekly_signals(),
+                                 "日线 周线趋势+CD buy")
+
+
+def cmd_trend_pullback_weekly():
+    import l2_in
+    print("数据：本地清单 kline（有幸存者偏差，非全市场）；周线上升趋势 + 日线 CD buy 次日开盘买")
+    print("      周线趋势=最近两个已确认5ATR低点抬高；周线date是周一，对齐用上一根已收盘周线（无未来函数）")
+    sigs = trend_pullback_weekly_signals()
+    nonov = nonoverlap(sigs, 20)
+    print("\n=== 日线：信号 %d 个（非重叠间隔>=20根后 %d 个）===\n" % (len(sigs), len(nonov)))
+    for N in (5, 10, 20):
+        _show_payoff("日线 非重叠 持有%d日" % N, hold_small(nonov, 1, N))
+    return 0
+
+
 def hold_small(sigs, buy_off, N):
     """小级别 bars 买入→持有 N 根收盘卖（本地 kline 字段 close/open）。"""
     xs = []
@@ -1185,6 +1339,12 @@ def main(argv=None):
                     help="三连CD，第三次CD低点 vs 5ATR前低，次日买（无EMA50条件）")
     ap.add_argument("--trend-pullback", action="store_true",
                     help="日线上升趋势(5ATR低点抬高)+小级别30m/60m CD buy回调入场（本地清单，有幸存者偏差）")
+    ap.add_argument("--trend-pullback-weekly", action="store_true",
+                    help="周线上升趋势(5ATR低点抬高)+日线 CD buy回调入场（本地清单，有幸存者偏差）")
+    ap.add_argument("--trend-pullback-check", action="store_true",
+                    help="30m趋势回调的alpha/beta对照：vs当日市场基准 + 收益集中度")
+    ap.add_argument("--trend-pullback-weekly-check", action="store_true",
+                    help="日线趋势回调(周线过滤)的alpha/beta对照 + 收益集中度")
     ap.add_argument("--exit-test", action="store_true",
                     help="同形态下比较退出条件：止损D2低/破EMA20/两者结合")
     ap.add_argument("--exit-design", action="store_true",
@@ -1222,6 +1382,15 @@ def main(argv=None):
 
     if args.trend_pullback:
         return cmd_trend_pullback()
+
+    if args.trend_pullback_weekly:
+        return cmd_trend_pullback_weekly()
+
+    if args.trend_pullback_check:
+        return cmd_trend_pullback_check()
+
+    if args.trend_pullback_weekly_check:
+        return cmd_trend_pullback_weekly_check()
 
     if args.exit_test:
         return cmd_exit_test()
