@@ -19,6 +19,7 @@ OHLCV（含 open/high/low/close/adj_close，2024-12-17 ~ 2026-12-17）。
     python3 agents/scripts/backtest.py --stops         # 止损止盈网格
     python3 agents/scripts/backtest.py --ladder-cross  # 梯子收缩后上穿回测
     python3 agents/scripts/backtest.py --ema50-retest  # EMA50突破→回踩→再突破买入
+    python3 agents/scripts/backtest.py --cd-triple     # 连续三次CD buy(100根内)未站上EMA50,第三次买
     python3 agents/scripts/backtest.py --fetch         # 下载并校验数据
 
 口径（改动前先读 agents/回测分析师.md，别在这里偷改）：
@@ -65,6 +66,10 @@ MIN_PRICE = 1.0
 MAX_AMP = 1.0          # 当日振幅 >100% 排除
 SIGNAL_PCT = 5.0       # 信号日涨幅下限
 CLOSE_POS = 0.6        # 收盘位置上限
+
+# --- cd-triple：连续三次 CD buy 落在 100 根内 + 其间从未站上 EMA50，第三次次日买 ---
+CD_TRIPLE_WINDOW = 100  # 三次 CD buy 第一次→第三次跨度上限（用户："连续在100内k线内出现"）
+CD_WARM = 150           # CD 预热（PLAN-01：CD 需 150 根预热；EMA50 需 50 根）
 
 
 def fetch():
@@ -529,6 +534,441 @@ def hold(sigs, buy_off, N):
     return xs
 
 
+# --- cd-triple：连续三次 CD buy 落在 100 根内 + 其间从未站上 EMA50，第三次 signal 次日买 ---
+# 用户形态（2026-12-21 确认）：连续三次 CD buy（相邻三次，无第四次插入）第一次到第三次
+# 跨度 <=100 根；从第一次 signal 到第三次 signal 之间（含）收盘价从未站上 EMA50；
+# 第三次 CD buy 次日开盘买，持有 N 日收盘卖。CD/EMA 公式复用 L2 indicators，不重写。
+# "站上 EMA50" = 收盘价 > EMA50（盘中不算，项目纪律）。
+
+def cd_triple_detail(doc):
+    """返回 [(symbol, bars, b1, b2, b3, e50)]：全部三连信号（识别逻辑唯一入口）。
+
+    条件：
+      - 连续三次 CD buy：buys[k], buys[k+1], buys[k+2]（相邻三次，无第四次插入）
+      - 跨度：b3 - b1 <= CD_TRIPLE_WINDOW
+      - 未站上 EMA50：b1..b3 区间内每根 close <= ema50[idx]（收盘口径）
+    基准/A/B/C 各组都从这份派生，只改过滤/买点/退出，不重写识别。
+    """
+    out = []
+    for r in doc["rows"]:
+        bars = build_bars(r["prices"])
+        if len(bars) < CD_WARM + 25:
+            continue
+        closes = [b["c"] for b in bars]
+        cd = indicators.cd_signals(closes, [b["h"] for b in bars], [b["l"] for b in bars])
+        buys = [i for i, f in enumerate(cd["buy"]) if f]
+        if len(buys) < 3:
+            continue
+        e50 = indicators.ema(closes, 50)
+        for k in range(len(buys) - 2):
+            b1, b2, b3 = buys[k], buys[k + 1], buys[k + 2]
+            if b1 < CD_WARM:
+                continue
+            if b3 - b1 > CD_TRIPLE_WINDOW:
+                continue
+            # 其间从未站上 EMA50：区间 b1..b3 每根收盘 <= EMA50
+            if any(closes[j] > e50[j] for j in range(b1, b3 + 1)):
+                continue
+            b = bars[b3]
+            if b["o"] < MIN_PRICE or b["h"] <= b["l"]:
+                continue
+            if (b["h"] - b["l"]) / b["l"] > MAX_AMP:
+                continue
+            out.append((r["symbol"], bars, b1, b2, b3, e50))
+    return out
+
+
+def cd_triple_signals(doc):
+    """基准：返回 [(symbol, bars, b3)]：b3=第三次 CD buy 日，买点在 b3+1 开盘。"""
+    return [(sym, bars, b3) for sym, bars, b1, b2, b3, _e50 in cd_triple_detail(doc)]
+
+
+def cmd_cd_triple():
+    doc = load()
+    sigs = cd_triple_signals(doc)
+    nonov = nonoverlap(sigs, CD_TRIPLE_WINDOW)
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("形态：连续三次 CD buy 落在 %d 根内 + b1..b3 收盘从未站上 EMA50 → 第三次次日开盘买"
+          % CD_TRIPLE_WINDOW)
+    print("      CD/EMA 复用 L2 indicators；预热 %d 根；滑点 %.1f%%/边；排除收盘<%.0f美元、振幅>%.0f%%"
+          % (CD_WARM, SLIP * 100, MIN_PRICE, MAX_AMP * 100))
+    print("三连信号 %d 个（非重叠间隔>=%d根后 %d 个）\n" % (len(sigs), CD_TRIPLE_WINDOW, len(nonov)))
+    for label, ss in (("全部", sigs), ("非重叠", nonov)):
+        for N in (5, 10, 20):
+            xs = hold(ss, 1, N)
+            m = metrics(xs)
+            if not m:
+                print("  %-8s %-4s 无样本" % ("第%d日" % N, label))
+                continue
+            p = m["wr"] / 100.0
+            exp = p * m["aw"] - (1 - p) * m["al"]
+            print("  %-8s %-4s n=%5d 胜率%3.0f%% 均盈%+6.2f%% 均亏%6.2f%% "
+                  "赔率%5.2f 期望%+6.2f%% 中位%+6.2f%% 截尾%+6.2f%%"
+                  % ("第%d日" % N, label, m["n"], m["wr"], m["aw"], m["al"],
+                     m["payoff"], exp, m["med"], trimmed_mean(xs)))
+        print()
+    return 0
+
+
+# --- cd-triple 优化对照：同一批三连信号，只改过滤/买点/退出，看能否把期望翻正 ---
+def nonoverlap_detail(detail, gap):
+    """同一标的两次三连信号 b3 间隔 >= gap 根才留。detail 元素 b3 在索引 4。"""
+    seen, out = {}, []
+    for d in detail:
+        sym, b3 = d[0], d[4]
+        if b3 - seen.get(sym, -10 ** 9) < gap:
+            continue
+        seen[sym] = b3
+        out.append(d)
+    return out
+
+
+def cd_drop_signals(detail, min_drop):
+    """A 组：第三次收盘距 250 日高点跌幅 >= |min_drop|（min_drop 为负百分比）。买点/退出同基准。"""
+    out = []
+    for sym, bars, b1, b2, b3, _e50 in detail:
+        if b3 < 250:                      # 250 日高需要预热
+            continue
+        closes = [b["c"] for b in bars]
+        dh = indicators.distance_from_high(closes[:b3 + 1], 250)
+        if dh is None or dh > min_drop:   # dh 负数：跌幅不够深（更接近 0）则跳过
+            continue
+        out.append((sym, bars, b3))
+    return out
+
+
+def cd_above_e50_signals(detail, wait):
+    """B 组：第三次后 wait 根内首次收盘站上 EMA50→返回 (sym,bars,j)，买点 j+1 开盘。"""
+    out = []
+    for sym, bars, b1, b2, b3, e50 in detail:
+        closes = [b["c"] for b in bars]
+        for j in range(b3 + 1, min(b3 + 1 + wait, len(bars))):
+            if closes[j] > e50[j]:
+                out.append((sym, bars, j))
+                break
+    return out
+
+
+def cd_confirm_signals(detail):
+    """C 组：第三次后次日确认（复用 price_action._is_confirm_bar）→ (sym,bars,b3)，买点 b3+2 开盘。"""
+    import price_action as pa
+    out, view_cache = [], {}
+    for sym, bars, b1, b2, b3, _e50 in detail:
+        key = id(bars)
+        if key not in view_cache:
+            # 回测 bars(o/h/l/c/vol) 适配成 owner 的字段形状；判定逻辑不重写
+            view_cache[key] = [{"high": b["h"], "low": b["l"], "close": b["c"],
+                                "open": b["o"], "volume": b["vol"]} for b in bars]
+        if b3 + 1 < len(bars) and pa._is_confirm_bar(view_cache[key], b3 + 1):
+            out.append((sym, bars, b3))
+    return out
+
+
+def hold_ema20_exit(sigs, buy_off, N):
+    """买入→持有N日收盘卖；收盘破EMA20→次日开盘卖（收盘触发、次日成交，项目纪律）。"""
+    xs, cache = [], {}
+    for _sym, bars, i in sigs:
+        ib = i + buy_off
+        if i + N >= len(bars) or ib >= len(bars):
+            continue
+        entry = bars[ib]["o"] * (1 + SLIP)
+        key = id(bars)
+        if key not in cache:
+            cache[key] = indicators.ema([b["c"] for b in bars], 20)
+        e20 = cache[key]
+        ex = None
+        for j in range(ib, i + N + 1):
+            if j > ib and e20[j] is not None and bars[j]["c"] < e20[j]:
+                ex = bars[j + 1]["o"] if j + 1 < len(bars) else bars[j]["c"]
+                break
+        if ex is None:
+            ex = bars[i + N]["c"]
+        xs.append((ex * (1 - SLIP) / entry - 1) * 100)
+    return xs
+
+
+def _show_payoff(label, xs):
+    m = metrics(xs)
+    if not m:
+        print("  %-26s 无样本" % label)
+        return
+    p = m["wr"] / 100.0
+    exp = p * m["aw"] - (1 - p) * m["al"]
+    print("  %-26s n=%5d 胜率%3.0f%% 均盈%+6.2f%% 均亏%6.2f%% 赔率%5.2f "
+          "期望%+6.2f%% 中位%+6.2f%% 截尾%+6.2f%%"
+          % (label, m["n"], m["wr"], m["aw"], m["al"], m["payoff"],
+             exp, m["med"], trimmed_mean(xs)))
+
+
+def cmd_cd_triple_opt():
+    doc = load()
+    detail = cd_triple_detail(doc)
+    nonov = nonoverlap_detail(detail, CD_TRIPLE_WINDOW)
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("三连信号 %d 个（非重叠间隔>=%d根后 %d 个）；下列各组均用非重叠样本，"
+          "口径与基准一致（滑点%.1f%%/边）\n" % (len(detail), CD_TRIPLE_WINDOW, len(nonov), SLIP * 100))
+
+    print("=== 基准：第三次次日开盘买，持有N日收盘卖 ===")
+    base = [(s, b, b3) for s, b, b1, b2, b3, e in nonov]
+    for N in (5, 10, 20):
+        _show_payoff("基准 第%d日" % N, hold(base, 1, N))
+    print()
+
+    print("=== A 组：加深跌过滤（第三次收盘距250日高点跌幅>=X%），买点/退出同基准 ===")
+    for drop in (-25, -50):
+        aa = cd_drop_signals(nonov, drop)
+        print("  -- 跌幅>=%d%%：%d 个 --" % (-drop, len(aa)))
+        for N in (5, 10, 20):
+            _show_payoff("A%d%% 第%d日" % (-drop, N), hold(aa, 1, N))
+        print()
+
+    print("=== B 组：第三次后 wait 根内首次收盘站上 EMA50 → 次日开盘买（等右侧确认）===")
+    for wait in (10, 20):
+        bb = cd_above_e50_signals(nonov, wait)
+        print("  -- wait=%d 根：%d 个 --" % (wait, len(bb)))
+        for N in (5, 10, 20):
+            _show_payoff("B%d 第%d日" % (wait, N), hold(bb, 1, N))
+        print()
+
+    print("=== C 组：第三次后次日确认→第三日开盘买 + 退出对比 ===")
+    cc = cd_confirm_signals(nonov)
+    print("  -- 确认通过 %d 个 --" % len(cc))
+    for N in (5, 10, 20):
+        _show_payoff("C确认 持有%d日" % N, hold(cc, 2, N))
+    for N in (5, 10, 20):
+        _show_payoff("C确认+破EMA20 第%d日" % N, hold_ema20_exit(cc, 2, N))
+    print()
+    return 0
+
+
+# --- cd-touch：CD1(EMA50下) → CD2 → 触碰EMA50 → CD3 → 次日买 ---
+# 用户形态（2026-12-21 确认，精确时序）：三次连续 CD buy 落在 100 根内。
+#   CD1：收盘在 EMA50 下方
+#   CD2→CD3 之间：曾有一根 high > EMA50（盘中触碰即算"还有救"，不看收盘）
+#   CD3：次日开盘买
+# 触碰位置必须在 CD2 之后、CD3 之前，不是过去 100 根任意触碰。
+def cd_touch_signals(doc, mode="high"):
+    """返回 [(symbol, bars, b3)]：CD1(EMA50下)→CD2→穿越EMA50→CD3，买点在 b3+1 开盘。
+
+    mode="high"：CD2 后 CD3 前曾盘中触碰 EMA50（high > EMA50，不看收盘）
+    mode="close"：CD2 后 CD3 前曾收盘站上 EMA50（close > EMA50，即"突破"）
+    """
+    out = []
+    for r in doc["rows"]:
+        bars = build_bars(r["prices"])
+        if len(bars) < CD_WARM + 25:
+            continue
+        closes = [b["c"] for b in bars]
+        cd = indicators.cd_signals(closes, [b["h"] for b in bars], [b["l"] for b in bars])
+        buys = [i for i, f in enumerate(cd["buy"]) if f]
+        if len(buys) < 3:
+            continue
+        e50 = indicators.ema(closes, 50)
+        for k in range(len(buys) - 2):
+            b1, b2, b3 = buys[k], buys[k + 1], buys[k + 2]
+            if b1 < CD_WARM:
+                continue
+            if b3 - b1 > CD_TRIPLE_WINDOW:
+                continue
+            # CD1 收盘在 EMA50 下方
+            if closes[b1] >= e50[b1]:
+                continue
+            # CD2 之后、CD3 之前曾穿越 EMA50
+            key = "h" if mode == "high" else "c"
+            if not any(bars[j][key] > e50[j] for j in range(b2 + 1, b3)):
+                continue
+            b = bars[b3]
+            if b["o"] < MIN_PRICE or b["h"] <= b["l"]:
+                continue
+            if (b["h"] - b["l"]) / b["l"] > MAX_AMP:
+                continue
+            out.append((r["symbol"], bars, b3))
+    return out
+
+
+def cmd_cd_touch():
+    doc = load()
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("形态：CD1 收盘在EMA50下 → CD2 → CD2后CD3前穿越EMA50 → CD3 次日开盘买")
+    print("      三次 CD buy 落在 %d 根内；滑点 %.1f%%/边\n" % (CD_TRIPLE_WINDOW, SLIP * 100))
+    for mode, label in (("high", "触碰 high>EMA50"), ("close", "突破 close>EMA50")):
+        sigs = cd_touch_signals(doc, mode)
+        nonov = nonoverlap(sigs, CD_TRIPLE_WINDOW)
+        print("=== %s：信号 %d 个（非重叠间隔>=%d根后 %d 个）==="
+              % (label, len(sigs), CD_TRIPLE_WINDOW, len(nonov)))
+        for N in (5, 10, 20):
+            _show_payoff("%s 非重叠 第%d日" % (label, N), hold(nonov, 1, N))
+        print()
+    return 0
+
+
+# --- cd-fib-retrace：CD1(EMA50下)→CD2后突破EMA50→CD3回踩不破5ATR前低，CD3次日买 ---
+# 用户形态（2026-12-21 确认）：三次连续 CD buy 落在 100 根内。
+#   CD1：收盘在 EMA50 下
+#   CD2 之后、CD3 之前：曾收盘站上 EMA50（突破 close > EMA50）
+#   CD3：回踩低点不破最近一个已确认的 5ATR 低点 pivot（前低有客观来源，非拍脑袋）
+#   买点：CD3 次日开盘
+# 前低 = swing_pivots 里 direction=-1 且 confirm_i < b3 的最后一个 pivot 价位。
+def cd_fib_retrace_signals(doc, support="hold", require_breakout=True):
+    """返回 [(symbol, bars, b3)]。support: hold=不破前低 / break=跌破前低 / any=不看前低。
+    require_breakout=False：去掉 CD1在EMA50下 + CD2后突破EMA50 两个条件，
+    只留"三连 CD + 第三次不破5ATR前低"。
+    """
+    out = []
+    for r in doc["rows"]:
+        bars = build_bars(r["prices"])
+        if len(bars) < CD_WARM + 25:
+            continue
+        closes = [b["c"] for b in bars]
+        cd = indicators.cd_signals(closes, [b["h"] for b in bars], [b["l"] for b in bars])
+        buys = [i for i, f in enumerate(cd["buy"]) if f]
+        if len(buys) < 3:
+            continue
+        e50 = indicators.ema(closes, 50) if require_breakout else None
+        pivots = indicators.swing_pivots([b["h"] for b in bars], [b["l"] for b in bars], closes)
+        for k in range(len(buys) - 2):
+            b1, b2, b3 = buys[k], buys[k + 1], buys[k + 2]
+            if b1 < CD_WARM or b3 - b1 > CD_TRIPLE_WINDOW:
+                continue
+            if require_breakout:
+                # CD1 收盘在 EMA50 下
+                if closes[b1] >= e50[b1]:
+                    continue
+                # CD2 之后、CD3 之前曾收盘站上 EMA50（突破）
+                if not any(closes[j] > e50[j] for j in range(b2 + 1, b3)):
+                    continue
+            # 最近一个已确认的 5ATR 低点 pivot（confirm_i < b3，无未来函数）
+            prior = [(idx, price) for d, idx, price, ci in pivots
+                     if d == -1 and ci < b3]
+            if not prior:
+                continue
+            _idx, sup = prior[-1]
+            low3 = bars[b3]["l"]
+            if support == "hold" and low3 < sup:
+                continue
+            if support == "break" and low3 >= sup:
+                continue
+            b = bars[b3]
+            if b["o"] < MIN_PRICE or b["h"] <= b["l"]:
+                continue
+            if (b["h"] - b["l"]) / b["l"] > MAX_AMP:
+                continue
+            out.append((r["symbol"], bars, b3))
+    return out
+
+
+def cmd_cd_fib_retrace():
+    doc = load()
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("形态：CD1 收盘在EMA50下 → CD2后CD3前收盘突破EMA50 → CD3回踩；买点 CD3 次日开盘")
+    print("      前低 = 最近已确认的 5ATR 低点 pivot（swing_pivots，confirm_i<CD3）；滑点 %.1f%%/边\n"
+          % (SLIP * 100))
+    for support, label in (("hold", "不破5ATR前低"), ("break", "跌破5ATR前低"),
+                           ("any", "不看前低(对照)")):
+        sigs = cd_fib_retrace_signals(doc, support)
+        nonov = nonoverlap(sigs, CD_TRIPLE_WINDOW)
+        print("=== %s：信号 %d 个（非重叠 %d 个）===" % (label, len(sigs), len(nonov)))
+        for N in (5, 10, 20):
+            _show_payoff("%s 非重叠 第%d日" % (label, N), hold(nonov, 1, N))
+        print()
+    return 0
+
+
+def cmd_cd3_support():
+    doc = load()
+    print("数据 %s | as_of %s | 全市场 %d 只" % (NAME, doc["as_of_date"], len(doc["rows"])))
+    print("形态：三次连续 CD buy 落在 %d 根内，第三次 CD 低点 vs 5ATR 前低；次日开盘买" % CD_TRIPLE_WINDOW)
+    print("      无 EMA50 突破条件；前低 = 最近已确认 5ATR 低点 pivot（confirm_i<CD3）；滑点 %.1f%%/边\n"
+          % (SLIP * 100))
+    for support, label in (("hold", "第三次不破前低"), ("break", "第三次跌破前低"),
+                           ("any", "不看前低(对照)")):
+        sigs = cd_fib_retrace_signals(doc, support, require_breakout=False)
+        nonov = nonoverlap(sigs, CD_TRIPLE_WINDOW)
+        print("=== %s：信号 %d 个（非重叠 %d 个）===" % (label, len(sigs), len(nonov)))
+        for N in (5, 10, 20):
+            _show_payoff("%s 非重叠 第%d日" % (label, N), hold(nonov, 1, N))
+        print()
+    return 0
+
+
+# --- trend-pullback：日线上升趋势 + 小级别(30m/60m) CD buy 回调入场 ---
+# 用户形态（2026-12-21）：日线低点抬高+高点抬高=上升趋势（大方向做多），
+# 小级别回调出 CD buy = 跌势衰竭第一根，做小级别回调入场。顺大势逆小势。
+# 数据：本地清单 kline（180 只，有幸存者偏差，非全市场冻结快照）。
+# 日线趋势状态按 date 对齐到小级别每根 bar，用截至该日的数据算 pivot，无未来函数。
+def trend_pullback_signals(level):
+    """返回 [(symbol, bars, i)]：小级别 i 是 CD buy，且当日日线处上升趋势。
+
+    level: "30m" / "60m"。日线趋势=最近两个已确认 5ATR 低点抬高。
+    """
+    import l2_in
+    out = []
+    symbols = l2_in.kline_symbols(level)
+    for sym in symbols:
+        ddoc = l2_in.kline_doc(sym, "daily")
+        sdoc = l2_in.kline_doc(sym, level)
+        if not ddoc or not sdoc:
+            continue
+        dbars, sbar = ddoc["bars"], sdoc["bars"]
+        if len(dbars) < 60 or len(sbar) < CD_WARM + 5:
+            continue
+        # 日线：低点 pivot 序列，记录每个日线位置 "上一个已确认低点" 与 "上上个"
+        dcloses = [b["close"] for b in dbars]
+        piv = indicators.swing_pivots([b["high"] for b in dbars],
+                                      [b["low"] for b in dbars], dcloses)
+        low_piv = [(idx, price, ci) for d, idx, price, ci in piv if d == -1]
+        # 日线 date -> index
+        date2di = {b["date"]: j for j, b in enumerate(dbars)}
+        # 每个日线位置：最近两个已确认低点是否抬高
+        trend_at = {}
+        for j in range(len(dbars)):
+            conf = [(idx, price) for idx, price, ci in low_piv if ci <= j]
+            if len(conf) < 2:
+                trend_at[j] = False
+                continue
+            prev_low, cur_low = conf[-2][1], conf[-1][1]
+            trend_at[j] = cur_low > prev_low
+        # 小级别 CD buy
+        sb = [b["close"] for b in sbar]
+        cd = indicators.cd_signals(sb, [b["high"] for b in sbar], [b["low"] for b in sbar])
+        for i in range(CD_WARM, len(sbar) - 1):
+            if not cd["buy"][i]:
+                continue
+            di = date2di.get(sbar[i]["date"])
+            if di is None or not trend_at.get(di, False):
+                continue
+            b = sbar[i]
+            if b["close"] < MIN_PRICE or b["high"] <= b["low"]:
+                continue
+            out.append((sym, sbar, i))
+    return out
+
+
+def hold_small(sigs, buy_off, N):
+    """小级别 bars 买入→持有 N 根收盘卖（本地 kline 字段 close/open）。"""
+    xs = []
+    for _sym, bars, i in sigs:
+        ib = i + buy_off
+        if i + N >= len(bars) or ib >= len(bars):
+            continue
+        entry = bars[ib]["open"] * (1 + SLIP)
+        ex = bars[i + N]["close"] * (1 - SLIP)
+        xs.append((ex / entry - 1) * 100)
+    return xs
+
+
+def cmd_trend_pullback():
+    import l2_in
+    print("数据：本地清单 kline（有幸存者偏差，非全市场）；日线上升趋势 + 小级别 CD buy 次日开盘买")
+    for level, horizons in (("30m", (8, 16, 32)), ("60m", (5, 10, 20))):
+        sigs = trend_pullback_signals(level)
+        nonov = nonoverlap(sigs, horizons[-1])   # 同标的间隔 >= 最长持有，避免重叠
+        print("\n=== %s：信号 %d 个（非重叠 %d 个）===" % (level, len(sigs), len(nonov)))
+        for N in horizons:
+            _show_payoff("%s 非重叠 持有%d根" % (level, N), hold_small(nonov, 1, N))
+    return 0
+
+
 def stop_take(sigs, buy_off, N, s, t):
     """止损止盈：日内双触保守算止损；跳空按开盘价成交。"""
     xs, why = [], Counter()
@@ -733,6 +1173,18 @@ def main(argv=None):
                     help="黄蓝梯子收缩后上穿回测（全市场冻结快照）")
     ap.add_argument("--ema50-retest", action="store_true",
                     help="EMA50突破→回踩→突破回踩日高点买入（全市场冻结快照）")
+    ap.add_argument("--cd-triple", action="store_true",
+                    help="连续三次CD buy落在100根内且其间未站上EMA50，第三次次日买")
+    ap.add_argument("--cd-triple-opt", action="store_true",
+                    help="cd-triple 优化对照：跌深过滤/站上EMA50买/确认+退出")
+    ap.add_argument("--cd-touch", action="store_true",
+                    help="CD1(EMA50下)→CD2→触碰EMA50→CD3 次日买")
+    ap.add_argument("--cd-fib-retrace", action="store_true",
+                    help="CD1→突破EMA50→CD3回踩不破5ATR前低，次日买（含跌破/不看前低对照）")
+    ap.add_argument("--cd3-support", action="store_true",
+                    help="三连CD，第三次CD低点 vs 5ATR前低，次日买（无EMA50条件）")
+    ap.add_argument("--trend-pullback", action="store_true",
+                    help="日线上升趋势(5ATR低点抬高)+小级别30m/60m CD buy回调入场（本地清单，有幸存者偏差）")
     ap.add_argument("--exit-test", action="store_true",
                     help="同形态下比较退出条件：止损D2低/破EMA20/两者结合")
     ap.add_argument("--exit-design", action="store_true",
@@ -752,6 +1204,24 @@ def main(argv=None):
 
     if args.ema50_retest:
         return cmd_ema50_retest()
+
+    if args.cd_triple:
+        return cmd_cd_triple()
+
+    if args.cd_triple_opt:
+        return cmd_cd_triple_opt()
+
+    if args.cd_touch:
+        return cmd_cd_touch()
+
+    if args.cd_fib_retrace:
+        return cmd_cd_fib_retrace()
+
+    if args.cd3_support:
+        return cmd_cd3_support()
+
+    if args.trend_pullback:
+        return cmd_trend_pullback()
 
     if args.exit_test:
         return cmd_exit_test()

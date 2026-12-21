@@ -103,6 +103,9 @@ output/market/
 # 股票筛选器输出：可重算（scanner_action.py --out），不入库
 output/scanner/
 
+# 回测输出：可重算（backtest.py 各模式），不入库
+output/backtest/
+
 # 大盘背景分析：数据在 l1-base/data/context/（跟 K线/RS 同大本营，可重算不入库），产物在 output/context/
 l1-base/data/context/
 output/context/

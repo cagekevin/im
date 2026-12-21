@@ -94,8 +94,10 @@ def _llv(arr, n_arr):
 def cd_signals(closes, highs, lows):
     """CD 指标（通达信原公式实现）。
 
-    抄底 ▲（buy）：MACD 底背离 + 价格新低，确认后首次加速下跌的当根。
-    卖出 ▼（sell）：MACD 顶背离 + 价格新高，确认后首次加速上涨的当根。
+    抄底 ▲（buy）：底背离 + 价格新低后，DIF 在零轴下首次收敛（abs 缩 >=1%）的当根，
+                   即跌势衰竭的第一根——不是"加速下跌"（旧注释写反，公式为准）。
+    卖出 ▼（sell）：顶背离 + 价格新高后，DIF 在零轴上首次收敛（缩 >=1%）的当根，
+                   即涨势衰竭的第一根——不是"加速上涨"（同上）。
 
     用户确认的底层性质：
       抄底只出现在下跌段，卖出只出现在上涨段。SPY 长期上涨 → 抄底 0 次是对的。
@@ -299,6 +301,40 @@ def gap_fade(facts, close_pos=0.4):
     return {"hit": True, "gapPct": (o / pc - 1) * 100, "closePos": pos}
 
 
+def swing_pivots(highs, lows, closes, n=14, mult=5):
+    """5ATR 反转确认的转折点，返回 [(direction, index, price, confirm_i), ...]。
+
+    direction=1 高点、-1 低点；index 是转折点下标，confirm_i 是确认下标
+    （价格反向走满 mult×ATR 的那根）。confirm_i 供回测避免未来函数——
+    用它之前必须 confirm_i < 当前考察点。
+    fib_levels 和回测共用这段识别，避免两处实现。
+    """
+    size = len(closes)
+    if size != len(highs) or size != len(lows) or size <= n:
+        return []
+    atr_vals = atr(highs, lows, closes, n)
+    if atr_vals is None:
+        return []
+    pivots = []
+    direction = 1
+    ext, ext_i = highs[0], 0
+    for i in range(n, size):
+        threshold = mult * atr_vals[i]
+        if direction == 1:
+            if highs[i] > ext:
+                ext, ext_i = highs[i], i
+            elif ext - lows[i] >= threshold:
+                pivots.append((1, ext_i, ext, i))
+                direction, ext, ext_i = -1, lows[i], i
+        else:
+            if lows[i] < ext:
+                ext, ext_i = lows[i], i
+            elif highs[i] - ext >= threshold:
+                pivots.append((-1, ext_i, ext, i))
+                direction, ext, ext_i = 1, highs[i], i
+    return pivots
+
+
 def fib_levels(highs, lows, closes, n=14, mult=5):
     """5ATR 反转认段，取最后一段算斐波那契回撤位与扩展位。
 
@@ -308,35 +344,12 @@ def fib_levels(highs, lows, closes, n=14, mult=5):
     黄金带 = 0.618~0.65。算不出返回 None。
     """
     size = len(closes)
-    if size != len(highs) or size != len(lows) or size <= n:
-        return None
-
-    atr_vals = atr(highs, lows, closes, n)
-    if atr_vals is None:
-        return None
-
-    direction = 1
-    ext, ext_i = highs[0], 0
-    pivots = []
-    for i in range(n, size):
-        threshold = mult * atr_vals[i]
-        if direction == 1:
-            if highs[i] > ext:
-                ext, ext_i = highs[i], i
-            elif ext - lows[i] >= threshold:
-                pivots.append((1, ext_i, ext))
-                direction, ext, ext_i = -1, lows[i], i
-        else:
-            if lows[i] < ext:
-                ext, ext_i = lows[i], i
-            elif highs[i] - ext >= threshold:
-                pivots.append((-1, ext_i, ext))
-                direction, ext, ext_i = 1, highs[i], i
+    pivots = swing_pivots(highs, lows, closes, n, mult)
     if len(pivots) < 2:
         return None
 
-    k1, i1, p1 = pivots[-2]
-    k2, i2, p2 = pivots[-1]
+    k1, i1, p1, _c1 = pivots[-2]
+    k2, i2, p2, _c2 = pivots[-1]
     after = range(i2, size)
     if k2 == 1:
         li = min(after, key=lambda i: lows[i])
