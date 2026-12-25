@@ -1,0 +1,531 @@
+# 富途牛牛 (Futu) OpenAPI — LLM 友好文檔索引
+
+## 產品資訊
+
+| 項目 | 值 |
+| --- | --- |
+| 產品 | 富途牛牛 (Futu) OpenAPI |
+| 品牌 | Futu / Futunn |
+| 文檔站 | [https://open.futunn.com](https://open.futunn.com) |
+| API 地址 | `webapi.futunn.com` |
+| MCP 端點 | `mcp.futunn.com/mcp` |
+| Skills Hub | [https://www.futunn.com/skillhub](https://www.futunn.com/skillhub) |
+
+## OpenAPI 提供的能力
+
+富途牛牛 OpenAPI 為開發者提供行情數據與交易的程式化訪問能力，支援構建策略、交易工具或分析工作流。核心能力：
+
+- **交易** — 下單、改單、撤單；查詢當日/歷史訂單與成交；下單確認；最大可交易數量
+- **行情** — 實時行情、歷史 K 線、買賣盤、分時數據、逐筆成交
+- **帳戶** — 帳戶資金、持倉、授權交易帳戶
+- **實時推送** — WebSocket 推送行情及交易事件（下單、改單、撤單、成交）
+- **市場數據** — 資金流向、板塊/行業、衍生品、篩選器、IPO、自選、F10 深度數據、做空
+- **模擬交易** — 模擬帳戶、資金、持倉、訂單用於測試
+
+## 介面類型
+
+| 層級 | 使用場景 |
+| --- | --- |
+| **RESTful HTTP** | 標準 HTTP 請求，適配任何程式語言 |
+| **WebSocket** | 行情及交易事件的實時推送 |
+| **MCP** | Model Context Protocol — 透過自然語言連接 AI 助手 |
+| **Skills** | 預構建 AI 技能，支援 Cursor、Claude Code、Codex 等 |
+| **OpenAPI Spec** | 機器可讀契約（OpenAPI 3.0），涵蓋全部端點定義：[openapi.yaml](https://open.futunn.com/zh-hk/openapi.yaml) — 呼叫任何介面前請先拉取此檔案 |
+
+## API 地址
+
+| 服務 | 地址 |
+| --- | --- |
+| HTTP API | `https://webapi.futunn.com` |
+| WebSocket 行情 | `wss://webapi-quote.futunn.com/ws` |
+| WebSocket 交易 | `wss://webapi-trade.futunn.com/ws` |
+| MCP | `https://mcp.futunn.com/mcp` |
+| 控制台 | `https://webapi.futunn.com/dashboard` |
+
+
+## 市場覆蓋
+
+| 市場 | 代碼前綴 | 品種 |
+| --- | --- | --- |
+| 香港 | `HK` | 股票、ETF、窩輪/牛熊證、期權、期貨 |
+| 美國 | `US` | 股票、ETF、指數、期權、期貨 |
+| 上海 A 股 | `SH` | A 股、ETF |
+| 深圳 A 股 | `SZ` | A 股、ETF |
+| 新加坡 | `SG` | 股票、ETF |
+| 日本 | `JP` | 股票、ETF |
+| 澳洲 | `AU` | 股票、ETF |
+| 加拿大 | `CA` | 股票、ETF |
+| 馬來西亞 | `BMS` | 股票、ETF |
+| 環球（外匯） | `FX` | 外匯貨幣對 |
+
+證券標識格式：`{市場}.{代碼}` — 如 `HK.00700`、`US.AAPL`、`SH.600519`。
+
+## 如何開通 OpenAPI
+
+1. 登入 [富途牛牛 App](https://www.futunn.com/download) 並完成開戶。
+2. 訪問 [https://open.futunn.com](https://open.futunn.com)，進入控制台建立 AppKey 或註冊 OAuth 客戶端。
+3. 選擇認證方式（推薦 OAuth 2.1 + PKCE）並取得憑證。
+
+## 交易能力
+
+| 市場 | 股票 & ETF | 窩輪 & 牛熊證 | 期權 | 期貨 |
+| --- | --- | --- | --- | --- |
+| 香港 (`HK`) | ✓ | ✓ | ✓ | ✓ |
+| 美國 (`US`) | ✓ | — | ✓ | — |
+| A 股 (`SH`/`SZ`) | ✓ | — | — | — |
+| 新加坡 (`SG`) | ✓ | — | — | — |
+| 日本 (`JP`) | ✓ | — | — | — |
+| 加拿大 (`CA`) | ✓ | — | — | — |
+| 馬來西亞 (`BMS`) | ✓ | — | — | — |
+| 澳洲 (`AU`) | ✓ | — | — | — |
+
+## 通用約定
+
+- **時間**：行情介面多為 Unix 毫秒時間戳，部分欄位為秒；交易與加密貨幣的業務時間為 Unix 微秒（16 位，如 `1750000000000000`）。鑑權頭 `X-Timestamp` 使用毫秒。日期欄位為 `YYYY-MM-DD`（標的市場時區）。
+- **比率**：百分比數值。`1.23` 表示 1.23%。
+- **分頁**：行情列表使用 `next_key` / `limit`，見行情分頁約定。交易、加密貨幣與資金流水使用 `page_flag` / `page_size`，以響應 `completed=true` 停止翻頁。不要把 `next_key` 傳給交易或加密介面。
+- **頻率限制**：批量請求、快取靜態數據、錯開呼叫、429 時指數退避。
+
+## Skills（AI Agent 整合）
+
+Skills Hub 提供預構建的 AI 能力，支援自然語言交易、選股篩選、組合分析、新聞搜尋、情緒分析等。
+
+- Skills Hub：[https://www.futunn.com/skillhub](https://www.futunn.com/skillhub)
+- 安裝指引：[https://www.futunn.com/skills/futu-install.md](https://www.futunn.com/skills/futu-install.md)
+
+---
+
+# 文檔連結
+
+文檔站：**https://open.futunn.com/zh-hk**
+
+## 入門
+
+- [概覽](https://open.futunn.com/zh-hk/api/overview/index.md)
+- [快速開始](https://open.futunn.com/zh-hk/api/overview/getting-started.md)
+- [行情權限與額度](https://open.futunn.com/zh-hk/api/overview/api-authority.md)
+- [API 費用](https://open.futunn.com/zh-hk/api/overview/api-fee.md)
+- [LLMs](https://open.futunn.com/zh-hk/api/overview/llms.md)
+- [接口限頻](https://open.futunn.com/zh-hk/api/overview/rate-limit.md)
+
+## 行情
+
+- [概覽](https://open.futunn.com/zh-hk/api/quote/overview.md)
+- [命名詞典](https://open.futunn.com/zh-hk/api/quote/naming-dictionary.md)
+- [分頁約定](https://open.futunn.com/zh-hk/api/quote/pagination.md)
+
+## 行情 > 實時行情
+
+- [行情快照](https://open.futunn.com/zh-hk/api/quote/realtime/market-snapshot.md)
+- [實時報價](https://open.futunn.com/zh-hk/api/quote/realtime/stock-quote.md)
+- [買賣盤](https://open.futunn.com/zh-hk/api/quote/realtime/order-book.md)
+- [當前 K 線](https://open.futunn.com/zh-hk/api/quote/realtime/cur-kline.md)
+- [分時數據](https://open.futunn.com/zh-hk/api/quote/realtime/rt-data.md)
+- [逐筆成交](https://open.futunn.com/zh-hk/api/quote/realtime/rt-ticker.md)
+
+## 行情 > 行情推送
+
+- [概覽](https://open.futunn.com/zh-hk/api/quote/push/overview.md)
+- [登錄鑑權](https://open.futunn.com/zh-hk/api/quote/push/auth.md)
+- [訂閱與反訂閱](https://open.futunn.com/zh-hk/api/quote/push/subscribe.md)
+- [連接保活](https://open.futunn.com/zh-hk/api/quote/push/heartbeat.md)
+- [數據格式](https://open.futunn.com/zh-hk/api/quote/push/data-format.md)
+- [錯誤碼](https://open.futunn.com/zh-hk/api/quote/push/error-codes.md)
+- [頻率與配額](https://open.futunn.com/zh-hk/api/quote/push/rate-limit.md)
+
+## 行情 > 基本數據
+
+- [股票基本信息](https://open.futunn.com/zh-hk/api/quote/basic-data/stock-basicinfo.md)
+- [交易日曆](https://open.futunn.com/zh-hk/api/quote/basic-data/trading-days.md)
+- [復權因子](https://open.futunn.com/zh-hk/api/quote/basic-data/rehab.md)
+- [所屬板塊](https://open.futunn.com/zh-hk/api/quote/basic-data/owner-plate.md)
+- [歷史 K 線](https://open.futunn.com/zh-hk/api/quote/basic-data/history-kline.md)
+- [市場狀態](https://open.futunn.com/zh-hk/api/quote/basic-data/market-state.md)
+- [搜索](https://open.futunn.com/zh-hk/api/quote/basic-data/search.md)
+- [經濟日曆熱門](https://open.futunn.com/zh-hk/api/quote/basic-data/economic-calendar-hot.md)
+- [經濟日曆搜索](https://open.futunn.com/zh-hk/api/quote/basic-data/economic-calendar-search.md)
+- [社區內容搜索](https://open.futunn.com/zh-hk/api/quote/basic-data/community-search.md)
+- [歷史證券代碼解析](https://open.futunn.com/zh-hk/api/quote/basic-data/quote-historical-info.md)
+- [技術指標回測](https://open.futunn.com/zh-hk/api/quote/basic-data/quote-indicator-backtest.md)
+- [技術指標信號](https://open.futunn.com/zh-hk/api/quote/basic-data/quote-indicator-polarity.md)
+- [熱門搜索股票](https://open.futunn.com/zh-hk/api/quote/basic-data/search-hot-stocks.md)
+- [熱門搜索話題](https://open.futunn.com/zh-hk/api/quote/basic-data/search-hot-topics.md)
+- [證券搜索](https://open.futunn.com/zh-hk/api/quote/basic-data/search-quote.md)
+- [查詢行情權限](https://open.futunn.com/zh-hk/api/quote/basic-data/permissions.md)
+- [查詢 API 目錄](https://open.futunn.com/zh-hk/api/quote/basic-data/api-directory.md)
+- [成交量價格分佈](https://open.futunn.com/zh-hk/api/quote/basic-data/volume-profile.md)
+- [K 線足跡圖](https://open.futunn.com/zh-hk/api/quote/basic-data/footprint.md)
+- [市場無風險利率](https://open.futunn.com/zh-hk/api/quote/basic-data/risk-free-rate.md)
+- [K 線閉合時間](https://open.futunn.com/zh-hk/api/quote/basic-data/kline-close-time.md)
+- [量化 Python API 目錄](https://open.futunn.com/zh-hk/api/quote/basic-data/quant-python-docs.md)
+- [量化 Python API 文檔詳情](https://open.futunn.com/zh-hk/api/quote/basic-data/quant-python-doc-details.md)
+- [系統 Python 指標目錄](https://open.futunn.com/zh-hk/api/quote/basic-data/system-indicator-python-docs.md)
+- [系統 Python 指標源碼與文檔](https://open.futunn.com/zh-hk/api/quote/basic-data/system-indicator-python-doc-details.md)
+- [用戶 Python 指標目錄](https://open.futunn.com/zh-hk/api/quote/basic-data/python-indicator-catalog.md)
+- [查詢用戶 Python 指標](https://open.futunn.com/zh-hk/api/quote/basic-data/python-indicator-recall.md)
+- [查詢歷史 K 線額度](https://open.futunn.com/zh-hk/api/quote/basic-data/quota-history-kline.md)
+- [查詢訂閱額度](https://open.futunn.com/zh-hk/api/quote/basic-data/quota-subscription.md)
+
+## 行情 > 期權與衍生品
+
+- [關聯期貨](https://open.futunn.com/zh-hk/api/quote/derivatives/reference-future.md)
+- [期權到期日](https://open.futunn.com/zh-hk/api/quote/derivatives/option-expiration.md)
+- [期權鏈](https://open.futunn.com/zh-hk/api/quote/derivatives/option-chain.md)
+- [期貨合約信息](https://open.futunn.com/zh-hk/api/quote/derivatives/future-info.md)
+- [期權波動率](https://open.futunn.com/zh-hk/api/quote/derivatives/option-volatility.md)
+- [期權行權概率](https://open.futunn.com/zh-hk/api/quote/derivatives/option-exercise-probability.md)
+- [組合期權策略](https://open.futunn.com/zh-hk/api/quote/derivatives/option-strategy.md)
+- [組合期權價差](https://open.futunn.com/zh-hk/api/quote/derivatives/option-strategy-spread.md)
+- [組合期權詢價](https://open.futunn.com/zh-hk/api/quote/derivatives/combo-option-quote.md)
+- [期貨相關性](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-future-correlation.md)
+- [期貨 CFTC 持倉分析](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-future-position-analysis.md)
+- [期貨季節性](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-future-seasonal.md)
+- [期權鏈統計](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-option-chain-statistic.md)
+- [財報週期期權分析](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-option-earnings-report-cycle.md)
+- [期權隱含波動率微笑](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-option-iv-smile.md)
+- [期權最大痛點](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-option-max-pain.md)
+- [財報期權機會標的列表](https://open.futunn.com/zh-hk/api/quote/derivatives/option-earnings-screener.md)
+- [期權大單/異動列表](https://open.futunn.com/zh-hk/api/quote/derivatives/option-event.md)
+- [期權全市場每日成交量或持倉量統計](https://open.futunn.com/zh-hk/api/quote/derivatives/option-market-statistic.md)
+- [期權合約排行](https://open.futunn.com/zh-hk/api/quote/derivatives/option-rank.md)
+- [期權賣方策略篩選](https://open.futunn.com/zh-hk/api/quote/derivatives/option-seller-screener.md)
+- [組合期權盈虧分析](https://open.futunn.com/zh-hk/api/quote/derivatives/option-strategy-analysis.md)
+- [批量標的最新期權統計](https://open.futunn.com/zh-hk/api/quote/derivatives/option-underlying-overview.md)
+- [期權標的排行](https://open.futunn.com/zh-hk/api/quote/derivatives/option-underlying-rank.md)
+- [期權 Gamma 敞口](https://open.futunn.com/zh-hk/api/quote/derivatives/option-gamma-exposure.md)
+- [指定標的+行權日的末日期權合約列表](https://open.futunn.com/zh-hk/api/quote/derivatives/option-zero-dte-contract.md)
+- [期權成交與持倉分佈](https://open.futunn.com/zh-hk/api/quote/derivatives/option-trade-interest-distribution.md)
+- [末日期權標的篩選](https://open.futunn.com/zh-hk/api/quote/derivatives/option-zero-dte-screener.md)
+- [單標的期權每日成交量/持倉量歷史](https://open.futunn.com/zh-hk/api/quote/derivatives/option-underlying-his-statistic.md)
+- [期權標的波動率歷史](https://open.futunn.com/zh-hk/api/quote/derivatives/option-underlying-his-volatility.md)
+- [期權歷史財報週期明細](https://open.futunn.com/zh-hk/api/quote/derivatives/option-report-cycle-history.md)
+- [牛熊證街貨概覽](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-cbbc-basic-info.md)
+- [牛熊證街貨分佈](https://open.futunn.com/zh-hk/api/quote/derivatives/quote-cbbc-distribution.md)
+
+## 行情 > ETF
+
+- [ETF 篩選](https://open.futunn.com/zh-hk/api/quote/etf/etf-screen.md)
+- [ETF 篩選選項](https://open.futunn.com/zh-hk/api/quote/etf/options.md)
+- [數字貨幣關聯 ETF](https://open.futunn.com/zh-hk/api/quote/etf/quote-crypto-related-etf.md)
+- [ETF 指標分析](https://open.futunn.com/zh-hk/api/quote/etf/quote-etf-indicator-analysis.md)
+- [ETF 投資分佈](https://open.futunn.com/zh-hk/api/quote/etf/quote-etf-investment-distribution.md)
+- [ETF 歷史資產規模](https://open.futunn.com/zh-hk/api/quote/etf/quote-etf-net-assets.md)
+- [單股 ETF 關聯正股](https://open.futunn.com/zh-hk/api/quote/etf/quote-etf-related-equity.md)
+- [ETF 投資風格箱](https://open.futunn.com/zh-hk/api/quote/etf/quote-etf-style-box.md)
+- [ETF 前十大重倉股](https://open.futunn.com/zh-hk/api/quote/etf/quote-etf-top-holdings.md)
+- [指數關聯 ETF](https://open.futunn.com/zh-hk/api/quote/etf/quote-index-related-etf.md)
+- [個股關聯 ETF](https://open.futunn.com/zh-hk/api/quote/etf/quote-related-etf.md)
+
+## 行情 > 加密與事件合約
+
+- [加密貨幣恐貪指數歷史與概覽](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/crypto-fear-greed-history.md)
+- [加密貨幣恐貪指數最新值](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/crypto-fear-greed-latest.md)
+- [某數字貨幣的機構持倉列表](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/crypto-institution-holding-list.md)
+- [某數字貨幣的機構持倉概覽](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/crypto-institution-holding-overview.md)
+- [加密貨幣市場數據卡片](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/crypto-market-data-card.md)
+- [加密貨幣市場總覽](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/crypto-market-overview.md)
+- [數字貨幣關聯正股](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/quote-crypto-related-equity.md)
+- [數字貨幣關聯期貨](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/quote-crypto-related-future.md)
+- [事件合約 Combo 詢價](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/combo-quotes.md)
+- [事件合約分類](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-category.md)
+- [事件合約列表](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-contracts.md)
+- [事件列表](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-event-list.md)
+- [賽事與主題篩選項](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-filter-competition.md)
+- [事件合約里程碑詳情](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-milestone.md)
+- [事件合約 Series 列表](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-series-list.md)
+- [可組合事件合約](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/valid-combo-list.md)
+- [事件合約里程碑列表](https://open.futunn.com/zh-hk/api/quote/crypto-and-events/event-contract-milestones.md)
+
+## 行情 > 選股、板塊與榜單
+
+- [股票篩選](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/stock-screen.md)
+- [窩輪篩選](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/warrant-screen.md)
+- [期權篩選](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/option-screen.md)
+- [板塊列表](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/plate-list.md)
+- [板塊成分股](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/plate-stock.md)
+- [板塊與指數成分股指標](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/plate-indicator.md)
+- [高股息 / 股息增長榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-dividend.md)
+- [盈利超預期榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-earnings-beat.md)
+- [高股息低估值榜（財務條件篩選）](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-high-dividend-soe.md)
+- [市場熱議/熱度榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-hot-list.md)
+- [多週期漲跌幅榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-period-change.md)
+- [港股/美股賣空異動榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-short-selling.md)
+- [盤中領漲/領跌榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-top-movers.md)
+- [美股盤後漲跌幅榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-us-after-hours.md)
+- [美股夜盤](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-us-overnight.md)
+- [美股盤前漲跌幅榜](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/rank-us-pre-market.md)
+- [板塊熱力圖](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/heatmap.md)
+- [板塊漲跌分佈](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/heatmap-rise-fall-distribution.md)
+- [關聯產業鏈](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-chain-by-plate.md)
+- [產業鏈詳情](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-chain-detail.md)
+- [產業鏈列表](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-chain-list.md)
+- [產業板塊簡介](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-plate-info.md)
+- [產業鏈與板塊成分股](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-plate-stock.md)
+- [個股所屬產業鏈](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-chain-by-stock.md)
+- [產業鏈節點分析](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-chain-node-detail.md)
+- [個股產業鏈分析](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/industrial-chain-stock-analysis.md)
+- [K 線形態列表](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/kline-pattern-list.md)
+- [K 線形態分析](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/quote-kline-shape.md)
+- [相似 K 線](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/quote-similar-kline.md)
+- [K 線形態選股](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/kline-pattern-stocks.md)
+- [技術面異動摘要](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/unusual-technical.md)
+- [資金面異動摘要](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/unusual-capital.md)
+- [衍生品異動摘要](https://open.futunn.com/zh-hk/api/quote/screening-and-ranks/unusual-derivatives.md)
+
+## 行情 > 資金與籌碼
+
+- [資金流向（日內）](https://open.futunn.com/zh-hk/api/quote/capital-flow/capital-flow.md)
+- [資金流向（歷史）](https://open.futunn.com/zh-hk/api/quote/capital-flow/capital-flow-history.md)
+- [資金分佈](https://open.futunn.com/zh-hk/api/quote/capital-flow/capital-distribution.md)
+- [滬深港通累計淨流入](https://open.futunn.com/zh-hk/api/quote/capital-flow/stock-connect-cumulative.md)
+- [滬深港通曆史資金流](https://open.futunn.com/zh-hk/api/quote/capital-flow/stock-connect-history.md)
+- [滬深港通分時資金流](https://open.futunn.com/zh-hk/api/quote/capital-flow/stock-connect-intraday.md)
+- [個股滬深港通資金流](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-stock-connect-flow.md)
+- [滬深港通持股歷史](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-stock-connect-hold-ratio.md)
+- [滬深港通個股資金榜](https://open.futunn.com/zh-hk/api/quote/capital-flow/stock-connect-rank.md)
+- [滬深港通十大活躍股](https://open.futunn.com/zh-hk/api/quote/capital-flow/stock-connect-trade-top10.md)
+- [經紀商曆史持股](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-broker-hold-detail.md)
+- [CCASS 持股比例分佈](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-broker-hold-ratio.md)
+- [十大買賣經紀商](https://open.futunn.com/zh-hk/api/quote/capital-flow/top-brokers.md)
+- [十大經紀商（歷史）](https://open.futunn.com/zh-hk/api/quote/capital-flow/top-brokers-history.md)
+- [每日賣空成交](https://open.futunn.com/zh-hk/api/quote/capital-flow/short-daily-volume.md)
+- [空頭持倉](https://open.futunn.com/zh-hk/api/quote/capital-flow/short-interest.md)
+- [日股信用交易持倉](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-short-jp-credit.md)
+- [日股日證金借貸數據](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-short-jp-deposit.md)
+- [個股籌碼分佈](https://open.futunn.com/zh-hk/api/quote/capital-flow/quote-chip-distribution.md)
+
+## 行情 > 機構與大戶持倉
+
+- [指定機構的持倉行業分佈](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-distribution.md)
+- [指定機構的持倉變動明細](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-holding-change.md)
+- [機構持股列表](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-holding-list.md)
+- [指定市場的機構持倉列表](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-list.md)
+- [按機構 ID 獲取機構持倉概況](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-profile.md)
+- [熱門機構預覽](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-popular.md)
+- [港股新股機構名單](https://open.futunn.com/zh-hk/api/quote/institution-holdings/quote-ipo-institutions.md)
+- [機構持倉收益分析](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-return-rate.md)
+- [機構個股持倉變動](https://open.futunn.com/zh-hk/api/quote/institution-holdings/institution-transaction-record.md)
+- [ARK 主動交易聚合榜](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-active-transaction.md)
+- [ARK 主動交易明細](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-active-transaction-query.md)
+- [ARK 基金持倉列表](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-fund-holding.md)
+- [ARK 持倉行業分佈](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-fund-holding-industry.md)
+- [ARK 持倉累計收益率曲線](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-fund-return-rate.md)
+- [ARK 淨買賣排行](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-net-turnover-rank.md)
+- [ARK 個股持倉日序列](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-stock-detail-daily.md)
+- [ARK 個股持倉明細表](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-stock-detail-table.md)
+- [ARK 個股交易動態摘要](https://open.futunn.com/zh-hk/api/quote/institution-holdings/ark-stock-dynamic.md)
+- [知名人士持倉](https://open.futunn.com/zh-hk/api/quote/institution-holdings/influencer-holdings.md)
+- [知名人士持倉變動](https://open.futunn.com/zh-hk/api/quote/institution-holdings/influencer-holding-change.md)
+
+## 行情 > 公司與財務
+
+- [公司簡介](https://open.futunn.com/zh-hk/api/quote/fundamentals/company-profile.md)
+- [公司高管](https://open.futunn.com/zh-hk/api/quote/fundamentals/company-executives.md)
+- [高管背景](https://open.futunn.com/zh-hk/api/quote/fundamentals/company-executive-background.md)
+- [經營效率](https://open.futunn.com/zh-hk/api/quote/fundamentals/company-operational-efficiency.md)
+- [財報價格走勢](https://open.futunn.com/zh-hk/api/quote/fundamentals/earnings-price-move.md)
+- [財報價格歷史](https://open.futunn.com/zh-hk/api/quote/fundamentals/earnings-price-history.md)
+- [財務報表](https://open.futunn.com/zh-hk/api/quote/fundamentals/statements.md)
+- [營收構成](https://open.futunn.com/zh-hk/api/quote/fundamentals/revenue-breakdown.md)
+- [財報預期對比](https://open.futunn.com/zh-hk/api/quote/fundamentals/quote-financials-earnings-card.md)
+- [分析師財務預測](https://open.futunn.com/zh-hk/api/quote/fundamentals/quote-financials-estimate.md)
+- [日股業績達成率](https://open.futunn.com/zh-hk/api/quote/fundamentals/quote-financials-jp-performance-progress.md)
+- [日股業績預告修正](https://open.futunn.com/zh-hk/api/quote/fundamentals/quote-financials-jp-performance-revised.md)
+- [估值詳情](https://open.futunn.com/zh-hk/api/quote/fundamentals/valuation-detail.md)
+- [板塊估值成分股](https://open.futunn.com/zh-hk/api/quote/fundamentals/valuation-plate-stocks.md)
+- [指數成分股估值](https://open.futunn.com/zh-hk/api/quote/fundamentals/valuation-index-stocks.md)
+- [指數所屬板塊](https://open.futunn.com/zh-hk/api/quote/fundamentals/valuation-index-stock-plates.md)
+- [分紅派息](https://open.futunn.com/zh-hk/api/quote/fundamentals/dividends.md)
+- [股票回購](https://open.futunn.com/zh-hk/api/quote/fundamentals/buybacks.md)
+- [拆合股](https://open.futunn.com/zh-hk/api/quote/fundamentals/splits.md)
+- [分紅派息統計](https://open.futunn.com/zh-hk/api/quote/fundamentals/quote-corporate-actions-dividend-statistics.md)
+- [股東概況](https://open.futunn.com/zh-hk/api/quote/fundamentals/shareholders-overview.md)
+- [持股變動](https://open.futunn.com/zh-hk/api/quote/fundamentals/shareholders-holding-changes.md)
+- [股東明細](https://open.futunn.com/zh-hk/api/quote/fundamentals/shareholders-holder-detail.md)
+- [機構持股](https://open.futunn.com/zh-hk/api/quote/fundamentals/shareholders-institutional.md)
+- [內部人持股](https://open.futunn.com/zh-hk/api/quote/fundamentals/shareholders-insider-holders.md)
+- [內部人交易](https://open.futunn.com/zh-hk/api/quote/fundamentals/shareholders-insider-trades.md)
+
+## 行情 > 研報與評級
+
+- [分析師一致預期](https://open.futunn.com/zh-hk/api/quote/research/analyst-consensus.md)
+- [評級彙總](https://open.futunn.com/zh-hk/api/quote/research/rating-summary.md)
+- [晨星報告](https://open.futunn.com/zh-hk/api/quote/research/morningstar.md)
+- [分析師資料](https://open.futunn.com/zh-hk/api/quote/research/research-analyst-info.md)
+- [維度評級摘要](https://open.futunn.com/zh-hk/api/quote/research/research-dimension-summary.md)
+- [維度最新評級摘要](https://open.futunn.com/zh-hk/api/quote/research/research-dimension-summary-v2.md)
+- [評級機構資料](https://open.futunn.com/zh-hk/api/quote/research/research-institution-info.md)
+- [最新機構評級列表](https://open.futunn.com/zh-hk/api/quote/research/research-latest-ratings.md)
+- [分析師評級變動列表](https://open.futunn.com/zh-hk/api/quote/research/research-rating-change.md)
+- [搜索評級機構或分析師](https://open.futunn.com/zh-hk/api/quote/research/research-rating-search.md)
+- [高星分析師列表](https://open.futunn.com/zh-hk/api/quote/research/research-top-analysts.md)
+- [分析師個股歷史評級](https://open.futunn.com/zh-hk/api/quote/research/research-analyst-stock-ratings.md)
+- [機構個股評級彙總](https://open.futunn.com/zh-hk/api/quote/research/research-institution-rating-summary.md)
+- [機構個股歷史評級](https://open.futunn.com/zh-hk/api/quote/research/research-institution-stock-ratings.md)
+- [評級走勢](https://open.futunn.com/zh-hk/api/quote/research/research-rating-plot.md)
+- [個股分析師評級](https://open.futunn.com/zh-hk/api/quote/research/research-stock-ratings.md)
+- [個股目標價曲線](https://open.futunn.com/zh-hk/api/quote/research/research-target-plot.md)
+- [分析師目標價](https://open.futunn.com/zh-hk/api/quote/research/research-target-price.md)
+- [分析師評級列表](https://open.futunn.com/zh-hk/api/quote/research/research-analyst-ratings.md)
+- [評級機構評級列表](https://open.futunn.com/zh-hk/api/quote/research/research-institution-ratings.md)
+
+## 行情 > 宏觀、日曆與新股
+
+- [CME FedWatch 點陣圖](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-fed-watch-dot-plot.md)
+- [FedWatch 目標利率概率](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-fed-watch-target-rate.md)
+- [宏觀欄目頁焦點數據](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-focus.md)
+- [宏觀指標圖表點](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicator-chart.md)
+- [單個宏觀指標的歷史公佈值](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicator-history.md)
+- [宏觀指標概覽](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicator-overview.md)
+- [與該宏觀指標相關的其他指標及最新公佈值](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicator-related.md)
+- [宏觀指標摘要](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicator-summary.md)
+- [宏觀指標趨勢點](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicator-trend.md)
+- [指定國家/地區的宏觀指標列表](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-indicators.md)
+- [市場頁宏觀經濟卡片](https://open.futunn.com/zh-hk/api/quote/macro-and-events/macro-market-tab.md)
+- [分紅派息日曆](https://open.futunn.com/zh-hk/api/quote/macro-and-events/dividend-calendar.md)
+- [財報日曆](https://open.futunn.com/zh-hk/api/quote/macro-and-events/earnings-calendar.md)
+- [經濟事件日曆](https://open.futunn.com/zh-hk/api/quote/macro-and-events/economic-calendar-list.md)
+- [新股列表](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list.md)
+- [日股新股](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list-jp.md)
+- [港股新股](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list-hk.md)
+- [美股新股](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list-us.md)
+- [新加坡新股](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list-sg.md)
+- [馬來西亞新股](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list-my.md)
+- [A 股新股](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-list-cn.md)
+- [港股遞表企業](https://open.futunn.com/zh-hk/api/quote/macro-and-events/ipo-filings.md)
+- [港股新股超額配售](https://open.futunn.com/zh-hk/api/quote/macro-and-events/quote-ipo-greenshoe.md)
+- [港股新股配售結果](https://open.futunn.com/zh-hk/api/quote/macro-and-events/quote-ipo-placing-result.md)
+
+## 行情 > 個性化
+
+- [獲取自選股](https://open.futunn.com/zh-hk/api/quote/watchlist/user-security.md)
+- [獲取自選股分組](https://open.futunn.com/zh-hk/api/quote/watchlist/user-security-group.md)
+- [修改自選股](https://open.futunn.com/zh-hk/api/quote/watchlist/modify-user-security.md)
+
+## 交易
+
+- [概覽](https://open.futunn.com/zh-hk/api/trading/overview.md)
+- [命名詞典](https://open.futunn.com/zh-hk/api/trading/naming-dictionary.md)
+
+## 交易 > 賬戶持倉
+
+- [獲取授權交易賬戶](https://open.futunn.com/zh-hk/api/trading/account/get-accounts.md)
+- [獲取賬戶資金](https://open.futunn.com/zh-hk/api/trading/account/get-funds.md)
+- [獲取持倉](https://open.futunn.com/zh-hk/api/trading/account/get-positions.md)
+- [獲取資金流水](https://open.futunn.com/zh-hk/api/trading/account/get-cash-logs.md)
+
+## 交易 > 交易
+
+- [下單](https://open.futunn.com/zh-hk/api/trading/trade/place-order.md)
+- [改單](https://open.futunn.com/zh-hk/api/trading/trade/modify-order.md)
+- [撤單](https://open.futunn.com/zh-hk/api/trading/trade/cancel-order.md)
+- [二次確認](https://open.futunn.com/zh-hk/api/trading/trade/order-confirm.md)
+- [查詢最大買賣數量](https://open.futunn.com/zh-hk/api/trading/trade/get-max-qty.md)
+- [獲取組合可交易信息](https://open.futunn.com/zh-hk/api/trading/trade/get-combo-trading-info.md)
+- [獲取融資融券數據](https://open.futunn.com/zh-hk/api/trading/trade/get-margin-ratio.md)
+
+## 交易 > 訂單
+
+- [獲取未完成訂單](https://open.futunn.com/zh-hk/api/trading/order/get-open-orders.md)
+- [獲取歷史訂單](https://open.futunn.com/zh-hk/api/trading/order/get-history-orders.md)
+- [獲取訂單詳情](https://open.futunn.com/zh-hk/api/trading/order/get-order-details.md)
+- [獲取訂單費用](https://open.futunn.com/zh-hk/api/trading/order/get-order-fees.md)
+
+## 交易 > 成交
+
+- [獲取當日成交](https://open.futunn.com/zh-hk/api/trading/deal/get-today-deals.md)
+- [獲取歷史成交](https://open.futunn.com/zh-hk/api/trading/deal/get-history-deals.md)
+
+## 交易 > 交易推送
+
+- [概覽](https://open.futunn.com/zh-hk/api/trading/trade_event_push/overview.md)
+- [登錄鑑權](https://open.futunn.com/zh-hk/api/trading/trade_event_push/auth.md)
+- [訂閱機制](https://open.futunn.com/zh-hk/api/trading/trade_event_push/subscription.md)
+- [連接保活](https://open.futunn.com/zh-hk/api/trading/trade_event_push/heartbeat.md)
+- [數據格式](https://open.futunn.com/zh-hk/api/trading/trade_event_push/data-format.md)
+- [錯誤碼](https://open.futunn.com/zh-hk/api/trading/trade_event_push/error-codes.md)
+
+## 加密貨幣交易
+
+- [概覽](https://open.futunn.com/zh-hk/api/crypto_trading/overview.md)
+- [命名詞典](https://open.futunn.com/zh-hk/api/crypto_trading/naming-dictionary.md)
+
+## 加密貨幣交易 > 賬戶持倉
+
+- [獲取授權交易賬戶](https://open.futunn.com/zh-hk/api/crypto_trading/account/get-accounts.md)
+- [賬戶總餘額](https://open.futunn.com/zh-hk/api/crypto_trading/account/total-balance.md)
+
+## 加密貨幣交易 > 交易
+
+- [下單](https://open.futunn.com/zh-hk/api/crypto_trading/trade/place-order.md)
+- [改單](https://open.futunn.com/zh-hk/api/crypto_trading/trade/modify-order.md)
+- [撤單](https://open.futunn.com/zh-hk/api/crypto_trading/trade/cancel-order.md)
+- [查詢最大買賣數量](https://open.futunn.com/zh-hk/api/crypto_trading/trade/get-purchasing-power.md)
+
+## 加密貨幣交易 > 訂單
+
+- [獲取未完成訂單](https://open.futunn.com/zh-hk/api/crypto_trading/order/get-active-orders.md)
+- [獲取歷史訂單](https://open.futunn.com/zh-hk/api/crypto_trading/order/get-history-orders.md)
+- [獲取訂單詳情](https://open.futunn.com/zh-hk/api/crypto_trading/order/get-order-details.md)
+
+## 加密貨幣交易 > 成交
+
+- [獲取成交明細](https://open.futunn.com/zh-hk/api/crypto_trading/deal/get-fills.md)
+- [獲取歷史成交](https://open.futunn.com/zh-hk/api/crypto_trading/deal/get-history-fills.md)
+
+## 加密貨幣交易 > 交易推送
+
+- [概覽](https://open.futunn.com/zh-hk/api/crypto_trading/trade_event_push/overview.md)
+- [登錄鑑權](https://open.futunn.com/zh-hk/api/crypto_trading/trade_event_push/auth.md)
+- [訂閱機制與場景處理](https://open.futunn.com/zh-hk/api/crypto_trading/trade_event_push/subscription.md)
+- [連接保活](https://open.futunn.com/zh-hk/api/crypto_trading/trade_event_push/heartbeat.md)
+- [數據格式](https://open.futunn.com/zh-hk/api/crypto_trading/trade_event_push/data-format.md)
+- [錯誤碼](https://open.futunn.com/zh-hk/api/crypto_trading/trade_event_push/error-codes.md)
+
+## 模擬交易
+
+- [賬戶列表](https://open.futunn.com/zh-hk/api/sim-trade/account-list.md)
+- [賬戶資金](https://open.futunn.com/zh-hk/api/sim-trade/cash-info.md)
+- [持倉列表](https://open.futunn.com/zh-hk/api/sim-trade/position-list.md)
+- [今日訂單](https://open.futunn.com/zh-hk/api/sim-trade/order-list.md)
+- [歷史訂單](https://open.futunn.com/zh-hk/api/sim-trade/history-order-list.md)
+- [最大可買可賣](https://open.futunn.com/zh-hk/api/sim-trade/max-buy-sell.md)
+- [下單](https://open.futunn.com/zh-hk/api/sim-trade/input-order.md)
+- [改單](https://open.futunn.com/zh-hk/api/sim-trade/modify-order.md)
+- [撤單](https://open.futunn.com/zh-hk/api/sim-trade/cancel-order.md)
+
+## FAQ
+
+- [通用問題](https://open.futunn.com/zh-hk/api/qa/common.md)
+- [交易相關](https://open.futunn.com/zh-hk/api/qa/trade.md)
+- [行情相關](https://open.futunn.com/zh-hk/api/qa/quote.md)
+- [AI 接入（MCP 與 CLI）](https://open.futunn.com/zh-hk/api/qa/ai.md)
+- [加密貨幣交易相關](https://open.futunn.com/zh-hk/api/qa/crypto.md)
+
+## MCP
+
+- [MCP 概述](https://open.futunn.com/zh-hk/mcp-docs/overview.md)
+- [快速接入](https://open.futunn.com/zh-hk/mcp-docs/quick-start.md)
+- [認證方式](https://open.futunn.com/zh-hk/mcp-docs/authentication.md)
+- [可用工具與推薦用法](https://open.futunn.com/zh-hk/mcp-docs/available-tools.md)
+- [Q&A](https://open.futunn.com/zh-hk/mcp-docs/faq.md)
+
+<!-- 文档链接块为自动生成内容，请勿直接修改 -->
+
+## 根目錄
+
+- [控制台](https://open.futunn.com/zh-hk/dashboard.md)
+- [首頁](https://open.futunn.com/zh-hk/index.md)
+- [API 參考](https://open.futunn.com/zh-hk/api-reference.md)
+- [更新日誌](https://open.futunn.com/zh-hk/changelog.md)
+
+---
+
+## LLM 快速參考
+
+1. **僅使用 nn 域名** — 所有 API 呼叫必須發往 `webapi.futunn.com`，切勿混用另一產品線。
+2. **獲取詳細文檔** — 呼叫介面前使用上方連結獲取具體 API 參數文檔。
+3. **優先 OAuth** — 使用 Bearer token 認證，除非整合明確需要 API Key 簽名。
+4. **AI 助手** — 考慮使用 MCP (`mcp.futunn.com/mcp`) 或 [Skills Hub](https://www.futunn.com/skillhub) 進行自然語言工作流。
+5. **交易安全** — 預設使用模擬環境；實盤交易需使用者明確確認和交易密碼。
+6. **時間與分頁不要混用** — 行情：毫秒 + `next_key`/`limit`；交易與加密貨幣：微秒 + `page_flag`/`page_size`。

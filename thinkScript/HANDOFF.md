@@ -104,6 +104,25 @@
 - 两套实现（TOS 的 CD buy + 仓库的趋势）分叉，任一侧公式改动必须同步另一侧。
 - 回测依据：`agents/回测分析师.md --trend-pullback`（日线上升趋势 + 30m CD buy，10 日持有期望 +4.16%）。**正期望来自趋势过滤**，所以趋势列表必须每天更新，否则退化为负期望的裸 CD buy。
 
+## 盘前盘后 / 夜盘（24-5）与延长时段
+
+> 官方只确认了下面「事实」两条；其余是推导或社区经验，一律以实测为准，不当定论。
+
+**官方事实**：
+- 嘉信 24/5 交易覆盖 **1300+ 只热门股票与 ETF**（全部标普 500、纳指 100、道指 30 成分股 + 600+ ETF），盘前 7:00–9:25、盘后 16:05–20:00 ET，另有隔夜时段（具体起止以官方为准，[Schwab Extended Hours Trading](https://www.schwab.com/stocks/extended-hours-trading)、[Schwab HK 延长交易时段](https://www.schwab.com.hk/zh-hk/investment-products/extended-hours-trading)）。不在 24/5 名单的标的夜盘没有 K 线。
+- Scan 动态提醒的 `Alert when scan results change` 可设通知频率（每次变化 / 每小时 / 每日 / 每周），加入 Alert book（[Stock Hacker 手册](https://toslc.thinkorswim.com/center/howToTos/thinkManual/Scan/Stock-Hacker)）。
+
+**推导（非官方对 alert 的承诺）**：
+- 日线/周线均线只在常规时段（9:30–16:00 ET）更新，盘前盘后夜盘不动 → 不会触发；只有日内周期（30m/1h/4h）且标的在 24/5 名单内、开启延长时段才可能触发。
+
+**社区经验（口径不一，以实测为准，勿当定论）**：
+- 扫描条件右侧若有 `EXT` 复选框、或图表设置 `Equities → Show Extended-Hours Trading session`：官方 [Stock Hacker 手册](https://toslc.thinkorswim.com/center/howToTos/thinkManual/Scan/Stock-Hacker)**未提及 `EXT` 复选框**，是否纳入延长时段计算以实测为准。
+- 三种入口在延长时段的表现，社区说法互相矛盾：有说 Scan 动态提醒最稳、Study Alert 不稳定，也有说"盘前盘后 Price Alert 不触发而 Study Alert 触发"（见上面「边界」那条）——都属社区经验，别据此写死。
+
+**两个实测要注意的坑**：
+- 开启延长时段后，盘前盘后 / 夜盘 K 线参与均线计算，**均线数值会和只看常规时段不同**。
+- 延长时段成交稀疏、容易出长影线打穿均线，**毛刺假信号多**（官方风险披露也提到延长时段波动更大、流动性更低）。
+
 ## 不在本脚本里
 
 - 跨周期 5ATR pivot（移到仓库）
