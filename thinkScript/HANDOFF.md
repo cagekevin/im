@@ -40,14 +40,47 @@
 
 2. **导入 TOS**：MarketWatch → Quotes → 删掉旧趋势 watchlist → 新建 → 右键 Import → 粘贴对应 txt（一列 ticker，无 `US.` 前缀）。
 
-3. **挂 alert**（只对**新进列表**的票）：开该票图表 → 设周期（30m/1h/2h 或 4h/日线）→ Edit Studies 加 `CD_Buy_Alert` → 脚本里 `alertOn` 设 `ON` → 建 alert。已在列表且挂过的票不用动。
+3. **挂 alert**（只对**新进列表**的票）：走 **MarketWatch → Alerts → 选标的 → Study Alert**（不要用图表里的 `Alert()`，见下方「边界」）：
+   - Condition Setup：Study 选 `CD_Buy_Alert`，Plot 选 `CDbuy`（布尔型），Trigger If = `TRUE`；aggregation 周期与实际算 CD buy 的周期一致（30m/1h/2h 或 4h/日线）。
+   - Notify with：勾邮件 / 短信 / 手机推送（前提是下面「首次安装」已配好通知渠道）。
+   - Options：设有效期 → Create。
+   - 已在列表且挂过的票不用动。
+   - **前置**：先做一次「上线前实测」，确认 `CD_Buy_Alert` 能挂进 Study Alert；若不行，整条流程改走 Scan 动态提醒。
 
 **时间估算**：稳定后每天新进列表的票通常几只，5 分钟够。若某天趋势大切换、新进 20 只以上，逐个挂 alert 会超时（TOS 单标的限制，无法批量挂）——那种日子就优先挂你最关注的票。
 
 ## 首次安装（一次性）
 
-1. 导入脚本：Charts → Studies → Edit Studies → `Create...` → 打开 thinkScript 编辑器 → 新建 → 粘贴 `CD_Buy_Alert.ts` 全文 → 保存命名 `CD_Buy_Alert`。
-2. 按上面"每天流程"跑一次脚本、导入两份列表、给列表里的票挂 alert。
+1. 导入脚本：Charts → Studies → Edit Studies → `Create...` → 打开 thinkScript 编辑器 → 新建 → 粘贴 `CD_Buy_Alert.ts` 全文 → 保存命名 `CD_Buy_Alert`。脚本只有 `plot CDbuy` 一个 plot，满足 Study Alert「must have exactly one plot」的要求。
+2. **配通知渠道**：Setup → Application Settings → Notifications → 填邮箱/手机号并完成确认，否则 Study Alert 的 `Notify with` 里没有邮件/短信/推送可选。
+3. **手机端收推送**（桌面端建好 Study Alert 后在 `Notify with` 勾 `Send push notifications to mobile devices`，推到手机 app，不用在手机上设）：手机装 thinkorswim app、登录**同一个 Schwab 账户**，首次登录弹"允许发送通知"选允许（或手机 设置 → 通知 → thinkorswim 打开）；收到后可在 app 菜单 **Alerts（警示）** 查看。提醒跟账户走、不跟设备走。
+4. 按上面"每天流程"跑一次脚本、导入两份列表、给列表里的票挂 Study Alert；**第一次挂完拿一只已知出过 CD buy 信号的票验证一次能收到推送**，确认 aggregation 周期和预热根数都对，再铺开。
+5. 脚本里的 `Alert(alertOn == "ON" and fire, ...)` 保留作**本地提示**（开着软件时 Message Center 弹窗 + 声音），与 Study Alert 不冲突。
+
+## 上线前实测（一次性，决定每天流程走哪条路）
+
+> 官方没写死 Study Alert 能否脱机、也没确认 `CD_Buy_Alert` 的 `BarNumber()` 在 Study Alert 能否用。别猜，按下面三步用自己账号+手机拿到确定结果，再按分流表定流程。第 2 步随时可做；第 1 步要等开盘行情动（休市测不了）。
+
+**第 0 步（前提，已完成可跳过）**：`Setup → Application Settings → Notifications` 填邮箱/手机号并确认；手机 thinkorswim app 登录**同一个 Schwab 账户**、允许系统通知。
+
+**第 1 步（开盘时段测"关电脑能不能推手机"）**：
+- **别用 `close > 0` 这类恒成立的状态条件**：它会秒触发成假阴性（机制见「边界」的"事件 vs 状态"判据），不管脱机通不通都显示"不通"。
+- 改用**创建当下不成立的事件/交叉条件**，阈值设在现价之外：对 QQQ 建两条 Study Alert，一条 `close crosses above` 现价上方某价位、一条 `close crosses below` 现价下方某价位（离现价留一点距离），`Notify with` 勾手机推送。
+- **建完先确认两条状态都是 `Active`**（不是一建就 `Triggered`），再**彻底退出 TOS 桌面端**；盘中哪一方向先突破，看手机 App 来不来推送。来 = 脱机推送通；不来 = 只能开着桌面收。
+
+**第 2 步（测脚本能不能挂进 Study Alert）**：
+- 重开桌面端，拿一只票建 Study Alert：Study 选 `CD_Buy_Alert`、Plot 选 `CDbuy`、Trigger If = `TRUE`。
+- 看能否点成 `Create`、建完状态是不是 `Active`（不是一建就变 `Triggered`）。过了 = 脚本兼容；报编译错 = `BarNumber()` 不支持，此路不通。
+
+**第 3 步：按结果分流**
+
+| 第 1 步 | 第 2 步 | 以后怎么做 |
+|---|---|---|
+| 通 | 过 | 用 Study Alert，按「每天流程」给新进趋势列表的票逐只挂 |
+| 通 | 不过 | 改走 Scan 动态提醒 —— 需先把 CD buy 重写成扫描表达式（回来找我重写脚本） |
+| 不通 | 任意 | Study Alert 只能开着桌面收；要真脱机，走 Scan 动态提醒或仓库自有常驻推送（见「边界」稳妥条） |
+
+把第 1、2 步结果记下来，按表定死每天点哪、要不要重写脚本。
 
 ## 已验证 / 已知边界
 
@@ -55,8 +88,19 @@
 
 **边界**：
 - 信号用 `close[1]`（已收盘），当前 bar 只提醒，无盘中 repaint。
+- **图表脚本里的 `Alert()` = 本地提醒（定论）**：官方 [Appendix A. Creating Local Alerts](https://toslc.thinkorswim.com/center/reference/thinkScript/tutorials/Appendices/Appendix-A---Creating-Local-Alerts) 直接定性为 Local Alert，通知方式只有 `Show in Message center` 和 `Play sound`，无推送（[studies-setup/alerts](https://toslc.thinkorswim.com/center/howToTos/thinkManual/charts/Using-Studies-and-Strategies/studies-setup/alerts)）。必须开软件、推不到手机。
+- **MarketWatch → Study Alert = 能推手机，但脱机未获官方确认（待实测）**：官方只确认配置存 Schwab 服务器端、有 `Notify with`（邮件/短信/手机推送）、要求脚本 exactly one plot（[Study Alerts](https://toslc.thinkorswim.com/center/howToTos/thinkManual/MarketWatch/Alerts/studyalerts)、[Server-Side and Device-Stored Settings](https://toslc.thinkorswim.com/center/howToTos/thinkManual/Miscellaneous/Server-Side-and-Device-Stored-Settings)），**没有任何原文写明"关闭桌面端/登出后条件仍在服务器端计算触发"**；社区（Reddit r/thinkorswim、useThinkScript、第三方教程）普遍反馈可脱机推手机，甚至有"开着桌面端只弹电脑、关掉才推手机""盘前盘后 Price Alert 不触发而 Study Alert 触发"的实测，但均为社区经验、以自己实测为准。**测法见「上线前实测」第 1 步**。
+- **Study Alert 的函数兼容性坑**：`CD_Buy_Alert` 大量用 `BarNumber()`（`CD_Buy_Alert.ts:52` 等），社区反馈部分 thinkScript 函数（如 `BarNumber()`）在 Study Alert 里不可用、Scanner 里可用——能否挂 `CD_Buy_Alert` 见「上线前实测」第 2 步，不通过改走 Scan 动态提醒。
+- **写告警条件/代码的判据：条件必须是"事件"，不能是"状态"（防秒触发）**：Study Alert 触发一次即从 `Active` 变 `Triggered` 并**永久停止监控**。它判条件时取的是**当前最新一根 K 线的值**，所以：
+  - **状态型条件**（当下就成立，如 `close > 0`、`RSI < 70`）→ 点 Create 瞬间就成立 → **秒触发、立刻停**，后面真出信号也不会再提醒；拿它做测试会得到假阴性（见「上线前实测」第 1 步）。
+  - **事件型条件**（"从无到有"的那一根，如 `close crosses above X`、布尔 plot 从 false 变 true）→ 平时不成立，只在真发生那一刻触发，才是对的写法。
+  - **这条同样约束以后写的脚本/告警代码**：任何 alert 条件都要问一句"创建当下这根 K 线就满足吗？"——满足就是状态型，必须改成事件型（交叉 / 前后两根比较 / 布尔跃迁）。`CD_Buy_Alert` 的 `cdBuy` 是段落状态机产出的布尔跃迁（只在抄底那一根为 true），属事件型，正常不会秒触发；但若 aggregation 周期没对齐或预热不足，仍可能异常，**建完一律确认状态是 `Active` 而非 `Triggered`**。
+- **`Alert Book` 里显示 `Active` 不能当"已上云"判据**：官方没把 `Active` 定义为"交由服务器端监控"，它只表示规则已启用、尚未触发（对应 `Triggered`/`Canceled`）。"配置存云端" ≠ "条件在云端跑"。
+- **要 100% 不依赖桌面端：Scan 动态提醒 / 仓库自有推送（稳妥）**：Scan 动态提醒（Stock Hacker 保存扫描后 `Alert when scan results change`）明确走服务器动态更新，社区口碑更好——可绑 watchlist **一次盯整个池**（Study Alert 只能逐只建）、脚本兼容性更好（支持 `BarNumber()` 等）、同样支持短信/邮件/推送；但它基于扫描条件，不能直接复用 `CD_Buy_Alert` 的段落状态机脚本，要重写成扫描表达式。完全脱机也可用仓库自己的常驻推送（自己拉 K 线算 `cd_signals` + `swing_pivots` → Discord）。
+- **TOS alert 不支持 Webhook**、无法直接触发外部程序；要对接自动化或自定义推送，走 Schwab API 或仓库自己的外部脚本。
+- 手机端 app 有 **Alerts（警示）** 菜单可收推送、watchlist 等与桌面同步，但官方文档**未明确支持在手机端自建自定义 thinkScript 的 Study Alert**；`CD_Buy_Alert` 一律在桌面端建好、勾 `Mobile push` 推到手机。
 - 趋势列表是**动态快照**，只在跑脚本那天有效；不跑就不更新。
-- 单标的 alert 是 TOS 产品限制，无法自动遍历 watchlist。
+- 单标的 alert 是 TOS 产品限制，无法自动遍历 watchlist，每天得逐只挂（要完全免维护脱机，见上面「稳妥」那条）。
 - 两套实现（TOS 的 CD buy + 仓库的趋势）分叉，任一侧公式改动必须同步另一侧。
 - 回测依据：`agents/回测分析师.md --trend-pullback`（日线上升趋势 + 30m CD buy，10 日持有期望 +4.16%）。**正期望来自趋势过滤**，所以趋势列表必须每天更新，否则退化为负期望的裸 CD buy。
 

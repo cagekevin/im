@@ -112,3 +112,7 @@ hline(0)
 - 官方 FAQ（更多指标入口）：https://www.webull.com/help/faq/132-How-can-I-find-more-indicators-in-the-Webull-app
 - 社区函数表与脚本仓库：https://github.com/mphinance/webull_indicators
 - 第三方教程（Vega AI 用法与验证）：https://tctradinglab.com/webull-script-editor-tutorial-how-to-build-custom-indicators-step-by-step
+
+## 7. 相关主题
+
+- Webull MCP（Agentic Trading，行情/账户/交易接入，不含自定义指标编写）：见同目录 `MCP-学习资料.md`
