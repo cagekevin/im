@@ -21,7 +21,7 @@
 
 用法：
   python3 agents/scripts/background.py
-  python3 agents/scripts/background.py --windows 3,10,20
+  python3 agents/scripts/background.py --for-prompt   # 剥掉 §9 溯源表，只喂给网页端模型
 """
 import argparse
 import glob
@@ -33,13 +33,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 CONTRIB_DIR = os.path.join(ROOT, "l1-base", "data", "context", "breadth_contrib")
 EXT = os.path.join(ROOT, "l1-base", "data", "context")
 OUT = os.path.join(ROOT, "output", "context", "background.txt")
-DEFAULT_WINDOWS = (3, 10, 20)
-ENTER_STREAK = 3
+GROUPS_DETAIL = os.path.join(ROOT, "output", "context", "groups_detail.txt")
+ENTER_STREAK = 3  # 连正进榜门槛（连正热度，非「持续」）
+BOARD_LBL_ENTER = f"连正{ENTER_STREAK}天"
+BOARD_LBL_MORE = f"连正≥{ENTER_STREAK + 1}天"
 COT_FOCUS = ("sp-500", "nasdaq-100", "russell-2000", "vix", "ust-10y",
              "gold", "bitcoin", "wti-crude", "usd-index", "japanese-yen")
 STRONG_RS_MIN = 70
 STRONG_N_MIN = 8
-CROSS_WINDOW_MIN_FRAC = 0.6  # 三口径交口：每窗口净正天数占比≥60%，口径统一不偏向短窗口
+RS_WEAK_MAX = 40  # §5 摘要「RS<40」的拖累组分界
+# 「持续」唯一判据：每段合计净>0 且 净正天数占比≥PERSIST_NUM/PERSIST_DEN。
+# 整数比是唯一真相源，PERSIST_FRAC 由它派生，避免 0.6 与 pos*5>=n*3 两处漂移。
+PERSIST_NUM, PERSIST_DEN = 3, 5
+PERSIST_FRAC = PERSIST_NUM / PERSIST_DEN
+# 非重叠三段累计终点（升序 days，最新在末尾）：W1=近3天、W2=第4~10天、W3=第11~20天。
+# 切片边界与长度全从这唯一序列派生，_board 的回溯窗口也取末项。
+SEG_BOUNDS = (3, 10, 20)
+SEG_DESC = "/".join(f"W{i+1}(近{hi}天)" if i == 0 else f"W{i+1}(第{lo+1}~{hi}天)"
+                    for i, (lo, hi) in enumerate(zip((0,) + SEG_BOUNDS[:-1], SEG_BOUNDS)))
 
 # 数据更新频率（出处：交易体系 §九/§八——COT 周度滞后一周、因子约滞后两个月；其余为对方盘后日更）
 FREQ = {
@@ -94,31 +105,55 @@ def _contribs():
     return days
 
 
-def _window(days, w):
-    tail = days[-w:]
-    total_net = sum(
-        sum(v[0] for v in c.values()) - sum(v[1] for v in c.values())
-        for _, c in tail
-    )
-    pos_days = sum(
-        1 for _, c in tail
-        if sum(v[0] for v in c.values()) > sum(v[1] for v in c.values())
-    )
-    groups = set()
-    for _, c in tail:
-        groups.update(c)
-    pos = {}
-    for g in groups:
-        pos[g] = sum(1 for _, c in tail if c.get(g, [0, 0])[0] > c.get(g, [0, 0])[1])
-    persistent = [(g, n) for g, n in sorted(pos.items(), key=lambda x: (-x[1], x[0])) if n >= 3]
-    return {
-        "w": w, "actual": len(tail), "net": total_net, "pos_days": pos_days,
-        "persistent": persistent,
-    }
+def _segments(days):
+    """非重叠三段（days 升序、days[-1] 最新），边界由 SEG_BOUNDS 唯一派生。
+    不足 SEG_BOUNDS[-1] 天时按实际长度切，输出里标实际天数。"""
+    lo = 0
+    out = []
+    for i, hi in enumerate(SEG_BOUNDS):
+        seg = days[-hi:] if lo == 0 else days[-hi:-lo]
+        out.append((f"W{i+1}", hi - lo, seg))
+        lo = hi
+    return out
+
+
+def _seg_net(seg, key, kind="group"):
+    """某段内 key 的逐日净值序列（缺失日按 0 占天数）。group 的 value 是 [涨,跌]，theme 是净整数。"""
+    out = []
+    for _, d in seg:
+        v = d.get(key)
+        if v is None:
+            out.append(0)
+        elif kind == "group":
+            out.append(v[0] - v[1])
+        else:
+            out.append(v)
+    return out
+
+
+def is_persistent(vals):
+    """「持续」唯一判据（全仓共用）：一段逐日净值合计>0 且 净正天数占比≥60%（整数 pos*5>=n*3，
+    净值为0的日子不计净正）。三段各自达标才叫真持续，避免单段大脉冲污染长窗口。"""
+    n = len(vals)
+    if n == 0:
+        return False
+    pos = sum(1 for v in vals if v > 0)
+    return sum(vals) > 0 and pos * PERSIST_DEN >= n * PERSIST_NUM
+
+
+def _seg_summary(seg, kind="group"):
+    """一段的全市场合计净、净正天数、实际天数，以及逐组/逐簇达标(is_persistent)名单。"""
+    total_net = sum(sum((v[0] - v[1]) if kind == "group" else v for v in c.values()) for _, c in seg)
+    pos_days = sum(1 for _, c in seg if sum((v[0] - v[1]) if kind == "group" else v for v in c.values()) > 0)
+    keys = set().union(*(c.keys() for _, c in seg)) if seg else set()
+    persistent = sorted(k for k in keys if is_persistent(_seg_net(seg, k, kind)))
+    return {"actual": len(seg), "net": total_net, "pos_days": pos_days,
+            "persistent": persistent}
 
 
 def _board(days):
-    tail = days[-20:]
+    """连正热度（事实描述，非「持续」）：连正3天进榜、连正≥4天。"""
+    tail = days[-SEG_BOUNDS[-1]:]
     groups = set()
     for _, c in tail:
         groups.update(c)
@@ -132,15 +167,25 @@ def _board(days):
             else:
                 break
         if streak >= ENTER_STREAK:
-            board.append((g, streak, "观察期" if streak == ENTER_STREAK else "持续"))
+            board.append((g, streak, BOARD_LBL_ENTER if streak == ENTER_STREAK else BOARD_LBL_MORE))
     board.sort(key=lambda x: (-x[1], x[0]))
     return board
 
 
 def _fmt(v, suffix="", digits=1):
     if v is None:
-        return "—"
+        return "N/A（无数据）"
     return f"{v:.{digits}f}{suffix}" if isinstance(v, float) else f"{v}{suffix}"
+
+
+def _sgn(v):
+    """名次变化带符号（+上升/-下降），缺失显式标 N/A。"""
+    if v is None:
+        return "N/A（无数据）"
+    try:
+        return f"{int(v):+d}"
+    except (TypeError, ValueError):
+        return str(v)
 
 
 def _cot_focus():
@@ -190,20 +235,8 @@ def _strong_groups(groups):
     return sorted(out, key=lambda x: -(x.get("avg_rs_rating") or 0))
 
 
-def _pos_groups_in_window(days, w):
-    """某窗口内净正天数≥ENTER_STREAK 的组 → {组: 净正天数}。"""
-    tail = days[-w:]
-    groups = set()
-    for _, c in tail:
-        groups.update(c)
-    return {g: n for g, n in (
-        (g, sum(1 for _, c in tail if c.get(g, [0, 0])[0] > c.get(g, [0, 0])[1]))
-        for g in groups
-    ) if n >= ENTER_STREAK}
-
-
 def _board_changes(days):
-    """滚动一天：昨天=前 N-1 天算的热点表，今天=全 N 天。算新进/掉出/观察期→持续。"""
+    """滚动一天：昨天=前 N-1 天算的连正热度表，今天=全 N 天。算新进/掉出/连正3天→连正4天。"""
     if len(days) < ENTER_STREAK + 1:
         return None
     def board_map(segment):
@@ -212,24 +245,16 @@ def _board_changes(days):
     yest = board_map(days[:-1])
     new = sorted(set(today) - set(yest))
     out = sorted(set(yest) - set(today))
-    to_persistent = sorted(g for g in set(today) & set(yest)
-                           if yest[g] == "观察期" and today[g] == "持续")
-    return {"today": today, "yest": yest, "new": new, "out": out,
-            "to_persistent": to_persistent}
+    to4 = sorted(g for g in set(today) & set(yest)
+                 if yest[g] == BOARD_LBL_ENTER and today[g] == BOARD_LBL_MORE)
+    return {"today": today, "yest": yest, "new": new, "out": out, "to4": to4}
 
 
-def _cross_window(days, windows):
-    """三口径交集：每窗口净正天数占比≥CROSS_WINDOW_MIN_FRAC 的组取交集。
-    用占比而非固定天数，避免短窗口（3天）门槛过低主导交集。"""
-    per = {}
-    for w in windows:
-        tail = days[-w:]
-        groups = set()
-        for _, c in tail:
-            groups.update(c)
-        per[w] = {g for g in groups
-                  if sum(1 for _, c in tail if c.get(g, [0, 0])[0] > c.get(g, [0, 0])[1])
-                  >= w * CROSS_WINDOW_MIN_FRAC}
+def _cross_window(days, kind="group"):
+    """「持续」交集：非重叠三段各自 is_persistent（合计净>0 且净正占比≥60%）的组取交集。
+    与 §3.6 共用 is_persistent，单一判据不并存。"""
+    per = {label: set(_seg_summary(seg, kind)["persistent"])
+           for label, _, seg in _segments(days)}
     common = set.intersection(*per.values()) if per else set()
     return {"per": per, "common": sorted(common)}
 
@@ -237,7 +262,6 @@ def _cross_window(days, windows):
 MEMBERS_PATH = os.path.join(ROOT, "agents", "config", "theme_members.json")
 TERMS_PATH = os.path.join(ROOT, "agents", "config", "terms_zh.json")
 MICRO_ZH_PATH = os.path.join(ROOT, "agents", "config", "micro_zh.json")
-THEME_MIN_SIGNALS = 3  # micro 层至少这么多天有信号才显示，过滤长尾噪音
 
 
 def _theme_daily_stats(members, level):
@@ -266,19 +290,6 @@ def _theme_daily_stats(members, level):
                 stat[name] += (1 if up else 0) - (1 if dn else 0)
         out.append((date, stat))
     return out
-
-
-def _theme_window(daily, w):
-    """某窗口内每个主题的净贡献与净正天数。"""
-    tail = daily[-w:]
-    names = set()
-    for _, st in tail:
-        names.update(st)
-    res = {}
-    for name in names:
-        vals = [st.get(name, 0) for _, st in tail]
-        res[name] = {"net": sum(vals), "pos": sum(1 for v in vals if v > 0), "n": len(vals)}
-    return res
 
 
 def _load_terms():
@@ -332,10 +343,9 @@ def _spike_flags(groups):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="大盘背景分析材料 → 一个 txt")
-    ap.add_argument("--windows", default=",".join(str(w) for w in DEFAULT_WINDOWS))
+    ap.add_argument("--for-prompt", action="store_true",
+                    help="剥掉 §9 溯源表（供打不开本地文档的网页端模型使用）")
     args = ap.parse_args(argv)
-    windows = tuple(int(x) for x in args.windows.split(",") if x.strip())
-
     manifest = _load(os.path.join(EXT, "_manifest.json")) or {}
     base_date = manifest.get("as_of_date")
     mh_path = _latest(os.path.join(ROOT, "l1-base", "data", "market-health"))
@@ -358,8 +368,10 @@ def main(argv=None):
     L.append("# 大盘背景分析材料（脚本生成，AI 读这一份出结论）")
     L.append("")
     L.append("> 只列事实与口径，**不下买卖结论**。判断按 `agents/技术分析师.md` §3.4。")
-    L.append("> **禁止只看一个窗口**：3/10/20 三个口径合起来看，才能分清真持续和假热闹。")
-    L.append("> **对任何数值有疑问，先看 §9 溯源表**——思想和公式在哪份文档、哪一节写清了，不用翻代码。")
+    L.append("> **先读承接、再看点火**：§1/§3/§3.5/§3.6/§5 是承接裁判层（趋势/结构/非重叠三段「持续」），§2/§4 点火项与 §5 升幅榜只作异动提示。每节标题带 `[池子 | 日期 | 口径]` 标签，不同池不同日不混算。")
+    L.append(f"> **「持续」唯一口径**：非重叠三段 {SEG_DESC} 各自合计净>0 且净正天数占比≥{PERSIST_FRAC:.0%}；热点表「连正 N 天」是连贯度事实，不叫「持续」。")
+    if not args.for_prompt:
+        L.append("> **对任何数值有疑问，先看 §9 溯源表**——思想和公式在哪份文档、哪一节写清了，不用翻代码。")
     L.append("")
 
     # 数据日期与缺口：每类标数据日期 + 更新频率 + 相对基准滞后，杜绝新旧不分
@@ -377,7 +389,8 @@ def main(argv=None):
     row("大盘健康", mh.get("date") if mh else None)
     row("宽度", br.get("current", {}).get("date") if br else None)
     bd = f"{days[0][0]}~{days[-1][0]}" if days else None
-    row("宽度贡献明细", bd, f"（{len(days)}天）" if days else "")
+    row("宽度贡献明细", days[-1][0] if days else None,
+        f"（区间 {bd}，{len(days)}天）" if days else "")
     row("组排名", groups.get("rs_as_of_date") if groups else None)
     row("RRG", rrg.get("as_of_date") if rrg else None)
     row("Scoreboard", score.get("ledger_through") if score else None,
@@ -393,7 +406,7 @@ def main(argv=None):
     L.append("")
 
     # 大盘技术
-    L.append("## 1. 大盘技术（定仓位上限）")
+    L.append(f"## 1. 大盘技术（承接裁判层 · 定仓位上限）`[池子：全市场快照 | 日期：{mh.get('date') if mh else '—'} | 口径：趋势距离评分/FTD]`")
     L.append("")
     if mh:
         L.append(f"- 环境评分 **{mh.get('exposure_score')}**（0–100 趋势距离评分，非仓位%）/ 状态 {_zh(mh.get('stance'), terms, 'stance')}；周期 {_zh(mh.get('cycle_state'), terms, 'cycle_state')}；趋势 {_zh(mh.get('trend'), terms, 'trend')}")
@@ -408,127 +421,150 @@ def main(argv=None):
         div = mh.get("breadth_divergence")
         if div:
             L.append(f"- 宽度背离：{'是' if div.get('flagged') else '否'}；站上200日线 {_fmt(div.get('above_sma200_pct'), '%')}；距高点 {_fmt(div.get('index_off_high_pct'), '%')}")
-        L.append(f"- components：{mh.get('components')}")
+        comp = mh.get("components") or {}
+        if comp:
+            L.append("- 评分分项：" + "；".join(f"{k}={_fmt(v)}" for k, v in comp.items()))
     else:
         L.append("- 无数据")
     L.append("")
 
-    # 宽度
-    L.append("## 2. 宽度（涨跌家数）")
+    # 宽度快照：点火雷达（±4%/比率）与慢结构参考（T2108/200日线/新高新低）分列
+    L.append(f"## 2. 宽度快照`[池子：全市场宽度快照 | 日期：{br.get('current', {}).get('date') if br else '—'} | 口径：±4%家数/5日10日比率=点火雷达；T2108/200日线/新高新低=慢结构参考]`")
     L.append("")
     if br:
         c = br.get("current", {})
-        L.append(f"- 涨4% {c.get('stocks_up_4pct')} / 跌4% {c.get('stocks_down_4pct')}；5日比率 {c.get('ratio_5day')} / 10日比率 {c.get('ratio_10day')}")
-        L.append(f"- T2108 {_fmt(c.get('t2108_pct'), '%')}；站上200日线 {_fmt(c.get('above_sma200_pct'), '%')}；新高 {c.get('new_high_52week_count')} / 新低 {c.get('new_low_52week_count')}")
+        L.append(f"- **点火雷达（脉冲异动，不单独定背景）**：涨4% {c.get('stocks_up_4pct')} / 跌4% {c.get('stocks_down_4pct')}；5日比率 {c.get('ratio_5day')} / 10日比率 {c.get('ratio_10day')}")
+        L.append(f"- **慢结构参考（承接校成色）**：T2108 {_fmt(c.get('t2108_pct'), '%')}；站上200日线 {_fmt(c.get('above_sma200_pct'), '%')}；新高 {c.get('new_high_52week_count')} / 新低 {c.get('new_low_52week_count')}")
     else:
         L.append("- 无数据")
     L.append("")
 
-    # 三口径
-    L.append("## 3. 宽度净贡献三口径（关键：三个一起看）")
+    # 非重叠三段宽度净贡献（承接裁判层）
+    bd_s = f"{days[0][0]}~{days[-1][0]}" if days else "—"
+    L.append(f"## 3. 宽度净贡献·非重叠三段 W1/W2/W3（承接裁判层）`[池子：宽度贡献明细 contributors（当日触发信号个股，非全市场） | 日期：{bd_s} | 口径：±4%家数差/段内独立合计净+净正占比≥60%]`")
     L.append("")
     if days:
-        for w in windows:
-            s = _window(days, w)
-            L.append(f"**{w} 天（实际 {s['actual']} 天）**：合计净 {s['net']:+d}，净正天数 {s['pos_days']}/{s['actual']}；持续净正组（≥3天）共 {len(s['persistent'])} 个")
-            for g, n in s['persistent']:
-                L.append(f"  - {_zh(g, terms, 'group')}：{n}天")
-            if not s['persistent']:
-                L.append("  - 无")
+        for label, want, seg in _segments(days):
+            s = _seg_summary(seg, "group")
+            L.append(f"**{label}（{want}天，实际 {s['actual']} 天）**：合计净 {s['net']:+d}，净正天数 {s['pos_days']}/{s['actual']}；本段达标组（合计净>0 且净正占比≥60%）共 {len(s['persistent'])} 个")
         L.append("")
-        L.append("- 10 天=中期转势没；5 天=短期改善没；3 天=眼下热度（可能是脉冲）。")
-        L.append(f"- **跨窗口都持续占优的组 = 真持续方向**（§3.5 用统一口径筛：每窗口净正占比≥{CROSS_WINDOW_MIN_FRAC:.0%} 取交集，**不是要求 100% 天都净正**）；只在 3 天口径冒出来的 = 脉冲，别当趋势。")
+        L.append(f"- **「持续」唯一判据**：W1(近{SEG_BOUNDS[0]}天)/W2(第{SEG_BOUNDS[0]+1}~{SEG_BOUNDS[1]}天)/W3(第{SEG_BOUNDS[1]+1}~{SEG_BOUNDS[2]}天) 三段**各自独立**达标（合计净>0 且净正天数占比≥{PERSIST_FRAC:.0%}，整数 pos*{PERSIST_DEN}≥n*{PERSIST_NUM}）才算真持续；三段交集见 §3.5。只在 W1 冒出来的 = 脉冲，别当趋势。")
+        L.append("- 三个窗口互不重叠，前 3 天的脉冲不会把 W2/W3 一起拉正；净值为 0 的日子不计入净正天数。")
     else:
         L.append("- 无数据（宽度贡献明细未拉）")
     L.append("")
 
     # 板块交集与变化摘要（脚本算好，AI 不用跨表 join / 数交集）
-    L.append("## 3.5 板块交集与变化摘要（脚本算好，直接读）")
+    L.append(f"## 3.5 板块交集与变化摘要（承接裁判层）`[池子：宽度贡献明细 contributors | 日期：{bd_s} | 口径：W1/W2/W3 三段各自达标取交集 + 连正热度滚动]`")
     L.append("")
 
     if days:
-        cw = _cross_window(days, windows)
-        L.append(f"- **三口径交集**（每窗口净正天数占比≥{CROSS_WINDOW_MIN_FRAC:.0%} 的组取交集）：{len(cw['common'])} 个"
+        cw = _cross_window(days, "group")
+        L.append(f"- **「持续」组（W1/W2/W3 三段各自达标取交集，{PERSIST_FRAC:.0%} 口径）**：{len(cw['common'])} 个"
                  + ("：" + _zhlist(cw["common"], terms, "group") if cw["common"] else "（无）"))
         ch = _board_changes(days)
         if ch:
-            L.append(f"- **滚动一天对比**（昨天=前{len(days)-1}天、今天={len(days)}天算的热点表）：")
-            L.append(f"  - 新进榜 {len(ch['new'])} 个：{_zhlist(ch['new'], terms, 'group') or '无'}")
-            L.append(f"  - 掉出榜 {len(ch['out'])} 个：{_zhlist(ch['out'], terms, 'group') or '无'}")
-            L.append(f"  - 观察期→持续 {len(ch['to_persistent'])} 个：{_zhlist(ch['to_persistent'], terms, 'group') or '无'}")
+            L.append("- **连正热度滚动一天对比 `[点火雷达变动]`**（对比前19天与20天窗口；连正≠持续，仅短期连贯度）：")
+            L.append(f"  - 新进榜（刚达{BOARD_LBL_ENTER}）{len(ch['new'])} 个：{_zhlist(ch['new'], terms, 'group') or '无'}")
+            L.append(f"  - 掉出榜（连正中断）{len(ch['out'])} 个：{_zhlist(ch['out'], terms, 'group') or '无'}")
+            L.append(f"  - {BOARD_LBL_ENTER}→{BOARD_LBL_MORE} {len(ch['to4'])} 个：{_zhlist(ch['to4'], terms, 'group') or '无'}")
     else:
         L.append("- 无数据（宽度贡献明细未拉）")
     L.append("")
 
     # 主题簇集体行为：按用户给的真实业务分组，直接挂股票代码算，绕开 IBD 官方分类
-    L.append("## 3.6 主题簇集体行为（真实业务分组，判断「是不是集体行动」）")
+    asof_m = members_doc.get("_source", {}).get("asof", "—") if members_doc else "—"
+    L.append(f"## 3.6 主题簇集体行为（真实业务分组，承接裁判层）`[池子：theme_members 3297只 ∩ contributors 有信号票 | 映射asof：{asof_m} / 明细：{bd_s} | 口径：±4%净信号·W1/W2/W3 三段各自达标]`")
     L.append("")
     if days and members:
-        asof = members_doc.get("_source", {}).get("asof", "—")
-        L.append(f"- 分组来源：用户主题分组 asof {asof}，覆盖 {len(members)} 只股票；把宽度明细的代码直接挂主题，按 3/10/20 天算净贡献（净正=涨4%家数>跌4%家数）。")
-        L.append("- **三口径全正 = 真集体持续**（不是单日脉冲、不是中期转弱）；只看一个窗口会误判。")
+        L.append(f"- 分组来源：用户主题分组 asof {asof_m}，覆盖 {len(members)} 只股票；把宽度明细的代码直接挂主题，按非重叠三段 {SEG_DESC} 算净贡献（净正=涨4%家数>跌4%家数）。")
+        L.append(f"- **「持续」唯一判据（与 §3/§3.5 共用 is_persistent）**：三段各自合计净>0 且净正天数占比≥{PERSIST_FRAC:.0%}；只看一段会误判。")
         # level 是 theme_members 里的字段名：micro 层的名字存在 name 字段
         for level, label, kind in (("category", "6 大类", "category"), ("tag", "tag 明细", "tag"), ("name", "micro 明细（最细业务，如挖矿 vs 持币）", "micro")):
             daily = _theme_daily_stats(members, level)
-            w3 = _theme_window(daily, 3)
-            w10 = _theme_window(daily, 10)
-            w20 = _theme_window(daily, 20)
-            names = set(w3) | set(w10) | set(w20)
-            if level == "name":
-                # 只列信号够多且三口径全正的（真集体持续），否则长尾爆炸
-                names = {n for n in names if w3.get(n, {}).get("n", 0) >= THEME_MIN_SIGNALS
-                         and w3.get(n, {}).get("net", 0) > 0 and w10.get(n, {}).get("net", 0) > 0
-                         and w20.get(n, {}).get("net", 0) > 0}
+            segs = _segments(daily)
+            names = set().union(*(set(st) for _, st in daily)) if daily else set()
             rows = []
             for n in names:
-                a, b, c = w3.get(n, {}), w10.get(n, {}), w20.get(n, {})
-                allpos = a.get("net", 0) > 0 and b.get("net", 0) > 0 and c.get("net", 0) > 0
-                rows.append((a.get("net", 0), n, a, b, c, allpos))
+                vals = [_seg_net(seg, n, "theme") for _, _, seg in segs]
+                stats = [(sum(v), sum(1 for x in v if x > 0), len(v)) for v in vals]
+                allpos = all(is_persistent(v) for v in vals)
+                rows.append((stats[0][0], n, stats, allpos))
             rows.sort(key=lambda x: -x[0])
+            persistent = [r for r in rows if r[3]]  # 达标全量置顶，防被 W1 排名截断吞掉
             if level == "name":
-                L.append(f"- **{label}：三口径全正的 {len(rows)} 个**（真集体持续的业务）：")
+                L.append(f"- **{label}：三段持续(净>0且≥{PERSIST_FRAC:.0%}) 的 {len(persistent)} 个**（达标；本版暂缺扩散度字段；共 {len(rows)} 个 micro 参评，其余未达标未展开）：")
             else:
-                L.append(f"- **{label}**（按 3 天净贡献排序；全正标记）：")
-            for net, n, a, b, c, allpos in rows[:30]:
+                L.append(f"- **{label}：三段持续的 {len(persistent)} 个**（共 {len(rows)} 个参评，达标全量置顶，其余未达标未展开）：")
+            for net, n, stats, allpos in persistent:
                 zh = _zh(n, terms, kind, micro_zh) if kind else n
-                flag = " ✅三口径全正" if allpos else ""
-                L.append(f"  - {zh}：3天 {a.get('net',0):+d}({a.get('pos',0)}/{a.get('n',0)}) / 10天 {b.get('net',0):+d}({b.get('pos',0)}/{b.get('n',0)}) / 20天 {c.get('net',0):+d}({c.get('pos',0)}/{c.get('n',0)}){flag}")
-            if len(rows) > 30:
-                L.append(f"  - （略 {len(rows)-30} 个，完整数据见 theme_members.json 现算）")
+                seg_txt = " / ".join(f"{lab} {v:+d}({pos}/{ln})" for (lab, _, _), (v, pos, ln) in zip(segs, stats))
+                L.append(f"  - {zh}：{seg_txt} ✅三段持续(≥{PERSIST_FRAC:.0%})")
+            if level != "name":
+                rest = [r for r in rows if not r[3]]
+                L.append(f"  - **未达标观察项（按 W1 净贡献前 10）**：")
+                for net, n, stats, allpos in rest[:10]:
+                    zh = _zh(n, terms, kind, micro_zh) if kind else n
+                    seg_txt = " / ".join(f"{lab} {v:+d}({pos}/{ln})" for (lab, _, _), (v, pos, ln) in zip(segs, stats))
+                    L.append(f"    - {zh}：{seg_txt}")
     else:
         L.append("- 无数据（宽度明细或 theme_members.json 未生成）")
     L.append("")
 
-    # 热点表
-    L.append("## 4. 板块热点表（连续净正进榜）")
+    # 热点表（连正热度，点火雷达层）
+    L.append(f"## 4. 板块连正热度表（点火雷达层，非「持续」）`[池子：宽度贡献明细 contributors | 日期：{bd_s} | 口径：连续净正天数，{BOARD_LBL_ENTER}进榜/{BOARD_LBL_MORE}]`")
     L.append("")
     board = _board(days) if days else []
-    L.append(f"- 在榜 {len(board)} 个板块；连续 3 天净正进榜标「观察期」，第 4 天仍在转「持续」。")
+    L.append(f"- 在榜 {len(board)} 个板块；这是**连正热度**（短期连贯度，属点火雷达），{BOARD_LBL_ENTER}进榜、{BOARD_LBL_MORE}。真正的「持续」以 §3.5 非重叠三段 W1/W2/W3 各自达标(净>0且≥{PERSIST_FRAC:.0%})为准，两者不混用。")
     if board:
-        L.append(f"- **全部 {len(board)} 个在榜板块**（连续净正天数 + 状态）：")
+        L.append(f"- **全部 {len(board)} 个在榜板块**（连正天数 + 标签）：")
         for g, s, st in board:
-            L.append(f"  - {_zh(g, terms, 'group')}：{s}天，{st}")
-    L.append("- 只用「持续」状态的板块做背景方向候选；「观察期」只盯着、不据此下结论。")
+            L.append(f"  - {_zh(g, terms, 'group')}：{st}（{s}天）")
+    L.append("- 连正热度只作短期异动提示，不据此定背景方向或下「持续」结论；方向候选看 §3.5 三段持续组。")
     L.append("")
 
     # 组方向
-    L.append("## 5. 组方向与 RRG")
+    g_asof = groups.get("rs_as_of_date") if groups else "—"
+    rrg_asof = rrg.get("as_of_date") if rrg else "—"
+    L.append(f"## 5. 组方向与 RRG（承接裁判层）`[池子：groups.json RS池 {len((groups or {}).get('payload', {}).get('rankings', {}).get('rankings', []))}组 / RRG | 日期：组排名 {g_asof}、RRG {rrg_asof} | 口径：RS、四周期名次变化(+上升/-下降)]`")
     L.append("")
     if groups:
         rk = groups.get("payload", {}).get("rankings", {}).get("rankings", [])
-        L.append(f"- 组数 {len(rk)}；**全部 {len(rk)} 组按 RS 排名**（RS 高≠持续强，须看多周期名次）：")
-        for x in rk:
-            L.append(f"  - {_zh(x.get('industry_group'), terms, 'group')}：RS {_fmt(x.get('avg_rs_rating'))}，n={x.get('num_stocks')}，1周 {x.get('rank_change_1w')} / 1月 {x.get('rank_change_1m')} / 3月 {x.get('rank_change_3m')} / 6月 {x.get('rank_change_6m')}")
+        def grp_line(x):
+            return (f"{_zh(x.get('industry_group'), terms, 'group')}：RS {_fmt(x.get('avg_rs_rating'))}，"
+                    f"n={_fmt(x.get('num_stocks'), '', 0)}，"
+                    f"1周 {_sgn(x.get('rank_change_1w'))} / 1月 {_sgn(x.get('rank_change_1m'))} / "
+                    f"3月 {_sgn(x.get('rank_change_3m'))} / 6月 {_sgn(x.get('rank_change_6m'))}")
+        rss = sorted(x.get('avg_rs_rating') for x in rk if x.get('avg_rs_rating') is not None)
+        med = rss[len(rss)//2] if rss else None
+        ge70 = sum(1 for v in rss if v >= STRONG_RS_MIN)
+        lt40 = sum(1 for v in rss if v < RS_WEAK_MAX)
+        chg1m = [x.get('rank_change_1m') for x in rk if x.get('rank_change_1m') is not None]
+        up1m = sum(1 for v in chg1m if v > 0) / len(chg1m) * 100 if chg1m else None
+        L.append(f"- **全池摘要**（{len(rk)} 组）：RS 中位数 {_fmt(med)}；RS≥{STRONG_RS_MIN} 共 {ge70} 组、RS<40 共 {lt40} 组；1月名次上升占比 {_fmt(up1m, '%')}。")
+        L.append(f"- **RS 前 15 组（n≥{STRONG_N_MIN}）**：")
+        top = [x for x in rk if (x.get('num_stocks') or 0) >= STRONG_N_MIN][:15]
+        for x in top:
+            L.append(f"  - {grp_line(x)}")
+        L.append(f"- **RS 后 10 组（拖累项，n≥{STRONG_N_MIN}）**：")
+        for x in [x for x in rk if (x.get('num_stocks') or 0) >= STRONG_N_MIN][-10:]:
+            L.append(f"  - {grp_line(x)}")
         strong = _strong_groups(groups)
-        L.append(f"- **真持续强组（RS≥{STRONG_RS_MIN} 且 n≥{STRONG_N_MIN} 且 1周/1月/3月/6月名次全正）：{len(strong)} 个**")
+        L.append(f"- **RS 四周期强组（RS≥{STRONG_RS_MIN} 且 n≥{STRONG_N_MIN} 且 1周/1月/3月/6月名次全正；RS 池口径，与 §3.5 contributors「持续」组不同池、不混为一谈）：{len(strong)} 个**")
         for x in strong:
-            L.append(f"  - {_zh(x.get('industry_group'), terms, 'group')}：RS {_fmt(x.get('avg_rs_rating'))}，n={x.get('num_stocks')}，"
-                     f"1周 {x.get('rank_change_1w')} / 1月 {x.get('rank_change_1m')} / 3月 {x.get('rank_change_3m')} / 6月 {x.get('rank_change_6m')}")
+            L.append(f"  - {grp_line(x)}")
         mv = groups.get("payload", {}).get("movers", {}).get("gainers", [])
         if mv:
             L.append(f"- 1月升幅榜全部 {len(mv)} 个（排名蹿得快≠真强，须对照 RS/n/RS≥80占比）：")
             for x in mv:
-                L.append(f"  - {_zh(x.get('industry_group'), terms, 'group')}：+{x.get('rank_change_1m')} 名，RS {_fmt(x.get('avg_rs_rating'))}，n={x.get('num_stocks')}，RS≥80 占比 {x.get('pct_rs_above_80')}%")
+                L.append(f"  - {_zh(x.get('industry_group'), terms, 'group')}：1月 {_sgn(x.get('rank_change_1m'))} 名，RS {_fmt(x.get('avg_rs_rating'))}，n={_fmt(x.get('num_stocks'), '', 0)}，RS≥80 占比 {_fmt(x.get('pct_rs_above_80'), '%', 1)}")
+        # 完整 188 行明细另存，正文不铺开以省 token / 防中间忽略
+        with open(GROUPS_DETAIL, "w", encoding="utf-8") as fh:
+            fh.write(f"# 全部 {len(rk)} 个行业组 RS 排名明细（groups.json，as_of {g_asof}）\n")
+            fh.write("名次变化：+为上升、-为下降；N/A（无数据）=缺值\n\n")
+            for x in rk:
+                fh.write("- " + grp_line(x) + "\n")
+        L.append(f"- 完整 {len(rk)} 组逐行明细见 `output/context/groups_detail.txt`（正文只放摘要+头尾切片，防长上下文中间忽略）。")
     else:
         L.append("- 组排名无数据")
     if rrg:
@@ -536,26 +572,31 @@ def main(argv=None):
         q = defaultdict(int)
         for x in rows:
             q[x.get("quadrant")] += 1
-        q_zh = {_zh(k, terms, 'rrg_quadrant'): v for k, v in q.items()}
-        L.append(f"- RRG 轮动（{len(rows)}组）象限：{q_zh}；**看尾巴方向**，强组落「走弱」=强但减速")
+        order = ("Leading", "Weakening", "Improving", "Lagging")
+        parts = [f"{_zh(k, terms, 'rrg_quadrant')} {q.get(k, 0)}" for k in order]
+        L.append(f"- RRG 轮动（{len(rows)}组）象限：" + " / ".join(parts) + "；**看尾巴方向**，强组落「走弱」=强但减速")
     else:
         L.append("- RRG 无数据")
     L.append("")
 
     # 反馈层
-    L.append("## 6. 反馈层（这套信号在这段区间灵不灵，必须带区间）")
+    L.append(f"## 6. 反馈层（只调信心与校验信号，不进方向判定）`[池子：scoreboard 记账 / Ken French 因子 | 日期：{score.get('recording_since') if score else '—'}~{score.get('ledger_through') if score else '—'}、因子到 {factor.get('horizons', {}).get('5', {}).get('factors_through') if factor else '—'} | 口径：各 origin 超额、alpha显著性]`")
     L.append("")
     if score:
         L.append(f"- Scoreboard 区间：{score.get('recording_since')}~{score.get('ledger_through')}，benchmark={score.get('benchmark')}")
+        L.append("")
+        L.append("| 策略 | 来源 | 区间 | n | 5日超额 | 20日超额 |")
+        L.append("|---|---|---|---|---|---|")
         for c in score.get("cohorts", []):
             if c.get("preset") not in ("minervini", "movers_20_weekly", "club_97", "ipo", "new_highs", "se_high_tight_flag"):
                 continue
             h = {x["horizon_sessions"]: x for x in c.get("horizons", [])}
             h5, h20 = h.get(5, {}), h.get(20, {})
-            ex5, ex20 = h5.get("median_excess_return_pct"), h20.get("median_excess_return_pct")
-            L.append(f"  - {_zh(c.get('preset'), terms, 'preset')} [{_zh(c.get('origin'), terms, 'origin')}] {c.get('first_date')}~{c.get('last_date')}："
-                     f"5日超额 {_fmt(ex5, '%', 2)}，20日超额 {_fmt(ex20, '%', 2)}，n={h5.get('sample_size', 0)}")
-        L.append("- **来源分实盘/历史产物/回放，不同来源和时期，禁混。结论只能说「这段区间里」，禁说长期/一直。**")
+            L.append(f"| {_zh(c.get('preset'), terms, 'preset')} | {_zh(c.get('origin'), terms, 'origin')} | "
+                     f"{c.get('first_date')}~{c.get('last_date')} | {h5.get('sample_size', 'N/A（无数据）')} | "
+                     f"{_fmt(h5.get('median_excess_return_pct'), '%', 2)} | {_fmt(h20.get('median_excess_return_pct'), '%', 2)} |")
+        L.append("")
+        L.append("- **来源分实盘/历史产物/回放，不同来源和时期，禁混。结论只能说「这段区间里」，禁说长期/一直。ipo 暂无回放样本。**")
     else:
         L.append("- Scoreboard 无数据")
     if factor:
@@ -576,7 +617,9 @@ def main(argv=None):
     L.append("")
 
     # 背景观察
-    L.append("## 7. 背景观察（不进判定）")
+    cot_date = cot.get("report_date") if cot else "—"
+    opt_date = options.get("equity_as_of_date") if options else "—"
+    L.append(f"## 7. 背景观察（链外，不进判定）`[池子：期权 / COT 逐品种 | 日期：期权 {opt_date}、COT {cot_date} | 口径：coverage、主力净头寸/3年分位，估算/滞后]`")
     L.append("")
     if options:
         L.append(f"- 期权：覆盖率 {_fmt(options.get('coverage'), '', 3)}，数据日 {options.get('equity_as_of_date')}，提供方 {options.get('provider')}；GEX 是模型估算，不是事实")
@@ -585,18 +628,29 @@ def main(argv=None):
     cot_rows = _cot_focus()
     have = [x for x in cot_rows if x]
     if have:
-        L.append(f"- COT 报告日 {have[0]['report_date']}（滞后约一周）；看**主力参与者净头寸/3年分位/周变化**，分位≥95 或 ≤5=极端，Δnet 正=加多或减空：")
+        L.append(f"- COT 报告日 {have[0]['report_date']}（滞后约一周）；**3年分位定义：0=过去3年最净空、100=最净多**（分位高=相对偏多/少空，不是绝对净多）；分位≥95 或 ≤5=极端，Δnet 正=加多或减空：")
+        L.append("")
+        L.append("| 品种 | 参与者 | 合约/类型 | 净头寸 | 占OI | 3年分位(0最空/100最多) | 周变化Δnet |")
+        L.append("|---|---|---|---|---|---|---|")
         for x in cot_rows:
             if not x:
                 continue
-            L.append(f"  - {_zh(x['name'], terms, 'cot_name')}（{_zh(x['who'], terms, 'participant')}，{x['price_symbol']} {_zh(x['mapping'], terms, 'mapping')}）：净 {x['net']}（{_fmt(x['pct_oi'], '%')} 未平仓量），3年分位 {_fmt(x['pctile_3y'], '', 0)}，本周净头寸变化 {x['delta']:+d}")
+            nm = _zh(x['name'], terms, 'cot_name').split('（')[0]
+            pct_oi = x['pct_oi']
+            oi_s = _fmt(0.0 if pct_oi is not None and abs(pct_oi) < 0.05 else pct_oi, '%')
+            L.append(f"| {nm} ({x['price_symbol']}) | {_zh(x['who'], terms, 'participant').split('（')[0]} | "
+                     f"{_zh(x['mapping'], terms, 'mapping').split('（')[0]} | {_sgn(x['net'])} | "
+                     f"{oi_s} | {_fmt(x['pctile_3y'], '', 0)} | {_sgn(x['delta'])} |")
+        L.append("")
         # 极端共振计数（脚本算好，不用 AI 数行）
         equity_names = ("S&P 500", "Nasdaq-100", "Russell 2000")
         equity = [x for x in cot_rows if x and x["name"] in equity_names]
-        hi = [x["name"] for x in equity if x["pctile_3y"] is not None and x["pctile_3y"] >= 95]
-        lo = [x["name"] for x in equity if x["pctile_3y"] is not None and x["pctile_3y"] <= 5]
+        hi = [_zh(x["name"], terms, 'cot_name').split('（')[0] for x in equity
+              if x["pctile_3y"] is not None and x["pctile_3y"] >= 95]
+        lo = [_zh(x["name"], terms, 'cot_name').split('（')[0] for x in equity
+              if x["pctile_3y"] is not None and x["pctile_3y"] <= 5]
         same_delta = len({(x["delta"] > 0) for x in equity}) == 1 if equity else False
-        L.append(f"- **股指极端共振**（脚本计数）：分位≥95 的 {len(hi)} 个（{_zhlist(hi, terms, 'cot_name') or '无'}）；≤5 的 {len(lo)} 个（{_zhlist(lo, terms, 'cot_name') or '无'}）；三大股指净头寸变化同向={same_delta}。")
+        L.append(f"- **股指极端共振**（脚本计数）：分位≥95 的 {len(hi)} 个（{', '.join(hi) or '无'}）；≤5 的 {len(lo)} 个（{', '.join(lo) or '无'}）；三大股指净头寸变化同向={same_delta}。")
         L.append("- 读法：多个股指主力分位同向到极端=资金一致，单品种极端=可能是个别；**COT 滞后，不能用来确认当日事件（如 FTD）**；指数代理品种价格非实值。")
     else:
         L.append("- COT 逐品种无数据（跑 fetch_context.py 拉 cot/ 子目录）")
@@ -605,25 +659,29 @@ def main(argv=None):
     # 使用红线
     L.append("## 8. 给 AI 的使用红线")
     L.append("")
-    L.append("**必覆盖清单（每类都要给当次数字，一类都不能跳；跳了就是漏分析）**：")
+    L.append("**阅读顺序与必覆盖清单（每类都要给当次数字，一类都不能跳；跳了就是漏分析）**：")
     L.append("")
-    L.append("1. **环境** §1：exposure 分档 + 周期 + FTD 成色（涨4%只数/靠近高点占比/新进多头排列）。")
-    L.append("2. **宽度** §2：涨跌家数 + 5日/10日比率 + T2108 + 站上200日线。")
-    L.append("3. **三口径** §3：3/10/20 各算合计净、净正天数、持续组，三个一起判，不许只看一个。")
-    L.append("3.5 **交集与变化** §3.5：三口径交集几个 + 新进/掉出/转持续，脚本已算好，直接读。")
-    L.append("3.6 **主题集体行为** §3.6：按真实业务分组（6大类/tag/micro）判断哪些在集体行动——**三口径全正的真集体持续业务**，这是主分析维度，一类都不能跳。**大类→细项强制下钻：大类只做导航（一个大类+351可能是几十个不相关micro各凑一点=统计聚合，不是一条主线）；必须拆到tag、再拆到micro逐簇看三口径+扩散度+坏票比例，只有细项层面全正+内部扩散+坏票少的簇才是真持续方向；只看大类不看细项=背景分析未完成，禁止据此给方向结论或交选股输入。**")
-    L.append("4. **热点表** §4：几个「持续」几个「观察期」，只用持续做方向候选。")
-    L.append("5. **组方向** §5：真持续强组几个（RS≥70+n≥8+四周期全正）+ 升幅榜里哪些是蹿得快≠真强 + RRG 象限分布。")
+    L.append("- **先读承接裁判层**（§1/§3/§3.5/§3.6/§5）定趋势与仓位上限，**再看点火雷达层**（§2点火项/§4/§5升幅榜）看异动；两层打架时以承接裁判层为主、红蓝双向呈现矛盾。")
+    L.append("1. **环境** §1：exposure 分档 + 周期 + FTD 成色（涨4%只数/靠近高点占比/新进趋势模板）。")
+    L.append("2. **宽度快照** §2：±4%家数 + 5日/10日比率（点火雷达，脉冲异动不单独定背景）；T2108/站上200日线/新高vs新低（慢结构参考，承接校成色）。")
+    L.append(f"3. **非重叠三段** §3：{SEG_DESC} 三段各自合计净、净正天数、达标组，三段一起判，不许只看一段。")
+    L.append("3.5 **交集与变化** §3.5：三段各自达标取交集的「持续」组几个 + 连正热度新进/掉出/跃迁，脚本已算好，直接读。")
+    L.append("3.6 **主题集体行为** §3.6：按真实业务分组（6大类/tag/micro）判断哪些在集体行动——**W1/W2/W3 三段各自达标(净>0且≥60%)的真集体持续业务**，这是主分析维度，一类都不能跳。**大类→细项强制下钻：大类只做导航（一个大类可能与几十个不相关micro加总=统计聚合，不是一条主线）；必须拆到tag、再拆到micro逐簇看三段是否各自达标；只有细项层面三段持续、且簇内不是少数孤票凑出来的簇才是真持续方向；只看大类不看细项=背景分析未完成，禁止据此给方向结论或交选股输入。本版 §3.6 暂缺「扩散度/坏票比例」字段，勿自行脑补或编造。**")
+    L.append(f"4. **连正热度表** §4：几个{BOARD_LBL_ENTER}、几个{BOARD_LBL_MORE}（点火雷达的短期连贯度，不叫「持续」、不据此定方向）。")
+    L.append("5. **组方向** §5：RS 四周期强组几个（RS≥70+n≥8+四周期全正）+ 升幅榜里哪些是蹿得快≠真强 + RRG 象限分布；全池 188 组逐行明细见 `groups_detail.txt`。")
     L.append("6. **反馈层** §6：scoreboard 各 preset 分 origin 的超额 + 因子 alpha 是否显著、是不是因子钱；必须带区间。")
     L.append("7. **持仓定位** §7：COT 各股指主力净头寸分位/周变化 + 期权 coverage；COT 滞后、纯背景。")
     L.append("")
     L.append("**红线**：")
     L.append("- 用上面的当次数字，不用形容词；脚本只列事实、**不写结论**。判断按 `agents/技术分析师.md` §3.4 红蓝对抗规则——**红蓝双方各拿这批数字打一遍、不许只站一边**，再写阶段和仓位。")
+    L.append("- **本版 ±4% 口径未做波动率/市值/量能校准**：固定 ±4% 门槛下高波市与小盘高 Beta 票天然更容易触发，大组原始净计数天然偏大；§3/§3.6 未提供同池分母，**禁止拿 §5 的 n 去除 §3/§3.6 的净计数**（跨池相除=伪精确）。不要当成「波动率/市值已校准」的指标。")
+    L.append("- 每节标题的 `[池子 | 日期 | 口径]` 标签是硬口径：**不同池不直接相除、不相加，不同日不混作同一天**；§0 滞后表先扫一遍。")
     L.append("- 结论只能说「这段区间里」，禁说长期/一直/永远；那段是涨/跌/震荡要一起说。")
     L.append("- 背景只调仓位和信心，不输出买卖点、止损、个股方向。期权/COT 标估算/滞后、纯背景。")
     L.append("")
 
-    # 溯源表：每个数值有疑问时去哪查"为什么"
+    # 溯源表：每个数值有疑问时去哪查"为什么"；--for-prompt 时剥掉
+    s9_start = len(L)
     L.append("## 9. 数值溯源表（疑问先看这里，不用翻代码）")
     L.append("")
     L.append("**思想类**（为什么这么设计、这个数在体系里干什么）→ `docs/参考-stock-screener交易体系.md`：")
@@ -632,8 +690,8 @@ def main(argv=None):
     L.append("|---|---|")
     L.append("| exposure 分档、派发日、VIX、FTD 质量 | §三 ① 环境（为什么排第一、趋势主导+有界修正、派发日基线、FTD 成色） |")
     L.append("| 涨跌家数、T2108、宽度净贡献 | §三 ① 环境（宽度验证少数股票撑指数）、§十 纪律（不知道就说不知道） |")
-    L.append("| 三口径 3/10/20、热点表 | `agents/技术分析师.md` §3.4（三口径为什么这么分、进榜/掉出规则） |")
-    L.append("| 组排名、RRG 象限、真强组筛选 | §五 ③ 方向（为什么用时间归一化不用横截面、简单平均不用市值加权）；`agents/技术分析师.md` §3.4（蹿得快≠真强的判据） |")
+    L.append("| 非重叠三段 W1/W2/W3、连正热度表 | `agents/技术分析师.md` §3.4（非重叠三段为什么这么分、持续唯一判据、连正≠持续） |")
+    L.append("| 组排名、RRG 象限、RS 四周期强组筛选 | §五 ③ 方向（为什么用时间归一化不用横截面、简单平均不用市值加权）；`agents/技术分析师.md` §3.4（蹿得快≠真强的判据） |")
     L.append("| scoreboard 超额、因子 alpha | §八 ⑥ 反馈（体系会退化、alpha 是不是因子钱）、§八 8.4 时间边界 |")
     L.append("| 期权 GEX、COT 净头寸/分位 | §九 链外观察窗（为什么是估算/滞后、为什么不进判定）；`agents/技术分析师.md` §3.4（COT 怎么读、为什么滞后不能确认当日事件） |")
     L.append("| 任何「这个数为什么这样算」的疑问 | §一 地基、§二 判断链（整套体系信什么、每个东西为哪一步服务） |")
@@ -652,10 +710,11 @@ def main(argv=None):
     L.append("**数据口径踩过的坑** → `rules/教训.md`（按关键词查，不通读）。")
     L.append("")
 
+    lines = L[:s9_start] if args.for_prompt else L
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8", newline="") as fh:
-        fh.write("\n".join(L))
-    print(f"写入 {OUT}（{len(L)} 行）；缺数据项已在 §0 标注")
+        fh.write("\n".join(lines))
+    print(f"写入 {OUT}（{len(lines)} 行）；缺数据项已在 §0 标注" + ("；--for-prompt 已剥 §9" if args.for_prompt else ""))
     return 0
 
 

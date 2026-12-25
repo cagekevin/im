@@ -20,9 +20,11 @@ EXT = bg.EXT
 _load = bg._load
 _latest = bg._latest
 _contribs = bg._contribs
-_window = bg._window
+_segments = bg._segments
+_seg_summary = bg._seg_summary
+_seg_net = bg._seg_net
+is_persistent = bg.is_persistent
 _theme_daily_stats = bg._theme_daily_stats
-_theme_window = bg._theme_window
 _zh = bg._zh
 
 
@@ -241,15 +243,15 @@ def build():
         P.append('<div class="src">来源：background.txt §2</div></div>')
     P.append('</div></div>')
 
-    # §3 三口径 + 折线
-    P.append('<h2>§3 宽度净贡献三口径 + 20 天累计折线</h2><div class="card"><div class="grid">')
+    # §3 非重叠三段 + 折线
+    P.append('<h2>§3 宽度净贡献·非重叠三段 W1/W2/W3 + 20 天累计折线</h2><div class="card"><div class="grid">')
     if days:
-        P.append('<div class="chart-block"><h4>3/10/20 合计净贡献</h4>')
-        for w in (3, 10, 20):
-            s = _window(days, w)
-            P.append(hbar(f'{w}天合计净', s['net'], 1100, '#35c46a' if s['net'] > 0 else '#ff5c5c', neg=True))
-            P.append(hbar(f'{w}天净正天数', s['pos_days'], s['actual'], '#4a9eff', f'/{s["actual"]}'))
-        P.append('<div class="src">来源：background.txt §3</div></div>')
+        P.append('<div class="chart-block"><h4>W1(3天)/W2(7天)/W3(10天) 合计净贡献</h4>')
+        for label, want, seg in _segments(days):
+            s = _seg_summary(seg, 'group')
+            P.append(hbar(f'{label}合计净', s['net'], 1100, '#35c46a' if s['net'] > 0 else '#ff5c5c', neg=True))
+            P.append(hbar(f'{label}净正天数', s['pos_days'], s['actual'], '#4a9eff', f'/{s["actual"]}'))
+        P.append('<div class="src">来源：background.txt §3（三段互不重叠，各自合计净>0 且净正占比≥60% 才算达标）</div></div>')
         # 累计净贡献折线（8 个重点簇，统一口径）
         daily_n = _theme_daily_stats(members, 'name')
         daily_t = _theme_daily_stats(members, 'tag')
@@ -272,36 +274,34 @@ def build():
     P.append('</div></div>')
 
     # §3.6 主题簇 6 大类
-    P.append('<h2>§3.6 主题簇 6 大类（三口径净贡献）</h2><div class="card"><div class="grid">')
+    P.append('<h2>§3.6 主题簇 6 大类（非重叠三段 W1/W2/W3 净贡献）</h2><div class="card"><div class="grid">')
     daily_cat = _theme_daily_stats(members, 'category')
-    w3 = _theme_window(daily_cat, 3); w10 = _theme_window(daily_cat, 10); w20 = _theme_window(daily_cat, 20)
+    segs = _segments(daily_cat)
+    cat_nets = {n: [sum(_seg_net(seg, n, 'theme')) for _, _, seg in segs]
+                for n in set().union(*(set(st) for _, st in daily_cat)) if daily_cat}
     zh_cat = bg._load(bg.TERMS_PATH).get('_categories', {})
-    for name in sorted(set(w3) | set(w10) | set(w20), key=lambda n: -w3.get(n, {}).get('net', 0)):
-        a, b, c = w3.get(name, {}), w10.get(name, {}), w20.get(name, {})
+    for name in sorted(cat_nets, key=lambda n: -cat_nets[n][0]):
+        a, b, c = cat_nets[name]
         label = zh_cat.get(name, name)
         P.append('<div class="chart-block"><h4>' + esc(label) + '</h4>')
-        P.append(hbar('3天净', a.get('net', 0), 380, '#35c46a' if a.get('net', 0) > 0 else '#ff5c5c', neg=True))
-        P.append(hbar('10天净', b.get('net', 0), 380, '#35c46a' if b.get('net', 0) > 0 else '#ff5c5c', neg=True))
-        P.append(hbar('20天净', c.get('net', 0), 380, '#35c46a' if c.get('net', 0) > 0 else '#ff5c5c', neg=True))
-        allpos = a.get('net', 0) > 0 and b.get('net', 0) > 0 and c.get('net', 0) > 0
-        P.append(f'<div class="src">来源：background.txt §3.6 · 三口径{"全正" if allpos else "未全正"}</div></div>')
+        P.append(hbar('W1净(3天)', a, 380, '#35c46a' if a > 0 else '#ff5c5c', neg=True))
+        P.append(hbar('W2净(7天)', b, 380, '#35c46a' if b > 0 else '#ff5c5c', neg=True))
+        P.append(hbar('W3净(10天)', c, 380, '#35c46a' if c > 0 else '#ff5c5c', neg=True))
+        allpos = all(is_persistent(_seg_net(seg, name, 'theme')) for _, _, seg in segs)
+        P.append(f'<div class="src">来源：background.txt §3.6 · 三段{"持续(≥60%)" if allpos else "未全达标"}</div></div>')
     P.append('</div></div>')
 
-    # §4 热点表
-    P.append('<h2>§4 板块热点表（持续 / 观察期）</h2><div class="card">')
+    # §4 连正热度表
+    P.append('<h2>§4 板块连正热度表（点火雷达，非「持续」）</h2><div class="card">')
     if days:
         board = bg._board(days)
-        # board 结构: 从 TXT §4 已知：持续/观察期按连续净正天数
-        cont = [(g, n) for g, n, st in board if st == '持续'] if board and isinstance(board[0], tuple) and len(board[0]) >= 3 else []
-        # 兼容：直接统计
         P.append('<div class="grid">')
-        P.append('<div class="chart-block"><h4>热点表构成</h4>')
-        # 用 TXT §4 的已知计数：从 _board 重算
-        persistent = sum(1 for x in board if (x[2] if len(x) > 2 else '') == '持续')
-        observing = sum(1 for x in board if (x[2] if len(x) > 2 else '') == '观察期')
-        P.append(hbar('持续', persistent, 45, '#35c46a', ' 个'))
-        P.append(hbar('观察期', observing, 45, '#e8912d', ' 个'))
-        P.append(f'<div class="src">来源：background.txt §4 · 在榜 {persistent+observing} 个</div></div>')
+        P.append('<div class="chart-block"><h4>连正热度构成</h4>')
+        ge4 = sum(1 for x in board if x[2] == bg.BOARD_LBL_MORE)
+        eq3 = sum(1 for x in board if x[2] == bg.BOARD_LBL_ENTER)
+        P.append(hbar(bg.BOARD_LBL_MORE, ge4, 45, '#35c46a', ' 个'))
+        P.append(hbar(bg.BOARD_LBL_ENTER, eq3, 45, '#e8912d', ' 个'))
+        P.append(f'<div class="src">来源：background.txt §4 · 在榜 {ge4+eq3} 个（连正≠持续，持续看 §3.5 三段交集）</div></div>')
         P.append('</div></div>')
     else:
         P.append('</div>')

@@ -142,7 +142,7 @@ def main(argv=None):
             idx = json.load(open(os.path.join(OUT, "breadth_contrib.json"), encoding="utf-8"))
             for date in idx.get("dates", [])[:args.days]:
                 p = f"markets/us/breadth/contributors/{date}.json"
-                grab(p, root + p, f"breadth_contrib/{date}")
+                grab(f"breadth_contrib/{date}.json", root + p, f"breadth_contrib/{date}")
         except Exception as e:
             gaps.append(f"breadth_contrib index 读取失败: {e}")
 

@@ -86,21 +86,20 @@ def build_data():
                              ('tag', 'tag', 'tag'),
                              ('name', 'micro', 'micro')]:
         daily = bg._theme_daily_stats(members, level)
-        w3 = bg._theme_window(daily, 3); w10 = bg._theme_window(daily, 10); w20 = bg._theme_window(daily, 20)
-        minsig = bg.THEME_MIN_SIGNALS if level == 'name' else 0
-        allpos = {n for n in set(w3) | set(w10) | set(w20)
-                  if w3.get(n, {}).get('net', 0) > 0 and w10.get(n, {}).get('net', 0) > 0
-                  and w20.get(n, {}).get('net', 0) > 0 and w3.get(n, {}).get('n', 0) >= minsig}
-        # 候选：有足够信号的全部簇（不再只取全正）
-        cand = {n for n in set(w3) | set(w10) | set(w20) if w3.get(n, {}).get('n', 0) >= minsig}
+        segs = bg._segments(daily)
+        nets = {n: [bg._seg_net(seg, n, 'theme') for _, _, seg in segs]
+                for n in set().union(*(set(st) for _, st in daily)) if daily}
+        allpos = {n for n, vals in nets.items() if all(bg.is_persistent(v) for v in vals)}
+        # 候选：全部簇（不再只取全正）
+        cand = set(nets)
         curve = cum_series(daily, cand)
+        seg_map = {c['name']: nets.get(c['name'], [[], [], []]) for c in curve}
         for c in curve:
             c['label'] = zh(c['name'], kind)
-            c['n3'] = w3.get(c['name'], {}).get('net', 0)
-            c['n10'] = w10.get(c['name'], {}).get('net', 0)
-            c['n20'] = w20.get(c['name'], {}).get('net', 0)
+            vals = seg_map[c['name']]
+            c['n3'], c['n10'], c['n20'] = sum(vals[0]), sum(vals[1]), sum(vals[2])
             a, b, cc = c['n3'], c['n10'], c['n20']
-            c['state'] = '三口径全正' if a > 0 and b > 0 and cc > 0 else ('3天正中期弱' if a > 0 and (b <= 0 or cc <= 0) else ('脉冲/退潮' if a <= 0 else '中期改善'))
+            c['state'] = '三段持续' if c['name'] in allpos else ('W1正中期弱' if a > 0 and (b <= 0 or cc <= 0) else ('脉冲/退潮' if a <= 0 else '中期改善'))
             c['allpos'] = c['name'] in allpos
             # 层级归属：tag 带 category，micro 带 tag + category
             if level == 'tag':
@@ -134,7 +133,7 @@ def build_data():
         gcurve.append({'name': zh(g, 'group'), 'vals': vals, 'total': totals[g]})
     data['ibdGroups'] = gcurve
 
-    # ===== 热点表：39 个板块的持续天数与状态 =====
+    # ===== 连正热度表：板块连正天数（非「持续」） =====
     board = bg._board(days)
     data['board'] = [{'name': zh(g, 'group'), 'days': n, 'status': st} for g, n, st in board]
 
@@ -345,7 +344,7 @@ function renderAll(){
     const col=last>=0?'#34d399':'#fb7185';
     const arrow=slope5>2?'↑':(slope5<-2?'↓':'→');
     const acol=slope5>2?'#34d399':(slope5<-2?'#fb7185':'#8d99b2');
-    const badge=c.allpos?'<span class="badge ok">全正</span>':'<span class="badge no">'+c.state+'</span>';
+    const badge=c.allpos?'<span class="badge ok">三段持续</span>':'<span class="badge no">'+c.state+'</span>';
     return '<div class="scard"><div class="sc-h">'+c.label+' '+badge+'</div>'+
       '<div class="sc-n" style="color:'+col+'">'+(last>=0?'+':'')+last+
         ' <span style="font-size:12px;color:'+acol+'">'+arrow+' '+slope5+'</span></div>'+
@@ -463,13 +462,13 @@ def build_html(data, analysis_md, raw_txt):
     last = lambda k: (data[k][-1]['v'] if data.get(k) else '—')
     p.append('<section class="panel" id="kpi"><h2>当前截面 <span class="tag f">FACT</span></h2><div class="kpi">')
     for val, lab in [(data['up4'][-1]['v'], '涨4%家数'), (data['dn4'][-1]['v'], '跌4%家数'),
-                     (last('exposure'), 'Exposure'), (sum(1 for b in data['board'] if b['status'] == '持续'), '持续板块'),
-                     (data['tag']['allpos_count'], '全正Tag'), (data['micro']['allpos_count'], '全正Micro'),
+                     (last('exposure'), 'Exposure'), (sum(1 for b in data['board'] if b['status'] == bg.BOARD_LBL_MORE), bg.BOARD_LBL_MORE),
+                     (data['tag']['allpos_count'], '三段持续Tag'), (data['micro']['allpos_count'], '三段持续Micro'),
                      (len(data['strongGroups']), '真强组')]:
         p.append(f'<div class="k"><div class="n">{val}</div><div class="l">{lab}</div></div>')
     p.append('</div><div class="note"><b>阅读顺序</b>：大盘（能不能做）→ 板块（做什么）→ 组方向（谁强）。'
-             '板块用<b>小倍数卡片</b>：每张卡一个簇的独立折线 + 大数字（末值）+ 三口径，按末值从强到弱排队，一眼看出谁最强、谁在掉头。'
-             '不再把 12 条线挤一张图。</div></section>')
+             '板块用<b>小倍数卡片</b>：每张卡一个簇的独立折线 + 大数字（末值）+ 非重叠三段 W1/W2/W3，按末值从强到弱排队，一眼看出谁最强、谁在掉头。'
+             '「三段持续」= W1/W2/W3 各自合计净>0 且净正占比≥60%；热点表「连正 N 天」只作短期连贯度，不叫持续。</div></section>')
 
     # ===== 大盘宽度在最前 =====
     p.append('<section class="panel" id="market"><h2>① 大盘宽度：涨4% / 跌4%（20 交易日） <span class="tag f">FACT</span></h2>'
@@ -488,9 +487,9 @@ def build_html(data, analysis_md, raw_txt):
                                    ('sector-micro', 'micro', '④ Micro 趋势', 'micro 层，最细业务，全部有信号簇')]:
         d = data[key]
         p.append(f'<section class="panel" id="{sec}"><h2>{zhname} <span class="tag f">FACT</span> '
-                 f'<span class="sub">全部 {d["total"]} 个（三口径全正 {d["allpos_count"]}）· 按 20 天累计净贡献降序</span></h2>'
+                 f'<span class="sub">全部 {d["total"]} 个（三段持续 {d["allpos_count"]}）· 按 20 天累计净贡献降序</span></h2>'
                  f'<div class="cs" style="margin-bottom:10px">{desc}。<b>统一口径</b>：折线=20 天累计净贡献，大数字=末值（同口径），箭头=近 5 天斜率，绿正红负，'
-                 f'<span class="badge ok">全正</span>=三口径全正（真持续），其余标具体状态。'
+                 f'<span class="badge ok">全正</span>=W1/W2/W3 三段各自达标（真持续），其余标具体状态。'
                  f'有涨有跌，尾部是净流出。</div>'
                  f'<div class="cards" id="cards-{key}"></div>'
                  + ('' if key == 'major' else f'<div class="cs" style="margin-top:8px">按层级组织：' + ('category → tag' if key == 'tag' else 'category → tag → micro') + '，点分组展开；每组内按 20 天累计降序，前几个默认显示。</div>')
@@ -505,15 +504,15 @@ def build_html(data, analysis_md, raw_txt):
              '<div class="cards" id="cards-ibd-all"></div></details>'
              '<div class="src">来源：breadth_contrib 逐日明细 :: group up4%-down4%，官方 IBD 行业口径</div></section>')
 
-    # 热点表
-    cont = [b for b in data['board'] if b['status'] == '持续']
-    obs = [b for b in data['board'] if b['status'] == '观察期']
-    p.append(f'<section class="panel" id="board"><h2>板块热点表 <span class="tag f">FACT</span> '
-             f'<span class="sub">持续 {len(cont)} / 观察期 {len(obs)}</span></h2><div class="grid">')
-    p.append('<div class="chart"><h3>持续板块（≥4 天连续净正）</h3><table><thead><tr><th>板块</th><th>连续天数</th></tr></thead><tbody>'
+    # 连正热度表（点火雷达，非「持续」）
+    cont = [b for b in data['board'] if b['status'] == bg.BOARD_LBL_MORE]
+    obs = [b for b in data['board'] if b['status'] == bg.BOARD_LBL_ENTER]
+    p.append(f'<section class="panel" id="board"><h2>板块连正热度表（点火雷达，非「持续」） <span class="tag f">FACT</span> '
+             f'<span class="sub">{bg.BOARD_LBL_MORE} {len(cont)} / {bg.BOARD_LBL_ENTER} {len(obs)}</span></h2><div class="grid">')
+    p.append(f'<div class="chart"><h3>{bg.BOARD_LBL_MORE}（短期连贯度）</h3><table><thead><tr><th>板块</th><th>连正天数</th></tr></thead><tbody>'
              + ''.join(f'<tr><td>{H.escape(b["name"])}</td><td class="num">{b["days"]}</td></tr>' for b in cont)
              + '</tbody></table></div>')
-    p.append('<details><summary>观察期板块（3 天连续净正）— 展开看全部 '+str(len(obs))+' 个</summary>'
+    p.append('<details><summary>' + bg.BOARD_LBL_ENTER + ' — 展开看全部 '+str(len(obs))+' 个</summary>'
              '<div class="chart"><table><thead><tr><th>板块</th><th>连续天数</th></tr></thead><tbody>'
              + ''.join(f'<tr><td>{H.escape(b["name"])}</td><td class="num">{b["days"]}</td></tr>' for b in obs)
              + '</tbody></table></div></details></div></section>')
