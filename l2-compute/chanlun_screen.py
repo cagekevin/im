@@ -5,12 +5,13 @@
 - 三周期任务：`xg_multiple_low_level_12mmd`（xuangu.py:222-272）
 - 方向/买卖点集合：`direction_types` / `mmd_types` / `get_opt_types`（xuangu.py:21-35）
 
-本模块只做三件事：
+本模块做四件事：
 1. `level_state(bars, config)`：把某票某周期的事实 bars 喂 `chanlun_core.CL`，提取
    选股要用的最新线段/最新笔 + 全部笔摘要（时间统一换算成 epoch 秒，跨周期可比）。
-2. `pair_hits(high, low)` / `triple_hits(high, low1, low2)`：纯函数按上面两个任务判据返回
-   `{"buy": bool, "sell": bool}`。
-3. `build_level(level, symbols, config)`：写快照 `output/chanlun-screen/{level}.json`
+2. `pair_hits(high, low)` / `triple_hits(high, low1, low2)` / `single_hit(state, side)`：
+   纯函数按上面两个任务判据返回 `{"buy": bool, "sell": bool}`；单周期复用 pair_hits 低档口径。
+3. `pair_signals` / `triple_signals`：扫全部高→低周期对/三元组，供置顶区常驻展示。
+4. `build_level(level, symbols, config)`：写快照 `output/chanlun-screen/{level}.json`
    （供 L3 scanner 读；不写 facts/账本，可删可重建）。
 
 不做什么：不重写缠论引擎/公式、不读 L3、不缓存引擎对象、不强制 done。
@@ -199,6 +200,28 @@ def all_pair_levels(levels=None):
     return [(order[i], order[j]) for i in range(len(order)) for j in range(i + 1, len(order))]
 
 
+def all_triple_levels(levels=None):
+    """全部「高→低」周期三元组（高在前）。"""
+    order = periods.order(levels if levels is not None else periods.KNOWN)
+    return [(order[i], order[j], order[k])
+            for i in range(len(order)) for j in range(i + 1, len(order))
+            for k in range(j + 1, len(order))]
+
+
+def single_hit(state, side):
+    """单周期买/卖点：最后笔方向 + 买卖点或 pz/qs 背驰（复用 pair_hits 低档口径）。
+
+    side="buy" 看向下笔 + 买点集合；side="sell" 看向上笔 + 卖点集合。
+    """
+    if not isinstance(state, dict):
+        return False
+    if side == "buy":
+        return _line_ok(state, "bi", BUY_DIRECTION, BUY_MMDS)
+    if side == "sell":
+        return _line_ok(state, "bi", SELL_DIRECTION, SELL_MMDS)
+    return False
+
+
 def pair_signals(snaps, symbols=None):
     """扫全部高→低周期对的双周期买/卖命中（置顶区用，PLAN-32 §9）。
 
@@ -231,6 +254,43 @@ def pair_signals(snaps, symbols=None):
         "buy": buy,
         "sell": sell,
         "pairs": [[hi, lo] for hi, lo in pairs],
+        "asOf": min(as_ofs) if as_ofs else None,
+    }
+
+
+def triple_signals(snaps, symbols=None):
+    """扫全部高→低周期三元组的三周期买/卖命中（置顶区用）。
+
+    snaps / symbols 同 pair_signals。
+    返回 {"buy": [{"symbol","high","low1","low2"}], "sell": [...],
+          "triples": [[hi,l1,l2],...], "asOf": ...}。
+    """
+    triples = all_triple_levels(list(snaps.keys()))
+    buy, sell = [], []
+    as_ofs = []
+    for hi, l1, l2 in triples:
+        sh = (snaps.get(hi) or {}).get("symbols") or {}
+        s1 = (snaps.get(l1) or {}).get("symbols") or {}
+        s2 = (snaps.get(l2) or {}).get("symbols") or {}
+        for sym in sh:
+            if sym not in s1 or sym not in s2:
+                continue
+            if symbols is not None and sym not in symbols:
+                continue
+            hits = triple_hits(sh[sym], s1[sym], s2[sym])
+            for side, bucket in (("buy", buy), ("sell", sell)):
+                if hits[side]:
+                    bucket.append({"symbol": sym, "high": hi, "low1": l1, "low2": l2})
+    for lv in snaps:
+        a = (snaps.get(lv) or {}).get("asOf")
+        if a:
+            as_ofs.append(a)
+    buy.sort(key=lambda x: (x["high"], x["low1"], x["low2"], x["symbol"]))
+    sell.sort(key=lambda x: (x["high"], x["low1"], x["low2"], x["symbol"]))
+    return {
+        "buy": buy,
+        "sell": sell,
+        "triples": [[hi, l1, l2] for hi, l1, l2 in triples],
         "asOf": min(as_ofs) if as_ofs else None,
     }
 

@@ -652,7 +652,7 @@ class TestArchiveRowsAlignWithQuote(unittest.TestCase):
 
 
 class TestScannerChanlun(unittest.TestCase):
-    """筛选器接入缠论多周期（PLAN-32）：周期自选 + 双/三周期判据 + 缺快照不编值。"""
+    """筛选器接入缠论（PLAN-32）：双/三周期置顶常驻 + 单周期自选胶囊 + 缺快照不编值。"""
 
     class Ctx(object):
         def __init__(self, syms, snaps):
@@ -733,7 +733,7 @@ class TestScannerChanlun(unittest.TestCase):
         return sx.filters_to_expression({camel: True})
 
     def test_cl_pair_signals_always_present_pinned(self):
-        # 置顶区不依赖用户选的 clLevels：空 clLevels 也返回全部周期对的买/卖命中
+        # 置顶区不依赖用户选的周期：常驻返回全部周期对的买/卖命中
         p = read_model.scanner_payload(ctx=self._ctx())
         self.assertIn("clPairSignals", p)
         self.assertIn("buy", p["clPairSignals"])
@@ -748,7 +748,6 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(len(p["clPairSignals"]["pairs"]), 15)
 
     def test_cl_pair_signals_hit_without_user_selection(self):
-        # 构造某个高→低对命中，确认不传 clLevels 也能出现在置顶区
         high = self._state(xd=self._line("down", ["3buy"]), bi=self._line("down"))
         low = self._state(xd=self._line("down"), bi=self._line("down", ["2buy"]))
         ctx = self.Ctx(["US.HIT"], {
@@ -761,88 +760,71 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(p["clPairSignals"]["sell"], [])
         self.assertEqual(p["clPairSignals"]["asOf"], "2026-12-24")
 
+    def test_cl_triple_signals_always_present_pinned(self):
+        # 三周期置顶：扫全部 20 组高→低三元组，常驻返回
+        p = read_model.scanner_payload(ctx=self._ctx())
+        self.assertIn("clTripleSignals", p)
+        self.assertIn("buy", p["clTripleSignals"])
+        self.assertIn("sell", p["clTripleSignals"])
+        self.assertEqual(len(p["clTripleSignals"]["triples"]), 20)
+
+    def test_cl_triple_signals_hit_without_user_selection(self):
+        high = self._state(xd=None, has_xd=False,
+                           bi={"type": "down", "mmds": [], "bcs": ["pz"],
+                               "end_fx_start_ts": 100},
+                           bis=[])
+        low = self._state(xd=None, has_xd=False, bi=self._line("down"),
+                          bis=[{"end_ts": 200, "mmds": ["1buy"]}])
+        ctx = self.Ctx(["US.HIT"], {
+            "weekly": self._snap("weekly", "2026-12-25", {"US.HIT": high}),
+            "4h": self._snap("4h", "2026-12-24", {"US.HIT": low}),
+            "2h": self._snap("2h", "2026-12-23", {"US.HIT": low}),
+        })
+        p = read_model.scanner_payload(ctx=ctx)
+        self.assertEqual(p["clTripleSignals"]["buy"],
+                         [{"symbol": "US.HIT", "high": "weekly",
+                           "low1": "4h", "low2": "2h"}])
+        self.assertEqual(p["clTripleSignals"]["sell"], [])
+        self.assertEqual(p["clTripleSignals"]["asOf"], "2026-12-23")
+
     def test_fields_and_local_screens_registered(self):
         p = read_model.scanner_payload(ctx=self._ctx())
-        self.assertEqual(p["clLevels"], [])
-        for k in ("clXdBiBuy", "clXdBiSell", "clLow12Buy", "clLow12Sell"):
+        for k in ("clSingleBuy", "clSingleSell"):
             self.assertIn(k, p["fields"], k)
-            self.assertFalse(p["fields"][k]["available"], k)
-            self.assertEqual(p["fields"][k]["source"], "chanlun")
-        cl_screens = [s for s in p["localScreens"] if s.get("needsLevels")]
+            self.assertTrue(p["fields"][k]["available"], k)
+            self.assertEqual(p["fields"][k]["source"], "derived")
+        cl_screens = [s for s in p["localScreens"] if s["id"].startswith("clSingle")]
         self.assertEqual(sorted(s["id"] for s in cl_screens),
-                         ["clLow12Buy", "clLow12Sell", "clXdBiBuy", "clXdBiSell"])
-        self.assertEqual(sorted(s["needsLevels"] for s in cl_screens),
-                         [2, 2, 3, 3])
+                         ["clSingleBuy", "clSingleSell"])
+        self.assertTrue(all(not s.get("needsLevels") for s in cl_screens))
 
-    def test_pair_two_levels_filters_and_availability(self):
+    def test_single_buy_capsule_filters_by_selected_level(self):
         p = read_model.scanner_payload(
-            ctx=self._ctx(), expression=self._expr("clXdBiBuy"),
-            cl_levels=["daily", "2h"])
-        self.assertEqual(p["clLevels"], ["daily", "2h"])
-        self.assertEqual(p["chanlunAsOf"], "2026-12-24")
+            ctx=self._ctx(), expression=self._expr("clSingleBuy"), level="daily")
         self.assertEqual([r["symbol"] for r in p["rows"]], ["US.A"])
-        self.assertTrue(p["rows"][0]["cl_xd_bi_buy"])
-        av = {k: p["fields"][k]["available"] for k in
-              ("clXdBiBuy", "clXdBiSell", "clLow12Buy", "clLow12Sell")}
-        self.assertEqual(av, {"clXdBiBuy": True, "clXdBiSell": True,
-                              "clLow12Buy": False, "clLow12Sell": False})
+        self.assertTrue(p["rows"][0]["cl_single_buy"])
+        self.assertFalse(p["rows"][0]["cl_single_sell"])
 
-    def test_pair_sell_field_uses_sell_directions(self):
+    def test_single_sell_capsule_uses_sell_directions(self):
         import scanner_expr as sx
-        high = self._state(xd=self._line("up", ["2sell"]),
-                           bi=self._line("up"))
-        low = self._state(xd=self._line("up"), bi=self._line("up", ["3sell"]))
+        st = self._state(xd=self._line("up"), bi=self._line("up", ["3sell"]))
         ctx = self.Ctx(["US.S"], {
-            "daily": self._snap("daily", "2026-12-25", {"US.S": high}),
-            "2h": self._snap("2h", "2026-12-25", {"US.S": low}),
+            "daily": self._snap("daily", "2026-12-25", {"US.S": st}),
         })
         p = read_model.scanner_payload(
-            ctx=ctx, expression=sx.filters_to_expression({"clXdBiSell": True}),
-            cl_levels=["daily", "2h"])
+            ctx=ctx, expression=sx.filters_to_expression({"clSingleSell": True}),
+            level="daily")
         self.assertEqual([r["symbol"] for r in p["rows"]], ["US.S"])
-        self.assertTrue(p["rows"][0]["cl_xd_bi_sell"])
-        self.assertFalse(p["rows"][0]["cl_xd_bi_buy"])
+        self.assertTrue(p["rows"][0]["cl_single_sell"])
+        self.assertFalse(p["rows"][0]["cl_single_buy"])
 
-    def test_triple_three_levels_filters(self):
-        p = read_model.scanner_payload(
-            ctx=self._ctx(), expression=self._expr("clLow12Buy"),
-            cl_levels=["daily", "2h", "30m"])
-        self.assertEqual([r["symbol"] for r in p["rows"]], ["US.TA"])
-        self.assertTrue(p["rows"][0]["cl_low12_buy"])
-        self.assertEqual(p["chanlunAsOf"], "2026-12-23")
-        av = {k: p["fields"][k]["available"] for k in
-              ("clXdBiBuy", "clXdBiSell", "clLow12Buy", "clLow12Sell")}
-        self.assertEqual(av, {"clXdBiBuy": False, "clXdBiSell": False,
-                              "clLow12Buy": True, "clLow12Sell": True})
-
-    def test_wrong_period_count_gives_unavailable_and_none(self):
-        p = read_model.scanner_payload(ctx=self._ctx(),
-                                       cl_levels=["daily", "2h", "30m"])
-        self.assertTrue(p["fields"]["clLow12Buy"]["available"])
-        self.assertFalse(p["fields"]["clXdBiBuy"]["available"])
-        p2 = read_model.scanner_payload(ctx=self._ctx(),
-                                        cl_levels=["daily", "2h"])
-        self.assertTrue(all(r["cl_low12_buy"] is None for r in p2["rows"]))
-        self.assertTrue(all(r["cl_xd_bi_buy"] is not None for r in p2["rows"]))
-
-    def test_missing_snapshot_unavailable_not_crash(self):
+    def test_missing_single_snapshot_gives_none_not_crash(self):
         ctx = self.Ctx(["US.A", "US.B"], {})
-        p = read_model.scanner_payload(
-            ctx=ctx, expression=self._expr("clXdBiBuy"),
-            cl_levels=["daily", "2h"])
-        self.assertEqual(p["total"], 0)
-        self.assertFalse(p["fields"]["clXdBiBuy"]["available"])
-        self.assertIsNone(p["chanlunAsOf"])
-
-    def test_invalid_and_empty_levels(self):
-        ctx = self._ctx()
-        with self.assertRaises(ValueError):
-            read_model.scanner_payload(ctx=ctx, cl_levels=["bogus", "daily"])
-        with self.assertRaises(ValueError):
-            read_model.scanner_payload(ctx=ctx, cl_levels=["daily", "daily"])
-        p = read_model.scanner_payload(ctx=ctx, cl_levels=[])
-        self.assertEqual(p["clLevels"], [])
-        self.assertFalse(p["fields"]["clXdBiBuy"]["available"])
+        p = read_model.scanner_payload(ctx=ctx, level="daily")
+        self.assertTrue(all(r["cl_single_buy"] is None for r in p["rows"]))
+        self.assertTrue(all(r["cl_single_sell"] is None for r in p["rows"]))
+        self.assertEqual(p["clTripleSignals"]["buy"], [])
+        self.assertEqual(p["clPairSignals"]["buy"], [])
 
     def test_data_ctx_snapshot_missing_and_corrupt(self):
         import data_ctx

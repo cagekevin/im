@@ -287,9 +287,6 @@ def scanner_row(ctx, sym, full, level="daily", derived=None):
         source = rec.get("source")
         if source == "derived":
             row[col] = d.get(_DERIVED_KEY.get(col, col))
-        elif source == "chanlun":
-            # 缠论多周期字段：本请求按 clLevels 算好放进 derived（不在本函数算）
-            row[col] = d.get(col)
         elif source == "local":
             if rec.get("shape") == "series":
                 row[col] = _scanner_spark(ctx, sym, level) if col == "spark" else None
@@ -304,36 +301,9 @@ def scanner_row(ctx, sym, full, level="daily", derived=None):
     return row
 
 
-# 缠论多周期字段（PLAN-32）：column → 该字段要求的周期个数（= 任务 frequency_num）
-_CL_FIELD_NEEDS = {
-    "cl_xd_bi_buy": 2,
-    "cl_xd_bi_sell": 2,
-    "cl_low12_buy": 3,
-    "cl_low12_sell": 3,
-}
-_CL_COLUMNS = tuple(_CL_FIELD_NEEDS)
-
-
-def _normalize_cl_levels(cl_levels):
-    """缠论周期列表校验：只接受本仓事实表已有周期（scan.LEVELS），空列表当没给。"""
-    if cl_levels is None:
-        return None
-    if not isinstance(cl_levels, (list, tuple)):
-        raise ValueError("clLevels 必须是周期数组")
-    out = [str(x) for x in cl_levels]
-    if not out:
-        return None
-    for lv in out:
-        if lv not in scan.LEVELS:
-            raise ValueError("未知缠论周期：%r" % (lv,))
-    if len(set(out)) != len(out):
-        raise ValueError("clLevels 周期重复：%r" % (out,))
-    return out
-
-
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                     group_join="any", sort_by=None, sort_order="desc",
-                    expression=None, level="daily", cl_levels=None):
+                    expression=None, level="daily"):
     """股票筛选器：对**清单成员**用对方评级字段筛选。
 
     数据源 = `ctx.rs`（rs/ 派生物，每票含 `full` 全部字段），不读盘、不碰全市场
@@ -348,12 +318,9 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     import scanner_expr as sx
 
     ctx = ctx or _ctx()
-    cl_levels = _normalize_cl_levels(cl_levels)
-    cl_snaps = {}
-    if cl_levels:
-        for lv in cl_levels:
-            got = ctx.chanlun_screen(lv)
-            cl_snaps[lv] = got if isinstance(got, dict) else {}
+    # 单周期缠论快照（用户选的 level）：一次请求读一次，供单周期胶囊判定
+    cl_snap = ctx.chanlun_screen(level)
+    cl_syms = (cl_snap.get("symbols") or {}) if isinstance(cl_snap, dict) else {}
     doc = ctx.rs
     cfg = decide._config_json("scanner_presets.json", "筛选器预设")
     presets = cfg.get("presets") or []
@@ -378,20 +345,12 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         d["hit2"] = fade["hit"]
         d["gapPct"] = fade["gapPct"]
         d["closePos"] = fade["closePos"]
-        # 缠论多周期字段（PLAN-32）：本请求按 clLevels 从快照判定；不足/缺票给 None
-        for _col in _CL_COLUMNS:
-            d[_col] = None
-        if cl_levels:
-            states = [(cl_snaps.get(lv) or {}).get("symbols", {}).get(sym)
-                      for lv in cl_levels]
-            if len(cl_levels) == 2 and all(isinstance(st, dict) for st in states):
-                hits = chanlun_screen.pair_hits(states[0], states[1])
-                d["cl_xd_bi_buy"] = hits["buy"]
-                d["cl_xd_bi_sell"] = hits["sell"]
-            if len(cl_levels) == 3 and all(isinstance(st, dict) for st in states):
-                hits = chanlun_screen.triple_hits(states[0], states[1], states[2])
-                d["cl_low12_buy"] = hits["buy"]
-                d["cl_low12_sell"] = hits["sell"]
+        # 单周期缠论买卖点（用户选 level）：从该周期快照取本票 state，判不出给 None（ADR-0000）
+        st = cl_syms.get(sym)
+        d["cl_single_buy"] = (chanlun_screen.single_hit(st, "buy")
+                              if isinstance(st, dict) else None)
+        d["cl_single_sell"] = (chanlun_screen.single_hit(st, "sell")
+                               if isinstance(st, dict) else None)
         derived[(level, sym)] = d
 
     # 预设 → canonical expression：前端选预设直接深拷贝，零字段转换。
@@ -409,19 +368,13 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         {"id": "gapFade", "name": "高开低走",
          "expression": sx.filters_to_expression({"gapFade": True}),
          "levelLocked": "daily"},
-        # 缠论多周期任务（PLAN-32）：照她 xuangu_tasks 的方式，任务只定周期数量，周期由用户勾
-        {"id": "clXdBiBuy", "name": "缠论·双周期买点",
-         "expression": sx.filters_to_expression({"clXdBiBuy": True}),
-         "needsLevels": 2},
-        {"id": "clXdBiSell", "name": "缠论·双周期卖点",
-         "expression": sx.filters_to_expression({"clXdBiSell": True}),
-         "needsLevels": 2},
-        {"id": "clLow12Buy", "name": "缠论·三周期买点",
-         "expression": sx.filters_to_expression({"clLow12Buy": True}),
-         "needsLevels": 3},
-        {"id": "clLow12Sell", "name": "缠论·三周期卖点",
-         "expression": sx.filters_to_expression({"clLow12Sell": True}),
-         "needsLevels": 3},
+        # 单周期缠论买卖点：不置顶，用户自己选周期（复用本地周期行；levelLocked=None）
+        {"id": "clSingleBuy", "name": "缠论·单周期买点",
+         "expression": sx.filters_to_expression({"clSingleBuy": True}),
+         "levelLocked": None},
+        {"id": "clSingleSell", "name": "缠论·单周期卖点",
+         "expression": sx.filters_to_expression({"clSingleSell": True}),
+         "levelLocked": None},
     ]
 
     # 预设命中数：对方 chip 上带"(N)"。纯内存求值，28 预设实测 0.003s。
@@ -449,21 +402,9 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     sample_facts = ctx.facts(level, sample_sym) or [] if sample_sym else []
     have_ext = set(sample_full) if sample_full is not None else None
     have_loc = set(sample_facts[-1]) if sample_facts else (set() if sample_sym else None)
-    def _cl_available(col):
-        need = _CL_FIELD_NEEDS.get(col)
-        if not need or not cl_levels or len(cl_levels) != need:
-            return False
-        snaps = [cl_snaps.get(lv) for lv in cl_levels]
-        if any(not isinstance(s, dict) or not s.get("symbols") for s in snaps):
-            return False
-        if sample_sym is None:
-            return False
-        return all(sample_sym in (s.get("symbols") or {}) for s in snaps)
     def _available(rec):
         if rec.get("source") == "derived":
             return True   # 派生列恒可求值；算不出返回 None，前端按"—"显示（ADR-0000）
-        if rec.get("source") == "chanlun":
-            return _cl_available(rec["column"])
         if rec.get("source") == "local":
             if rec.get("shape") == "series":
                 return bool(sample_facts) if sample_sym else None
@@ -512,23 +453,19 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     desc = (sort_order or (preset or {}).get("sort_order") or "desc") == "desc"
     rows.sort(key=lambda r: sort_key(r.get(sfield), desc))
 
-    chanlun_as_of = None
-    if cl_levels and all(isinstance(cl_snaps.get(lv), dict) and cl_snaps.get(lv).get("asOf")
-                         for lv in cl_levels):
-        chanlun_as_of = min(cl_snaps[lv]["asOf"] for lv in cl_levels)
-
-    # 双周期全组合置顶信号（PLAN-32 §9）：读全部周期快照，扫全部高→低周期对，
-    # 不管用户当前选了什么周期/胶囊都常驻返回；L3 只读 ctx 快照、判据归 L2 pair_signals。
+    # 双/三周期全组合置顶信号：读全部周期快照，扫全部高→低周期对/三元组，
+    # 不管用户当前选了什么周期/胶囊都常驻返回；L3 只读 ctx 快照、判据归 L2。
     all_snaps = {lv: ctx.chanlun_screen(lv) for lv in periods.order(periods.KNOWN)}
-    cl_pair_signals = chanlun_screen.pair_signals(all_snaps, symbols=set(members))
+    syms_set = set(members)
+    cl_pair_signals = chanlun_screen.pair_signals(all_snaps, symbols=syms_set)
+    cl_triple_signals = chanlun_screen.triple_signals(all_snaps, symbols=syms_set)
 
     return {
         "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
         "localAsOf": (sample_facts[-1].get("asOf") or "")[:10] if sample_facts else None,  # 本地选中周期事实表日期
         "level": level,                    # 当前选中周期（前端元信息条显示）
-        "clLevels": cl_levels or [],       # 本请求所用缠论周期（高→低）
-        "chanlunAsOf": chanlun_as_of,      # 缠论快照里最旧的一份 asOf（meta 展示）
         "clPairSignals": cl_pair_signals,  # 双周期全组合买/卖命中（顶部置顶区，常驻）
+        "clTripleSignals": cl_triple_signals,  # 三周期全组合买/卖命中（顶部置顶区，常驻）
         "universe": (doc or {}).get("universe"),
         "labels": labels,                  # 展示文案唯一来源，前端零内嵌
         "defaultSort": SCANNER_DEFAULT_SORT,  # 默认排序字段唯一来源（前端不硬编码）

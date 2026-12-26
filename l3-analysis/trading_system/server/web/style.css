@@ -2647,6 +2647,11 @@ td.td-rs {
   background: var(--card); padding: 9px 12px; margin: 6px 0 10px;
 }
 .scan-cl-top-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 7px; }
+.scan-cl-top-collapsible { cursor: pointer; user-select: none; }
+.scan-cl-top-collapsible:hover .scan-cl-top-title { color: var(--blue); }
+.scan-cl-top-caret { font-size: 11px; color: var(--muted); width: 10px; }
+.scan-cl-top-summary { font-size: 10.5px; color: var(--muted); }
+.scan-cl-top-body[hidden] { display: none; }
 .scan-cl-top-title { font-size: 12px; font-weight: 600; color: var(--ink); }
 .scan-cl-top-asof { font-size: 10.5px; color: var(--muted); margin-left: auto; }
 .scan-cl-top-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 3px 0; }
@@ -2664,7 +2669,16 @@ td.td-rs {
   border-bottom: 1px dashed var(--line-strong);
 }
 .scan-cl-top-item:hover { color: var(--blue); border-color: var(--blue); }
-.scan-cl-top-pair { font-size: 10px; color: var(--muted); margin-right: 4px; }
+.scan-cl-top-sym {
+  display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap;
+  padding: 1px 6px; margin: 2px 0; border: 1px solid var(--line);
+  border-radius: var(--tag-radius); background: var(--card);
+  color: var(--ink); text-decoration: none; cursor: pointer;
+}
+.scan-cl-top-sym:hover { border-color: var(--blue); }
+.scan-cl-top-sym:hover .scan-cl-top-item { color: var(--blue); border-color: var(--blue); }
+.scan-cl-top-pair { font-size: 10px; color: var(--muted); }
+.scan-cl-top-hits { font-size: 9.5px; color: var(--muted); margin-right: 5px; }
 
 /* 预设 chip 排 */
 /* 单行横向滚动：对方 28 预设就一行，超出往右延伸，绝不换行占三行 */

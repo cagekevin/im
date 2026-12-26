@@ -303,7 +303,6 @@ async def api_scanner_post(request: Request):
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
             level=body.get("level") or "daily",
-            cl_levels=body.get("clLevels"),
         )
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))

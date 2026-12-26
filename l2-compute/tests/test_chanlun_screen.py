@@ -254,6 +254,46 @@ class TestPairSignals(unittest.TestCase):
         self.assertEqual(got2["buy"], [])
         self.assertEqual(got2["sell"], [])
 
+    def test_single_hit_buy_and_sell(self):
+        buy = _state(xd=_line("down"), bi=_line("down", ["3buy"]))
+        sell = _state(xd=_line("up"), bi=_line("up", ["2sell"]))
+        bc_buy = _state(xd=_line("down"), bi=_line("down", bcs=["pz"]))
+        none = _state(xd=_line("down"), bi=_line("down"))
+        self.assertTrue(cs.single_hit(buy, "buy"))
+        self.assertFalse(cs.single_hit(buy, "sell"))
+        self.assertTrue(cs.single_hit(sell, "sell"))
+        self.assertFalse(cs.single_hit(sell, "buy"))
+        self.assertTrue(cs.single_hit(bc_buy, "buy"))   # pz 背驰也算
+        self.assertFalse(cs.single_hit(none, "buy"))
+        self.assertFalse(cs.single_hit(None, "buy"))
+        self.assertFalse(cs.single_hit(buy, "other"))
+
+    def test_triple_signals_buy_and_sell(self):
+        # 三周期：high 最后笔 down + 任意背驰；low 在 high 终点之后有 1buy
+        high_b = _state(bi=_line("down", bcs=["pz"]))
+        low_b = _state(bi=_line("down"),
+                       bis=[{"end_ts": 200, "mmds": ["1buy"]}])
+        high_s = _state(bi=_line("up", bcs=["qs"]))
+        low_s = _state(bi=_line("up"),
+                       bis=[{"end_ts": 200, "mmds": ["2sell"]}])
+        high_b["bi"]["end_fx_start_ts"] = 100
+        high_s["bi"]["end_fx_start_ts"] = 100
+        snaps = {
+            "weekly": {"asOf": "2026-12-25", "symbols": {"US.B": high_b, "US.S": high_s}},
+            "daily": {"asOf": "2026-12-24", "symbols": {"US.B": low_b, "US.S": low_s}},
+            "2h": {"asOf": "2026-12-23", "symbols": {"US.B": low_b, "US.S": low_s}},
+        }
+        got = cs.triple_signals(snaps, symbols={"US.B", "US.S"})
+        self.assertEqual([x["symbol"] for x in got["buy"]], ["US.B"])
+        self.assertEqual([x["symbol"] for x in got["sell"]], ["US.S"])
+        self.assertEqual(got["buy"][0]["high"] + "+" + got["buy"][0]["low1"] + "+" + got["buy"][0]["low2"],
+                         "weekly+daily+2h")
+        self.assertEqual(got["triples"], [["weekly", "daily", "2h"]])
+        self.assertEqual(got["asOf"], "2026-12-23")
+        got2 = cs.triple_signals(snaps, symbols={"US.OTHER"})
+        self.assertEqual(got2["buy"], [])
+        self.assertEqual(got2["sell"], [])
+
 
 class TestBuildLevel(unittest.TestCase):
     def test_snapshot_shape_and_atomic_write(self):
