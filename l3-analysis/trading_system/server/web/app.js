@@ -1080,7 +1080,8 @@
   function rsOf(sym) {
     var rs = rsPayload();
     if (!rs || !rs.bySymbol) return null;
-    var v = rs.bySymbol[sym];
+    var rec = rs.bySymbol[sym];
+    var v = (rec && typeof rec === "object") ? rec.rs : rec;
     return (v === undefined || v === null || isNaN(v)) ? null : Number(v);
   }
 
@@ -3899,6 +3900,231 @@
     registerCleanup(function () { window.removeEventListener("keydown", onKey); });
   }
 
+  // 复制兜底：无 clipboard API（非 HTTPS / 老浏览器）时用临时 textarea + execCommand
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  // 把 L2 算好的 factsCard（纯事实单一真源）渲染成易读文本。
+  // 前端零计算、零口径：只做固定模板渲染，不拼结构、不翻译、不判重合、不写形容词。
+  function buildChanlunCopyText(card) {
+    if (!card) return "";
+    var lines = [];
+    var meta = card.meta || {};
+    var p2 = function (v) { return v === null || v === undefined ? "—" : Number(v).toFixed(2); };
+    var trunc = function (o) { return o && o.truncated ? "（共 " + o.total + " 条，列最近 " + o.shown + " 条）" : ""; };
+    lines.push("== " + meta.symbol + " 缠论事实卡（纯事实，判定请自行给出）==");
+    var mh = healthPayload();
+    if (mh) {
+      var bd = mh.breadthDivergence || {};
+      var comp = mh.components || {};
+      var sgn = function (v) {
+        return isMissing(v) ? "—" : (v > 0 ? "+" : "") + num(v, 2) + "%";
+      };
+      var hl = (!isMissing(bd.new_high_52week_count) && !isMissing(bd.new_low_52week_count))
+        ? (bd.new_high_52week_count + " / " + bd.new_low_52week_count) : "—";
+      lines.push("【大盘基准·" + (mh.benchmarkSymbol || "") + " " + (mh.date || "—") + "】" +
+        "距50/200日均线 " + sgn(comp.dist_from_50dma) + " / " + sgn(comp.dist_from_200dma) +
+        " · 站上200日均线占比 " + num(bd.above_sma200_pct, 2) + "%" +
+        " · 距52周高点 " + sgn(bd.index_off_high_pct) +
+        " · 52周新高/新低 " + hl +
+        " · VIX " + num(mh.vix, 1));
+      var hist = mh.history || [];
+      if (hist.length) {
+        var tail = hist.slice(-20);
+        lines.push("  近" + tail.length + "日大盘分(exposureScore): " +
+          tail.map(function (p) {
+            return String(p.date || "").slice(5) + " " + num(p.exposureScore, 1);
+          }).join(" → "));
+      }
+      lines.push("  【大盘口径·外部 stock-screener，见 docs/参考-stock-screener完整算法.md §7】" +
+        "派发日=近25交易日(约5周)内基准跌幅≥0.2%且成交量>前一日；" +
+        "距50/200日均线=(收盘/MA−1)×100%，MA=50/200日简单均线；" +
+        "站上200日均线占比=全市场收盘>MA200比例；" +
+        "52周新高/新低=近52周(约250交易日)创新高/新低家数；" +
+        "大盘分(0–100)=50起 +clamp((收盘/MA200−1)×250,±30) +clamp((收盘/MA50−1)×250,±12) " +
+        "+(MA50≥MA200?+8:−8) −min(20,3×max(0,派发日−3)) −(net4%<0?6:0) −(VIX>20?8:0) −(VIX>30?10:0)，" +
+        "硬上限:收盘<MA200封顶50、派发日≥8封顶45，FTD保底45；" +
+        "近20日序列=history 最近20个交易日(约4周)的大盘分，用来看变化方向。");
+    }
+    if (card.rs && card.rs.rs !== null && card.rs.rs !== undefined) {
+      var r = card.rs, rsDoc = rsPayload(), segs = ["RS 相对强度（全市场百分位）: " + r.rs];
+      if (r.rs1m !== null && r.rs1m !== undefined) segs.push("1月 " + r.rs1m);
+      if (r.rs3m !== null && r.rs3m !== undefined) segs.push("3月 " + r.rs3m);
+      if (r.rs12m !== null && r.rs12m !== undefined) segs.push("12月 " + r.rs12m);
+      if (rsDoc && rsDoc.asOf) segs.push("快照 " + String(rsDoc.asOf).slice(0, 10));
+      if (rsDoc && rsDoc.universe) segs.push("全市场 " + rsDoc.universe + " 只");
+      lines.push(segs.join(" · "));
+    }
+    lines.push("参考收盘 " + p2(meta.closeRef) + "；asOf " + (meta.asOfTs || "—") +
+      (meta.tz ? " (tz " + meta.tz + ")" : "") +
+      "；来源 facts 表；configHash " + (meta.configHash || "—") +
+      "；引擎 " + (meta.engineVersion || "—") + "。");
+
+    // 1) 价位阶梯（按价格降序，距参考收盘的绝对差与百分比；默认展开 ±窗口内，远端折叠）
+    var win = meta.ladderWindowPct;
+    var ladder = card.anchor_price_map || [];
+    var shownLadder = ladder.filter(function (a) { return a.in_window !== false; });
+    var farCount = ladder.length - shownLadder.length;
+    lines.push("");
+    lines.push("【价位阶梯】按价格降序，距参考收盘 " + p2(meta.closeRef) + " 的绝对差/百分比" +
+      (win ? "（±" + win + "% 内）" : "") + ":");
+    shownLadder.forEach(function (a) {
+      lines.push("  " + p2(a.price) + "  " +
+        (a.dist_abs === null || a.dist_abs === undefined ? "" :
+          (a.dist_abs >= 0 ? "+" : "") + p2(a.dist_abs) + " / " +
+          (a.dist_pct >= 0 ? "+" : "") + p2(a.dist_pct) + "%") +
+        "  [" + (a.sources || []).join("；") + "]");
+    });
+    if (farCount > 0) {
+      lines.push("  （另有 " + farCount + " 个远端价位在 ±" + (win || "—") + "% 外，已折叠）");
+    }
+
+    // 2) 跨周期数值相等事实（精确相等，不造共振结论）
+    var eq = card.cross_tf_equalities || {};
+    lines.push("");
+    lines.push("【跨周期数值相等】");
+    (eq.identical_active_zs || []).forEach(function (z) {
+      lines.push("  活跃中枢 [" + p2(z.zd) + ", " + p2(z.zg) + "] 数值相同: " + z.levels.join("、"));
+    });
+    (eq.shared_price_anchors || []).forEach(function (s) {
+      lines.push("  价位 " + p2(s.price) + " 来源: " + (s.sources || []).join("；"));
+    });
+    if (!(eq.identical_active_zs || []).length && !(eq.shared_price_anchors || []).length) {
+      lines.push("  无");
+    }
+
+    // 3) 各周期状态（笔路径 / 中枢 / 事件，均显式截断）
+    var order = Object.keys(card.timeframe_state || {});
+    order.forEach(function (lv) {
+      var st = card.timeframe_state[lv];
+      var m = (meta.levels || {})[lv] || {};
+      lines.push("");
+      lines.push("[" + (levelName(lv) || lv) + "] " + m.bars + "根 · asOf " +
+        (m.asOfTs || "—") + " · 收盘 " + p2(m.close) +
+        (m.windowStart ? " · 起 " + m.windowStart : ""));
+      if (m.error) { lines.push("  缠论算不出: " + m.error); return; }
+      if (st.status !== "ok") { lines.push("  无K线"); return; }
+      var c = st.counts || {};
+      lines.push("  笔" + c.bis + " / 线段" + c.xds + " / 笔中枢" + c.bi_zss +
+        " / 段中枢" + c.xd_zss);
+      if (st.active_zs) {
+        var az = st.active_zs;
+        lines.push("  活跃笔中枢 [" + p2(az.zd) + ", " + p2(az.zg) + "] " +
+          (az.done ? "完成" : "未完成") +
+          (az.dd !== null && az.dd !== undefined ? " · DD " + p2(az.dd) : "") +
+          (az.gg !== null && az.gg !== undefined ? " · GG " + p2(az.gg) : "") +
+          (az.lines !== null && az.lines !== undefined ? " · 构成笔数 " + az.lines : "") +
+          (st.close_zone ? " · 收盘位置 " + st.close_zone.enum +
+            (st.close_zone.pos_in_zs_pct !== null && st.close_zone.pos_in_zs_pct !== undefined
+              ? "(" + st.close_zone.pos_in_zs_pct + "%)" : "") +
+            (st.close_zone.dist_to_zg_pct !== null && st.close_zone.dist_to_zg_pct !== undefined
+              ? " · 距ZG " + (st.close_zone.dist_to_zg_pct >= 0 ? "+" : "") +
+                st.close_zone.dist_to_zg_pct + "%" : "") : ""));
+      }
+      if (st.active_xd_zs) {
+        var axd = st.active_xd_zs;
+        lines.push("  活跃段中枢 [" + p2(axd.zd) + ", " + p2(axd.zg) + "] " +
+          (axd.done ? "完成" : "未完成"));
+      }
+      var sk = st.strokes || { items: [] };
+      lines.push("  笔路径" + trunc(sk) + ":");
+      (sk.items || []).forEach(function (b) {
+        lines.push("    " + (b.dir === "up" ? "↑" : "↓") + p2(b.from) + "->" + p2(b.to) +
+          " (" + b.fromDate + "->" + b.toDate + ") " + (b.done ? "完成" : "未完成"));
+      });
+      var xdsk = st.xd_strokes || { items: [] };
+      if ((xdsk.items || []).length) {
+        lines.push("  段路径" + trunc(xdsk) + ":");
+        (xdsk.items || []).forEach(function (b) {
+          lines.push("    " + (b.dir === "up" ? "↑" : "↓") + p2(b.from) + "->" + p2(b.to) +
+            " (" + b.fromDate + "->" + b.toDate + ") " + (b.done ? "完成" : "未完成"));
+        });
+      }
+      var evText = function (o) {
+        if (!o || !(o.items || []).length) return "无";
+        return o.items.map(function (x) {
+          var s = (x.date || "—") + " " + x.rule_tag + "@" + p2(x.price);
+          if (x.is_done === false) s += " [未完成]";
+          if (x.first_seen_ts) {
+            s += " [首现 " + String(x.first_seen_ts).slice(0, 16) +
+              " · 滞后 " + (x.lag_bars === null || x.lag_bars === undefined ? "?" : x.lag_bars) + "根" +
+              " · 距今 " + (x.bars_ago === null || x.bars_ago === undefined ? "?" : x.bars_ago) + "根]";
+          }
+          if (x.ref_anchor && x.ref_anchor.length) {
+            s += " [关联中枢 " + x.ref_anchor.map(function (r) {
+              return "[" + p2(r.zd) + ", " + p2(r.zg) + "]";
+            }).join("|") + "]";
+          }
+          if (x.evidence && x.evidence.length) {
+            s += " [力度 " + x.evidence.map(function (e) {
+              var seg = function (tag, bars, rng, sum, up, down) {
+                return tag + "(" +
+                  (bars !== null && bars !== undefined ? bars + "根," : "") +
+                  (rng !== null && rng !== undefined ? "振幅" + rng + "%," : "") +
+                  (sum !== null && sum !== undefined ? "MACD面积" + sum + "," : "") +
+                  (up !== null && up !== undefined ? "红柱" + up : "") +
+                  (down !== null && down !== undefined ? ",绿柱" + down : "") + ")";
+              };
+              return "bc=" + e.bc + " " +
+                seg("当前段", e.curr_bars, e.curr_range_pct,
+                  e.curr_macd_hist_sum, e.curr_macd_hist_up_sum, e.curr_macd_hist_down_sum) +
+                " vs " +
+                seg("对比段", e.compare_bars, e.compare_range_pct,
+                  e.macd_hist_sum, e.macd_hist_up_sum, e.macd_hist_down_sum);
+            }).join("|") + "]";
+          }
+          return s;
+        }).join("；");
+      };
+      lines.push("  买卖点" + trunc(st.mmds) + ": " + evText(st.mmds));
+      lines.push("  背驰" + trunc(st.bcs) + ": " + evText(st.bcs));
+    });
+
+    // 4) 增量事实清单（最后一根相对前一根的状态变更）
+    var rd = card.recent_events_diff || {};
+    var rdKeys = Object.keys(rd);
+    if (rdKeys.length) {
+      lines.push("");
+      lines.push("【增量变更·最后一根相对前一根】");
+      rdKeys.forEach(function (lv) {
+        var d = rd[lv];
+        if (!d || d.mode !== "replay") return;
+        var a = (d.added || []).map(function (x) {
+          return (x.rule_tag || "—") + "@" + String(x.anchor_ts || "—").slice(0, 16);
+        });
+        var r = (d.removed || []).map(function (x) {
+          return (x.rule_tag || "—") + "@" + String(x.anchor_ts || "—").slice(0, 16);
+        });
+        var m = (d.mutated || []).map(function (x) {
+          return String(x.from_ts || "—").slice(0, 16) + "->" + String(x.to_ts || "—").slice(0, 16);
+        });
+        lines.push("  " + (levelName(lv) || lv) + ": added=" + (a.join(",") || "无") +
+          "；removed=" + (r.join(",") || "无") +
+          "；笔端点变更=" + (m.join(",") || "无"));
+      });
+    }
+    lines.push("");
+    lines.push("【指标原理】以上缠论标注由逐根前缀实时计算，会随新 K 线重绘、事后补标或消失，" +
+      "不是固定的历史事实，也不能当成确定的买卖信号；因此这些信息只适合用来做分析、做判断。");
+    lines.push("【分析目标】请站在缠论交易者的角度，重点不是逐一解读当下每个标签，而是帮投资者" +
+      "找到一个合适的机会——等待边界清晰、盈亏比划算的标准买卖点。请给出关键价位、各级别" +
+      "共振、可等待的机会类型及其触发/防守/证伪条件，并评估空间与盈亏比。优先赔率高的机会，" +
+      "并参考大盘环境、个股 RS 等评估概率（赔率优先、概率加权）。");
+    lines.push("【止损规则】定盈亏比必须按此止损算：按交易逻辑所属级别（非下单周期）定防守位，" +
+      "主规则 close[1] < 防守位，下方另配远端 OCO 硬 Stop 防闪崩；亏损时严禁把止损往大级别挪。");
+    return lines.join("\n");
+  }
+
   async function renderStock(symbol, levels, back, win) {
     STOCK_LEVELS = levels.slice();
     clearDatePicker();
@@ -4098,6 +4324,27 @@
     indWrap.appendChild(indBtn);
     indWrap.appendChild(indPanel);
     presets.insertBefore(indWrap, presets.firstChild);
+
+    // 一键复制缠论数据（渲染 L2 算好的 payload.factsCard 纯事实卡，前端零计算/零口径）。
+    var copyBtn = h("button", "preset-btn", "复制缠论数据");
+    copyBtn.type = "button";
+    copyBtn.title = "复制本标的全部周期的缠论事实卡（只含事实，供 AI 分析）到剪贴板";
+    function doneCopy(ok) {
+      var old = copyBtn.textContent;
+      copyBtn.textContent = ok ? "已复制 ✓" : "复制失败";
+      setTimeout(function () { copyBtn.textContent = old; }, 1600);
+    }
+    copyBtn.addEventListener("click", function () {
+      if (!payload.factsCard) { doneCopy(false); return; }
+      var text = buildChanlunCopyText(payload.factsCard);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { doneCopy(true); },
+          function () { doneCopy(fallbackCopy(text)); });
+      } else {
+        doneCopy(fallbackCopy(text));
+      }
+    });
+    presets.appendChild(copyBtn);
     frag.appendChild(toolbar);
 
     // 图表网格：所有周期一次渲染，切换只切可见性（LadderChart 状态不丢）。

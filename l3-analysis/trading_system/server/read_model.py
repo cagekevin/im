@@ -221,7 +221,7 @@ def _rs_groups(ctx):
 
 
 def _rs_payload(ctx):
-    """外部全市场 RS → 前端形状。`bySymbol` 只投影一个整数 RS。"""
+    """外部全市场 RS → 前端形状。`bySymbol` 投影整数 RS 及 1/3/12 月细分。"""
     doc = ctx.rs
     if not doc:
         return None
@@ -231,7 +231,12 @@ def _rs_payload(ctx):
             continue
         v = rec.get("rs")
         if v is not None:
-            by_symbol[sym] = v
+            by_symbol[sym] = {
+                "rs": v,
+                "rs1m": rec.get("rs1m"),
+                "rs3m": rec.get("rs3m"),
+                "rs12m": rec.get("rs12m"),
+            }
     return {
         "asOf": doc.get("date"),
         "universe": doc.get("universe"),
@@ -1750,6 +1755,7 @@ class StockPage:
     profile: object
     asOf: object
     reason: object
+    factsCard: object
 
 
 def stock_page(symbol, levels, ctx=None):
@@ -1778,7 +1784,7 @@ def stock_page(symbol, levels, ctx=None):
         page = StockPage(symbol=symbol, levels=levels, series=empty,
                          quote=None, brief=brief(ctx, ctx.build()),
                          profile=company_profile(symbol), asOf=None,
-                         reason="no_data")
+                         reason="no_data", factsCard=None)
         return asdict(page)
 
     series = {}
@@ -1792,10 +1798,19 @@ def stock_page(symbol, levels, ctx=None):
     b = ctx.build()
     view = fact_view(ctx, b)
     q = quote(view, symbol)
+    # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
+    rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol)
+    rs_fact = None
+    if isinstance(rs_rec, dict):
+        rs_fact = {k: rs_rec.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
+        if rs_fact.get("rs") is None:
+            rs_fact = None
+    facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
+                                           config=ctx.chanlun_config)
     page = StockPage(symbol=symbol, levels=levels, series=series,
                      quote=q, brief=brief(ctx, b),
                      profile=company_profile(symbol), asOf=as_of,
-                     reason=None)
+                     reason=None, factsCard=facts_card)
     return asdict(page)
 
 

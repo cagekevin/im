@@ -545,6 +545,24 @@ class TestBriefIsSingleOwner(unittest.TestCase):
                     call()
 
 
+@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+                     "本机没有 K 线数据")
+class TestStockPageFactsCard(unittest.TestCase):
+    """`/api/stock` 必须带齐 6 块 factsCard；删掉字段这个契约要红。"""
+
+    def test_stock_page_has_facts_card(self):
+        page = read_model.stock_page("US.SPY", ["daily"])
+        card = page.get("factsCard")
+        self.assertIsInstance(card, dict)
+        self.assertEqual(sorted(card.keys()),
+                         ["anchor_price_map", "cross_tf_equalities", "meta",
+                          "recent_events_diff", "rs", "timeframe_state"])
+        self.assertEqual(card["meta"]["symbol"], "US.SPY")
+        self.assertEqual(card["meta"]["source"], "facts")
+        self.assertIn("daily", card["timeframe_state"])
+        self.assertIn("daily", card["recent_events_diff"])
+
+
 class TestBriefSortByAboveCount(unittest.TestCase):
     """brief 按站上蓝梯的周期数降序；同数保持清单顺序。
 

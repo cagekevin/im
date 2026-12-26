@@ -164,7 +164,7 @@ class TestContext(TempData):
         self.assertEqual(payload["marketHealth"]["distributionDays"], 3)
         self.assertEqual(payload["marketHealth"]["history"][0]["exposureScore"], 22.0)
         self.assertEqual(payload["rs"]["asOf"], "2000-01-02")
-        self.assertEqual(payload["rs"]["bySymbol"]["US.A"], 99)
+        self.assertEqual(payload["rs"]["bySymbol"]["US.A"]["rs"], 99)
 
 
 class TestGroups(TempData):

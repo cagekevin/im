@@ -282,5 +282,185 @@ class TestBuildLevel(unittest.TestCase):
             self.assertFalse(doc["symbols"]["US.NO_SUCH"]["has_bi"])
 
 
+class TestFactsCard(unittest.TestCase):
+    """facts_card：纯事实、确定性、精确合并、显式截断、零形容词。"""
+    @staticmethod
+    def _series():
+        bars = [{"ts": "2026-11-%02dT16:00:00-05:00" % d, "o": 100, "h": 110,
+                 "l": 90, "c": 105} for d in range(1, 21)]
+        cl = {
+            "bis": [{"points": [{"time": 0, "price": 100.0}, {"time": 5, "price": 120.0}],
+                     "linestyle": "0"}],
+            "xds": [],
+            "bi_zss": [{"points": [{"time": 2, "price": 115.0},
+                                   {"time": 8, "price": 100.0}], "linestyle": "1"}],
+            "mmds": [{"points": {"time": 5, "price": 120.0}, "text": "笔:2B"}],
+            "bcs": [{"points": {"time": 5, "price": 120.0}, "text": "笔:QS,PZ"}],
+        }
+        return {"daily": {"asOf": bars[-1]["ts"], "bars": bars,
+                          "indicators": {"chanlun": cl}},
+                "4h": {"asOf": bars[-1]["ts"], "bars": bars,
+                       "indicators": {"chanlun": cl}}}
+
+    def test_deterministic_and_pure_fact_keys(self):
+        s = self._series()
+        a = cs.facts_card(s, "US.T", rs={"rs": 70, "rs1m": 94, "rs3m": 29, "rs12m": 96})
+        b = cs.facts_card(s, "US.T", rs={"rs": 70, "rs1m": 94, "rs3m": 29, "rs12m": 96})
+        self.assertEqual(a, b)
+        self.assertEqual(sorted(a.keys()),
+                         ["anchor_price_map", "cross_tf_equalities", "meta",
+                          "recent_events_diff", "rs", "timeframe_state"])
+        self.assertEqual(a["rs"]["rs"], 70)
+        self.assertEqual(a["meta"]["closeRef"], 105.0)
+        self.assertEqual(a["meta"]["source"], "facts")
+        self.assertEqual(a["timeframe_state"]["daily"]["mmds"]["mode"], "batch")
+        self.assertIsNone(a["timeframe_state"]["daily"]["mmds"]["items"][0]["first_seen_ts"])
+        self.assertEqual(a["recent_events_diff"]["daily"]["mode"], "batch")
+
+    def test_price_ladder_sorted_and_dist_pct(self):
+        a = cs.facts_card(self._series(), "US.T")
+        ladder = a["anchor_price_map"]
+        prices = [x["price"] for x in ladder]
+        self.assertEqual(prices, sorted(prices, reverse=True))
+        top = ladder[0]
+        self.assertEqual(top["price"], 120.0)
+        self.assertEqual(top["dist_abs"], 15.0)
+        self.assertEqual(top["dist_pct"], round(15.0 / 105.0 * 100, 2))
+        self.assertIn("daily.mmd[笔:2B（二买）]", top["sources"])
+        self.assertIn("4h.mmd[笔:2B（二买）]", top["sources"])
+
+    def test_cross_tf_exact_equalities(self):
+        a = cs.facts_card(self._series(), "US.T")
+        eq = a["cross_tf_equalities"]
+        self.assertEqual(eq["identical_active_zs"],
+                         [{"zd": 100.0, "zg": 115.0, "levels": ["4h", "daily"]}])
+        self.assertTrue(any(x["price"] == 120.0 for x in eq["shared_price_anchors"]))
+
+    def test_translate_tag_and_close_zone_enum(self):
+        self.assertEqual(cs._translate_tag("笔:2B"), "笔:2B（二买）")
+        self.assertEqual(cs._translate_tag("笔:QS,PZ"), "笔:QS（趋势背驰）、PZ（盘整背驰）")
+        self.assertEqual(cs._translate_tag("笔:BI/段:XD"),
+                         "笔:BI（笔背驰） / 段:XD（段背驰）")
+        a = cs.facts_card(self._series(), "US.T")
+        self.assertEqual(a["timeframe_state"]["daily"]["close_zone"]["enum"], "inside")
+        self.assertEqual(a["timeframe_state"]["daily"]["mmds"]["items"][0]["rule_tag"],
+                         "笔:2B（二买）")
+
+    def test_truncation_flag_explicit(self):
+        s = self._series()
+        st = s["daily"]["indicators"]["chanlun"]
+        st["mmds"] = [{"points": {"time": 5, "price": 120.0 + i}, "text": "笔:2B"}
+                      for i in range(20)]
+        a = cs.facts_card(s, "US.T")
+        ev = a["timeframe_state"]["daily"]["mmds"]
+        self.assertTrue(ev["truncated"])
+        self.assertEqual(ev["shown"], 14)
+        self.assertEqual(ev["total"], 20)
+
+    def test_no_adjective_in_rule_tags(self):
+        a = cs.facts_card(self._series(), "US.T")
+        blob = json.dumps(a, ensure_ascii=False)
+        for word in ("阻力", "支撑", "看空", "看多", "入场", "强势", "弱势", "洗盘"):
+            self.assertNotIn(word, blob)
+
+    def test_replay_fields_on_real_bars(self):
+        """给 config 时逐根回放补 first_seen_ts / lag_bars / evidence / DD·GG / diff。"""
+        import chanlun
+        bars = _spy_bars("daily")
+        cfg = _cfg()
+        cl = chanlun.compute(bars, cfg)
+        s = {"daily": {"asOf": bars[-1]["ts"], "bars": bars,
+                       "indicators": {"chanlun": cl}}}
+        a = cs.facts_card(s, "US.SPY", config=cfg)
+        m = a["meta"]
+        self.assertEqual(m["configHash"], cs._config_hash(cfg))
+        self.assertTrue(m["asOfTs"].endswith(m["tz"]))
+        self.assertEqual(m["engineVersion"], "chanlun-pro-replica@a0f49c0")
+        self.assertIn("c", m["levels"]["daily"]["latestBar"])
+        st = a["timeframe_state"]["daily"]
+        self.assertEqual(st["mmds"]["mode"], "replay")
+        self.assertEqual(a["recent_events_diff"]["daily"]["mode"], "replay")
+        self.assertIn("dd", st["active_zs"])
+        self.assertIn("gg", st["active_zs"])
+        self.assertIn("lines", st["active_zs"])
+        # 有信号的事件必须带 anchor_ts / first_seen_ts / lag_bars
+        ev = st["mmds"]["items"][-1]
+        self.assertIsNotNone(ev["anchor_ts"])
+        self.assertIsNotNone(ev["first_seen_ts"])
+        self.assertIsInstance(ev["lag_bars"], int)
+        self.assertGreaterEqual(ev["lag_bars"], 0)
+        # 背驰事件带力度证据
+        bcev = st["bcs"]["items"][-1]
+        self.assertIsNotNone(bcev["evidence"])
+        self.assertIn("bc", bcev["evidence"][0])
+        # 无形容词（含回放字段整体）
+        blob = json.dumps(a, ensure_ascii=False)
+        for word in ("阻力", "支撑", "看空", "看多", "入场", "强势", "弱势", "洗盘"):
+            self.assertNotIn(word, blob)
+
+    def test_norm_tag_matches_chart_maps(self):
+        """引擎 name/type 推导到 chart 缩写，中文表只留一份。"""
+        import chanlun_chart
+        # 用 chart 源码里的映射表核对（不另抄一份）
+        with open(chanlun_chart.__file__, encoding="utf-8") as f:
+            src = f.read()
+        for name, abbr in (
+            ("1buy", "1B"), ("2buy", "2B"), ("l2buy", "L2B"), ("3buy", "3B"),
+            ("l3buy", "L3B"), ("1sell", "1S"), ("2sell", "2S"), ("l2sell", "L2S"),
+            ("3sell", "3S"), ("l3sell", "L3S"),
+            ("bi", "BI"), ("xd", "XD"), ("zsd", "ZSD"), ("qsd", "QSD"),
+            ("pz", "PZ"), ("qs", "QS"),
+        ):
+            self.assertEqual(cs._norm_tag(name), abbr)
+            self.assertIn('"%s": "%s"' % (name, abbr), src)
+            self.assertIn(abbr, cs._TAG_CN)
+        self.assertEqual(cs._translate_tag("2B"), "2B（二买）")
+        self.assertEqual(cs._translate_tag("笔:QS,PZ"), "笔:QS（趋势背驰）、PZ（盘整背驰）")
+
+    def test_new_fact_fields_and_diff_no_bare_tokens(self):
+        """纯事实补充字段到位，增量 diff 原地翻译、不露裸 bar 下标/缩写。"""
+        import chanlun
+        bars = _spy_bars("daily")
+        cfg = _cfg()
+        cl = chanlun.compute(bars, cfg)
+        s = {"daily": {"asOf": bars[-1]["ts"], "bars": bars,
+                       "indicators": {"chanlun": cl}}}
+        a = cs.facts_card(s, "US.SPY", config=cfg)
+        st = a["timeframe_state"]["daily"]
+        self.assertIn("active_xd_zs", st)
+        self.assertIn("xd_strokes", st)
+        self.assertIn("xd_zss", st["counts"])
+        ev = st["mmds"]["items"][-1]
+        self.assertIn("bars_ago", ev)
+        self.assertIsInstance(ev["bars_ago"], int)
+        if ev["ref_anchor"] is not None:
+            self.assertIn("zd", ev["ref_anchor"][0])
+        bcev = st["bcs"]["items"][-1]
+        for key in ("curr_bars", "curr_range_pct", "curr_macd_hist_sum",
+                    "compare_bars", "compare_range_pct", "macd_hist_up_sum", "macd_hist_down_sum"):
+            self.assertIn(key, bcev["evidence"][0])
+        # lag_bars 非负（= 首现前缀 - 锚点），is_done 为 bool/None
+        for kind in ("mmds", "bcs"):
+            for x in st[kind]["items"]:
+                if x["lag_bars"] is not None:
+                    self.assertGreaterEqual(x["lag_bars"], 0)
+                self.assertIn(x["is_done"], (True, False, None))
+        self.assertIn("dist_to_zg_pct", st["close_zone"])
+        # 增量 diff 项只含 anchor_ts / rule_tag / from_ts / to_ts，无裸 text/anchor/from/to
+        d = a["recent_events_diff"]["daily"]
+        for key in ("added", "removed"):
+            for x in d[key]:
+                self.assertEqual(sorted(x.keys()), ["anchor_ts", "rule_tag"])
+                if x["rule_tag"] != "—":
+                    self.assertIn("（", x["rule_tag"])
+        for x in d["mutated"]:
+            self.assertEqual(sorted(x.keys()), ["from_ts", "to_ts"])
+        # 价位阶梯来源标签已原地翻译，且每行带 in_window 布尔
+        self.assertIn("in_window", a["anchor_price_map"][0])
+        self.assertEqual(a["meta"]["ladderWindowPct"], cs._LADDER_WINDOW_PCT)
+        ladder_src = json.dumps(a["anchor_price_map"], ensure_ascii=False)
+        self.assertNotIn("mmd[笔:2B]", ladder_src)
+
+
 if __name__ == "__main__":
     unittest.main()

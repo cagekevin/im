@@ -295,6 +295,439 @@ def triple_signals(snaps, symbols=None):
     }
 
 
+# ---------------------------------------------------------------------------
+# facts_card：从个股页已算好的 9 类结构投影出「纯事实卡片」（L2 纯函数，不读盘）
+# ---------------------------------------------------------------------------
+# 只输出确定性事实：bool / float / ISO8601 / 有限枚举 / 来源标签；
+# 不写任何形容词、倾向或建议；判定交给消费方（AI / 人）自己做。
+# 换人换机器、同一份 series + rs，结果逐字段一致。
+
+_TAGS_SHOW = {"bis": 8, "xds": 8, "bi_zss": 3, "xd_zss": 3, "mmds": 14, "bcs": 14}
+_LADDER_WINDOW_PCT = 15
+# 中文含义唯一一份，key = chart 缩写（9 类结构文本域）。引擎 name 先经 _norm_tag 归一到该域。
+_TAG_CN = {
+    "1B": "一买", "2B": "二买", "3B": "三买", "L2B": "类二买", "L3B": "类三买",
+    "1S": "一卖", "2S": "二卖", "3S": "三卖", "L2S": "类二卖", "L3S": "类三卖",
+    "BI": "笔背驰", "XD": "段背驰", "ZSD": "走势段背驰", "QSD": "趋势段背驰",
+    "PZ": "盘整背驰", "QS": "趋势背驰",
+}
+
+
+def _norm_tag(name):
+    """引擎 name/type → chart 缩写，从名字推导，与 chanlun_chart 的 mmd/bc_type_map 同规则。"""
+    if name.endswith("buy"):
+        return name[:-3].upper() + "B"
+    if name.endswith("sell"):
+        return name[:-4].upper() + "S"
+    return name.upper()
+
+
+def _translate_tag(text):
+    """等价映射：保留原缩写并列中文；纯查表，不改口径。"""
+    if not text:
+        return text
+    out = []
+    for part in text.split("/"):
+        colon = part.find(":")
+        if colon < 0:
+            out.append(part + "（" + _TAG_CN[part] + "）" if part in _TAG_CN else part)
+            continue
+        prefix, body = part[:colon + 1], part[colon + 1:]
+        toks = []
+        for t in body.split(","):
+            toks.append(t + "（" + _TAG_CN[t] + "）" if t in _TAG_CN else t)
+        out.append(prefix + "、".join(toks))
+    return " / ".join(out)
+
+
+def _date_of(bars, idx):
+    if 0 <= idx < len(bars):
+        ts = bars[idx].get("ts")
+        if ts:
+            return str(ts)[:10]
+    return None
+
+
+def _r2(v):
+    import math
+    x = float(v)
+    return round(x, 2) if math.isfinite(x) else None
+
+
+def _config_hash(config):
+    """算法配置的确定性指纹（sha256 前 12 位），用于溯源防口径串线。"""
+    import hashlib
+    raw = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def _sig_of(all_lines, bis):
+    """当前信号签名：{类型: [(bar下标, 名称)]}，用于 first_seen 与增量 diff。
+
+    mmd/bc 覆盖 bi+xd+zsd（与 chanlun_chart 的 lines 同源），bis 只取笔端点。
+    """
+    return {
+        "mmd": [(l.end.k.date, _norm_tag(m)) for l in all_lines for m in l.line_mmds("|")],
+        "bc": [(l.end.k.date, _norm_tag(b)) for l in all_lines for b in l.line_bcs("|")],
+        "bis": [(bi.start.k.date, bi.end.k.date) for bi in bis],
+    }
+
+
+def _replay_level(bars, config):
+    """单 CL 对象逐根增量回放，提取所有「事后才可见」的事实。
+
+    first_seen 按 (anchor_int, kind) 记「该 bar 上首次出现买卖点/背驰的最早前缀」，
+    不按单个 text 拆——避免在 L2 复制 chanlun_chart 的映射表造成分叉。
+    返回：
+      first_seen: {(anchor_int, "mmd"|"bc"): first_seen_idx}
+      bc_evidence: {(anchor_int, bc_type): {"bc":bool,"compare_high":..,"compare_low":..,"macd_hist_sum":..}}
+      zs_detail: [{"zd","zg","dd","gg","done","lines"}]（与 get_bi_zss 同序）
+      last_diff: {"added","mutated","removed"}（最后一根相对前一根的信号状态变更）
+    """
+    import chanlun_core
+    import pandas as pd
+    df = pd.DataFrame([
+        {"date": i, "open": float(b["o"]), "high": float(b["h"]),
+         "low": float(b["l"]), "close": float(b["c"]), "volume": 0.0}
+        for i, b in enumerate(bars)
+    ])
+    cd = chanlun_core.CL(config=dict(config))
+    first_seen = {}
+    bc_evidence = {}
+    mmd_ref = {}
+    line_done = {}
+    prev_sig = None
+    last_diff = {"added": [], "mutated": [], "removed": []}
+
+    def _seg_ld(line):
+        """一条线自身（当前段）的力度：bars / 高低 / 振幅 / MACD 面积。"""
+        ld = line.get_ld(cd) if hasattr(line, "get_ld") else None
+        macd = ld.get("macd") if isinstance(ld, dict) else None
+        hist = macd.get("hist") if isinstance(macd, dict) else None
+        hist = hist if isinstance(hist, dict) else {}
+        hi, lo = getattr(line, "high", None), getattr(line, "low", None)
+        bars = (int(line.end.k_index) - int(line.start.k_index)
+                if hasattr(line, "start") and hasattr(line, "end") and
+                hasattr(line.start, "k_index") and hasattr(line.end, "k_index")
+                else None)
+        return {
+            "high": _r2(hi) if hi is not None else None,
+            "low": _r2(lo) if lo is not None else None,
+            "bars": bars,
+            "range_pct": (_r2((hi - lo) / lo * 100) if hi is not None and lo else None),
+            "macd_hist_sum": _r2(hist["sum"]) if hist.get("sum") is not None else None,
+            "macd_hist_up_sum": _r2(hist["up_sum"]) if hist.get("up_sum") is not None else None,
+            "macd_hist_down_sum": _r2(hist["down_sum"]) if hist.get("down_sum") is not None else None,
+        }
+
+    for i in range(len(bars)):
+        cd.process_klines(df.iloc[:i + 1])
+        bis = cd.get_bis()
+        lines_by_kind = (("bi", bis), ("xd", cd.get_xds()), ("zsd", cd.get_zsds()))
+        all_lines = [l for _k, ls in lines_by_kind for l in ls]
+        sig = _sig_of(all_lines, bis)
+        for kind in ("mmd", "bc"):
+            for anchor, _text in sig[kind]:
+                key = (int(anchor), kind)
+                if key not in first_seen:
+                    first_seen[key] = i
+        # 背驰力度证据 + 买卖点关联中枢边界（全是引擎真实数值，零判断）
+        for kind, lines in lines_by_kind:
+            for bi in lines:
+                anchor = int(bi.end.k.date)
+                line_done[(anchor, kind)] = bool(bi.is_done())
+                for m in getattr(bi, "mmds", []):
+                    zs = getattr(m, "zs", None)
+                    if zs is not None and getattr(zs, "real", False):
+                        mmd_ref[(anchor, m.name)] = {"zd": _r2(zs.zd), "zg": _r2(zs.zg)}
+                for bc in bi.bcs:
+                    ekey = (anchor, bc.type)
+                    cl = getattr(bc, "compare_line", None)
+                    if cl is None:
+                        continue
+                    cur = _seg_ld(bi)
+                    cmp = _seg_ld(cl)
+                    bc_evidence[ekey] = {
+                        "bc": bool(getattr(bc, "bc", False)),
+                        "curr_high": cur["high"], "curr_low": cur["low"],
+                        "curr_bars": cur["bars"], "curr_range_pct": cur["range_pct"],
+                        "curr_macd_hist_sum": cur["macd_hist_sum"],
+                        "curr_macd_hist_up_sum": cur["macd_hist_up_sum"],
+                        "curr_macd_hist_down_sum": cur["macd_hist_down_sum"],
+                        "compare_high": cmp["high"], "compare_low": cmp["low"],
+                        "compare_bars": cmp["bars"], "compare_range_pct": cmp["range_pct"],
+                        "macd_hist_sum": cmp["macd_hist_sum"],
+                        "macd_hist_up_sum": cmp["macd_hist_up_sum"],
+                        "macd_hist_down_sum": cmp["macd_hist_down_sum"],
+                    }
+        # 最后一根相对前一根的状态变更（纯集合差）
+        if i == len(bars) - 1 and prev_sig is not None:
+            cur = set(sig["mmd"]) | set(sig["bc"])
+            old = set(prev_sig["mmd"]) | set(prev_sig["bc"])
+            last_diff["added"] = [{"anchor": int(a), "text": t} for a, t in sorted(cur - old)]
+            last_diff["removed"] = [{"anchor": int(a), "text": t} for a, t in sorted(old - cur)]
+            last_diff["mutated"] = [{"from": int(s[0]), "to": int(s[1])}
+                                    for s in sorted(set(sig["bis"]) - set(prev_sig["bis"]))]
+        prev_sig = sig
+
+    zs_detail = [
+        {"zd": _r2(z.zd), "zg": _r2(z.zg), "dd": _r2(z.dd), "gg": _r2(z.gg),
+         "done": bool(z.done), "lines": len(z.lines)}
+        for z in cd.get_bi_zss("zs_type_bz")
+    ]
+    return {"first_seen": first_seen, "bc_evidence": bc_evidence,
+            "mmd_ref": mmd_ref, "line_done": line_done,
+            "zs_detail": zs_detail, "last_diff": last_diff}
+
+
+def facts_card(series, symbol, rs=None, config=None):
+    """个股页 series → 纯事实卡片。
+
+    series: {level: {"bars":[{ts,o,h,l,c}], "asOf":..., "indicators":{"chanlun":{9类}}}}
+    rs: 可选的 {"rs":int,"rs1m":..,"rs3m":..,"rs12m":..}（全市场百分位，外部事实）
+    config: 可选的 chanlun.json；给了才做逐根回放补 first_seen/evidence/zs_detail/diff
+    返回固定 6 块：meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs。
+    不做模糊聚类（只按精确相等合并同价位），不造"共振"结论，不写形容词。
+    """
+    levels = [lv for lv in periods.order(list(series.keys())) if lv in series]
+    meta = {"symbol": symbol, "levels": {}, "source": "facts",
+            "configHash": _config_hash(config) if config else None,
+            "engineVersion": "chanlun-pro-replica@a0f49c0"}
+    anchors = {}          # price -> [source 标签]
+    tf_state = {}
+    zs_by_level = {}      # level -> (zd, zg) 活跃中枢，用于同构识别
+    recent_diff = {}
+    close_ref = None
+
+    def _ts_of(idx, bars):
+        if 0 <= idx < len(bars) and bars[idx].get("ts"):
+            return bars[idx]["ts"]
+        return None
+
+    for lv in levels:
+        sd = series.get(lv) or {}
+        bars = sd.get("bars") or []
+        cl = (sd.get("indicators") or {}).get("chanlun") or {}
+        n = len(bars)
+        if n and close_ref is None:
+            close_ref = _r2(bars[-1]["c"])
+        as_of_ts = sd.get("asOf")
+        tz = as_of_ts[-6:] if isinstance(as_of_ts, str) and len(as_of_ts) >= 6 else None
+        meta["levels"][lv] = {
+            "asOfTs": as_of_ts, "tz": tz,
+            "bars": n, "windowStart": _date_of(bars, 0),
+            "close": _r2(bars[-1]["c"]) if n else None,
+            "latestBar": ({k: _r2(bars[-1][k]) for k in ("o", "h", "l", "c")
+                           if bars[-1].get(k) is not None} if n else None),
+            "error": cl.get("error"),
+        }
+        if cl.get("error") or not n:
+            tf_state[lv] = {"status": "no_data" if not n else "error"}
+            continue
+        # 逐根回放补事后可见事实（config 给了才算，否则标 mode=batch）
+        rep = _replay_level(bars, config) if config else None
+        first_seen = rep["first_seen"] if rep else {}
+        bc_ev_map = rep["bc_evidence"] if rep else {}
+        mmd_ref_map = rep["mmd_ref"] if rep else {}
+        line_done = rep["line_done"] if rep else {}
+        zs_detail = rep["zs_detail"] if rep else []
+        diff = rep["last_diff"] if rep else {"added": [], "mutated": [], "removed": []}
+        # 增量变更也原地翻译 + ISO 日期，不露裸 bar 下标/缩写
+        recent_diff[lv] = {
+            "mode": "replay" if rep else "batch",
+            "added": [{"anchor_ts": _ts_of(x["anchor"], bars), "rule_tag": _translate_tag(x["text"])}
+                      for x in diff["added"]],
+            "removed": [{"anchor_ts": _ts_of(x["anchor"], bars), "rule_tag": _translate_tag(x["text"])}
+                        for x in diff["removed"]],
+            "mutated": [{"from_ts": _ts_of(x["from"], bars), "to_ts": _ts_of(x["to"], bars)}
+                        for x in diff["mutated"]],
+        }
+
+        bis = cl.get("bis") or []
+        xds = cl.get("xds") or []
+        zss = cl.get("bi_zss") or []
+        xd_zss = cl.get("xd_zss") or []
+        mmds = cl.get("mmds") or []
+        bcs = cl.get("bcs") or []
+
+        # 活跃笔中枢（最后一个）：ZD/ZG 两角点，done 由 linestyle；回放补 DD/GG/笔数
+        active_zs = None
+        if zss:
+            z = zss[-1]
+            p0, p1 = z["points"]
+            zd, zg = _r2(min(p0["price"], p1["price"])), _r2(max(p0["price"], p1["price"]))
+            done = z.get("linestyle") == "0"
+            detail = zs_detail[-1] if zs_detail else {}
+            active_zs = {"zd": zd, "zg": zg, "done": done,
+                         "dd": detail.get("dd"), "gg": detail.get("gg"),
+                         "lines": detail.get("lines")}
+            zs_by_level[lv] = (zd, zg)
+            anchors.setdefault(zd, []).append(lv + ".active_zs.zd")
+            anchors.setdefault(zg, []).append(lv + ".active_zs.zg")
+            if detail.get("dd") is not None:
+                anchors.setdefault(detail["dd"], []).append(lv + ".active_zs.dd")
+            if detail.get("gg") is not None:
+                anchors.setdefault(detail["gg"], []).append(lv + ".active_zs.gg")
+        # 最近 1 个完成中枢（linestyle=="0"）的 ZD/ZG 边界，纳入价位阶梯
+        for z in reversed(zss):
+            if z.get("linestyle") == "0":
+                p0, p1 = z["points"]
+                anchors.setdefault(_r2(min(p0["price"], p1["price"])), []).append(
+                    lv + ".last_done_zs.zd")
+                anchors.setdefault(_r2(max(p0["price"], p1["price"])), []).append(
+                    lv + ".last_done_zs.zg")
+                break
+
+        # 最后笔
+        last_bi = None
+        if bis:
+            b = bis[-1]
+            p0, p1 = b["points"]
+            last_bi = {
+                "dir": "up" if p1["price"] > p0["price"] else "down",
+                "from": _r2(p0["price"]), "to": _r2(p1["price"]),
+                "fromDate": _date_of(bars, p0["time"]),
+                "toDate": _date_of(bars, p1["time"]),
+                "done": b.get("linestyle") == "0",
+            }
+            anchors.setdefault(_r2(p1["price"]), []).append(lv + ".last_bi.end")
+
+        # 活跃段中枢（xd_zss 最后一个）：ZD/ZG 边界
+        active_xd_zs = None
+        if xd_zss:
+            z = xd_zss[-1]
+            p0, p1 = z["points"]
+            xd_zd, xd_zg = _r2(min(p0["price"], p1["price"])), _r2(max(p0["price"], p1["price"]))
+            active_xd_zs = {"zd": xd_zd, "zg": xd_zg, "done": z.get("linestyle") == "0"}
+            anchors.setdefault(xd_zd, []).append(lv + ".active_xd_zs.zd")
+            anchors.setdefault(xd_zg, []).append(lv + ".active_xd_zs.zg")
+
+        # close_zone：有限枚举 + 中枢内分位 + 距 ZG 百分比（纯算术，窄中枢高分位不视觉放大）
+        close_zone = None
+        if active_zs and close_ref is not None:
+            zd, zg = active_zs["zd"], active_zs["zg"]
+            enum = "above_zg" if close_ref > zg else ("below_zd" if close_ref < zd else "inside")
+            pos = _r2((close_ref - zd) / (zg - zd) * 100) if zg > zd else None
+            dist_zg = _r2((close_ref - zg) / zg * 100) if zg else None
+            close_zone = {"enum": enum, "pos_in_zs_pct": pos, "dist_to_zg_pct": dist_zg}
+
+        # 规则文本前缀 → 回放线的 kind（与 chanlun_chart 的 line_type_map 反查）
+        _PT_KIND = {"笔": "bi", "段": "xd", "走": "zsd", "趋": "zsd"}
+
+        # 最近事件：带日期、翻译后的规则标签、价格、双时间戳、力度证据、显式截断
+        def _events(items, kind):
+            take = _TAGS_SHOW["mmds"] if kind == "mmd" else _TAGS_SHOW["bcs"]
+            shown = items[-take:]
+            out = []
+            for x in shown:
+                anchor = int(x["points"]["time"])
+                fs = first_seen.get((anchor, kind))
+                # 事件文本可能含多个线级别（如 笔:QS / 段:XD），任一未完成则 is_done=False
+                kinds = [_PT_KIND[p] for p in _PT_KIND if p + ":" in (x["text"] or "")]
+                dones = [line_done[(anchor, lk)] for lk in kinds
+                         if (anchor, lk) in line_done]
+                item = {
+                    "anchor_ts": _ts_of(anchor, bars),
+                    "date": _date_of(bars, anchor),
+                    "rule_tag": _translate_tag(x["text"]),
+                    "price": _r2(x["points"]["price"]),
+                    "first_seen_ts": _ts_of(fs, bars) if fs is not None else None,
+                    "lag_bars": (fs - anchor) if fs is not None else None,
+                    "bars_ago": (n - 1 - anchor),
+                    "is_done": (all(dones) if dones else None),
+                }
+                if kind == "mmd":
+                    refs = [v for (a, _t), v in mmd_ref_map.items() if a == anchor]
+                    item["ref_anchor"] = refs if refs else None
+                if kind == "bc":
+                    ev = [v for (a, _t), v in bc_ev_map.items() if a == anchor]
+                    item["evidence"] = ev if ev else None
+                out.append(item)
+            return {
+                "shown": len(shown), "total": len(items),
+                "truncated": len(items) > take,
+                "mode": "replay" if rep else "batch",
+                "items": out,
+            }
+
+        mmd_ev, bc_ev = _events(mmds, "mmd"), _events(bcs, "bc")
+        for x in mmds[-_TAGS_SHOW["mmds"]:]:
+            anchors.setdefault(_r2(x["points"]["price"]), []).append(
+                lv + ".mmd[" + _translate_tag(x["text"]) + "]")
+        for x in bcs[-_TAGS_SHOW["bcs"]:]:
+            anchors.setdefault(_r2(x["points"]["price"]), []).append(
+                lv + ".bc[" + _translate_tag(x["text"]) + "]")
+
+        def _paths(items, take):
+            shown = items[-take:]
+            return {
+                "shown": len(shown), "total": len(items),
+                "truncated": len(items) > take,
+                "items": [
+                    {"dir": "up" if b["points"][1]["price"] > b["points"][0]["price"] else "down",
+                     "from": _r2(b["points"][0]["price"]), "to": _r2(b["points"][1]["price"]),
+                     "fromDate": _date_of(bars, b["points"][0]["time"]),
+                     "toDate": _date_of(bars, b["points"][1]["time"]),
+                     "done": b.get("linestyle") == "0"}
+                    for b in shown
+                ],
+            }
+
+        strokes = _paths(bis, _TAGS_SHOW["bis"])
+        xd_paths = _paths(xds, _TAGS_SHOW["xds"])
+
+        tf_state[lv] = {
+            "status": "ok", "active_zs": active_zs, "active_xd_zs": active_xd_zs,
+            "last_bi": last_bi, "close_zone": close_zone,
+            "strokes": strokes, "xd_strokes": xd_paths,
+            "mmds": mmd_ev, "bcs": bc_ev,
+            "counts": {"bis": len(bis), "xds": len(xds), "bi_zss": len(zss),
+                       "xd_zss": len(xd_zss), "mmds": len(mmds), "bcs": len(bcs)},
+        }
+
+    # 价位阶梯：按价格降序，距 close 的绝对差和百分比（纯算术）
+    # in_window = |dist_pct| <= 15%，前端默认只展开窗口内、远端折叠（数据不丢）
+    ladder = []
+    for price in sorted(anchors.keys(), reverse=True):
+        srcs = sorted(set(anchors[price]))
+        row = {"price": price, "sources": srcs}
+        if close_ref is not None:
+            row["dist_abs"] = _r2(price - close_ref)
+            row["dist_pct"] = _r2((price - close_ref) / close_ref * 100) if close_ref else None
+            row["in_window"] = (row["dist_pct"] is not None
+                                and abs(row["dist_pct"]) <= _LADDER_WINDOW_PCT)
+        else:
+            row["in_window"] = True
+        ladder.append(row)
+
+    # 跨周期同构事实：只按精确相等合并，不造"共振"结论
+    same_zs = {}
+    for lv, pair in zs_by_level.items():
+        same_zs.setdefault(pair, []).append(lv)
+    identical_zs = [{"zd": k[0], "zg": k[1], "levels": sorted(v)}
+                    for k, v in same_zs.items() if len(v) > 1]
+    shared_prices = [{"price": p, "sources": sorted(set(s))}
+                     for p, s in sorted(anchors.items(), reverse=True)
+                     if len({x.split(".")[0] for x in s}) > 1]
+
+    meta["closeRef"] = close_ref
+    ref_lv = "daily" if "daily" in meta["levels"] else (levels[-1] if levels else None)
+    ref_meta = (meta["levels"].get(ref_lv) or {}) if ref_lv else {}
+    meta["asOfTs"] = ref_meta.get("asOfTs")
+    meta["tz"] = ref_meta.get("tz")
+    meta["ladderWindowPct"] = _LADDER_WINDOW_PCT
+    card = {
+        "meta": meta,
+        "anchor_price_map": ladder,
+        "cross_tf_equalities": {"identical_active_zs": identical_zs,
+                                "shared_price_anchors": shared_prices},
+        "timeframe_state": tf_state,
+        "recent_events_diff": recent_diff,
+        "rs": rs,
+    }
+    return card
+
+
 def _atomic_write_json(path, doc):
     d = os.path.dirname(path)
     if d and not os.path.isdir(d):
