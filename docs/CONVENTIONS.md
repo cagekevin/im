@@ -24,7 +24,7 @@
 * **兄弟隔离**：父目录 `l3-analysis/` 不加入任何 `sys.path`，各兄弟线之间互不可见。
 * **向内/向外门禁**：
   * `l2_in` 是 L2 读取外部世界（L1 及 L2 既有产物）的输入口，**不可读取 L3**，也不作为 L2 向 L3 输出的门。L3 直接 import 下层属于既有合法模式。
-  * **能 import ≠ 能自行计算**：L3 可直接使用 `periods` 的常量与语法；涉及 `indicators` / `scan` 公式时，仅允许调用 `scan_one`，严禁在 L3 重写公式。
+  * **能 import ≠ 能自行计算**：L3 可直接使用 `periods` 的常量与语法；涉及 `indicators` / `scan` 公式时，仅允许调用 `scan_one`；缠论公式只允许调用 `chanlun.compute(bars, config)`（PLAN-31），严禁在 L3 重写公式或直接碰 `chanlun_core`。
   * 新建转发层或新规则前，先核查仓库同类文件现有实现；若与现有模式冲突，则不新建。
 * **结构优先于文档**：落实一条规则的优先级是 **结构 > 入口/类型 > 唯一产出点 > 扫描 > ADR**。规则若只能靠 ADR 或测试维持，就还没做完——能升级为类型/入口/唯一产出点的必须升级；ADR 只记录"为什么"，不当完成标准。
   * 实例：`FactView` / `Quote` / `StockPage` 用 `frozen dataclass`，少一个块或原地改都在构造时报错；`quote` 唯一构造器；常量只留一个 owner。
@@ -131,7 +131,7 @@
 | 原子事实 | `l2_out.Fact` | 只读，各模块从 `ctx` 获取 | 价格、梯子、CD、距离 |
 | 扫描范围 | `bar_io.scope_info()`（清单 ∪ 持仓） | 清单决定抓谁；持仓票即使移出清单也必须继续扫 | 平掉的票拿不到 Fact 就永远平不掉 |
 | 公共前端组件 | `app.js` 顶层 | 所有视图调用 | `posDist` / `multiPeriodTable` / `makePoolCard` |
-| 图表私有状态 | 各 `LadderChart.render()` 产出的图表实例 | 实例私有；跨图联动走 `LadderChart.createLink()` 返回的 link | 缩放、平移、十字光标位置 |
+| 图表私有状态 | 各 `LadderChart.render()` 产出的图表实例 | 实例私有；跨图联动走 `LadderChart.createLink()` 返回的 link；`render()` 返回 `{setLayers}` 供指标开关换图层（不重置实例） | 缩放、平移、十字光标位置、当前图元 |
 
 * **判据：只在某一页用 → 放那一页的 payload；全站都要 → 放 `health`。**
   不许在 `/api/overview`、`/api/stock/*` 各加一份——三个接口各自组装，
@@ -151,6 +151,12 @@
 | --- | --- |
 | 时间与配置读写的底层原语 | `common/timeutil.py`（当前时刻、ISO8601 解析、日差）+ `common/atomic_json.py`（原子写/读） |
 | 公式（EMA / 梯子 / CD） | `l2-compute/indicators.py` |
+| 缠论算法本体（原样搬运，不改口径） | `l2-compute/chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0） |
+| 缠论结构→图表数据（原样搬运原仓库 `cl_data_to_tv_chart`，函数体不改） | `l2-compute/chanlun_chart.py`（9 类原生形状；分组/文字/显示开关都归它，本仓不重写） |
+| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓唯一缠论入口；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
+| 缠论多周期选股摘要/判据/快照（PLAN-32；照参考仓库 `xg_multiple_xd_bi_mmd` / `xg_multiple_low_level_12mmd`） | `l2-compute/chanlun_screen.py`（`level_state` / `pair_hits` / `triple_hits` / `build_level`）；快照产物 `l2-compute/output/chanlun-screen/{level}.json`（可重建、不进 git、不在请求里现算）；L3 读取 `data_ctx.chanlun_screen(level)`；字段/胶囊 `config/scanner_fields.json`（source=`chanlun`）+ `read_model.scanner_payload(cl_levels=...)`；前端 `scanner.js` 自选周期行 |
+| 图表渲染器（蜡烛/网格/十字/浮窗 + 通用图元 + 指标注册表） | `server/web/chart.js`（不认识具体指标；颜色只写 style.css 的 CSS 变量名） |
+| 指标模块（指标数据 → 通用图元） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（计算） |
 | `Fact` 读取与重建 | `trading_system/data_ctx.py` |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |

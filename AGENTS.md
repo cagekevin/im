@@ -185,6 +185,7 @@ cd l2-compute && python -m unittest discover -s tests
 | **写明白一点** | = 写详细，不是写短（蓝黄梯子-Plan7 的教训） |
 | **加股票到清单** | `watchlist.json` 纯配置，直接改、不确认（见第三节第 4 条） |
 | 具体方案 | `docs/plan/PLAN-<编号>-<日期>-<主题>.md` |
+| **缠论（是什么 / 本仓怎么接 / 口径与配置 / 未来函数与选股 / 参考仓库对照）** | `docs/缠论/README.md`（按问题进对应篇） |
 
 其余都是**档案**（`docs/archive/`、`governance/adr/`、`agents/`），只在需要时按关键词查。
 `agents/` 是角色 SOP + 指向 `CONVENTIONS.md` 的指针，不是判据来源。

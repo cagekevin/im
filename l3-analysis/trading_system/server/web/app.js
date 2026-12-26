@@ -4000,6 +4000,104 @@
       presets.appendChild(btn);
     });
     toolbar.appendChild(presets);
+
+    // ---- 指标开关（TV 式，PLAN-31）：注册表驱动，可任意勾选叠加；记忆在 localStorage ----
+    var IND_KEY = "chart.indicators";
+    var registry = window.LadderChart.listIndicators ? window.LadderChart.listIndicators() : [];
+    var selectedInd = {};
+    function loadSelectedIndicators() {
+      // 默认只开「蓝梯+CD」保持现有页面；「缠论」手动勾上（勾上后默认显示原仓库默认全部层）
+      try {
+        var raw = localStorage.getItem(IND_KEY);
+        if (raw) {
+          var arr = JSON.parse(raw);
+          if (Array.isArray(arr)) return arr;
+        }
+      } catch (e) {}
+      return ["ladder"];
+    }
+    loadSelectedIndicators().forEach(function (id) { selectedInd[id] = true; });
+
+    // 指标模块只收该周期整段 seriesLevel；返回图元数组由渲染器统一画
+    function buildLayers(seriesLevel) {
+      var layers = [];
+      registry.forEach(function (mod) {
+        if (!selectedInd[mod.id]) return;
+        try {
+          var got = mod.build(seriesLevel);
+          if (Array.isArray(got)) layers = layers.concat(got);
+        } catch (e) {
+          console.error("[indicator] " + mod.id + " build 失败", e);
+        }
+      });
+      return layers;
+    }
+    var chartHandles = {};   // lv -> render 返回的 {setLayers}（切指标不重置缩放）
+    function redrawIndicatorLayers() {
+      allLevels.forEach(function (lv) {
+        var handle = chartHandles[lv];
+        if (handle) handle.setLayers(buildLayers(series[lv] || {}));
+      });
+    }
+    function indicatorError(id) {
+      var msg = "";
+      allLevels.forEach(function (lv) {
+        var ind = (series[lv] || {}).indicators || {};
+        var c = ind[id];
+        if (!msg && c && c.error) msg = c.error;
+      });
+      return msg;
+    }
+    var indWrap = h("div", "ind-picker");
+    var indBtn = h("button", "preset-btn ind-btn", "指标 ▾");
+    indBtn.type = "button";
+    indBtn.title = "选指标（可同时开多个）";
+    var indPanel = h("div", "ind-panel");
+    if (!registry.length) {
+      // 指标脚本没加载到（典型：浏览器缓存了旧 index.html / 旧 chart.js）→ 明确说出来，不装空面板
+      var emptyItem = h("div", "ind-item faint", "指标脚本未加载，请强制刷新（Ctrl+F5）");
+      indPanel.appendChild(emptyItem);
+    }
+    registry.forEach(function (mod) {
+      var item = h("label", "ind-item");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!selectedInd[mod.id];
+      cb.addEventListener("change", function () {
+        if (cb.checked) selectedInd[mod.id] = true;
+        else delete selectedInd[mod.id];
+        var ids = registry.filter(function (m) { return selectedInd[m.id]; })
+                          .map(function (m) { return m.id; });
+        try { localStorage.setItem(IND_KEY, JSON.stringify(ids)); } catch (e) {}
+        redrawIndicatorLayers();
+      });
+      item.appendChild(cb);
+      item.appendChild(h("span", null, mod.name));
+      var errMsg = indicatorError(mod.id);
+      if (errMsg) {
+        var eb = h("span", "ind-err", "算不出");
+        eb.title = errMsg;
+        item.appendChild(eb);
+      }
+      indPanel.appendChild(item);
+    });
+    indBtn.addEventListener("click", function () { indPanel.classList.toggle("on"); });
+    // TV 式：点面板外 / 按 Esc 收起；监听挂 document，切屏用 registerCleanup 清掉
+    function onIndDocClick(ev) {
+      if (!indWrap.contains(ev.target)) indPanel.classList.remove("on");
+    }
+    function onIndDocKey(ev) {
+      if (ev.key === "Escape") indPanel.classList.remove("on");
+    }
+    document.addEventListener("click", onIndDocClick);
+    document.addEventListener("keydown", onIndDocKey);
+    registerCleanup(function () {
+      document.removeEventListener("click", onIndDocClick);
+      document.removeEventListener("keydown", onIndDocKey);
+    });
+    indWrap.appendChild(indBtn);
+    indWrap.appendChild(indPanel);
+    presets.insertBefore(indWrap, presets.firstChild);
     frag.appendChild(toolbar);
 
     // 图表网格：所有周期一次渲染，切换只切可见性（LadderChart 状态不丢）。
@@ -4060,13 +4158,11 @@
         var host = h("div");
         box.appendChild(host);
         panel.appendChild(box);
-        window.LadderChart.render(host, {
+        chartHandles[lv] = window.LadderChart.render(host, {
           bars: bars, level: lv, link: link,
           minHeight: 180, maxHeight: 500,
           heightRatio: 0.38,
-          blueUpper: d.blueUpper, blueLower: d.blueLower,
-          yellowUpper: d.yellowUpper, yellowLower: d.yellowLower,
-          cdBuy: d.cdBuy, cdSell: d.cdSell
+          layers: buildLayers(d)
         });
       } else {
         panel.appendChild(h("div", "chart-empty", "无数据（不画空坐标系）"));

@@ -42,6 +42,8 @@ l1-base/data/基础数据/futu_rest_kline.jsonl
 
 # L2 事实表：可重算的产物，不进 git（23MB 且每天增长）
 l2-compute/output/facts/
+# L2 缠论选股快照（PLAN-32）：可重算产物，不进 git
+l2-compute/output/chanlun-screen/
 
 # L1 原始 K 线：**可重建，不进 git**（2026-12-05 用户定）
 # 现在 192MB（daily 74M / 60m 34M / 30m 50M / 4h 18M / 2h 18M），
@@ -113,3 +115,6 @@ output/context/
 # futu skill 运行产物：SDK 日志目录重定向 + 环境检查缓存戳，都是本机临时态
 .tmp-appdata/
 .futu_env_ok
+
+# 外部参考源码（如 chanlun-pro-replica 只读克隆）：不进代码、不进运行时、不入库
+.refs/

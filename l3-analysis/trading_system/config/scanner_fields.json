@@ -742,6 +742,34 @@
       "shape": "series",
       "source": "local",
       "group": "technical"
+    },
+    "clXdBiBuy": {
+      "column": "cl_xd_bi_buy",
+      "kind": "boolean",
+      "source": "chanlun",
+      "group": "chanlun",
+      "shape": "scalar"
+    },
+    "clXdBiSell": {
+      "column": "cl_xd_bi_sell",
+      "kind": "boolean",
+      "source": "chanlun",
+      "group": "chanlun",
+      "shape": "scalar"
+    },
+    "clLow12Buy": {
+      "column": "cl_low12_buy",
+      "kind": "boolean",
+      "source": "chanlun",
+      "group": "chanlun",
+      "shape": "scalar"
+    },
+    "clLow12Sell": {
+      "column": "cl_low12_sell",
+      "kind": "boolean",
+      "source": "chanlun",
+      "group": "chanlun",
+      "shape": "scalar"
     }
   }
 }

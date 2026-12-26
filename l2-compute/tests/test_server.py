@@ -96,12 +96,22 @@ class TestReadModelShape(unittest.TestCase):
             self.assertTrue(m["source"].startswith("l1-base/data/kline/"))
 
     def test_series_arrays_are_aligned(self):
-        """四条梯子必须与 bars 等长（架构 4.3 硬约束 1）。"""
+        """四条梯子必须与 bars 等长；指标数据统一挂 indicators 下（PLAN-31 4.3）。"""
         s = read_model.stock("US.SPY")
         n = len(s["bars"])
+        ladder = s["indicators"]["ladder"]
         for k in ("blueUpper", "blueLower", "yellowUpper", "yellowLower"):
-            self.assertEqual(len(s[k]), n, k)
+            self.assertEqual(len(ladder[k]), n, k)
         self.assertEqual(s["lastBarAt"], s["bars"][-1]["ts"])
+        cl = s["indicators"]["chanlun"]
+        self.assertIn("bis", cl, "默认口径下至少要出笔；算不出必须是 error 而不是空 dict")
+        for k in ("bis", "xds", "zsds", "bi_zss", "xd_zss", "bcs", "mmds"):
+            self.assertIn(k, cl, k)
+        for b in cl["bis"]:
+            self.assertIn(b["linestyle"], ("0", "1"))
+            for pt in b["points"]:
+                self.assertTrue(0 <= pt["time"] < n)
+                self.assertIsInstance(pt["time"], int)
 
     def test_unknown_symbol_is_404(self):
         with self.assertRaises(KeyError):
@@ -639,6 +649,187 @@ class TestArchiveRowsAlignWithQuote(unittest.TestCase):
                                side_effect=RuntimeError("quote 被绕过")):
             with self.assertRaises(RuntimeError):
                 read_model.daily(date)
+
+
+class TestScannerChanlun(unittest.TestCase):
+    """筛选器接入缠论多周期（PLAN-32）：周期自选 + 双/三周期判据 + 缺快照不编值。"""
+
+    class Ctx(object):
+        def __init__(self, syms, snaps):
+            self.watch_symbols = list(syms)
+            self.rs = {"date": "2026-12-26", "universe": "测试",
+                       "bySymbol": {s: {"full": {"symbol": s, "company_name": s},
+                                        "rs": None} for s in syms}}
+            self._snaps = snaps
+
+        def facts(self, level, sym):
+            return []
+
+        def concept_of(self, sym):
+            return []
+
+        def chanlun_screen(self, level):
+            return self._snaps.get(level, {})
+
+    @staticmethod
+    def _line(type_="down", mmds=None, bcs=None):
+        return {"type": type_, "mmds": list(mmds or []), "bcs": list(bcs or [])}
+
+    def _state(self, xd=None, bi=None, bis=None, has_xd=True, has_bi=True):
+        return {"asOf": "2026-12-26", "bars": 10,
+                "has_xd": has_xd, "has_bi": has_bi,
+                "xd": xd, "bi": bi, "bis": list(bis or [])}
+
+    def _snap(self, level, as_of, symbols):
+        return {"level": level, "asOf": as_of, "symbols": symbols}
+
+    def _ctx(self):
+        high_ok = self._state(
+            xd=self._line("down", ["3buy"]),
+            bi=self._line("down", ["2buy"]),
+            bis=[{"end_ts": 10, "mmds": ["1buy"]}])
+        high_no = self._state(xd=self._line("down"), bi=self._line("down"))
+        low_ok = self._state(
+            xd=self._line("down"),
+            bi=self._line("down", ["2buy"]),
+            bis=[{"end_ts": 90, "mmds": ["1buy"]},
+                 {"end_ts": 101, "mmds": ["2buy"]}])
+        low_no = self._state(xd=self._line("down"), bi=self._line("down"),
+                             bis=[])
+        # 三周期用的高级别笔：任何背驰/买卖点都算 + 终点分型首 K 时间
+        th_ok = self._state(
+            xd=None, has_xd=False,
+            bi={"type": "down", "mmds": [], "bcs": ["bi"],
+                "end_fx_start_ts": 100},
+            bis=[])
+        th_no = self._state(xd=None, has_xd=False,
+                            bi={"type": "down", "mmds": [], "bcs": [],
+                                "end_fx_start_ts": 100},
+                            bis=[])
+        th_low = self._state(xd=None, has_xd=False, bi=self._line("down"),
+                             bis=[{"end_ts": 50, "mmds": ["1buy"]},
+                                  {"end_ts": 101, "mmds": ["2buy"]}])
+        th_low_empty = self._state(xd=None, has_xd=False, bi=self._line("down"),
+                                   bis=[])
+        snaps = {
+            "daily": self._snap("daily", "2026-12-25", {
+                "US.A": high_ok, "US.B": high_no,
+                "US.TA": th_ok, "US.TB": th_no,
+            }),
+            "2h": self._snap("2h", "2026-12-24", {
+                "US.A": low_ok, "US.B": low_no,
+                "US.TA": th_low, "US.TB": th_low,
+            }),
+            "30m": self._snap("30m", "2026-12-23", {
+                "US.A": low_ok, "US.B": low_no,
+                "US.TA": th_low_empty, "US.TB": th_low_empty,
+            }),
+        }
+        return self.Ctx(["US.A", "US.B", "US.TA", "US.TB"], snaps)
+
+    @staticmethod
+    def _expr(camel):
+        import scanner_expr as sx
+        return sx.filters_to_expression({camel: True})
+
+    def test_fields_and_local_screens_registered(self):
+        p = read_model.scanner_payload(ctx=self._ctx())
+        self.assertEqual(p["clLevels"], [])
+        for k in ("clXdBiBuy", "clXdBiSell", "clLow12Buy", "clLow12Sell"):
+            self.assertIn(k, p["fields"], k)
+            self.assertFalse(p["fields"][k]["available"], k)
+            self.assertEqual(p["fields"][k]["source"], "chanlun")
+        cl_screens = [s for s in p["localScreens"] if s.get("needsLevels")]
+        self.assertEqual(sorted(s["id"] for s in cl_screens),
+                         ["clLow12Buy", "clLow12Sell", "clXdBiBuy", "clXdBiSell"])
+        self.assertEqual(sorted(s["needsLevels"] for s in cl_screens),
+                         [2, 2, 3, 3])
+
+    def test_pair_two_levels_filters_and_availability(self):
+        p = read_model.scanner_payload(
+            ctx=self._ctx(), expression=self._expr("clXdBiBuy"),
+            cl_levels=["daily", "2h"])
+        self.assertEqual(p["clLevels"], ["daily", "2h"])
+        self.assertEqual(p["chanlunAsOf"], "2026-12-24")
+        self.assertEqual([r["symbol"] for r in p["rows"]], ["US.A"])
+        self.assertTrue(p["rows"][0]["cl_xd_bi_buy"])
+        av = {k: p["fields"][k]["available"] for k in
+              ("clXdBiBuy", "clXdBiSell", "clLow12Buy", "clLow12Sell")}
+        self.assertEqual(av, {"clXdBiBuy": True, "clXdBiSell": True,
+                              "clLow12Buy": False, "clLow12Sell": False})
+
+    def test_pair_sell_field_uses_sell_directions(self):
+        import scanner_expr as sx
+        high = self._state(xd=self._line("up", ["2sell"]),
+                           bi=self._line("up"))
+        low = self._state(xd=self._line("up"), bi=self._line("up", ["3sell"]))
+        ctx = self.Ctx(["US.S"], {
+            "daily": self._snap("daily", "2026-12-25", {"US.S": high}),
+            "2h": self._snap("2h", "2026-12-25", {"US.S": low}),
+        })
+        p = read_model.scanner_payload(
+            ctx=ctx, expression=sx.filters_to_expression({"clXdBiSell": True}),
+            cl_levels=["daily", "2h"])
+        self.assertEqual([r["symbol"] for r in p["rows"]], ["US.S"])
+        self.assertTrue(p["rows"][0]["cl_xd_bi_sell"])
+        self.assertFalse(p["rows"][0]["cl_xd_bi_buy"])
+
+    def test_triple_three_levels_filters(self):
+        p = read_model.scanner_payload(
+            ctx=self._ctx(), expression=self._expr("clLow12Buy"),
+            cl_levels=["daily", "2h", "30m"])
+        self.assertEqual([r["symbol"] for r in p["rows"]], ["US.TA"])
+        self.assertTrue(p["rows"][0]["cl_low12_buy"])
+        self.assertEqual(p["chanlunAsOf"], "2026-12-23")
+        av = {k: p["fields"][k]["available"] for k in
+              ("clXdBiBuy", "clXdBiSell", "clLow12Buy", "clLow12Sell")}
+        self.assertEqual(av, {"clXdBiBuy": False, "clXdBiSell": False,
+                              "clLow12Buy": True, "clLow12Sell": True})
+
+    def test_wrong_period_count_gives_unavailable_and_none(self):
+        p = read_model.scanner_payload(ctx=self._ctx(),
+                                       cl_levels=["daily", "2h", "30m"])
+        self.assertTrue(p["fields"]["clLow12Buy"]["available"])
+        self.assertFalse(p["fields"]["clXdBiBuy"]["available"])
+        p2 = read_model.scanner_payload(ctx=self._ctx(),
+                                        cl_levels=["daily", "2h"])
+        self.assertTrue(all(r["cl_low12_buy"] is None for r in p2["rows"]))
+        self.assertTrue(all(r["cl_xd_bi_buy"] is not None for r in p2["rows"]))
+
+    def test_missing_snapshot_unavailable_not_crash(self):
+        ctx = self.Ctx(["US.A", "US.B"], {})
+        p = read_model.scanner_payload(
+            ctx=ctx, expression=self._expr("clXdBiBuy"),
+            cl_levels=["daily", "2h"])
+        self.assertEqual(p["total"], 0)
+        self.assertFalse(p["fields"]["clXdBiBuy"]["available"])
+        self.assertIsNone(p["chanlunAsOf"])
+
+    def test_invalid_and_empty_levels(self):
+        ctx = self._ctx()
+        with self.assertRaises(ValueError):
+            read_model.scanner_payload(ctx=ctx, cl_levels=["bogus", "daily"])
+        with self.assertRaises(ValueError):
+            read_model.scanner_payload(ctx=ctx, cl_levels=["daily", "daily"])
+        p = read_model.scanner_payload(ctx=ctx, cl_levels=[])
+        self.assertEqual(p["clLevels"], [])
+        self.assertFalse(p["fields"]["clXdBiBuy"]["available"])
+
+    def test_data_ctx_snapshot_missing_and_corrupt(self):
+        import data_ctx
+        import chanlun_screen
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "missing.json")
+            with mock.patch.object(chanlun_screen, "chanlun_screen_path",
+                                   return_value=missing):
+                self.assertEqual(data_ctx.RoundContext().chanlun_screen("daily"), {})
+            bad = os.path.join(tmp, "bad.json")
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write("{not json")
+            with mock.patch.object(chanlun_screen, "chanlun_screen_path",
+                                   return_value=bad):
+                with self.assertRaises(json.JSONDecodeError):
+                    data_ctx.RoundContext().chanlun_screen("daily")
 
 
 if __name__ == "__main__":

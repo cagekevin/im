@@ -31,6 +31,18 @@
   --grid: #f1f2f4;
   --grid-soft: #f5f6f8;
 
+  /* 缠论指标配色（PLAN-31）：原值照抄 chanlun-pro-replica charts.js 的 CHART_CONFIG。
+     唯一 owner 在这里；indicators/chanlun.js 只写变量名。 */
+  --cl-ding: #FA8072;
+  --cl-di: #1E90FF;
+  --cl-bi: #708090;
+  --cl-xd: #00BFFF;
+  --cl-zsd: #FFA710;
+  --cl-bcs: #D1D4DC;
+  --cl-bc-text: #fccbcd;
+  --cl-mmd-up: #FA8072;
+  --cl-mmd-down: #1E90FF;
+
   /* 分数 heatmap 背景分档（对方 scoreHeat.js：alpha(success/main, 0.08+0.42*step/5)
      与 alpha(error/main, 0.08+0.26*step/3)。文字色统一用 --ink，不反白。
      绿 5 档，边界 60/68/76/84/92；红 3 档，边界 ≤40/27/14；40-60 中性；0=算不出=不着色。 */
@@ -1922,6 +1934,23 @@ td.td-tf:last-child { border-right: 0; }
   color: var(--muted); font: inherit; font-size: 11px; font-weight: 500; cursor: pointer;
 }
 .preset-btn:hover { border-color: var(--blue); color: var(--blue); }
+/* 指标开关（TV 式）：按钮 + 下拉勾选面板 */
+.ind-picker { position: relative; display: inline-flex; }
+.ind-panel {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 25;
+  min-width: 132px; padding: 6px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: var(--shadow-md); display: none;
+}
+.ind-panel.on { display: block; }
+.ind-item {
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  border-radius: 5px; font-size: 12px; color: var(--ink); cursor: pointer;
+  white-space: nowrap;
+}
+.ind-item:hover { background: var(--subtle); }
+.ind-item input { margin: 0; }
+.ind-err { margin-left: auto; color: var(--warn); font-size: 10.5px; font-weight: 600; }
 .global-legend {
   display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 5px 11px; background: var(--card);

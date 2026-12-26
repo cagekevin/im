@@ -58,6 +58,21 @@ app = FastAPI(title="蓝黄梯子 · 读模型", version="0.1")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
+@app.middleware("http")
+async def _no_cache_ui(request, call_next):
+    """UI 壳（index.html）与 /static/ 资源每次都协商缓存。
+
+    不加这一条时浏览器会按 Last-Modified 做启发式缓存：改了 JS/HTML 后刷新，
+    可能出现新 app.js 配旧 chart.js / 旧 index.html 的混搭（指标注册表为空、
+    图上什么都不画）。no-cache 允许缓存但每次回源校验 ETag，不会新旧混搭。
+    """
+    resp = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/")
 def index():
     """单页应用。路由靠 query（`/?symbol=US.QQQ`），可直接收藏/分享。"""
@@ -288,6 +303,7 @@ async def api_scanner_post(request: Request):
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
             level=body.get("level") or "daily",
+            cl_levels=body.get("clLevels"),
         )
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))

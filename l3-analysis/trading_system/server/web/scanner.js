@@ -26,10 +26,11 @@
     draft: null, committed: null,
     sortBy: null, sortOrder: "desc",
     level: "daily",        // 本地列周期（切周期整屏本地列切换）
+    clLevels: [],          // 缠论胶囊选中的周期（按界面高→低顺序；PLAN-32）
     result: null,
     columnMeta: null,      // column(snake) -> {camel, kind, label, available, group}
     // 默认全收起：首屏直接看到结果表（对方形态；展开是例外，不是常态）。
-    collapsed: { fundamental: true, technical: true, rating: true },
+    collapsed: { fundamental: true, technical: true, rating: true, chanlun: true },
     filtersOpen: false,    // Filters 整块默认收起（对方形态）
     commitTimer: null      // 300ms 防抖（照搬对方 useScanResultsController）
   };
@@ -72,7 +73,8 @@
   var GROUPS = [
     { id: "fundamental", icon: "▤" },
     { id: "technical", icon: "⌁" },
-    { id: "rating", icon: "★" }
+    { id: "rating", icon: "★" },
+    { id: "chanlun", icon: "◎" }
   ];
 
   function clone(v) {
@@ -115,12 +117,20 @@
 
   // ---------- 状态 action ----------
 
+  function activeScreen() {
+    return S.activeScreenId
+      ? (S.boot.localScreens || []).filter(function (x) { return x.id === S.activeScreenId; })[0]
+      : null;
+  }
+
   function loadPreset(id) {
     var expr = id && S.boot.presetExpressions
       ? S.boot.presetExpressions[id] : null;
     S.activePresetId = id || null;
     S.activeScreenId = null;     // 点预设/全部 → 退出形态胶囊；对方预设全日线，隐藏周期行
+    S.clLevels = [];
     syncLevelRow();
+    paintClLevels();
     if (expr) {
       S.draft = clone(expr);
       S.presetSnapshot = clone(expr);
@@ -139,8 +149,15 @@
 
   // 选本地形态胶囊：设表达式 + 按 levelLocked 锁周期 + 跑筛选。
   function loadLocalScreen(id) {
+    var prev = activeScreen();
     var scr = (S.boot.localScreens || []).filter(function (x) { return x.id === id; })[0];
     if (!scr) return;
+    if (scr.needsLevels) {
+      // 缠论任务周期由用户勾：同任务数量时保留已勾的（如买点↔卖点互切），否则清空
+      if (!prev || prev.needsLevels !== scr.needsLevels) S.clLevels = [];
+    } else {
+      S.clLevels = [];
+    }
     S.activeScreenId = id;
     S.activePresetId = null;
     S.draft = clone(scr.expression);
@@ -149,20 +166,33 @@
     S.sortOrder = "desc";
     if (scr.levelLocked) S.level = scr.levelLocked;   // 高开低走强制日线
     syncLevelRow();
+    paintClLevels();
     paintLocalScreens();
     paintLevels();
+    if (scr.needsLevels && S.clLevels.length !== scr.needsLevels) {
+      showClLevelRequirement(scr);
+      return;
+    }
     run().catch(showFatal);
   }
 
   // 周期行显隐：只有选中"高点回踩"（levelLocked=null 的本地形态）才显示；
-  // 对方预设全是日线口径、高开低走锁日线——都不显示周期选择（切了也不影响结果）。
+  // 缠论任务的周期行另起一行（scanner-cl-level-row），由用户勾 2/3 个周期。
   function syncLevelRow() {
     var row = document.getElementById("scanner-level-row");
-    if (!row) return;
-    var scr = S.activeScreenId
-      ? (S.boot.localScreens || []).filter(function (x) { return x.id === S.activeScreenId; })[0]
-      : null;
-    row.hidden = !(scr && !scr.levelLocked);
+    var clRow = document.getElementById("scanner-cl-level-row");
+    var scr = activeScreen();
+    var isCl = !!(scr && scr.needsLevels);
+    if (row) row.hidden = isCl || !(scr && !scr.levelLocked);
+    if (clRow) {
+      clRow.hidden = !isCl;
+      var needEl = document.getElementById("scanner-cl-level-need");
+      if (needEl) {
+        needEl.textContent = isCl
+          ? ("该任务可选周期数量 : " + scr.needsLevels + "（高→低）")
+          : "";
+      }
+    }
     if (scr && scr.levelLocked) S.level = scr.levelLocked;   // 防御：锁日线的形态永远 daily
   }
 
@@ -173,6 +203,35 @@
     row.querySelectorAll("[data-level]").forEach(function (b) {
       b.classList.toggle("on", b.getAttribute("data-level") === S.level);
     });
+  }
+
+  function paintClLevels() {
+    var row = document.getElementById("scanner-cl-level-row");
+    if (!row) return;
+    row.querySelectorAll("[data-cl-level]").forEach(function (b) {
+      b.classList.toggle("on", S.clLevels.indexOf(b.getAttribute("data-cl-level")) >= 0);
+    });
+  }
+
+  // 周期按界面顺序取（高→低），不按点击顺序——照她页面 `.map` 的 DOM 顺序口径
+  function collectClLevels() {
+    var row = document.getElementById("scanner-cl-level-row");
+    if (!row) return [];
+    var out = [];
+    row.querySelectorAll("[data-cl-level]").forEach(function (b) {
+      if (b.classList.contains("on")) out.push(b.getAttribute("data-cl-level"));
+    });
+    return out;
+  }
+
+  function showClLevelRequirement(scr) {
+    var box = document.getElementById("scanner-result-body");
+    if (box) {
+      clear(box);
+      box.appendChild(h("div", "empty",
+        "该任务可选周期数量 : " + scr.needsLevels +
+        "，请在上方「缠论周期」里勾选 " + scr.needsLevels + " 个周期（高→低）"));
+    }
   }
 
   // 形态胶囊高亮（与预设胶囊同一排，按 data-screen 定位）
@@ -210,7 +269,8 @@
       expression: S.committed,
       sortBy: S.sortBy,
       sortOrder: S.sortOrder,
-      level: S.level
+      level: S.level,
+      clLevels: S.clLevels
     });
     if (d.error) throw new Error(d.error);
     S.result = d;
@@ -425,12 +485,17 @@
     var activePreset = (S.boot && S.boot.presets || []).filter(function (p) {
       return p.id === S.activePresetId;
     })[0];
-    var name = activePreset ? presetName(activePreset) : "自定义筛选";
+    var activeScr = activeScreen();
+    var name = activeScr ? activeScr.name : (activePreset ? presetName(activePreset) : "自定义筛选");
+    var clInfo = (S.result && S.result.clLevels && S.result.clLevels.length)
+      ? (" · 缠论 " + S.result.clLevels.join("+") +
+         " 快照 " + (S.result.chanlunAsOf || "—"))
+      : "";
     big.appendChild(h("span", "scan-count-preset",
       name + (hasUnsaved() ? " [已修改]" : "") +
       " · 外部数据 " + ((S.result && S.result.asOf) || "—") +
       " · 本地周期 " + (S.level || "—") +
-      " · 本地数据 " + ((S.result && S.result.localAsOf) || "—")));
+      " · 本地数据 " + ((S.result && S.result.localAsOf) || "—") + clInfo));
     host.appendChild(big);
   }
 
@@ -821,6 +886,36 @@
     paintLevels();
     sec.appendChild(lvRow);
 
+    // 缠论任务周期行（PLAN-32）：选了「缠论·双/三周期」胶囊后显示，
+    // 用户自选 2/3 个周期（按界面高→低顺序），数量不足不发请求（照她页面校验）。
+    var clRow = h("div", "scan-level-row");
+    clRow.id = "scanner-cl-level-row";
+    clRow.hidden = true;
+    clRow.appendChild(h("span", "scan-level-label", "缠论周期"));
+    levels.forEach(function (lv) {
+      var b = h("button", "scan-level-btn", lv.cn || lv.key);
+      b.type = "button";
+      b.setAttribute("data-cl-level", lv.key);
+      b.onclick = function () {
+        var scr = activeScreen();
+        var need = scr && scr.needsLevels;
+        if (!need) return;
+        b.classList.toggle("on");
+        S.clLevels = collectClLevels();
+        paintClLevels();
+        if (S.clLevels.length !== need) {
+          showClLevelRequirement(scr);
+          return;
+        }
+        run().catch(showFatal);
+      };
+      clRow.appendChild(b);
+    });
+    var needHint = h("span", "scan-level-label", "");
+    needHint.id = "scanner-cl-level-need";
+    clRow.appendChild(needHint);
+    sec.appendChild(clRow);
+
     // 元信息条（计数）——对方是带边框的圆角卡片，大数字
     var meta = h("div", "scan-meta");
     meta.id = "scanner-meta";
@@ -884,6 +979,7 @@
     // 初始：空表达式 = 用 GET 返回的 rows（全部清单票），不额外请求。
     S.activePresetId = null;
     S.activeScreenId = null;
+    S.clLevels = [];
     S.draft = emptyExpression();
     S.presetSnapshot = clone(S.draft);
     S.committed = clone(S.draft);

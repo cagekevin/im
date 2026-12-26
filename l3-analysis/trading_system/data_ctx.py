@@ -30,12 +30,16 @@ memo，下次又在别处长回来。用户的原话："你他妈要从根上去
 """
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
+import json                # noqa: E402
+import os                  # noqa: E402
+
 import bars as bar_io      # noqa: E402
 import concepts            # noqa: E402
 import decide              # noqa: E402
 import events              # noqa: E402
 import l2_in               # noqa: E402
 import l2_out              # noqa: E402
+import paths_l3 as paths   # noqa: E402
 import periods             # noqa: E402
 import store               # noqa: E402
 import timeutil            # noqa: E402
@@ -85,6 +89,8 @@ class RoundContext(object):
         self._rs_loaded = False
         self._rs_map = None
         self._cd_breadth = None
+        self._chanlun_config = None
+        self._chanlun_screen = {}
 
     # ------------------------------------------------------------------
     # 事件流 / 账户状态
@@ -134,6 +140,34 @@ class RoundContext(object):
         if self._params is None:
             self.params
         return self._version
+
+    @property
+    def chanlun_config(self):
+        """缠论配置（config/chanlun.json，全量键）。一屏只读一次；缺文件/坏 JSON 原样抛错。
+
+        文件是 L3 意图（PLAN-31），L2 不读它——L3 读出来整份传给 `chanlun.compute`。
+        """
+        if self._chanlun_config is None:
+            with open(paths.chanlun_config_path(), encoding="utf-8") as f:
+                self._chanlun_config = json.load(f)
+        return self._chanlun_config
+
+    def chanlun_screen(self, level):
+        """某周期的缠论选股快照（PLAN-32，L2 产物）。一屏只读一次。
+
+        - 文件缺失 → 返回 {}（调用方据此判字段不可用，不编值）；
+        - JSON 损坏 → 抛错（错误契约，不静默当没有）。
+        """
+        if level in self._chanlun_screen:
+            return self._chanlun_screen[level]
+        import chanlun_screen
+        path = chanlun_screen.chanlun_screen_path(level)
+        doc = {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                doc = json.load(f)
+        self._chanlun_screen[level] = doc
+        return doc
 
     # ------------------------------------------------------------------
     # 清单（概念表）

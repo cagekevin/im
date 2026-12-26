@@ -1,11 +1,16 @@
-/* 蓝黄梯子 · K 线图（Canvas 视口渲染 + 多周期联动 · 性能优化版）。
+/* 图表渲染器（Canvas 视口渲染 + 多周期联动）。**不认识任何具体指标**。
  *
- * 优化重点：
- * 1. rAF 渲染合帧与脏值检测（crossIdx 未变不重绘、不操作 DOM）
- * 2. 预计算 Float64Array 时间戳与 CD 哈希集合，交互零对象分配
+ * 分层（PLAN-31）：
+ *   - 本文件只画：网格/坐标轴、蜡烛、通用图元（line/rect/marker/tag）、十字线、浮窗。
+ *   - 指标数据→图元 的翻译归 web/indicators/<id>.js，经 registerIndicator 注册。
+ *   - 颜色唯一 owner 仍是 style.css 的 :root 变量；图元里只写变量名（如 "--cl-bi"）。
+ *
+ * 优化重点（保持原样）：
+ * 1. rAF 渲染合帧与脏值检测
+ * 2. 预计算 Float64Array 时间戳，交互零对象分配
  * 3. 缓存 getBoundingClientRect，消除高频鼠标/触摸事件中的 Forced Reflow
- * 4. 涨/跌蜡烛分批合并 Path 绘制，减少 Canvas 状态机切换与 draw call
- * 5. 自动清理全局事件监听与 ResizeObserver，防止 SPA 切换内存泄漏
+ * 4. 涨/跌蜡烛分批合并 Path 绘制
+ * 5. 自动清理全局事件监听与 ResizeObserver
  */
 (function () {
   "use strict";
@@ -14,7 +19,24 @@
   var RIGHT_GAP_RATIO = 0.035;
   var PAD = { l: 12, r: 58, t: 10, b: 24 };
   var FONT = '10px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  var CD_FONT = '9px -apple-system, "PingFang SC", sans-serif';
+  var TAG_FONT = '9px -apple-system, "PingFang SC", sans-serif';
+  // 指标注册表：唯一注册口。模块 = {id, name, build(seriesLevel) -> layers[]}。
+  var INDICATORS = [];
+  function registerIndicator(mod) {
+    if (!mod || !mod.id || !mod.name || typeof mod.build !== "function") {
+      throw new Error("[chart] 指标模块不合法：需要 {id, name, build}");
+    }
+    for (var i = 0; i < INDICATORS.length; i++) {
+      if (INDICATORS[i].id === mod.id) {
+        throw new Error("[chart] 指标 id 重复: " + mod.id);
+      }
+    }
+    INDICATORS.push({ id: mod.id, name: mod.name, build: mod.build });
+  }
+  function listIndicators() {
+    return INDICATORS.slice();
+  }
+  var DASHES = { solid: [], dotted: [2, 3], dashed: [4, 3] };
 
   // 颜色唯一 owner 是 style.css 的 :root 变量。Canvas 的 fillStyle 不认 var()，
   // 所以这里把变量解析成实际值——JS 里不再自己写死任何颜色。
@@ -160,6 +182,8 @@
     var maxHeight = opts.maxHeight || 520;
     var heightRatio = opts.heightRatio || 0.55;
     var link = opts.link || createLink();
+    // 通用图元列表（由各指标模块经 registerIndicator 产出），渲染器不认识指标名。
+    var currentLayers = Array.isArray(opts.layers) ? opts.layers : [];
 
     if (!bars.length) {
       var empty = document.createElement("div");
@@ -177,25 +201,12 @@
     var ctx = canvas.getContext("2d", { alpha: true });
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // 预计算时间戳与 CD 集合，避免渲染循环与高频交互重复计算
+    // 预计算时间戳，避免渲染循环与高频交互重复计算
     var len = bars.length;
     var times = new Float64Array(len);
     for (var ti = 0; ti < len; ti++) {
       var parsed = Date.parse(bars[ti].ts);
       times[ti] = isNaN(parsed) ? 0 : parsed;
-    }
-
-    var buySet = Object.create(null);
-    var sellSet = Object.create(null);
-    var hasBuyMarks = false;
-    var hasSellMarks = false;
-    if (opts.cdBuy && opts.cdBuy.length) {
-      hasBuyMarks = true;
-      for (var bi = 0; bi < opts.cdBuy.length; bi++) buySet[opts.cdBuy[bi]] = true;
-    }
-    if (opts.cdSell && opts.cdSell.length) {
-      hasSellMarks = true;
-      for (var si = 0; si < opts.cdSell.length; si++) sellSet[opts.cdSell[si]] = true;
     }
 
     var W = 0;
@@ -318,9 +329,7 @@
     }
     link.onUpdate(redrawFromLink);
 
-    // ---- Y 轴：只按当前可见窗口算，跟着视图走 ----
-    var ladderArrs = [opts.blueUpper, opts.blueLower, opts.yellowUpper, opts.yellowLower];
-
+    // ---- Y 轴：可见窗口的 bars + 所有图元的价格（对一切图层同一规则） ----
     function visibleLoHi(end) {
       var lo = Infinity, hi = -Infinity;
       var first = firstIndex();
@@ -329,14 +338,28 @@
         if (b.l < lo) lo = b.l;
         if (b.h > hi) hi = b.h;
       }
-      for (var aIdx = 0; aIdx < 4; aIdx++) {
-        var a = ladderArrs[aIdx];
-        if (!a) continue;
-        for (var j = first; j < end; j++) {
-          var v = a[j];
-          if (v === null || v === undefined) continue;
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
+      for (var li = 0; li < currentLayers.length; li++) {
+        var L = currentLayers[li];
+        if (!L) continue;
+        if (L.kind === "line" && Array.isArray(L.points)) {
+          for (var pi = 0; pi < L.points.length; pi++) {
+            var pt = L.points[pi];
+            if (!pt || pt.i < first || pt.i >= end) continue;
+            if (pt.price < lo) lo = pt.price;
+            if (pt.price > hi) hi = pt.price;
+          }
+        } else if (L.kind === "rect") {
+          if (L.i1 >= first && L.i0 < end) {
+            if (L.priceHigh < lo) lo = L.priceHigh;
+            if (L.priceHigh > hi) hi = L.priceHigh;
+            if (L.priceLow < lo) lo = L.priceLow;
+            if (L.priceLow > hi) hi = L.priceLow;
+          }
+        } else if (L.kind === "marker") {
+          if (L.i >= first && L.i < end) {
+            if (L.price < lo) lo = L.price;
+            if (L.price > hi) hi = L.price;
+          }
         }
       }
       if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
@@ -347,6 +370,162 @@
       var vis = visibleLoHi(end);
       var pad = (vis.hi - vis.lo) * 0.12 || 1;
       return niceRange(vis.lo - pad, vis.hi + pad, 5);
+    }
+
+    // ---- 通用图元绘制（line / rect / marker / tag）。坐标：i=bar 下标，price=价格 ----
+    function drawStage(stage, r, scaleY, first, end) {
+      function yOf(p) {
+        return PAD.t + (r.hi - p) * scaleY;
+      }
+      function clipPlot() {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(PAD.l, PAD.t, plotW(), HEIGHT - PAD.t - PAD.b);
+        ctx.clip();
+      }
+      for (var li = 0; li < currentLayers.length; li++) {
+        var L = currentLayers[li];
+        if (!L || (L.stage || "over") !== stage) continue;
+
+        if (L.kind === "line" && Array.isArray(L.points)) {
+          var lc = cssVar(L.color);
+          if (!lc) continue;
+          clipPlot();
+          ctx.globalAlpha = (L.alpha === undefined || L.alpha === null) ? 1 : L.alpha;
+          ctx.strokeStyle = lc;
+          ctx.lineWidth = L.width || 1;
+          ctx.setLineDash(DASHES[L.dash] || []);
+          ctx.beginPath();
+          var began = false;
+          for (var pi = 0; pi < L.points.length; pi++) {
+            var pt = L.points[pi];
+            if (!pt) { began = false; continue; }
+            var px = xOf(pt.i);
+            var py = yOf(pt.price);
+            if (!began) { ctx.moveTo(px, py); began = true; }
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else if (L.kind === "rect") {
+          var rc = cssVar(L.color);
+          if (!rc) continue;
+          clipPlot();
+          var rx0 = xOf(L.i0), rx1 = xOf(L.i1);
+          var rx = Math.min(rx0, rx1);
+          var rw = Math.max(1, Math.abs(rx1 - rx0));
+          var ryh = yOf(L.priceHigh), ryl = yOf(L.priceLow);
+          var ry = Math.min(ryh, ryl);
+          var rh = Math.max(1, Math.abs(ryh - ryl));
+          if (L.fillAlpha) {
+            ctx.globalAlpha = L.fillAlpha;
+            ctx.fillStyle = rc;
+            ctx.fillRect(rx, ry, rw, rh);
+            ctx.globalAlpha = 1;
+          }
+          if ((L.width || 1) > 0) {
+            ctx.strokeStyle = rc;
+            ctx.lineWidth = L.width || 1;
+            ctx.setLineDash(DASHES[L.dash] || []);
+            ctx.strokeRect(rx, ry, rw, rh);
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        } else if (L.kind === "marker") {
+          var mc = cssVar(L.color);
+          if (!mc) continue;
+          var mx = xOf(L.i);
+          var my = yOf(L.price);
+          var fs = L.fontSize || 12;
+          var mFont = fs + 'px -apple-system, "PingFang SC", sans-serif';
+          var mText = L.text || "";
+          clipPlot();
+          ctx.fillStyle = mc;
+          if (L.shape === "circle") {
+            // 分型点：实心圆点
+            ctx.beginPath();
+            ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (L.shape === "arrowUp" || L.shape === "arrowDown") {
+            // 箭头：尖端锚在 price 上，买入朝上、卖出朝下；箭头/文字实心，
+            // 文字底（如配置了 textBg）按 textBgAlpha 透明。
+            var s = Math.max(6, fs * 0.62);
+            var up = L.shape === "arrowUp";
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(mx - s * 0.62, my + (up ? s : -s));
+            ctx.lineTo(mx + s * 0.62, my + (up ? s : -s));
+            ctx.closePath();
+            ctx.fill();
+            if (mText) {
+              ctx.font = mFont;
+              var aw = ctx.measureText(mText).width + 8;
+              var ah = fs + 6;
+              var ax = mx + s * 0.95;
+              var ay = my - ah * 0.5;
+              if (L.textBg && L.textBgAlpha) {
+                var tbg = cssVar(L.textBg);
+                if (tbg) {
+                  ctx.globalAlpha = L.textBgAlpha;
+                  ctx.fillStyle = tbg;
+                  roundRect(ctx, ax, ay, aw, ah, 3);
+                  ctx.fill();
+                  ctx.globalAlpha = 1;
+                }
+              }
+              ctx.fillStyle = cssVar(L.textColor || L.color);
+              ctx.textAlign = "left";
+              ctx.textBaseline = "middle";
+              ctx.fillText(mText, ax + 4, ay + ah * 0.5);
+              ctx.textBaseline = "alphabetic";
+            }
+          } else if (L.shape === "balloon") {
+            // 气泡：圆角框，底色按 fillAlpha 透明，边与文字实心
+            ctx.font = mFont;
+            var btw = mText ? ctx.measureText(mText).width : 0;
+            var bw = Math.max(10, btw + 10);
+            var bh = fs + 8;
+            var bx = mx - bw * 0.5;
+            var by = my - bh * 0.5;
+            ctx.globalAlpha = (L.fillAlpha === undefined || L.fillAlpha === null)
+              ? 1 : L.fillAlpha;
+            ctx.fillStyle = mc;
+            roundRect(ctx, bx, by, bw, bh, 4);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = mc;
+            ctx.lineWidth = 1;
+            roundRect(ctx, bx, by, bw, bh, 4);
+            ctx.stroke();
+            if (mText) {
+              ctx.fillStyle = cssVar(L.textColor || L.color);
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(mText, mx, my);
+              ctx.textBaseline = "alphabetic";
+            }
+          }
+          ctx.restore();
+        } else if (L.kind === "tag") {
+          var bg = cssVar(L.bgColor);
+          if (!bg || L.i < 0 || L.i >= len) continue;
+          var tb = bars[L.i];
+          if (!tb) continue;
+          var tW = L.width || 28, tH = L.height || 15, tR = L.radius || 5;
+          var tcx = xOf(L.i);
+          var ty;
+          if (L.anchor === "above") ty = Math.max(yOf(tb.h) - tH - 5, PAD.t + 2);
+          else ty = Math.min(yOf(tb.l) + 5, HEIGHT - PAD.b - tH - 2);
+          ctx.fillStyle = bg;
+          roundRect(ctx, tcx - tW * 0.5, ty, tW, tH, tR);
+          ctx.fill();
+          ctx.fillStyle = cssVar(L.textColor || "--white");
+          ctx.font = TAG_FONT;
+          ctx.textAlign = "center";
+          ctx.fillText(L.text || "", tcx, ty + tH * 0.5 + 3.5);
+        }
+      }
     }
 
     function paint() {
@@ -399,37 +578,8 @@
       }
       ctx.stroke();
 
-      // 2. 梯子曲线绘制 helper
-      function drawLadder(arr, color, width, alpha) {
-        if (!arr) return;
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        var began = false;
-        // 用整数 first 做下标：start 是亚像素平移后的浮点，arr[浮点数] 恒为 undefined，
-        // 会让黄蓝线整条消失。xOf(i) 仍用浮点 start 定位，位置和蜡烛保持一致。
-        for (var i = first; i < end; i++) {
-          var val = arr[i];
-          if (val === null || val === undefined) {
-            began = false;
-            continue;
-          }
-          var px = xOf(i);
-          var py = PAD.t + (r.hi - val) * scaleY;
-          if (!began) {
-            ctx.moveTo(px, py);
-            began = true;
-          } else {
-            ctx.lineTo(px, py);
-          }
-        }
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-
-      drawLadder(opts.yellowUpper, cssVar("--yellow"), 1.1, 0.75);
-      drawLadder(opts.yellowLower, cssVar("--yellow"), 1.1, 0.45);
+      // 2. 底层图元（蜡烛之前）：各指标模块 stage="under" 的图层
+      drawStage("under", r, scaleY, first, end);
 
       // 3. 蜡烛图：按涨/跌分两批合并 Path 绘制，大幅减少状态切换与 draw call
       var bodyW = Math.max(1, barW * 0.62);
@@ -460,8 +610,8 @@
         ctx.stroke();
       }
 
-      drawLadder(opts.blueUpper, cssVar("--blue"), 1.4, 1);
-      drawLadder(opts.blueLower, cssVar("--blue"), 1.1, 0.65);
+      // 3.5 上层图元（蜡烛之后）：各指标模块 stage="over" 的图层
+      drawStage("over", r, scaleY, first, end);
 
       // 4. 时间轴文字：刻度 + 最新日期（固定显示在右下）
       var lastBar = bars[len - 1];
@@ -549,41 +699,6 @@
         ctx.fillStyle = cssVar("--white");
         ctx.textAlign = "left";
         ctx.fillText(tl, txx + 6, HEIGHT - PAD.b + 12);
-      }
-
-      // 7. CD 标记（使用预构建集合，零临时对象分配）
-      if (hasBuyMarks || hasSellMarks) {
-        var bw = 28, bh = 15;
-        ctx.font = CD_FONT;
-        ctx.textAlign = "center";
-
-        if (hasBuyMarks) {
-          for (var mi = first; mi < end; mi++) {
-            if (!buySet[bars[mi].ts]) continue;
-            var mcx = xOf(mi);
-            var yLow = PAD.t + (r.hi - bars[mi].l) * scaleY;
-            var yy = Math.min(yLow + 5, HEIGHT - PAD.b - bh - 2);
-            ctx.fillStyle = cssVar("--up");
-            roundRect(ctx, mcx - bw * 0.5, yy, bw, bh, 5);
-            ctx.fill();
-            ctx.fillStyle = cssVar("--white");
-            ctx.fillText("买入", mcx, yy + bh * 0.5 + 3.5);
-          }
-        }
-
-        if (hasSellMarks) {
-          for (var mj = first; mj < end; mj++) {
-            if (!sellSet[bars[mj].ts]) continue;
-            var scx = xOf(mj);
-            var yHigh = PAD.t + (r.hi - bars[mj].h) * scaleY;
-            var yt = Math.max(yHigh - bh - 5, PAD.t + 2);
-            ctx.fillStyle = cssVar("--down");
-            roundRect(ctx, scx - bw * 0.5, yt, bw, bh, 5);
-            ctx.fill();
-            ctx.fillStyle = cssVar("--white");
-            ctx.fillText("卖出", scx, yt + bh * 0.5 + 3.5);
-          }
-        }
       }
     }
 
@@ -897,6 +1012,13 @@
     };
 
     resize();
+    // 指标开关切换用：换图元不销毁实例，缩放窗口 / link 联动状态保留。
+    return {
+      setLayers: function (next) {
+        currentLayers = Array.isArray(next) ? next : [];
+        schedulePaint();
+      }
+    };
   }
 
   // 切页/切视图时由 app.js 调一次，把浮窗无条件收掉。
@@ -913,5 +1035,11 @@
     if (tip) tip.classList.remove("on");
   }
 
-  window.LadderChart = { render: render, createLink: createLink, resetTip: resetTip };
+  window.LadderChart = {
+    render: render,
+    createLink: createLink,
+    resetTip: resetTip,
+    registerIndicator: registerIndicator,
+    listIndicators: listIndicators
+  };
 })();

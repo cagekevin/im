@@ -107,12 +107,17 @@
     "minVolume": "最小成交额",
     "localPrice": "本地现价",
     "localChg": "本地当日涨幅",
-    "spark": "近20日收盘"
+    "spark": "近20日收盘",
+    "clXdBiBuy": "缠论·双周期买点",
+    "clXdBiSell": "缠论·双周期卖点",
+    "clLow12Buy": "缠论·三周期买点",
+    "clLow12Sell": "缠论·三周期卖点"
   },
   "groups": {
     "fundamental": "基本面",
     "technical": "技术面",
-    "rating": "评级 / 评分"
+    "rating": "评级 / 评分",
+    "chanlun": "缠论"
   },
   "preset": {
     "minervini": "米勒维尼趋势",

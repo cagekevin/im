@@ -659,7 +659,25 @@ def fill_facts(ctx):
             print("[事实表] %s 全量 %d / 重建 %d / 增量 %d · 写入 %d 行"
                   % (lv, len(r["full"]), len(r["rebuild"]),
                      len(r["incr"]), r["written"]))
+            _refresh_chanlun_screen(lv, syms, ctx)
     return written
+
+
+def _refresh_chanlun_screen(level, symbols, ctx):
+    """事实表有写入后重建该周期缠论选股快照（PLAN-32）。
+
+    快照是 L2 产物（chanlun_screen.build_level 自己读同周期 facts 并原子写），
+    这里只是编排挂点；失败只打日志、不阻塞事实写入与后续扫描。
+    """
+    import chanlun_screen
+    try:
+        out = chanlun_screen.build_level(level, symbols, ctx.chanlun_config)
+        print("[缠论快照] %s %d 只 · asOf %s"
+              % (level, out["symbols"], out["asOf"]))
+        return out
+    except Exception as exc:                      # noqa: BLE001
+        print("[缠论快照] %s 重建失败（不阻塞主流程）：%s" % (level, exc))
+        return None
 
 
 def run(level="daily", write=False, date=None, limit=40):

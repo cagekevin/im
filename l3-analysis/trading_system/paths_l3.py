@@ -146,6 +146,11 @@ def company_profiles_path():
     return os.path.join(config_dir(), "company_profiles.json")
 
 
+def chanlun_config_path():
+    """缠论参数（PLAN-31）：全量键 + 原仓库 Web 默认值，改文件生效。"""
+    return os.path.join(config_dir(), "chanlun.json")
+
+
 def watchlist_path():
     """交易清单：**我要交易哪些票，以及它们属于什么概念。**
 
