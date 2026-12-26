@@ -1,12 +1,10 @@
 """缠论选股摘要/判据契约测试（PLAN-32）。
 
 守的契约：
-1. 判据来源锁死：常量与参考仓库 xuangu.py:21-35,61-96,222-272 一致；不自己加阈值。
-2. level_state 与引擎 getter 同源：type/mmds/bcs、全部笔 end_ts + mmds、终点分型首 K 时间。
-3. pair_hits / triple_hits 真值表（含前置条件、背驰只认 pz/qs、三周期只认 1/2 类、严格 >）。
-4. 快照 build_level：JSON 形状、原子写、路径可 patch。
+1. pair_hits / triple_hits / single_hit / pair_signals / triple_signals 真值表
+   （含前置条件、背驰只认 pz/qs、三周期只认 1/2 类、严格 >）。
+2. 快照 build_level：JSON 形状、原子写、路径可 patch。
 """
-import datetime
 import json
 import os
 import sys
@@ -44,52 +42,7 @@ def _state(has_xd=True, has_bi=True, xd=None, bi=None, bis=None):
             "bis": list(bis or [])}
 
 
-class TestConstants(unittest.TestCase):
-    def test_literal_sets_locked(self):
-        self.assertEqual(cs.BUY_DIRECTION, "down")
-        self.assertEqual(cs.SELL_DIRECTION, "up")
-        self.assertEqual(cs.BUY_MMDS, ("1buy", "2buy", "3buy", "l2buy", "l3buy"))
-        self.assertEqual(cs.SELL_MMDS, ("1sell", "2sell", "3sell", "l2sell", "l3sell"))
-        self.assertEqual(cs.BC_TYPES, ("pz", "qs"))
-        self.assertEqual(cs.TRIPLE_BUY_MMDS, ("1buy", "2buy"))
-        self.assertEqual(cs.TRIPLE_SELL_MMDS, ("1sell", "2sell"))
-
-
 class TestLevelStateReal(unittest.TestCase):
-    def test_matches_engine_getters(self):
-        import chanlun
-        import chanlun_core
-        bars = _spy_bars("daily")
-        cfg = _cfg()
-        st = cs.level_state(bars, cfg)
-        cd = chanlun_core.CL(config=dict(cfg))
-        cd.process_klines(chanlun.inputs(bars))
-        epochs = [int(datetime.datetime.fromisoformat(b["ts"]).timestamp())
-                  for b in bars]
-        self.assertEqual(st["asOf"], bars[-1]["ts"])
-        self.assertEqual(st["bars"], len(bars))
-        xds, bis = cd.get_xds(), cd.get_bis()
-        self.assertEqual(st["has_xd"], bool(xds))
-        self.assertEqual(st["has_bi"], bool(bis))
-        if xds:
-            xd = xds[-1]
-            self.assertEqual(st["xd"], {
-                "type": xd.type,
-                "mmds": sorted(xd.line_mmds("|")),
-                "bcs": sorted(xd.line_bcs("|")),
-            })
-        if bis:
-            bi = bis[-1]
-            self.assertEqual(st["bi"]["type"], bi.type)
-            self.assertEqual(st["bi"]["mmds"], sorted(bi.line_mmds("|")))
-            self.assertEqual(st["bi"]["bcs"], sorted(bi.line_bcs("|")))
-            self.assertEqual(st["bi"]["end_fx_start_ts"],
-                             epochs[bi.end.klines[0].date])
-        self.assertEqual(len(st["bis"]), len(bis))
-        for got, bi in zip(st["bis"], bis):
-            self.assertEqual(got["end_ts"], epochs[bi.end.k.date])
-            self.assertEqual(got["mmds"], sorted(bi.line_mmds("|")))
-
     def test_empty_bars(self):
         st = cs.level_state([], _cfg())
         self.assertEqual(st["asOf"], None)

@@ -648,7 +648,7 @@
     info = info || {};
     var parts = [];
     if (info.paramsVersion) parts.push("参数 " + versionText(info.paramsVersion));
-    parts.push(g3Passed ? "影子校验已通过" : "影子运行 · 不作为交易依据");
+    if (g3Passed) parts.push("影子校验已通过");
     footStatusEl.textContent = parts.join(" · ");
   }
 
@@ -4217,7 +4217,7 @@
     });
     apply(levels);
 
-    footSrcEl.textContent = "个股详情 · " + (q ? q.level : "L1/L2") + " · " + levels.join("/");
+    footSrcEl.textContent = "";
     restoreViewContext(viewEl, ctxBack);
   }
 
