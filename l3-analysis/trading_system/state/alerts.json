@@ -7,12 +7,7 @@
       "configMtime": 1797215998
     },
     "SPCX 30m 跌进蓝梯内": {
-      "seen": {
-        "SPCX 30m 跌进蓝梯内|US.SPCX|ts=2026-12-18T10:00:00-05:00|mtime=1797177168": true,
-        "SPCX 30m 跌进蓝梯内|US.SPCX|ts=2026-12-18T10:30:00-05:00|mtime=1797177168": true,
-        "SPCX 30m 跌进蓝梯内|US.SPCX|ts=2026-12-18T11:00:00-05:00|mtime=1797177168": true,
-        "SPCX 30m 跌进蓝梯内|US.SPCX|ts=2026-12-18T12:00:00-05:00|mtime=1797177168": true
-      },
+      "seen": {},
       "configMtime": 1797215998
     },
     "NFLX 日线站上蓝梯 · 观察5交易日": {
@@ -24,11 +19,7 @@
       "configMtime": 1797215998
     },
     "大盘 30m 集体站上蓝梯": {
-      "seen": {
-        "大盘 30m 集体站上蓝梯|group=US.DIA,US.IWM,US.QQQ,US.SPY|mtime=1797177168": {
-          "ts": "2026-12-18T09:30:17.524862-05:00"
-        }
-      },
+      "seen": {},
       "configMtime": 1797215998
     },
     "ATEN 日线高于 39": {

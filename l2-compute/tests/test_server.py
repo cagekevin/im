@@ -732,6 +732,35 @@ class TestScannerChanlun(unittest.TestCase):
         import scanner_expr as sx
         return sx.filters_to_expression({camel: True})
 
+    def test_cl_pair_signals_always_present_pinned(self):
+        # 置顶区不依赖用户选的 clLevels：空 clLevels 也返回全部周期对的买/卖命中
+        p = read_model.scanner_payload(ctx=self._ctx())
+        self.assertIn("clPairSignals", p)
+        self.assertIn("buy", p["clPairSignals"])
+        self.assertIn("sell", p["clPairSignals"])
+        self.assertIn("pairs", p["clPairSignals"])
+        self.assertEqual(p["clPairSignals"]["buy"], [
+            {"symbol": "US.A", "high": "daily", "low": "2h"},
+            {"symbol": "US.A", "high": "daily", "low": "30m"},
+        ])
+        self.assertEqual(p["clPairSignals"]["sell"], [])
+        # 15 对（6 周期两两组合，全部扫）
+        self.assertEqual(len(p["clPairSignals"]["pairs"]), 15)
+
+    def test_cl_pair_signals_hit_without_user_selection(self):
+        # 构造某个高→低对命中，确认不传 clLevels 也能出现在置顶区
+        high = self._state(xd=self._line("down", ["3buy"]), bi=self._line("down"))
+        low = self._state(xd=self._line("down"), bi=self._line("down", ["2buy"]))
+        ctx = self.Ctx(["US.HIT"], {
+            "weekly": self._snap("weekly", "2026-12-25", {"US.HIT": high}),
+            "4h": self._snap("4h", "2026-12-24", {"US.HIT": low}),
+        })
+        p = read_model.scanner_payload(ctx=ctx)
+        self.assertEqual(p["clPairSignals"]["buy"],
+                         [{"symbol": "US.HIT", "high": "weekly", "low": "4h"}])
+        self.assertEqual(p["clPairSignals"]["sell"], [])
+        self.assertEqual(p["clPairSignals"]["asOf"], "2026-12-24")
+
     def test_fields_and_local_screens_registered(self):
         p = read_model.scanner_payload(ctx=self._ctx())
         self.assertEqual(p["clLevels"], [])

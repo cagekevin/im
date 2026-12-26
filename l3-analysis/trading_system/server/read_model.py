@@ -517,12 +517,18 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                          for lv in cl_levels):
         chanlun_as_of = min(cl_snaps[lv]["asOf"] for lv in cl_levels)
 
+    # 双周期全组合置顶信号（PLAN-32 §9）：读全部周期快照，扫全部高→低周期对，
+    # 不管用户当前选了什么周期/胶囊都常驻返回；L3 只读 ctx 快照、判据归 L2 pair_signals。
+    all_snaps = {lv: ctx.chanlun_screen(lv) for lv in periods.order(periods.KNOWN)}
+    cl_pair_signals = chanlun_screen.pair_signals(all_snaps, symbols=set(members))
+
     return {
         "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
         "localAsOf": (sample_facts[-1].get("asOf") or "")[:10] if sample_facts else None,  # 本地选中周期事实表日期
         "level": level,                    # 当前选中周期（前端元信息条显示）
         "clLevels": cl_levels or [],       # 本请求所用缠论周期（高→低）
         "chanlunAsOf": chanlun_as_of,      # 缠论快照里最旧的一份 asOf（meta 展示）
+        "clPairSignals": cl_pair_signals,  # 双周期全组合买/卖命中（顶部置顶区，常驻）
         "universe": (doc or {}).get("universe"),
         "labels": labels,                  # 展示文案唯一来源，前端零内嵌
         "defaultSort": SCANNER_DEFAULT_SORT,  # 默认排序字段唯一来源（前端不硬编码）

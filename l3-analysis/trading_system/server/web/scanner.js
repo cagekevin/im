@@ -807,6 +807,45 @@
     return "[" + lo + ", " + hi + "]";
   }
 
+  // ---------- 缠论双周期信号置顶区（PLAN-32 §9，常驻，不用用户筛） ----------
+
+  function buildClTop(signals, lvCn) {
+    var box = h("div", "scan-cl-top");
+    var sig = signals || {};
+    var buy = sig.buy || [], sell = sig.sell || [];
+    var asOf = sig.asOf || "—";
+    var pairs = (sig.pairs || []).length;
+    var title = h("div", "scan-cl-top-head");
+    title.appendChild(h("span", "scan-cl-top-title", "缠论双周期信号 · 自动扫全部 " + pairs + " 组周期对"));
+    title.appendChild(h("span", "scan-cl-top-asof", "快照 " + asOf));
+    box.appendChild(title);
+
+    function rowList(items, kind) {
+      var wrap = h("div", "scan-cl-top-group scan-cl-top-" + kind);
+      wrap.appendChild(h("span", "scan-cl-top-badge", kind === "buy" ? "买点" : "卖点"));
+      wrap.appendChild(h("span", "scan-cl-top-count", String(items.length)));
+      if (!items.length) {
+        wrap.appendChild(h("span", "scan-cl-top-none", "无"));
+        return wrap;
+      }
+      var list = h("div", "scan-cl-top-items");
+      items.forEach(function (it) {
+        var link = h("a", "scan-cl-top-item", shortSym(it.symbol));
+        link.href = linkTo("symbol", { symbol: it.symbol });
+        link.title = (lvCn[it.high] || it.high) + " + " + (lvCn[it.low] || it.low) + " · " + it.symbol;
+        var pair = h("span", "scan-cl-top-pair",
+          (lvCn[it.high] || it.high) + "+" + (lvCn[it.low] || it.low));
+        list.appendChild(link);
+        list.appendChild(pair);
+      });
+      wrap.appendChild(list);
+      return wrap;
+    }
+    box.appendChild(rowList(buy, "buy"));
+    box.appendChild(rowList(sell, "sell"));
+    return box;
+  }
+
   // ---------- 入口 ----------
 
   async function renderScanner() {
@@ -833,6 +872,13 @@
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", "股票筛选器"));
     sec.appendChild(head);
+
+    // 双周期买/卖信号置顶区：常驻顶部，打开页面即见，不用点胶囊、不用选周期
+    var lvCn = {};
+    (APP.levels ? APP.levels() : []).forEach(function (lv) {
+      if (lv && lv.key) lvCn[lv.key] = lv.cn || lv.key;
+    });
+    sec.appendChild(buildClTop(S.boot.clPairSignals, lvCn));
 
     // 预设 chip 排（对方形态：横向 chip，带真实命中数，选中高亮）
     var chips = h("div", "scan-chips");

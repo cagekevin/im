@@ -2641,6 +2641,31 @@ td.td-rs {
 
 /* ---------- 筛选器：贴近对方的展示形态（PLAN-27 §14） ---------- */
 
+/* 缠论双周期信号置顶区（PLAN-32 §9）*/
+.scan-cl-top {
+  border: 1px solid var(--line-strong); border-radius: var(--radius);
+  background: var(--card); padding: 9px 12px; margin: 6px 0 10px;
+}
+.scan-cl-top-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 7px; }
+.scan-cl-top-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.scan-cl-top-asof { font-size: 10.5px; color: var(--muted); margin-left: auto; }
+.scan-cl-top-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 3px 0; }
+.scan-cl-top-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: var(--tag-radius);
+  color: var(--white);
+}
+.scan-cl-top-buy .scan-cl-top-badge { background: var(--up); }
+.scan-cl-top-sell .scan-cl-top-badge { background: var(--down); }
+.scan-cl-top-count { font-size: 11px; color: var(--muted); min-width: 12px; }
+.scan-cl-top-none { font-size: 11px; color: var(--muted); }
+.scan-cl-top-items { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scan-cl-top-item {
+  font-size: 11px; font-weight: 600; color: var(--ink); text-decoration: none;
+  border-bottom: 1px dashed var(--line-strong);
+}
+.scan-cl-top-item:hover { color: var(--blue); border-color: var(--blue); }
+.scan-cl-top-pair { font-size: 10px; color: var(--muted); margin-right: 4px; }
+
 /* 预设 chip 排 */
 /* 单行横向滚动：对方 28 预设就一行，超出往右延伸，绝不换行占三行 */
 .scan-chips {

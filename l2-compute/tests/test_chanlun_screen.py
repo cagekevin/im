@@ -218,6 +218,43 @@ class TestTripleHits(unittest.TestCase):
         self.assertTrue(cs.triple_hits(h, l2, l1)["buy"])
 
 
+class TestPairSignals(unittest.TestCase):
+    def test_all_pair_levels_high_to_low(self):
+        pairs = cs.all_pair_levels(["weekly", "daily", "2h", "30m"])
+        self.assertEqual(pairs, [
+            ("weekly", "daily"), ("weekly", "2h"), ("weekly", "30m"),
+            ("daily", "2h"), ("daily", "30m"), ("2h", "30m"),
+        ])
+
+    def test_pair_signals_buy_and_sell(self):
+        buy_h = _state(xd=_line("down", ["3buy"]), bi=_line("down"))
+        buy_l = _state(xd=_line("down"), bi=_line("down", ["2buy"]))
+        sell_h = _state(xd=_line("up", ["2sell"]), bi=_line("up"))
+        sell_l = _state(xd=_line("up"), bi=_line("up", ["3sell"]))
+        snaps = {
+            "weekly": {"asOf": "2026-12-25", "symbols": {"US.B": buy_h, "US.S": sell_h}},
+            "daily": {"asOf": "2026-12-24", "symbols": {"US.B": buy_l, "US.S": sell_l}},
+        }
+        got = cs.pair_signals(snaps, symbols={"US.B", "US.S"})
+        self.assertEqual([x["symbol"] for x in got["buy"]], ["US.B"])
+        self.assertEqual([x["symbol"] for x in got["sell"]], ["US.S"])
+        self.assertEqual(got["buy"][0]["high"] + "+" + got["buy"][0]["low"], "weekly+daily")
+        self.assertEqual(got["pairs"], [["weekly", "daily"]])
+        self.assertEqual(got["asOf"], "2026-12-24")
+
+    def test_pair_signals_skips_missing_and_filters_symbols(self):
+        ok = _state(xd=_line("down", ["3buy"]), bi=_line("down", ["2buy"]))
+        snaps = {
+            "weekly": {"asOf": "2026-12-25", "symbols": {"US.A": ok, "US.B": ok}},
+            "4h": {"asOf": "2026-12-24", "symbols": {"US.A": ok}},  # US.B 缺 4h
+        }
+        got = cs.pair_signals(snaps)
+        self.assertEqual([x["symbol"] for x in got["buy"]], ["US.A"])
+        got2 = cs.pair_signals(snaps, symbols={"US.OTHER"})
+        self.assertEqual(got2["buy"], [])
+        self.assertEqual(got2["sell"], [])
+
+
 class TestBuildLevel(unittest.TestCase):
     def test_snapshot_shape_and_atomic_write(self):
         cfg = _cfg()

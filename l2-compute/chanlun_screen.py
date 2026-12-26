@@ -25,6 +25,7 @@ import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 import chanlun          # noqa: E402  输入桥梁（图上 bars → 引擎行）
 import chanlun_core     # noqa: E402
 import l2_out           # noqa: E402  事实表所在层（只取该周期已有行）
+import periods          # noqa: E402  周期顺序（高→低）；纯语法，不读盘
 
 # 与 xuangu.py:21-25 字面量一致（测试锁死）
 BUY_DIRECTION = "down"
@@ -189,6 +190,48 @@ def triple_hits(high, low1, low2):
     return {
         "buy": _triple_side(high, (low1, low2), BUY_DIRECTION, TRIPLE_BUY_MMDS),
         "sell": _triple_side(high, (low1, low2), SELL_DIRECTION, TRIPLE_SELL_MMDS),
+    }
+
+
+def all_pair_levels(levels=None):
+    """全部「高→低」周期对（高在前）。levels 默认取本仓 6 个周期按长度降序。"""
+    order = periods.order(levels if levels is not None else periods.KNOWN)
+    return [(order[i], order[j]) for i in range(len(order)) for j in range(i + 1, len(order))]
+
+
+def pair_signals(snaps, symbols=None):
+    """扫全部高→低周期对的双周期买/卖命中（置顶区用，PLAN-32 §9）。
+
+    snaps: {level: {"symbols": {sym: state}, "asOf": ...}}；缺某周期/某票即跳过该对。
+    symbols: 限定标的集合；None = 用快照里所有交集票。
+    返回 {"buy": [{"symbol","high","low"}], "sell": [...], "pairs": [[hi,lo],...], "asOf": ...}。
+    """
+    pairs = all_pair_levels(list(snaps.keys()))
+    buy, sell = [], []
+    as_ofs = []
+    for hi, lo in pairs:
+        sh = (snaps.get(hi) or {}).get("symbols") or {}
+        sl = (snaps.get(lo) or {}).get("symbols") or {}
+        for sym in sh:
+            if sym not in sl:
+                continue
+            if symbols is not None and sym not in symbols:
+                continue
+            hits = pair_hits(sh[sym], sl[sym])
+            for side, bucket in (("buy", buy), ("sell", sell)):
+                if hits[side]:
+                    bucket.append({"symbol": sym, "high": hi, "low": lo})
+    for lv in snaps:
+        a = (snaps.get(lv) or {}).get("asOf")
+        if a:
+            as_ofs.append(a)
+    buy.sort(key=lambda x: (x["high"], x["low"], x["symbol"]))
+    sell.sort(key=lambda x: (x["high"], x["low"], x["symbol"]))
+    return {
+        "buy": buy,
+        "sell": sell,
+        "pairs": [[hi, lo] for hi, lo in pairs],
+        "asOf": min(as_ofs) if as_ofs else None,
     }
 
 
