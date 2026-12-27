@@ -4358,9 +4358,14 @@
       "若触发要求“收线确认/收回某位”，必须按确认价（非极值价）核算，不得偷用更便宜的挂单价。");
     lines.push("- 禁止主观编造绝对胜率区间（如“约 50%–55%”），统一改写为含滑点 T2 对应的" +
       "「打平胜率 = 1/(1+R:R)」，再定性说明大盘环境（exposureScore / 广度 / 派发日）与个股 RS 是推高还是压低胜率。");
-    lines.push("- 若名义止损宽度 < 0.5×ATR14，须标红提示“窄分母虚高 R:R”，不得仅凭此当主剧本；" +
-      "当 OCO 设于防守位外侧时，须一并写出从入场价到 OCO 的最坏风险倍数，" +
-      "确认按建议仓位（0.3R–1.0R）核算不失控。");
+    lines.push("- 当 OCO 设于防守位外侧时，须一并写出从入场价到 OCO 的最坏风险倍数，" +
+      "确认按建议仓位（0.3R–1.0R）核算不失控（名义止损宽度禁令与 B 级下沉例外见下方两段）。");
+    lines.push("- 强势浅回调（B 级）T2 口径：当标的满足 RS ≥ 85 且处于前高/52 周高点附近、" +
+      "上方无清晰大级别中枢压制时，前高（GG）仅作 T1（过关/减仓位），不得封死作 T2；" +
+      "T2 改按 1.0× 前一段同级别推动幅度的等幅测算（或 入场价 + 3.0×ATR14）核算波段盈亏比。");
+    lines.push("- 30m/60m 下沉滑点与紧凑止损例外：仅限 B 级高 RS 领涨股下沉至 30m/60m 找顺势浅回踩时，" +
+      "滑点缓冲下调至 0.15–0.20×ATR14；若防守位锚定清晰的 30m/60m 锁死中枢边界或次级别 2B 极值，" +
+      "允许名义止损放宽至 ≥ 0.35×ATR14 作为 B 级试错主剧本（非高 RS 股仍严格执行 ≥ 0.5×ATR14 禁令）。");
     return lines.join("\n");
   
   }
@@ -4527,55 +4532,31 @@
       });
       return msg;
     }
+    // 指标全平铺：一个指标一个按钮，点一下即亮/灭（可叠加），不再有下拉面板
     var indWrap = h("div", "ind-picker");
-    var indBtn = h("button", "preset-btn ind-btn", "指标 ▾");
-    indBtn.type = "button";
-    indBtn.title = "选指标（可同时开多个）";
-    var indPanel = h("div", "ind-panel");
     if (!registry.length) {
-      // 指标脚本没加载到（典型：浏览器缓存了旧 index.html / 旧 chart.js）→ 明确说出来，不装空面板
-      var emptyItem = h("div", "ind-item faint", "指标脚本未加载，请强制刷新（Ctrl+F5）");
-      indPanel.appendChild(emptyItem);
+      // 指标脚本没加载到（典型：浏览器缓存了旧 index.html / 旧 chart.js）→ 明确说出来
+      indWrap.appendChild(h("span", "ind-empty faint", "指标脚本未加载，请强制刷新（Ctrl+F5）"));
     }
     registry.forEach(function (mod) {
-      var item = h("label", "ind-item");
-      var cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = !!selectedInd[mod.id];
-      cb.addEventListener("change", function () {
-        if (cb.checked) selectedInd[mod.id] = true;
-        else delete selectedInd[mod.id];
+      var btn = h("button", "ind-toggle" + (selectedInd[mod.id] ? " on" : ""), mod.name);
+      btn.type = "button";
+      var errMsg = indicatorError(mod.id);
+      if (errMsg) {
+        btn.title = "算不出：" + errMsg;
+        btn.classList.add("ind-toggle-err");
+      }
+      btn.addEventListener("click", function () {
+        if (selectedInd[mod.id]) delete selectedInd[mod.id];
+        else selectedInd[mod.id] = true;
+        btn.classList.toggle("on", !!selectedInd[mod.id]);
         var ids = registry.filter(function (m) { return selectedInd[m.id]; })
                           .map(function (m) { return m.id; });
         try { localStorage.setItem(IND_KEY, JSON.stringify(ids)); } catch (e) {}
         redrawIndicatorLayers();
       });
-      item.appendChild(cb);
-      item.appendChild(h("span", null, mod.name));
-      var errMsg = indicatorError(mod.id);
-      if (errMsg) {
-        var eb = h("span", "ind-err", "算不出");
-        eb.title = errMsg;
-        item.appendChild(eb);
-      }
-      indPanel.appendChild(item);
+      indWrap.appendChild(btn);
     });
-    indBtn.addEventListener("click", function () { indPanel.classList.toggle("on"); });
-    // TV 式：点面板外 / 按 Esc 收起；监听挂 document，切屏用 registerCleanup 清掉
-    function onIndDocClick(ev) {
-      if (!indWrap.contains(ev.target)) indPanel.classList.remove("on");
-    }
-    function onIndDocKey(ev) {
-      if (ev.key === "Escape") indPanel.classList.remove("on");
-    }
-    document.addEventListener("click", onIndDocClick);
-    document.addEventListener("keydown", onIndDocKey);
-    registerCleanup(function () {
-      document.removeEventListener("click", onIndDocClick);
-      document.removeEventListener("keydown", onIndDocKey);
-    });
-    indWrap.appendChild(indBtn);
-    indWrap.appendChild(indPanel);
     presets.insertBefore(indWrap, presets.firstChild);
 
     // 一键复制缠论数据（渲染 L2 算好的 factsCard 纯事实卡，前端零计算/零口径）。
