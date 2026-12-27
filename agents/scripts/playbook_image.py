@@ -65,14 +65,74 @@ UP = "#16a34a"
 DOWN = "#dc2626"
 LEVEL_COLORS = {"up": "#dc2626", "down": "#2563eb", "mid": "#9ca3af"}
 CURRENT_COL = "#111827"
-FONT_PATH = "/System/Library/Fonts/STHeiti Medium.ttc"
+# 字体回退链：苹方 → 思源黑体 → 微软雅黑，取第一个能加载的；末尾留系统兜底防退化成位图字体
+FONT_CANDIDATES = [
+    ("/System/Library/Fonts/PingFang.ttc", 0),
+    ("/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Reserved/PingFangUI.ttc", 0),
+    ("/System/Library/Fonts/Supplemental/SourceHanSansSC-Regular.otf", 0),
+    ("/Library/Fonts/SourceHanSansSC-Regular.otf", 0),
+    (os.path.expanduser("~/Library/Fonts/SourceHanSansSC-Regular.otf"), 0),
+    ("/System/Library/Fonts/Supplemental/msyh.ttc", 0),
+    ("/Library/Fonts/msyh.ttf", 0),
+    (os.path.expanduser("~/Library/Fonts/msyh.ttf"), 0),
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
+    ("/System/Library/Fonts/STHeiti Medium.ttc", 1),
+]
+S = 2  # 2x 超采样：2 倍绘制再 LANCZOS 缩回，抗锯齿，视觉字号不变
+_FONT = None
 
 
 def _font(size):
-    try:
-        return ImageFont.truetype(FONT_PATH, size)
-    except OSError:
-        return ImageFont.load_default()
+    global _FONT
+    if _FONT is None:
+        _FONT = ("", 0)
+        for p, idx in FONT_CANDIDATES:
+            try:
+                ImageFont.truetype(p, 12, index=idx)
+                _FONT = (p, idx)
+                break
+            except OSError:
+                continue
+    if _FONT[0]:
+        try:
+            return ImageFont.truetype(_FONT[0], size * S, index=_FONT[1])
+        except OSError:
+            pass
+    return ImageFont.load_default()
+
+
+class _ScaledDraw:
+    """绘图代理：坐标乘 S、textlength 除以 S，让全部绘图代码继续用逻辑坐标、
+    测量口径不变，只在底层 2x 画布上抗锯齿渲染。"""
+    def __init__(self, draw):
+        self._d = draw
+
+    def _pt(self, p):
+        return tuple(c * S for c in p)
+
+    def _box(self, b):
+        return [c * S for c in b]
+
+    def text(self, xy, *a, **kw):
+        return self._d.text(self._pt(xy), *a, **kw)
+
+    def textlength(self, *a, **kw):
+        return self._d.textlength(*a, **kw) / S
+
+    def rectangle(self, box, *a, **kw):
+        return self._d.rectangle(self._box(box), *a, **kw)
+
+    def rounded_rectangle(self, box, *a, **kw):
+        if "radius" in kw:
+            kw["radius"] = kw["radius"] * S
+        if "width" in kw:
+            kw["width"] = kw["width"] * S
+        return self._d.rounded_rectangle(self._box(box), *a, **kw)
+
+    def line(self, xy, *a, **kw):
+        if "width" in kw:
+            kw["width"] = kw["width"] * S
+        return self._d.line([self._pt(p) for p in xy], *a, **kw)
 
 
 def _blend(fg, bg, alpha):
