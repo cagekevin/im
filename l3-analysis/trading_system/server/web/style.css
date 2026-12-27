@@ -31,7 +31,8 @@
   --grid: #f1f2f4;
   --grid-soft: #f5f6f8;
 
-  /* 缠论指标配色（PLAN-31）：原值照抄 chanlun-pro-replica charts.js 的 CHART_CONFIG。
+  /* 缠论指标配色（PLAN-31）：分型/笔/线段/走势段照抄 chanlun-pro-replica charts.js；
+     买卖点底色按用户定改为买绿卖红（2026-12-27），与 --up/--down 语义一致。
      唯一 owner 在这里；indicators/chanlun.js 只写变量名。 */
   --cl-ding: #FA8072;
   --cl-di: #1E90FF;
@@ -39,9 +40,9 @@
   --cl-xd: #00BFFF;
   --cl-zsd: #FFA710;
   --cl-bcs: #D1D4DC;
-  --cl-bc-text: #fccbcd;
-  --cl-mmd-up: #FA8072;
-  --cl-mmd-down: #1E90FF;
+  --cl-bc-text: #0f172a;
+  --cl-mmd-up: #15803d;
+  --cl-mmd-down: #b91c1c;
 
   /* 分数 heatmap 背景分档（对方 scoreHeat.js：alpha(success/main, 0.08+0.42*step/5)
      与 alpha(error/main, 0.08+0.26*step/3)。文字色统一用 --ink，不反白。
@@ -1686,6 +1687,60 @@ td.td-tf:last-child { border-right: 0; }
   color: var(--faint);
 }
 
+/* 左侧列表的一级/二级筛选 Tab（胶囊，可换行，窄栏紧凑） */
+.sidebar-tabs,
+.sidebar-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--subtle);
+}
+.sidebar-subtabs { padding: 6px 10px; }
+.sidebar-subtabs:empty { display: none; }
+.sidebar-tab,
+.sidebar-subtab {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 4px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sidebar-subtab { font-size: 10px; padding: 3px 6px; }
+.sidebar-tab:hover:not(.on),
+.sidebar-subtab:hover:not(.on) { color: var(--ink); }
+.sidebar-tab.on,
+.sidebar-subtab.on {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+/* 行内命中周期徽章：紧跟代码，标出该票是哪些周期命中的 */
+.stock-sidebar-badges {
+  display: inline-flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sidebar-lv-badge {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.25;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  white-space: nowrap;
+}
+
 .stock-sidebar-list {
   display: flex;
   flex-direction: column;
@@ -1693,7 +1748,7 @@ td.td-tf:last-child { border-right: 0; }
 
 .stock-sidebar-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 0.8fr);
   column-gap: 6px;
   align-items: center;
   padding: 7px 12px;
@@ -1711,12 +1766,14 @@ td.td-tf:last-child { border-right: 0; }
 }
 
 .stock-sidebar-code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
 }
 
 .stock-sidebar-price {

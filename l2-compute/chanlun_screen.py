@@ -33,6 +33,9 @@ BUY_DIRECTION = "down"
 SELL_DIRECTION = "up"
 BUY_MMDS = ("1buy", "2buy", "3buy", "l2buy", "l3buy")
 SELL_MMDS = ("1sell", "2sell", "3sell", "l2sell", "l3sell")
+# 二买（2B / 类二买 L2B）、三买（3B / 类三买 L3B）：页面胶囊专用，不含其它类买卖点与背驰
+SECOND_BUY_MMDS = ("2buy", "l2buy")
+THREE_BUY_MMDS = ("3buy", "l3buy")
 BC_TYPES = ("pz", "qs")
 # 三周期低级别只认一二类买卖点（xuangu.py:261）
 TRIPLE_BUY_MMDS = ("1buy", "2buy")
@@ -133,9 +136,10 @@ def _state_ok(state):
     return isinstance(state, dict) and bool(state.get("has_bi"))
 
 
-def _line_ok(state, key, direction, mmds):
+def _line_ok(state, key, direction, mmds, allow_bc=True):
     """双周期单边判据（xuangu.py:73-90）：
-    该周期 xd 与 bi 都要非空；看 key 线（高看 xd、低看 bi）的方向 + 买卖点/背驰。"""
+    该周期 xd 与 bi 都要非空；看 key 线（高看 xd、低看 bi）的方向 + 买卖点/背驰。
+    allow_bc=False 时只认买卖点、排除背驰（三买胶囊用）。"""
     if not isinstance(state, dict):
         return False
     if not (state.get("has_xd") and state.get("has_bi")):
@@ -145,7 +149,9 @@ def _line_ok(state, key, direction, mmds):
         return False
     got_mmds = set(line.get("mmds") or ())
     got_bcs = set(line.get("bcs") or ())
-    return bool(got_mmds & set(mmds)) or bool(got_bcs & set(BC_TYPES))
+    hit_mmd = bool(got_mmds & set(mmds))
+    hit_bc = bool(got_bcs & set(BC_TYPES)) if allow_bc else False
+    return hit_mmd or hit_bc
 
 
 def pair_hits(high, low):
@@ -208,18 +214,36 @@ def all_triple_levels(levels=None):
             for k in range(j + 1, len(order))]
 
 
-def single_hit(state, side):
+def single_hit(state, side, mmds=None, allow_bc=True):
     """单周期买/卖点：最后笔方向 + 买卖点或 pz/qs 背驰（复用 pair_hits 低档口径）。
 
     side="buy" 看向下笔 + 买点集合；side="sell" 看向上笔 + 卖点集合。
+    mmds 可收窄买卖点集合（如 THREE_BUY_MMDS 只认三买）；allow_bc=False 排除背驰。
     """
     if not isinstance(state, dict):
         return False
     if side == "buy":
-        return _line_ok(state, "bi", BUY_DIRECTION, BUY_MMDS)
+        return _line_ok(state, "bi", BUY_DIRECTION, mmds if mmds is not None else BUY_MMDS,
+                        allow_bc=allow_bc)
     if side == "sell":
-        return _line_ok(state, "bi", SELL_DIRECTION, SELL_MMDS)
+        return _line_ok(state, "bi", SELL_DIRECTION, mmds if mmds is not None else SELL_MMDS,
+                        allow_bc=allow_bc)
     return False
+
+
+def hit_levels(snaps, side, mmds=None, allow_bc=True):
+    """跨周期命中：返回 {sym: [命中的周期列表]}，供「任一周期入列 + 分清哪个周期」用。
+
+    snaps: {level: {"symbols": {sym: state}, ...}}；判据复用 single_hit，不另写。
+    周期按 periods.order（高→低）；只收有 symbols 的周期。
+    """
+    out = {}
+    for lv in periods.order([lv for lv in snaps if (snaps.get(lv) or {}).get("symbols")]):
+        syms = (snaps[lv] or {}).get("symbols") or {}
+        for sym, st in syms.items():
+            if single_hit(st, side, mmds=mmds, allow_bc=allow_bc):
+                out.setdefault(sym, []).append(lv)
+    return out
 
 
 def pair_signals(snaps, symbols=None):

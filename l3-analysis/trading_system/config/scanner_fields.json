@@ -756,6 +756,20 @@
       "source": "derived",
       "group": "chanlun",
       "shape": "scalar"
+    },
+    "clThreeBuy": {
+      "column": "cl_three_buy",
+      "kind": "boolean",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar"
+    },
+    "clSecondBuy": {
+      "column": "cl_second_buy",
+      "kind": "boolean",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar"
     }
   }
 }

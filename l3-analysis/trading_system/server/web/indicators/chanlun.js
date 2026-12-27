@@ -80,8 +80,8 @@
           layers.push(zsLayer(zarr[i], zd[1], zd[2]));
         }
       }
-      // 背驰：balloon 气泡，底色/边 #D1D4DC、文字 #fccbcd、fontsize 12；
-      // TV transparency 70 = 底色 30% 不透明（fillAlpha 0.3），边和文字实心。
+      // 背驰 / 买卖点：只给语义（锚点、文字、底色/字色变量），不指定位置与透明度。
+      // 文字徽章的实心、避让、按笔顶/笔底分上下竖排由通用渲染器 chart.js 统一负责。
       if (Array.isArray(data.bcs)) {
         for (i = 0; i < data.bcs.length; i++) {
           var bc = data.bcs[i];
@@ -89,12 +89,11 @@
             kind: "marker", i: bc.points.time, price: bc.points.price,
             shape: "balloon", text: bc.text,
             color: "--cl-bcs", textColor: "--cl-bc-text",
-            fontSize: 12, fillAlpha: 0.3, stage: "over"
+            fontSize: 12, stage: "over"
           });
         }
       }
-      // 买卖点：含 "B" → arrow_up #FA8072；否则 arrow_down #1E90FF；fontsize 12。
-      // TV transparency 80 = 文字底色 20% 不透明（textBgAlpha 0.2），箭头/文字实心。
+      // 买卖点：含 "B" → 买绿；否则卖红（底色在 style.css，深底配白字）。
       if (Array.isArray(data.mmds)) {
         for (i = 0; i < data.mmds.length; i++) {
           var mmd = data.mmds[i];
@@ -103,8 +102,7 @@
           layers.push({
             kind: "marker", i: mmd.points.time, price: mmd.points.price,
             shape: isBuy ? "arrowUp" : "arrowDown",
-            text: mmd.text,
-            color: mColor, textColor: mColor, textBg: mColor, textBgAlpha: 0.2,
+            text: mmd.text, color: mColor, textColor: "--white",
             fontSize: 12, stage: "over"
           });
         }

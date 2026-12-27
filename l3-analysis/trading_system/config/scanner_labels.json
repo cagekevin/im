@@ -109,7 +109,9 @@
     "localChg": "本地当日涨幅",
     "spark": "近20日收盘",
     "clSingleBuy": "缠论·单周期买点",
-    "clSingleSell": "缠论·单周期卖点"
+    "clSingleSell": "缠论·单周期卖点",
+    "clThreeBuy": "缠论·三买(3B)",
+    "clSecondBuy": "缠论·二买(2B)"
   },
   "groups": {
     "fundamental": "基本面",

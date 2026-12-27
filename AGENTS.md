@@ -169,7 +169,8 @@ cd l2-compute && python -m unittest discover -s tests
 | 踩过什么坑 / 历史错误 | `rules/教训.md`（按关键词查） |
 | **拉取（git 最新）** | `git pull`（拉取=git；同步=数据，别混，见下行） |
 | **同步数据（抓 K 线 / 外部数据 / 补表判定）** | `agents/数据层守护者.md`「抓数幂等」章：所有抓数命令自带"抓过跳过"，重复跑不重抓、禁手动内联命令 |
-| **大盘背景分析（AI 读主文件出结论）** | 先 `python3 agents/scripts/fetch_context.py` 抓数（抓过自动跳过）→ `python3 agents/scripts/background.py` 出材料 → **读 `output/context/background.txt` 主文件**（§5 只放摘要+头尾切片，188 组逐行明细按需查 `output/context/groups_detail.txt`），按 §8 必覆盖清单答七类、自己写结论；网页端模型可加 `--for-prompt` 剥 §9；流程见 `agents/技术分析师.md` §3.4 |
+| **大盘背景分析 / 分析大赢家 / 跑一遍大赢家池（三层第一层，AI 读主文件出结论）** | 先 `python3 agents/scripts/fetch_context.py` 抓数（一键全量对齐、抓过自动跳过）→ `python3 agents/scripts/background.py` 出材料 → **读 `output/context/background.txt` 主文件**（三层粗筛包：模块 A 大盘定仓 → 模块 B 主线过滤 → 模块 C 大赢家候选池[三层框架第一层 + 5 项快照，PLAN-36]），三层顺序读、自己写结论；同时产出给程序读的 `output/context/winner_pool.json`（单一真源）；网页端模型可加 `--for-prompt` 剥溯源说明；流程见 `agents/技术分析师.md` §3.1、§3.4 |
+| **每日增量 / 谁加速谁走坏 / 好位置提醒 / 今天有什么好位置（三层第二、三层，人工触发）** | `python3 agents/scripts/daily_watch.py` 读 `winner_pool.json` + 本地 K 线，一次出 `output/context/daily_watch.txt`：第二节第二层增量（加速 / 首次歇脚 / 结构走坏[仅 3S/L3S 或 4h破ZD] / 风险提示[1S·2S，未确认走坏] / 池子进出）、第一节第三层 4 类当天触发（2B/L2B、3B、回调到位、紧缩突破）+ 失效线；`--switch 休眠档\|仅开主门\|主副全开` 控大盘开关档位；不解析 TXT、不落跨日状态、不联网、不自动化、不下买卖结论；值得深挖的再 `facts_card.py --symbols ... --send` 出完整事实卡。三层闭环见 `agents/技术分析师.md` §3 |
 | 用 L2 公式算数（取 K 线、调公式） | `agents/公式计算师.md`（一句话拿数据 + 几句话用数据） |
 | 多空博弈 / 技术面结论（判强弱、定假设、设失效） | `agents/技术分析师.md`（SOP）→ `agents/公式计算师.md`（算数）、`l3-analysis/trading_system/config/advice.txt`（原则与自欺清单） |
 | **加闹钟 / 设提醒 / 跌到 X 告诉我 / 涨到 X 提醒我 / 到价提醒** | 富途 App 推送：`python agents/scripts/alarm.py add US.XXX --down <价> --why "<理由>" --watch "<观察什么>"`；说明在 `agents/技术分析师.md` §6.1，假设台账在 `l3-analysis/trading_system/config/reminders/{code}.md`（一票一文件） |

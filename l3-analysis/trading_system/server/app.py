@@ -312,6 +312,19 @@ async def api_scanner_post(request: Request):
         return _err(400, "scanner_failed", str(exc))
 
 
+@app.get("/api/sidebar-list")
+def api_sidebar_list(screen: str = "", period: str = "all"):
+    """详情页左侧可筛列表：一级缠论胶囊 + 二级周期（all=任一周期命中）。
+
+    判据归 chanlun_screen.hit_levels，列表投影归 read_model.brief()，一屏一 ctx。
+    """
+    try:
+        ctx = data_ctx.RoundContext()
+        return read_model.sidebar_list(ctx, screen=screen, period=period)
+    except Exception as exc:                       # noqa: BLE001
+        return _err(400, "sidebar_list_failed", str(exc))
+
+
 # ---------------------------------------------------------------------------
 # 静态快照：单文件 HTML，收盘后生成，手机断网也能开（PRD 3.5）
 # ---------------------------------------------------------------------------

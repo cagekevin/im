@@ -14,10 +14,13 @@
 manifest 本身每次拉（几 KB，用来判版本），大的数据文件不重抓。
 
 用法：
-  python3 agents/scripts/fetch_context.py               # 增量拉（已抓的跳过）
-  python3 agents/scripts/fetch_context.py --only cot    # 只拉 cot 一类
+  python3 agents/scripts/fetch_context.py               # 一键全量对齐当前版本（已抓的跳过，日常只用这条）
+  python3 agents/scripts/fetch_context.py --only cot    # 只拉 cot 一类（调试用，不推进版本账本）
   python3 agents/scripts/fetch_context.py --days 10     # 宽度贡献明细只拉最近 10 天
   python3 agents/scripts/fetch_context.py --force       # 强制重抓全部（无视跳过）
+
+版本账本只由「无 --only 的全量跑」推进：对方发新版时，全量跑会把所有资产重抓到同一版本，
+无需排查哪类落后。带 --only 时绝不推进 data_root，避免只抓一类却把账本标成新版、制造半同步。
 """
 import argparse
 import json
@@ -92,7 +95,10 @@ def main(argv=None):
     print("data_root", data_root)
 
     state = _load_state()
-    if state.get("data_root") != data_root:
+    ver_changed = state.get("data_root") != data_root
+    # 版本账本只由「无 --only 的全量跑」推进：对方发新版时，一键全量把所有资产重抓到同一版本。
+    # --only 是调试用，绝不推进 data_root，避免只抓一类却把账本标成新版、制造半同步。
+    if only is None and ver_changed:
         state = {"data_root": data_root, "files": {}}
         print("[状态] 版本变了，本版本全部重抓")
     files = state.setdefault("files", {})
@@ -101,8 +107,10 @@ def main(argv=None):
         return only is None or name in only
 
     def need(rel):
-        """已抓过且文件还在 → 跳过；force 或版本变了（files 已清空）→ 重抓。"""
-        if args.force:
+        """已抓过且文件还在 → 跳过；force 或版本变了 → 重抓。
+        --only 遇到版本变化时，对本次要抓的 rel 强制重抓（拿到新版文件），
+        但不推进 data_root：下次一键全量仍会因版本不同而把所有资产对齐。"""
+        if args.force or ver_changed:
             return True
         return not (files.get(rel) and os.path.exists(os.path.join(OUT, rel)))
 

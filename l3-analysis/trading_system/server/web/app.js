@@ -21,6 +21,8 @@
   var STARRED_SYMBOLS = []; // 收藏清单：所有卡片星标状态共用；POST /api/starred 后更新
   var STOCK_LEVELS = []; // 当前个股页的周期视图；切股票时保持宫格
   var STOCK_LINK = null; // 当前个股页的图表联动窗口；切股票时保持缩放
+  var LIST_SCREEN = "";  // 个股页左侧列表的一级筛选（""=全部标的 / 缠论胶囊 id）
+  var LIST_PERIOD = "all"; // 二级周期筛选（"all"=任一周期命中 / 具体周期）
 
   var STATIC = !!document.getElementById("snapshot-data");
   var SNAPSHOT = null;
@@ -98,8 +100,9 @@
         sub: qs.get("sub"),
         levels: qs.get("levels") || qs.get("level"),
         date: qs.get("date"),
-        back: qs.get("back"),
-        win: qs.get("win")
+        win: qs.get("win"),
+        list: qs.get("list"),
+        listPeriod: qs.get("listPeriod")
       }
     };
   }
@@ -128,10 +131,13 @@
       if (view === "symbol") {
         var lv = params.levels ||
           (STOCK_LEVELS.length ? STOCK_LEVELS.join(",") : "");
+        var ls = params.list !== undefined ? params.list : (LIST_SCREEN || "");
+        var lp = params.listPeriod !== undefined ? params.listPeriod : (LIST_PERIOD || "all");
         return "/?symbol=" + encodeURIComponent(params.symbol || "") +
           (lv ? "&levels=" + encodeURIComponent(lv) : "") +
-          windowParam() +
-          (params.back ? "&back=" + encodeURIComponent(params.back) : "");
+          (ls ? "&list=" + encodeURIComponent(ls) : "") +
+          (ls && lp && lp !== "all" ? "&listPeriod=" + encodeURIComponent(lp) : "") +
+          windowParam();
       }
       return "/";
     }
@@ -145,29 +151,24 @@
     else if (view === "symbol" && STOCK_LEVELS.length) {
       q.push("levels=" + encodeURIComponent(STOCK_LEVELS.join(",")));
     }
-    if (params.back) q.push("back=" + encodeURIComponent(params.back));
     return hash + (q.length ? "?" + q.join("&") : "");
   }
 
-  // 站内导航只有一个入口。桌面端按网页习惯：在线页面级跳转一律开新标签，
-  // 不在本页软切（软切会让缩放/滚动等视图状态在原地被替换，像手机 App）。
-  // 例外 inPlace：键盘上下连续切股票，每按一次开一个标签会把标签栏堆爆，
-  // 这一种走原地 pushState + 重绘。静态快照是离线档案、无 K 线，保持 hash 原位切换。
-  function navigate(href, inPlace) {
+  // 站内导航只有一个入口，按正常网页习惯：在线一律原地 pushState + boot()，
+  // 浏览器后退/前进天然记住来源，不靠手工 back 参数，也不默认开新标签。
+  // 用户想并排对照自己按 Cmd/Ctrl/中键，全局 click 委托对修饰键放行、交给浏览器。
+  // 静态快照是离线档案、无 K 线，保持 hash 原位切换。
+  function navigate(href) {
     if (STATIC) {
       location.hash = href;
       return;
     }
-    if (inPlace) {
-      if (window.history && history.pushState) {
-        history.pushState(null, "", href);
-        boot();
-      } else {
-        location.href = href;
-      }
-      return;
+    if (window.history && history.pushState) {
+      history.pushState(null, "", href);
+      boot();
+    } else {
+      location.href = href;
     }
-    window.open(href, "_blank");
   }
 
   // ---------- 基础 DOM 与格式化工具 ----------
@@ -769,12 +770,14 @@
       }).then(function (res) {
         // 清单写入成功后立刻触发抓数，不等它跑完：抓数是后台 job，
         // 进度在设置页的同步面板看。没数据时页面照实显示，不填 0。
+        // make_ready 与异常清单「补拉异常数据」同一套：抓完 K 线顺带补事实表 + RS 投影，
+        // 新票一步到位，不必再单独补拉（判定扫描仍走 /api/run，两者一致）。
         if (res && res.deduped) {
           flash(sym + " 已在 " + concept + " 中，未重复抓数", true);
           return onDone();
         }
-        return post("/api/fetch", { symbols: [sym] }).then(function () {
-          flash("已添加 " + sym + " 到 " + concept + "，正在后台抓取六周期 K 线；完成后刷新页面", true);
+        return post("/api/fetch", { symbols: [sym], make_ready: true }).then(function () {
+          flash("已添加 " + sym + " 到 " + concept + "，正在后台抓取六周期 K 线并补事实表与 RS 投影；完成后刷新页面", true);
           return onDone();
         });
       });
@@ -869,7 +872,7 @@
     var chgOf = opts.chgOf || function (row) { return row.chg; };
     var chg = chgOf(x);
     var byLevel = x.byLevel || {};
-    var symHref = linkTo("symbol", { symbol: x.symbol, back: opts.back });
+    var symHref = linkTo("symbol", { symbol: x.symbol });
     var card = h("div", "pool-card" + (x.canOpen === true ? " can-open" : ""));
     card.setAttribute("data-sym", x.symbol);
 
@@ -2295,7 +2298,7 @@
     }
   }
 
-  function multiPeriodTable(rows, heading, countText, emptyText, back) {
+  function multiPeriodTable(rows, heading, countText, emptyText) {
     var sec = h("section");
     var head = h("div", "sec-head");
     head.appendChild(h("h2", "sec-title", heading));
@@ -2397,12 +2400,12 @@
       group.rows.forEach(function (x) {
         var tr = h("tr", "stock-row");
         tr.hidden = true;   // 默认折叠；setGroupCollapsed 切显隐
-        tr.setAttribute("data-href", linkTo("symbol", { symbol: x.symbol, back: back }));
+        tr.setAttribute("data-href", linkTo("symbol", { symbol: x.symbol }));
 
         var tdSym = h("td", "td-sym");
         var main = h("div", "sym-main");
         var a = h("a", "sym-code", shortSym(x.symbol));
-        a.href = linkTo("symbol", { symbol: x.symbol, back: back });
+        a.href = linkTo("symbol", { symbol: x.symbol });
         main.appendChild(a);
         // 共振 ≥2 才标数字，否则留白降噪
         var hit = 0;
@@ -2460,7 +2463,7 @@
 
         tr.addEventListener("click", function (ev) {
           if (ev.target.closest("a")) return;
-          navigate(linkTo("symbol", { symbol: x.symbol, back: back }));
+          navigate(linkTo("symbol", { symbol: x.symbol }));
         });
         frag.appendChild(tr);
       });
@@ -3042,7 +3045,7 @@
     if (r.view === "symbol") {
       var sel = (r.params.levels || "").split(",").filter(function (x) { return !!x; });
       if (!sel.length) sel = STOCK_LEVELS.slice();
-      return renderStock(r.value, sel, r.params.back);
+      return renderStock(r.value, sel);
     }
     if (r.view === "ledger") return renderLedger();
     if (r.view === "scanner") return APP.views.scanner ? APP.views.scanner() : null;
@@ -3572,9 +3575,6 @@
       (sub ? "&sub=" + encodeURIComponent(sub) : ""));
     var d = ov.concept || {};
     var daily = ov.daily || {};
-    // 从概念页点进个股后，"返回"应回到这里，而不是写死回首页。
-    var backHref = linkTo("concept", { name: name, sub: sub });
-
     // 概念名详情页标题里已有，顶部只放全站统一的数据时间。
     setMeta("", daily.asOf || d.asOf, daily.refreshedAt || d.refreshedAt);
     clearDatePicker();
@@ -3638,7 +3638,7 @@
         .filter(function (r) { return r && memberSet[r.symbol]; });
     }
     frag.appendChild(multiPeriodTable(briefRows, "板块成员",
-      briefRows.length + " 只 · 多周期", "暂无成员多周期数据", backHref));
+      briefRows.length + " 只 · 多周期", "暂无成员多周期数据"));
 
     // 成员行不带行情字段（守卫守的就是这条）：卡片要显示今日涨跌、折线要着色，
     // 按 symbol 从 daily.brief 查那一份，注入给 makePoolCard。
@@ -3671,7 +3671,6 @@
       var ownLevels = Object.keys(item.byLevel || {});
       var ownInitial = ownLevels.indexOf("daily") >= 0 ? "daily" : (ownLevels[0] || "daily");
       var api = makePoolCard(item, {
-        back: backHref,
         defaultLevel: ownInitial,
         chgOf: chgFromBrief,
         meta: function (x) {
@@ -3729,11 +3728,19 @@
   }
 
   // 抬头卡：身份 + 概念 + 日线行情遥测，数据全来自 quote（唯一实体）。
-  function stockHero(symbol, q, back) {
+  function stockHero(symbol, q) {
     var hero = h("div", "stock-hero");
     var left = h("div", "hero-left");
-    var backBtn = h("a", "btn btn-sm", back ? "← 返回概念" : "← 返回观察台");
-    backBtn.href = back || linkTo("daily", {});
+    // 站内一律原地 pushState，后退天然回来源（概念页 / 观察台）；
+    // 直接打开详情页无站内历史时兜底回观察台。
+    var backBtn = h("a", "btn btn-sm", "← 返回");
+    backBtn.href = linkTo("daily", {});
+    backBtn.addEventListener("click", function (ev) {
+      if (history.length > 1) {
+        ev.preventDefault();
+        history.back();
+      }
+    });
     left.appendChild(backBtn);
     left.appendChild(h("div", "hero-divider"));
 
@@ -3799,7 +3806,7 @@
   }
 
   // 业务信息：静态知识（role/oneLiner/催化剂/风险/怎么看/同业），有就渲染。
-  function businessInfo(p, symbol, levels, back) {
+  function businessInfo(p, symbol, levels) {
     if (!p) return null;
     var sec = h("section");
     var head = h("div", "sec-head");
@@ -3845,8 +3852,7 @@
       peers.appendChild(h("span", "label", "同业"));
       p.peers.forEach(function (s) {
         var a = h("a", null, shortSym(s));
-        a.href = linkTo("symbol", { symbol: s, back: linkTo("symbol", { symbol: symbol, levels: levels.join(","), back: back }) });
-        a.setAttribute("data-inplace", "1"); // 详情页内换标的：原地
+        a.href = linkTo("symbol", { symbol: s, levels: levels.join(",") });
         peers.appendChild(a);
       });
       card.appendChild(peers);
@@ -3855,57 +3861,145 @@
     return sec;
   }
 
-  // ---------- 个股详情：左侧全部标的列表 ----------
-  function stockSidebar(rows, current, levels, back) {
+  // ---------- 个股详情：左侧可筛标的列表 ----------
+  // 一级 Tab（列表模式）+ 二级 Tab（周期）+ 行内命中周期徽章；
+  // 切 Tab 只局部重取 /api/sidebar-list，不整页重载详情；URL 携带筛选条件。
+  function stockSidebar(opts) {
+    var current = opts.current;
+    var state = {
+      rows: opts.rows || [],
+      levels: opts.levels.slice(),
+      screen: opts.screen || "",
+      period: opts.period || "all",
+      meta: opts.meta || { screens: [{ id: "", name: "全部标的" }], levels: [], lv_short: {} }
+    };
     var aside = h("aside", "stock-sidebar");
     var head = h("div", "stock-sidebar-head");
-    head.appendChild(h("span", "stock-sidebar-title", "全部标的"));
-    head.appendChild(h("span", "stock-sidebar-count", rows.length + " 只"));
+    var title = h("span", "stock-sidebar-title");
+    var count = h("span", "stock-sidebar-count");
+    head.appendChild(title);
+    head.appendChild(count);
     aside.appendChild(head);
 
+    var tabs = h("div", "sidebar-tabs");
+    var subTabs = h("div", "sidebar-subtabs");
+    aside.appendChild(tabs);
+    aside.appendChild(subTabs);
+
     var list = h("div", "stock-sidebar-list");
-    var rowEls = [];
-    var currentRow = null;
-    rows.forEach(function (r) {
-      var row = h("a", "stock-sidebar-row" + (r.symbol === current ? " on" : ""));
-      row.href = linkTo("symbol", {
-        symbol: r.symbol, levels: levels.join(","), back: back
-      });
-      row.setAttribute("data-inplace", "1"); // 详情页侧栏换标的：原地
-      row.appendChild(h("span", "stock-sidebar-code", shortSym(r.symbol)));
-      var priceSpan = h("span", "stock-sidebar-price", num(r.close));
-      var priceAt3 = priceAtTag(r.priceAsOf);
-      if (priceAt3) priceSpan.appendChild(priceAt3);
-      row.appendChild(priceSpan);
-      row.appendChild(h("span", "stock-sidebar-chg " + cls4(r.chg), pct(r.chg)));
-      list.appendChild(row);
-      rowEls.push(row);
-      if (r.symbol === current) currentRow = row;
-    });
     aside.appendChild(list);
-    if (currentRow) {
-      setTimeout(function () {
-        if (currentRow.scrollIntoView) currentRow.scrollIntoView({ block: "nearest" });
-      }, 0);
+    var rowEls = [];
+
+    function updateUrl() {
+      if (STATIC || !window.history || !history.replaceState) return;
+      history.replaceState(null, "", linkTo("symbol", {
+        symbol: current, levels: state.levels,
+        list: state.screen, listPeriod: state.period
+      }));
     }
+
+    function refresh(meta) {
+      if (meta) state.meta = meta;
+      var scr = state.meta.screens || [];
+      var active = scr.filter(function (s) { return s.id === state.screen; })[0];
+      title.textContent = active ? active.name : "全部标的";
+      count.textContent = state.rows.length + " 只";
+
+      // 一级 Tab：列表模式
+      clear(tabs);
+      scr.forEach(function (s) {
+        var b = h("button", "sidebar-tab" + (s.id === state.screen ? " on" : ""), s.name);
+        b.type = "button";
+        b.addEventListener("click", function () { select(s.id, "all"); });
+        tabs.appendChild(b);
+      });
+
+      // 二级 Tab：周期（仅在选中缠论胶囊时显示；all=任一周期命中）
+      clear(subTabs);
+      if (state.screen && state.meta.levels && state.meta.levels.length) {
+        var short = state.meta.lv_short || {};
+        var opts2 = [["all", "全周期"]].concat(state.meta.levels.map(function (lv) {
+          return [lv, short[lv] || levelName(lv)];
+        }));
+        opts2.forEach(function (o) {
+          var b = h("button", "sidebar-subtab" + (state.period === o[0] ? " on" : ""), o[1]);
+          b.type = "button";
+          b.addEventListener("click", function () { select(state.screen, o[0]); });
+          subTabs.appendChild(b);
+        });
+      }
+
+      // 列表行
+      clear(list);
+      rowEls = [];
+      var currentRow = null;
+      state.rows.forEach(function (r) {
+        var row = h("a", "stock-sidebar-row" + (r.symbol === current ? " on" : ""));
+        row.href = linkTo("symbol", {
+          symbol: r.symbol, levels: state.levels,
+          list: state.screen, listPeriod: state.period
+        });
+        var code = h("span", "stock-sidebar-code");
+        code.appendChild(document.createTextNode(shortSym(r.symbol)));
+        if (state.screen && r.hit_levels && r.hit_levels.length) {
+          var badge = h("span", "stock-sidebar-badges");
+          r.hit_levels.forEach(function (lv) {
+            badge.appendChild(h("i", "sidebar-lv-badge", short[lv] || lv));
+          });
+          code.appendChild(badge);
+        }
+        row.appendChild(code);
+        var priceSpan = h("span", "stock-sidebar-price", num(r.close));
+        var priceAt3 = priceAtTag(r.priceAsOf);
+        if (priceAt3) priceSpan.appendChild(priceAt3);
+        row.appendChild(priceSpan);
+        row.appendChild(h("span", "stock-sidebar-chg " + cls4(r.chg), pct(r.chg)));
+        list.appendChild(row);
+        rowEls.push(row);
+        if (r.symbol === current) currentRow = row;
+      });
+      if (currentRow) {
+        setTimeout(function () {
+          if (currentRow.scrollIntoView) currentRow.scrollIntoView({ block: "nearest" });
+        }, 0);
+      }
+    }
+
+    function select(screen, period) {
+      state.screen = screen;
+      state.period = period || "all";
+      updateUrl();
+      if (STATIC) return;
+      api("/api/sidebar-list?screen=" + encodeURIComponent(state.screen) +
+          "&period=" + encodeURIComponent(state.period)).then(function (data) {
+        state.rows = data.rows || [];
+        refresh(data);
+        if (opts.onRowsChange) opts.onRowsChange(state.rows);
+      }).catch(function () {});
+    }
+
+    refresh(opts.meta);
     return {
       aside: aside,
       list: list,
       setLevels: function (sel) {
+        state.levels = sel.slice();
         var lv = sel.join(",");
         for (var i = 0; i < rowEls.length; i++) {
           rowEls[i].href = linkTo("symbol", {
-            symbol: rows[i].symbol, levels: lv, back: back
+            symbol: state.rows[i].symbol, levels: lv,
+            list: state.screen, listPeriod: state.period
           });
         }
+        updateUrl();
       }
     };
   }
 
-  function mountStockLayout(frag, rows, symbol, levels, back) {
+  function mountStockLayout(frag, opts) {
     var layout = h("div", "detail-layout");
     var main = h("div", "detail-main");
-    var sidebar = stockSidebar(rows || [], symbol, levels, back);
+    var sidebar = stockSidebar(opts);
 
     var toggle = h("button", "btn btn-sm sidebar-toggle", "☰");
     toggle.type = "button";
@@ -3924,11 +4018,7 @@
     return { layout: layout, sidebar: sidebar };
   }
 
-  function bindStockKeys(rows, current, getLevels, back) {
-    var idx = -1;
-    for (var i = 0; i < rows.length; i++) {
-      if (rows[i].symbol === current) { idx = i; break; }
-    }
+  function bindStockKeys(getRows, current, getLevels) {
     function onKey(ev) {
       if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
       if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
@@ -3936,16 +4026,20 @@
       var tag = el && el.tagName ? el.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select" ||
           (el && el.isContentEditable)) return;
+      var rows = getRows();
       if (!rows.length) return;
+      var idx = -1;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].symbol === current) { idx = i; break; }
+      }
       ev.preventDefault();
       var next = idx;
       if (ev.key === "ArrowDown") next = Math.min(rows.length - 1, idx + 1);
       else next = Math.max(0, idx - 1);
       if (next === idx) return;   // 到顶/到底停住，不循环
-      idx = next;
       navigate(linkTo("symbol", {
-        symbol: rows[next].symbol, levels: getLevels().join(","), back: back
-      }), true);
+        symbol: rows[next].symbol, levels: getLevels().join(",")
+      }));
     }
     window.addEventListener("keydown", onKey);
     registerCleanup(function () { window.removeEventListener("keydown", onKey); });
@@ -4185,64 +4279,96 @@
           "；笔端点变更=" + (m.join(",") || "无"));
       });
     }
+    lines.push("【指标原理、数据边界与体检】以上缠论标注由逐根前缀实时计算，会随新 K 线重绘、事后补标或消失，" +
+      "不是固定历史事实，也不能当成确定买卖信号。未完成笔/未锁死边界仅作动态参考，" +
+      "已标「ZG已锁死/ZD已锁死」的区间视为静态主边界。");
+    lines.push("机器分解只是「结合律/多义性」下的一种合法划分，并非唯一答案；美股大缺口可等价视为一段极强推动，" +
+      "且易造成包含关系吞掉真实极值——有附图时须以真实 K 线核验并简述一次常见引擎异常（自引用中枢框、" +
+      "跨断崖关联旧框、MACD 红绿柱极性异常、吞极值），不展开刷屏。");
+    lines.push("数据边界（严禁脑补）：事实卡未下发 MACD 黄白线（DIF/DEA）、均线数值及 1m/5m K 线，" +
+      "不得编造“黄白线已回抽零轴”“均线飞吻/唇吻/湿吻”或“5m 精确定位”等结论；若缺失 RS/ATR14/成交量/" +
+      "半日市标记/net4% 或附图，仅在开头一次注明假设口径，不反复免责。");
     lines.push("");
-    lines.push("【指标原理】以上缠论标注由逐根前缀实时计算，会随新 K 线重绘、事后补标或消失，" +
-      "不是固定的历史事实，也不能当成确定的买卖信号；未完成笔/未锁死边界仅作动态参考，" +
-      "已标「ZG已锁死/ZD已锁死」的区间视为静态主边界。若卡片缺失 RS/ATR14/成交量/半日市标记" +
-      "或 K 线截图，只在开头一次注明假设口径，不反复免责。");
-    lines.push("");
-    lines.push("【分析目标】请站在缠论与价格行为结合的实战交易者角度，重点不是逐一解释标签，" +
-      "而是把「现在值不值得动、值多少钱风险、不回调怎么办」讲清楚。输出须包含：");
-    lines.push("1. 多级别同源去重（合并走同一波路径的周期，避免重复计数）与 3–4 道核心静态边界；");
-    lines.push("2. 明确给出【当下可执行度评级：A / B / C】——不得把所有标的笼统写成“位置不好、再等等”：");
-    lines.push("   - A 级（标准高赔率边界，可按 1.0R 标准单笔风险计划执行）：现价距清晰边界 ≤ 0.5×ATR14，" +
-      "且含滑点 T2 盈亏比 ≥ 2.0:1，方向与大盘/RS 不冲突；");
+    lines.push("【分析目标】回答第一句先用一句话给 " + meta.symbol + " 做总结（必须带上股票名称），" +
+      "点明它当前处在什么状态、值不值得动；随后请以「缠论为主干、价格行为作辅助、ATR 与盈亏比作后置风控体检卡」的实战顺序作答，" +
+      "核心讲清「结构怎么生长、当下值不值得动、值多少钱风险、不回调怎么办」。" +
+      "必须按以下 4 步顺序输出，不得上来就堆砌横线价位与 R:R 表：");
+    lines.push("1. 同源去重与缠论级别递归（主干）：");
+    lines.push("   - 同源合并：合并走同一波路径的周期，避免把同一走势的多周期标签重复计数；");
+    lines.push("   - 走势类型与三类背驰分级：严格区分「盘整」（单个中枢）与「趋势」（至少两个同向不重叠同级中枢），" +
+      "并按标签权重区分 QS（趋势背驰，才具备转势潜质）/ PZ（盘整背驰，通常只回拉原中枢）/ BI（笔背驰，仅管一笔）；" +
+      "同时核查背驰真伪（bc=true/false、MACD 面积与时间跨度是否对称），并提示强动能下「背了又背」失效风险。" +
+      "背驰发生后须交代三种标准演化（回原中枢震荡、级别扩展、反向新趋势），不得把一次背驰直接等同于 V 反主升/主跌；");
+    lines.push("   - 中枢状态、九笔升级与中阴阶段：重点结合「构成笔数」与 GG/DD 相对中轴 (ZG+ZD)/2 的偏移" +
+      "评估震荡强弱；若构成笔数 ≥ 9，须提示中枢正在向更高一级别扩展/升级，不能再按小中枢对待。" +
+      "若前一段趋势刚结束而新方向中枢未成形、信号反复拉锯，须定性为「中阴阶段」，禁用单边思维追涨杀跌；");
+    lines.push("   - 买卖点层级、转化与完全分类：按安全边际与爆发力区分 1B/1S（左侧试错最轻）、2B/2S 与 L2B/L2S" +
+      "（确认不破前极值较稳健）、3B/3S（脱离中枢爆发强）及 2B+3B 重合共振（通常最扎实）；" +
+      "明确转化路径（如 1B 破新低转为背驰延伸、3B 跌回 ZG 内转中枢震荡/扩展），并围绕" +
+      "「大级别离开与回归、中枢新生 vs 延伸/扩展、三买/三卖是否破坏」给出 2–3 条互斥演进分支。" +
+      "二买/三买买的是「次级别回调走势完成 + 区间套确认」，而非提前在静态横线盲接；" +
+      "若三买失效重回旧中枢，不得硬把交界口包装成好买点；");
+    lines.push("   - 同级别分解与级别对应：锚定周线 / 日线 / 4h 的中枢突破、回踩确认与中枢迁移，" +
+      "操作级别一经选定须贯彻始终（什么级别的买点只期待对应级别的目标空间，不拿 30m 买点硬套周线主升，" +
+      "除非后续逐级生长升级）；仅当个股 RS 强势（如综合或 3月 ≥ 85 的主升领涨股）、确有必要更快上车防踏空时，" +
+      "才可下沉至 30m/60m 找顺势次级别确认并注明其在大级别中的定位；");
+    lines.push("   - 单独核查【小转大】可能性（双向适用，不限于高 RS 股）：当大级别尚无标准背驰（bc=false）" +
+      "或处于加速延伸段时，不得直接判定“无背驰所以不能反转”，须列出小转大观察分支——" +
+      "严禁仅凭单个 30m/60m 笔背驰（BI）盲目抄底摸顶；真小转大至少须满足" +
+      "「次级别转折后反向力度直接破坏前一中枢或关键极值 + 回抽不出新低/新高（确认次级别 2B/2S 或 3B/3S）」。" +
+      "顶部小转大优先用于高 RS 持仓防守/减仓警示，底部小转大在未完成大级别确认前仅作 0.25R–0.4R 轻仓试错；" +
+      "防守位必须锁在触发它的 30m/60m 极值或破坏中枢边沿（close[1]），亏损严禁往 4h/daily 挪" +
+      "（受最小 30m 周期限制，仅能观测 30m/60m→4h/daily 级小转大，盘中更小级别 V 反须结合附图核验）。");
+    lines.push("2. 核心静态边界（3–4 道，注明缠论身份，不罗列杂碎价位）与【当下可执行度评级：A / B / C】" +
+      "——必须三选一，不得把所有标的笼统写成“位置不好、再等等”：");
+    lines.push("   - A 级（标准高赔率边界，可按 1.0R 计划执行）：现价距清晰边界 ≤ 0.5×ATR14，" +
+      "结构确认到位且含滑点 T2 盈亏比 ≥ 2.0:1，方向与大盘/RS 不冲突；");
     lines.push("   - B 级（强势顺势 / 浅回踩试错，允许 0.3R–0.5R 小仓或分批）：领涨/主升结构" +
-      "（如 RS 综合或 3月 ≥ 85、距 52 周高点较近或 FTD 后顺势回踩），即使现价或浅回踩" +
-      "含滑点 T2 盈亏比落在 1.3:1–1.9:1，也应明确标为“小仓可控试错”，并给出加仓确认条件；");
-    lines.push("   - C 级（真观望 / 中轴噪点，0R 空仓）：位于箱体中轴（约 30%–70% 分位）、" +
-      "窄箱小于单日 ATR14、多空互殴无清晰边界，或 T2 含滑点盈亏比 < 1.3:1。");
-    lines.push("3. 给出 2–4 个按优先级排序的具体剧本（含触发/证伪、主防守、远端 OCO、" +
-      "T1/T2 空间与含滑点盈亏比），同时参考大盘环境（exposureScore / 广度 / 派发日）" +
-      "与个股 RS 对概率加权。");
-    lines.push("- 相邻独立剧本的入场价（或前一个剧本止损与下一个入场）间距原则上 ≥ 1.0–1.5×ATR14；" +
-      "若多空候选距离过近导致 1–2 个交易日内可能连续触发，必须合并或删掉偏弱/窄止损的噪音档，" +
-      "只保留 2 个左右真正拉开空间的主剧本（纯日内小级别位须单独标注“仅日内参考，不计入波段主剧本”）。");
+      "（如 RS 综合或 3月 ≥ 85、距 52 周高点较近或 FTD 后顺势回踩），或已走出上述确认结构的底部小转大，" +
+      "即使含滑点 T2 盈亏比落在 1.3:1–1.9:1，也应明确标为“小仓可控试错”，并给出加仓确认条件；");
+    lines.push("   - C 级（真观望 / 中轴噪点 / 中阴期，0R 空仓）：位于箱体中轴（约 30%–70% 分位）、" +
+      "窄箱小于单日 ATR14、处于中阴阶段或九笔升级前混沌期、三买失效后的扩张交界口，或含滑点 T2 盈亏比 < 1.3:1。");
+    lines.push("3. 交易摩擦校准（用于调整进法、止损宽度与仓位，而非一票否决）：");
+    lines.push("   - 拥挤逆势/弱势修复边界：优先防假突破与扫损，等扫损收回或缩短持有期待；");
+    lines.push("   - 强趋势/真领涨股顺势承接边界（如高 RS 股回踩刚突破的前高或周线 ZG）：" +
+      "显眼位置常吸引机构承接，允许 B 级小仓参与，不可仅因“大家都能看到”就机械否定；");
+    lines.push("   - 补答两句：① 若多数人已看到该买点，它是否已通过涨幅计价，哪条核心假设一旦证伪会引发踩踏？" +
+      "② 【反踏空校核】若结论为观望或死等深回踩，须标明现价距最近可升格为 A/B 级的价位还有几个 ATR14；" +
+      "若未来 5 个交易日不给回踩反而放量突破，明确写清是放弃认踏空还是切入哪套突破跟随预案。");
+    lines.push("4. 后置风控核验与实战剧本（2–4 档，按赔率优先、大盘与 RS 概率加权排序）：");
+    lines.push("   - 每档须写明：对应缠论分类与买卖点类型、逻辑级别、触发/证伪与转化条件、主防守、远端 OCO、" +
+      "T1/T2 空间（须匹配逻辑级别）、名义与含滑点 R:R、打平胜率与建议仓位（R）；");
+    lines.push("   - 防拥挤间距：相邻独立剧本的入场价（或前一剧本止损与下一入场）间距原则上 ≥ 1.0–1.5×ATR14；" +
+      "若距离过近导致 1–2 个交易日内可能连续触发，必须合并或删掉偏弱/窄止损噪音档，" +
+      "只留 2 个左右真正拉开空间的主剧本（纯日内小级别位须单标“仅日内参考，不计入波段主剧本”）；");
+    lines.push("   - 冷却纪律：同一标的逻辑止损出局后执行冷却（同日或同根逻辑 K 线内不立刻接相邻剧本），" +
+      "待次级别结构重新稳定后再评估；");
+    lines.push("   - 保持独立判断：若用户追问某价位为何未纳入主剧本，须基于缠论结构与风险逻辑客观回答，" +
+      "不得为迎合提问而临时改口、硬换大级别横线凑止损。");
     lines.push("");
-    lines.push("【止损与赔率口径】风控铁律不变：");
+    lines.push("【止损与赔率口径】风控铁律不变（与同级别分解一致）：");
     lines.push("- 按交易逻辑所属级别（非下单周期）定防守位，主规则 close[1] 越过防守位" +
-      "（下一根开盘离场），外侧另配 1.5–2.0×ATR14 远端 OCO 硬 Stop 防闪崩；" +
+      "（次根开盘离场），外侧另配 1.5–2.0×ATR14 远端 OCO 硬 Stop 防闪崩；" +
       "亏损时严禁把止损往大级别挪。");
-    lines.push("- 滑点缓冲按估算口径透明列示（例如 4h 约 0.25–0.35×ATR14，daily 约 0.50–0.60×ATR14），" +
+    lines.push("- 滑点缓冲透明列示（例如 4h 约 0.25–0.35×ATR14，daily 约 0.50–0.60×ATR14），" +
       "同时并列「名义 R:R」与「含滑点估算 R:R」。");
     lines.push("- 区分 T1（第一确认/减仓位，检验有无呼吸空间）与 T2（波段主目标，用来核算主要盈亏比）；" +
-      "高波动标的（ATR14 ≥ 7%）须明确提示用缩小仓位匹配宽止损，不要因单一贴脸小阻力或高波动" +
-      "就机械否决全部机会。");
+      "高波动标的（ATR14 ≥ 7%）须提示用缩小仓位匹配宽止损，不要因单一贴脸小阻力或高波动就机械否决全部机会。");
     lines.push("- 入场价必须与触发方式一致：限价单才能按支撑/阻力位本身核算 R:R；" +
       "若触发要求“收线确认/收回某位”，必须按确认价（非极值价）核算，不得偷用更便宜的挂单价。");
     lines.push("- 禁止主观编造绝对胜率区间（如“约 50%–55%”），统一改写为含滑点 T2 对应的" +
-      "「打平胜率 = 1/(1+R:R)」，再定性说明大盘/RS 是推高还是压低胜率。");
-    lines.push("- 若名义止损宽度 < 0.5×ATR14，须标红提示“窄分母虚高 R:R”；" +
+      "「打平胜率 = 1/(1+R:R)」，再定性说明大盘环境（exposureScore / 广度 / 派发日）与个股 RS 是推高还是压低胜率。");
+    lines.push("- 若名义止损宽度 < 0.5×ATR14，须标红提示“窄分母虚高 R:R”，不得仅凭此当主剧本；" +
       "当 OCO 设于防守位外侧时，须一并写出从入场价到 OCO 的最坏风险倍数，" +
-      "确认按建议仓位（0.3R–1.0R）算不失控。");
-    lines.push("");
-    lines.push("【交易摩擦（校准执行，而非一票否决）】越显眼、越多级别重合的 ZG/ZD 边界，" +
-      "确实越容易出现假突破、扫止损或抢跑；但摩擦分析的作用是「决定怎么进" +
-      "（限价挂单 vs 扫损收回 vs 突破跟随）、止损放多宽、给几成仓位」，" +
-      "而不是看到边界显眼就直接判为“不可做陷阱”。");
-    lines.push("请区分两类显眼边界：");
-    lines.push("- 拥挤逆势/弱势修复边界：优先防假突破，等扫损收回或缩短持有期待；");
-    lines.push("- 强趋势/真领涨股顺势承接边界（如高 RS 股回踩刚突破的前高或周线 ZG）：" +
-      "显眼位置往往确实吸引机构承接，允许 B 级小仓参与，不可仅因“大家都能看到”就机械否定。");
-    lines.push("分析时补问两句：① 若多数人已看到该买点，它是否已通过涨幅计价，" +
-      "哪条核心假设一旦证伪会引发踩踏？② 【反踏空校核】如果结论是观望或死等深回踩，" +
-      "请标明当前距最近可升格为 A/B 级的价位还有几个 ATR14；若未来 5 个交易日不给回踩" +
-      "反而放量突破，明确写清是放弃认踏空还是转入哪套突破跟随预案。");
+      "确认按建议仓位（0.3R–1.0R）核算不失控。");
     return lines.join("\n");
+  
   }
 
-  async function renderStock(symbol, levels, back, win) {
+  async function renderStock(symbol, levels, win, listScreen, listPeriod) {
     STOCK_LEVELS = levels.slice();
+    LIST_SCREEN = listScreen || "";
+    LIST_PERIOD = listPeriod || "all";
     clearDatePicker();
     var ctxBack = captureViewContext(viewEl, "symbol|" + symbol);
     runCleanups(viewEl);
@@ -4260,7 +4386,7 @@
       var sq = ((SNAPSHOT.daily && SNAPSHOT.daily.brief) || []).find(function (x) {
         return x.symbol === symbol;
       });
-      frag.appendChild(stockHero(symbol, sq, back));
+      frag.appendChild(stockHero(symbol, sq));
       frag.appendChild(h("div", "chart-empty", "静态快照不含 K 线"));
       var sFact = h("section");
       var hFact = h("div", "sec-head");
@@ -4283,22 +4409,33 @@
       }) : (sq ? [sq] : []);
       frag.appendChild(multiPeriodTable(brief, "全周期共振速览",
         brief.length + " 只 · 板块 " + (concept || "未分类"), "该标的没有多周期摘要"));
-      var biz = businessInfo(sd.profile, symbol, levels, back);
+      var biz = businessInfo(sd.profile, symbol, levels);
       if (biz) frag.appendChild(biz);
       var sideRows = (SNAPSHOT.daily && SNAPSHOT.daily.brief) || [];
-      var mounted = mountStockLayout(frag, sideRows, symbol, levels, back);
+      var mounted = mountStockLayout(frag, {
+        rows: sideRows, current: symbol, levels: levels,
+        screen: "", period: "all",
+        meta: { screens: [{ id: "", name: "全部标的" }], levels: [], lv_short: {} }
+      });
       viewEl.appendChild(mounted.layout);
-      bindStockKeys(sideRows, symbol, function () { return levels; }, back);
+      bindStockKeys(function () { return sideRows; }, symbol, function () { return levels; });
       footSrcEl.textContent = "静态快照 · " + (sd.source || "L1/L2");
       return;
     }
 
     // 一次请求拿全部周期：切换周期只显示/隐藏，不再整页刷新。
-    var payload = await api("/api/stock/" + encodeURIComponent(symbol) +
-      "?levels=" + encodeURIComponent(allLevels.join(",")));
+    // 左侧列表独立走 /api/sidebar-list（同一 ctx 口径、可按缠论胶囊+周期筛），与详情并行取。
+    var pair = await Promise.all([
+      api("/api/stock/" + encodeURIComponent(symbol) +
+        "?levels=" + encodeURIComponent(allLevels.join(","))),
+      api("/api/sidebar-list?screen=" + encodeURIComponent(LIST_SCREEN) +
+        "&period=" + encodeURIComponent(LIST_PERIOD))
+    ]);
+    var payload = pair[0];
+    var listData = pair[1];
     var series = payload.series || {};
     var q = payload.quote;
-    frag.appendChild(stockHero(symbol, q, back));
+    frag.appendChild(stockHero(symbol, q));
     if (payload.reason === "no_data") {
       frag.appendChild(h("div", "chart-empty",
         "该标的在清单里，但还没有 K 线数据（未接入）"));
@@ -4638,14 +4775,19 @@
       return x && x.concepts && x.concepts[0] === concept;
     }) : (q ? [q] : []);
     frag.appendChild(multiPeriodTable(brief, "全周期共振速览",
-      brief.length + " 只 · 板块 " + (concept || "未分类"), "该标的没有多周期摘要", back));
-    var biz = businessInfo(payload.profile, symbol, levels, back);
+      brief.length + " 只 · 板块 " + (concept || "未分类"), "该标的没有多周期摘要"));
+    var biz = businessInfo(payload.profile, symbol, levels);
     if (biz) frag.appendChild(biz);
 
-    var sideRows = Array.isArray(payload.brief) ? payload.brief : [];
-    var mounted = mountStockLayout(frag, sideRows, symbol, levels, back);
+    var sideRows = Array.isArray(listData.rows) ? listData.rows : [];
+    var mounted = mountStockLayout(frag, {
+      rows: sideRows, current: symbol, levels: levels,
+      screen: listData.screen || "", period: listData.period || "all",
+      meta: listData,
+      onRowsChange: function (rows) { sideRows = rows; }
+    });
     viewEl.appendChild(mounted.layout);
-    bindStockKeys(sideRows, symbol, function () { return levels; }, back);
+    bindStockKeys(function () { return sideRows; }, symbol, function () { return levels; });
 
     function apply(sel) {
       sel = sel.filter(function (lv) { return !!panels[lv]; });
@@ -4658,10 +4800,10 @@
         panels[lv].style.display = sel.indexOf(lv) >= 0 ? "" : "none";
         pills[lv].classList.toggle("on", sel.indexOf(lv) >= 0);
       });
-      // URL 只改参数，不刷新页面；返回目标一并保留。
+      // URL 只改参数，不刷新页面，也不新增历史记录。
       if (window.history && history.replaceState) {
         history.replaceState(null, "", linkTo("symbol", {
-          symbol: symbol, levels: sel.join(","), back: back
+          symbol: symbol, levels: sel.join(",")
         }));
       }
       setMeta(shortSym(symbol) + " · " + sel.join(" / "), payload.asOf);
@@ -4832,9 +4974,7 @@
       try { url = new URL(href, location.href); } catch (e) { return; }
       if (url.origin !== location.origin) return;
       ev.preventDefault();
-      // 详情页内换标的（侧栏 / 同业胶囊）标了 data-inplace，走原地；
-      // 其余页面级跳转仍开新标签。
-      navigate(url.pathname + url.search + url.hash, a.hasAttribute("data-inplace"));
+      navigate(url.pathname + url.search + url.hash);
     });
     // 键盘原地切换会 pushState，浏览器前进/后退必须重绘当前视图。
     window.addEventListener("popstate", function () { boot(); });
@@ -5108,6 +5248,8 @@
     var sub = r.params.sub || "";
     var levelsParam = r.params.levels || "";
     var date = r.params.date || "";
+    LIST_SCREEN = r.params.list || "";
+    LIST_PERIOD = r.params.listPeriod || "all";
 
     var activeNav = symbol ? "" : viewName;
     document.querySelectorAll("[data-nav]").forEach(function (a) {
@@ -5148,7 +5290,7 @@
       DISCIPLINE = Array.isArray(health.discipline) ? health.discipline : [];
 
       if (symbol) {
-        await renderStock(symbol, sel, r.params.back, r.params.win);
+        await renderStock(symbol, sel, r.params.win, LIST_SCREEN, LIST_PERIOD);
       } else if (viewName === "concept" && name) {
         await renderConcept(name, sub);
       } else if (viewName === "ledger") {

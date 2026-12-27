@@ -384,6 +384,76 @@
         ctx.rect(PAD.l, PAD.t, plotW(), HEIGHT - PAD.t - PAD.b);
         ctx.clip();
       }
+      // ---- 文字徽章避让：对所有带 text 的 marker 一视同仁（渲染器不认识具体指标）----
+      // 按锚点在 K 线的位置分「上/下」两侧：笔顶/卖点排在该 K 线上方，笔底/买点排在下方，
+      // 不压住 K 线和笔；同侧横向重叠的聚成一簇、竖向依次错开。箭头仍锚在价位，引线连回。
+      var badgeOf = {};   // layer 下标 -> {x, y, w, h, fs, ax, ay, color, textColor, text}
+      (function layoutBadges() {
+        var items = [];
+        for (var li = 0; li < currentLayers.length; li++) {
+          var L = currentLayers[li];
+          if (!L || (L.stage || "over") !== stage || L.kind !== "marker" || !L.text) continue;
+          if (L.shape !== "arrowUp" && L.shape !== "arrowDown" && L.shape !== "balloon") continue;
+          if (L.i < first || L.i >= end) continue;
+          var fs = L.fontSize || 12;
+          ctx.font = fs + 'px -apple-system, "PingFang SC", sans-serif';
+          var w = Math.ceil(ctx.measureText(L.text).width) + 10;
+          var h = fs + 6;
+          var bar = bars[L.i];
+          var my = yOf(L.price);
+          var barHigh = yOf(bar ? bar.h : L.price);   // y 越小越靠上
+          var barLow = yOf(bar ? bar.l : L.price);
+          // 锚点靠近 K 线上沿 → 放上方；靠近下沿 → 放下方。
+          var side = (my - barHigh) <= (barLow - my) ? "up" : "down";
+          items.push({
+            li: li, mx: xOf(L.i), my: my, side: side,
+            barHigh: barHigh, barLow: barLow, w: w, h: h, fs: fs,
+            color: L.color, textColor: L.textColor, text: L.text
+          });
+        }
+        // 上、下两侧各自聚簇，彼此不混（否则一上一下会串成一簇）
+        var GAP = 3;
+        for (var s = 0; s < 2; s++) {
+          var side = s === 0 ? "up" : "down";
+          var sideItems = items.filter(function (x) { return x.side === side; });
+          sideItems.sort(function (a, b) { return a.mx - b.mx; });
+          var clusters = [];
+          for (var k = 0; k < sideItems.length; k++) {
+            var it = sideItems[k];
+            var last = clusters[clusters.length - 1];
+            if (last && it.mx - it.w * 0.5 < last.right + 4) {
+              last.items.push(it);
+              last.right = Math.max(last.right, it.mx + it.w * 0.5);
+            } else {
+              clusters.push({ items: [it], right: it.mx + it.w * 0.5 });
+            }
+          }
+          for (var c = 0; c < clusters.length; c++) {
+            var cl = clusters[c];
+            var cx = 0, edge = side === "up" ? Infinity : -Infinity;
+            for (var j = 0; j < cl.items.length; j++) {
+              cx += cl.items[j].mx;
+              edge = side === "up"
+                ? Math.min(edge, cl.items[j].barHigh)
+                : Math.max(edge, cl.items[j].barLow);
+            }
+            cx /= cl.items.length;
+            var cursor = side === "up" ? edge - 6 : edge + 6;
+            for (var j = 0; j < cl.items.length; j++) {
+              var it2 = cl.items[j];
+              var by = side === "up"
+                ? Math.max(PAD.t + 2, cursor - it2.h)
+                : Math.min(HEIGHT - PAD.b - it2.h - 2, cursor);
+              badgeOf[it2.li] = {
+                x: cx - it2.w * 0.5, y: by, w: it2.w, h: it2.h, fs: it2.fs,
+                ax: it2.mx, ay: it2.my, color: it2.color,
+                textColor: it2.textColor, text: it2.text
+              };
+              cursor = side === "up" ? by - GAP : by + it2.h + GAP;
+            }
+          }
+        }
+      })();
       for (var li = 0; li < currentLayers.length; li++) {
         var L = currentLayers[li];
         if (!L || (L.stage || "over") !== stage) continue;
@@ -449,8 +519,7 @@
             ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
             ctx.fill();
           } else if (L.shape === "arrowUp" || L.shape === "arrowDown") {
-            // 箭头：尖端锚在 price 上，买入朝上、卖出朝下；箭头/文字实心，
-            // 文字底（如配置了 textBg）按 textBgAlpha 透明。
+            // 箭头：尖端锚在 price 上，买入朝上、卖出朝下；文字由下方徽章层统一绘制。
             var s = Math.max(6, fs * 0.62);
             var up = L.shape === "arrowUp";
             ctx.beginPath();
@@ -459,53 +528,6 @@
             ctx.lineTo(mx + s * 0.62, my + (up ? s : -s));
             ctx.closePath();
             ctx.fill();
-            if (mText) {
-              ctx.font = mFont;
-              var aw = ctx.measureText(mText).width + 8;
-              var ah = fs + 6;
-              var ax = mx + s * 0.95;
-              var ay = my - ah * 0.5;
-              if (L.textBg && L.textBgAlpha) {
-                var tbg = cssVar(L.textBg);
-                if (tbg) {
-                  ctx.globalAlpha = L.textBgAlpha;
-                  ctx.fillStyle = tbg;
-                  roundRect(ctx, ax, ay, aw, ah, 3);
-                  ctx.fill();
-                  ctx.globalAlpha = 1;
-                }
-              }
-              ctx.fillStyle = cssVar(L.textColor || L.color);
-              ctx.textAlign = "left";
-              ctx.textBaseline = "middle";
-              ctx.fillText(mText, ax + 4, ay + ah * 0.5);
-              ctx.textBaseline = "alphabetic";
-            }
-          } else if (L.shape === "balloon") {
-            // 气泡：圆角框，底色按 fillAlpha 透明，边与文字实心
-            ctx.font = mFont;
-            var btw = mText ? ctx.measureText(mText).width : 0;
-            var bw = Math.max(10, btw + 10);
-            var bh = fs + 8;
-            var bx = mx - bw * 0.5;
-            var by = my - bh * 0.5;
-            ctx.globalAlpha = (L.fillAlpha === undefined || L.fillAlpha === null)
-              ? 1 : L.fillAlpha;
-            ctx.fillStyle = mc;
-            roundRect(ctx, bx, by, bw, bh, 4);
-            ctx.fill();
-            ctx.globalAlpha = 1;
-            ctx.strokeStyle = mc;
-            ctx.lineWidth = 1;
-            roundRect(ctx, bx, by, bw, bh, 4);
-            ctx.stroke();
-            if (mText) {
-              ctx.fillStyle = cssVar(L.textColor || L.color);
-              ctx.textAlign = "center";
-              ctx.textBaseline = "middle";
-              ctx.fillText(mText, mx, my);
-              ctx.textBaseline = "alphabetic";
-            }
           }
           ctx.restore();
         } else if (L.kind === "tag") {
@@ -527,6 +549,35 @@
           ctx.fillText(L.text || "", tcx, ty + tH * 0.5 + 3.5);
         }
       }
+      // ---- 文字徽章统一绘制：实心底色 + 语义字色 + 细引线连回锚点 ----
+      // 放在所有图元之后，保证徽章清晰可读、不被蜡烛/线遮住。
+      clipPlot();
+      for (var bi in badgeOf) {
+        var B = badgeOf[bi];
+        var bgc = cssVar(B.color);
+        if (!bgc) continue;
+        // 引线：从锚点连到徽章靠近它的一边（上方簇接底边、下方簇接顶边）
+        var attachY = B.y + B.h * 0.5 < B.ay ? B.y + B.h : B.y;
+        ctx.strokeStyle = bgc;
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(B.ax, B.ay);
+        ctx.lineTo(B.x + B.w * 0.5, attachY);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        // 实心底 + 语义字色（不透明，避免浅底浅字糊在一起）
+        ctx.fillStyle = bgc;
+        roundRect(ctx, B.x, B.y, B.w, B.h, 3);
+        ctx.fill();
+        ctx.fillStyle = cssVar(B.textColor || "--ink");
+        ctx.font = B.fs + 'px -apple-system, "PingFang SC", sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(B.text, B.x + B.w * 0.5, B.y + B.h * 0.5);
+        ctx.textBaseline = "alphabetic";
+      }
+      ctx.restore();
     }
 
     function paint() {

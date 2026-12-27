@@ -356,6 +356,13 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                               if isinstance(st, dict) else None)
         d["cl_single_sell"] = (chanlun_screen.single_hit(st, "sell")
                                if isinstance(st, dict) else None)
+        # 二买/三买（2B/L2B、3B/L3B）：收窄到对应类买点、排除背驰，与 clSingleBuy 分开
+        d["cl_three_buy"] = (chanlun_screen.single_hit(
+            st, "buy", mmds=chanlun_screen.THREE_BUY_MMDS, allow_bc=False)
+            if isinstance(st, dict) else None)
+        d["cl_second_buy"] = (chanlun_screen.single_hit(
+            st, "buy", mmds=chanlun_screen.SECOND_BUY_MMDS, allow_bc=False)
+            if isinstance(st, dict) else None)
         derived[(level, sym)] = d
 
     # 预设 → canonical expression：前端选预设直接深拷贝，零字段转换。
@@ -379,6 +386,14 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
          "levelLocked": None},
         {"id": "clSingleSell", "name": "缠论·单周期卖点",
          "expression": sx.filters_to_expression({"clSingleSell": True}),
+         "levelLocked": None},
+        # 三买（3B/类三买）：只认三类买点、排除背驰；用户自选周期
+        {"id": "clThreeBuy", "name": "缠论·三买(3B)",
+         "expression": sx.filters_to_expression({"clThreeBuy": True}),
+         "levelLocked": None},
+        # 二买（2B/类二买）：只认二类买点、排除背驰；用户自选周期
+        {"id": "clSecondBuy", "name": "缠论·二买(2B)",
+         "expression": sx.filters_to_expression({"clSecondBuy": True}),
          "levelLocked": None},
     ]
 
@@ -1198,6 +1213,56 @@ def brief(ctx, b, symbols=None):
 
     rows.sort(key=lambda r: -above_count(r))
     return [r.to_dict() for r in rows]
+
+
+# 详情页左侧可筛列表：一级 screen → (短名, side, mmds, allow_bc)，与筛选器胶囊同源
+# 判据归 chanlun_screen.hit_levels（复用 single_hit），列表投影归 brief() 唯一实现。
+_SIDEBAR_SCREENS = {
+    "clSecondBuy": ("二买2B", "buy", chanlun_screen.SECOND_BUY_MMDS, False),
+    "clThreeBuy": ("三买3B", "buy", chanlun_screen.THREE_BUY_MMDS, False),
+    "clSingleBuy": ("买点", "buy", None, True),
+    "clSingleSell": ("卖点", "sell", None, True),
+}
+_LV_SHORT = {"weekly": "周", "daily": "日", "4h": "4h", "2h": "2h",
+             "60m": "60m", "30m": "30m"}
+
+
+def sidebar_list(ctx=None, screen="", period="all", date=None):
+    """详情页左侧列表：按缠论胶囊跨周期筛出命中票 + 每票命中周期列表。
+
+    screen 空 → 全部标的（brief 全量，无 hit_levels）。
+    period="all" → 任一周期命中即入列；否则只留命中该周期的票。
+    每行附 `hit_levels`（该票命中的全部周期，高→低），供前端行内徽章标注。
+    `screens` / `levels` / `lv_short` 由后端下发，前端零内嵌文案。
+    """
+    ctx = ctx or _ctx(date)
+    b = ctx.build()
+    all_rows = brief(ctx, b)
+    snaps = {lv: ctx.chanlun_screen(lv) for lv in periods.order(periods.KNOWN)}
+    avail_levels = [lv for lv in periods.order(periods.KNOWN) if snaps[lv]]
+    screens = [{"id": "", "name": "全部标的"}] + [
+        {"id": sid, "name": spec[0]} for sid, spec in _SIDEBAR_SCREENS.items()
+    ]
+    meta = {"screens": screens, "levels": avail_levels, "lv_short": _LV_SHORT}
+
+    spec = _SIDEBAR_SCREENS.get(screen)
+    if spec is None:
+        return dict(meta, screen="", period="all", rows=all_rows)
+
+    _, side, mmds, allow_bc = spec
+    hits = chanlun_screen.hit_levels(snaps, side, mmds=mmds, allow_bc=allow_bc)
+    if period != "all":
+        hits = {sym: lvs for sym, lvs in hits.items() if period in lvs}
+
+    # 保持 brief 的排序（站上蓝梯周期数降序），只投影命中的票
+    rows = []
+    for r in all_rows:
+        lvs = hits.get(r["symbol"])
+        if lvs:
+            row = dict(r)
+            row["hit_levels"] = lvs
+            rows.append(row)
+    return dict(meta, screen=screen, period=period, rows=rows)
 
 
 def _anomalies(rows):
