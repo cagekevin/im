@@ -104,14 +104,13 @@
     "subs": {
       "": [
         "US.PLTR",
-        "US.NOW",
-        "US.CRM",
         "US.U",
         "US.ANT",
         "US.TEAM",
         "US.WDAY",
         "US.FROG",
-        "US.SHOP"
+        "US.SHOP",
+        "US.RBLX"
       ]
     }
   },

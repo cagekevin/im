@@ -186,6 +186,8 @@ def collect_anomalies(facts, state, params, latest,
     if missing_files:
         out.append({
             "kind": "missing_data", "symbol": None, "level": "daily",
+            # 结构化缺票清单，供「补拉异常数据」精确抓数（detail 文案只列前 3 只）。
+            "symbols": sorted(missing_files),
             "detail": "清单里 %d 只没有 K 线文件（%s）"
                       % (len(missing_files), "、".join(sorted(missing_files)[:3])),
         })
@@ -621,8 +623,11 @@ def build_levels(levels=None, date=None, ctx=None):
     }
 
 
-def fill_facts(ctx):
+def fill_facts(ctx, symbols=None):
     """判定前先把事实表补齐——这是「执行扫描」按钮的完整链路。
+
+    `symbols` 可选：给了就只补这几只（「补拉异常数据」按异常票单票补齐）；
+    不给则补清单全部成员，与执行扫描/定时一致。两种都是同一套 scan.fill。
 
     为什么必须在这里做（2026-12-05）：
     以前 run() 只写事件账本，事实表要另跑 CLI（scan.py --fill / store.archive_today）。
@@ -649,7 +654,8 @@ def fill_facts(ctx):
         if lv not in want:
             want.append(lv)
     written = 0
-    syms = ctx.watch_symbols      # 清单全部成员（跨概念去重）——和抓数据用同一批
+    syms = list(symbols) if symbols is not None else ctx.watch_symbols
+    # 清单全部成员（跨概念去重）——和抓数据用同一批；单票补齐时只处理指定几只。
     for lv in want:
         if not syms:
             continue
@@ -659,7 +665,8 @@ def fill_facts(ctx):
             print("[事实表] %s 全量 %d / 重建 %d / 增量 %d · 写入 %d 行"
                   % (lv, len(r["full"]), len(r["rebuild"]),
                      len(r["incr"]), r["written"]))
-            _refresh_chanlun_screen(lv, syms, ctx)
+            # 缠论快照是整份覆盖，只能按全清单重建；单票时不能只传 syms。
+            _refresh_chanlun_screen(lv, ctx.watch_symbols, ctx)
     return written
 
 

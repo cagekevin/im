@@ -114,7 +114,8 @@ class TestHumanSameShapeAsRobot(Case):
 
     def _robot_line(self, b):
         """走机器人的真路径：executor.run(write=True)。"""
-        with mock.patch.object(executor, "build", return_value=b):
+        with mock.patch.object(executor, "build", return_value=b), \
+                mock.patch.object(executor, "fill_facts"):  # 不写真事实表/缠论快照
             executor.run("daily", write=True)
         rows = [x for x in self.lines() if x["type"] == "open"]
         self.assertEqual(len(rows), 1, "机器人路径没写出 open，后面的比对没有意义")

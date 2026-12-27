@@ -260,6 +260,9 @@ def check_coverage(ctx, want):
             if missing:
                 out.append({
                     "kind": "level_partial", "level": lv,
+                    # 结构化的缺票清单，供「补拉异常数据」精确抓数；
+                    # detail 只列前 3 只给人看，不能从文案里反推（零正则）。
+                    "symbols": missing,
                     "detail": "%s 覆盖 %d/%d（缺 %s 等 %d 只）"
                               % (lv, len(syms) - len(missing), len(syms),
                                  "、".join(missing[:3]), len(missing))})

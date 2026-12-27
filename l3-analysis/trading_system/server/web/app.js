@@ -2483,8 +2483,31 @@
     return sec;
   }
 
+  // 把异常点名的票/周期聚合成 /api/fetch 的参数（只补 K 线，尽力而为）。
+  // 缺票清单用服务端给的结构化 symbols——detail 文案只列前 3 只，不能反推。
+  function anomalyFetchBody(anomalies) {
+    var watch = (HEALTH && Array.isArray(HEALTH.symbols)) ? HEALTH.symbols : null;
+    var syms = [];
+    var levels = [];
+    for (var i = 0; i < anomalies.length; i++) {
+      var a = anomalies[i];
+      var listed = Array.isArray(a.symbols) ? a.symbols.slice() : [];
+      if (a.symbol) listed.push(a.symbol);
+      for (var j = 0; j < listed.length; j++) {
+        var s = listed[j];
+        // 只保留清单内成员（/api/fetch 只认清单），去重后传给抓数。
+        if ((!watch || watch.indexOf(s) >= 0) && syms.indexOf(s) < 0) syms.push(s);
+      }
+      if (a.level && levels.indexOf(a.level) < 0) levels.push(a.level);
+    }
+    var body = { make_ready: true };
+    if (syms.length) body.symbols = syms;
+    if (levels.length) body.periods = levels;
+    return body;
+  }
+
   // ---------- 异常清单 ----------
-  function anomalySection(d) {
+  function anomalySection(d, onFinished) {
     var anomalies = Array.isArray(d.anomalies) ? d.anomalies : [];
     var sec = h("section");
     sec.setAttribute("data-anomaly-section", "1");
@@ -2497,6 +2520,24 @@
     if (!anomalies.length) {
       sec.appendChild(h("div", "empty", "无异常记录"));
       return sec;
+    }
+
+    // 标题栏挂「补拉异常数据」按钮：只抓异常点名的票与周期，补不到照实留着。
+    // 复用 fetchBar 的 job 轮询模具，按钮通过 mountBtn 放进标题栏。
+    if (!STATIC) {
+      var fetchBody = anomalyFetchBody(anomalies);
+      if (fetchBody.symbols && fetchBody.symbols.length) {
+        sec.appendChild(fetchBar(onFinished, {
+          label: "补拉异常数据",
+          busyLabel: "补拉中…",
+          hint: "补齐异常点名的 " + fetchBody.symbols.length + " 只：K 线 · 事实表 · RS 投影（尽力而为）",
+          body: fetchBody,
+          mountBtn: head,
+          btnClass: "btn-sm",
+          doneFlash: "异常数据补拉完成（" + fetchBody.symbols.length + " 只）",
+          failFlash: "异常数据补拉失败，详见任务日志",
+        }));
+      }
     }
 
     var wrap = h("div", "tbl-wrap");
@@ -2536,16 +2577,22 @@
       body.appendChild(externalBar(onFinished));
       body.appendChild(runBar(onFinished));
     }
-    body.appendChild(anomalySection(d));
+    body.appendChild(anomalySection(d, onFinished));
     box.appendChild(body);
     return box;
   }
 
-  function fetchBar(onFinished) {
+  // opts 可选：{label, busyLabel, hint, body, mountBtn, btnClass, doneFlash, failFlash}
+  // 默认即「同步行情」；异常清单的「补拉异常数据」复用同一套轮询，不另写一份。
+  function fetchBar(onFinished, opts) {
+    opts = opts || {};
+    var idleLabel = opts.label || "同步行情";
+    var busyLabel = opts.busyLabel || "同步中…";
     var wrap = h("div", "op-bar");
-    var btn = h("button", "btn", "同步行情");
+    var btn = h("button", "btn" + (opts.btnClass ? " " + opts.btnClass : ""), idleLabel);
     btn.type = "button";
-    var hint = h("span", "op-hint", "拉取交易清单内标的的 L1 原始 K 线");
+    if (opts.hint) btn.title = opts.hint;
+    var hint = h("span", "op-hint", opts.hint || "拉取交易清单内标的的 L1 原始 K 线");
 
     var progWrap = h("div", "progress-wrap");
     progWrap.hidden = true;
@@ -2572,6 +2619,9 @@
 
     registerCleanup(stopPoll);
 
+    // 按钮挂在别处（异常清单标题栏）时，进度/日志条点击后才出现，不空占一行。
+    if (opts.mountBtn) wrap.hidden = true;
+
     function setBtnState(state, label) {
       btn.disabled = state === "busy";
       btn.classList.toggle("busy", state === "busy");
@@ -2580,8 +2630,9 @@
 
     btn.addEventListener("click", function () {
       stopPoll();
-      setBtnState("busy", "同步中…");
+      setBtnState("busy", busyLabel);
       hint.textContent = "正在创建同步任务…";
+      if (opts.mountBtn) wrap.hidden = false;
       progWrap.hidden = false;
       fill.style.width = "0%";
       progMeta.textContent = "0 / 0";
@@ -2591,7 +2642,7 @@
       // 先捕获 token 再发 POST：POST 在途时若组件被清理（cleanup 递增 token），
       // 回调里仍拿旧值，迟到结果会被丢弃，不会再续轮询。
       var myToken = pollToken;
-      post("/api/fetch", {}).then(function (res) {
+      post("/api/fetch", opts.body || {}).then(function (res) {
         if (myToken !== pollToken) return;
         var jobId = res.jobId;
         if (!jobId) throw new Error("未返回 jobId");
@@ -2614,22 +2665,22 @@
             if (job.status === "done") {
               stopPoll();
               fill.style.width = "100%";
-              setBtnState("idle", "同步行情");
+              setBtnState("idle", idleLabel);
               hint.textContent = "同步完成";
-              flash("行情同步完成（" + done + "/" + total + "）", true);
+              flash(opts.doneFlash || ("行情同步完成（" + done + "/" + total + "）"), true);
               if (onFinished) onFinished();
             } else if (job.status === "failed") {
               stopPoll();
-              setBtnState("idle", "同步行情");
+              setBtnState("idle", idleLabel);
               hint.textContent = "同步失败";
-              flash("行情同步失败，详见任务日志", false);
+              flash(opts.failFlash || "行情同步失败，详见任务日志", false);
             } else {
               pollTimer = setTimeout(pollOnce, 1500);
             }
           }).catch(function (err) {
             if (myToken !== pollToken) return;
             stopPoll();
-            setBtnState("idle", "同步行情");
+            setBtnState("idle", idleLabel);
             hint.textContent = "状态查询失败";
             flash("查询任务状态失败：" + err.message, false);
           });
@@ -2637,13 +2688,13 @@
         pollOnce();
       }).catch(function (err) {
         stopPoll();
-        setBtnState("idle", "同步行情");
+        setBtnState("idle", idleLabel);
         hint.textContent = "启动失败";
         flash("启动行情同步失败：" + err.message, false);
       });
     });
 
-    wrap.appendChild(btn);
+    (opts.mountBtn || wrap).appendChild(btn);
     wrap.appendChild(hint);
     wrap.appendChild(progWrap);
     wrap.appendChild(logBox);
@@ -3211,7 +3262,7 @@
     var oldAnom = viewEl.querySelector("[data-anomaly-section]");
     var anomSig = JSON.stringify(Array.isArray(d.anomalies) ? d.anomalies : []);
     if (oldAnom && oldAnom.__sig !== anomSig) {
-      if (oldAnom.parentNode) oldAnom.parentNode.replaceChild(anomalySection(d), oldAnom);
+      if (oldAnom.parentNode) oldAnom.parentNode.replaceChild(anomalySection(d, onPoolChange), oldAnom);
       var opsSub = viewEl.querySelector(".ops-sub");
       if (opsSub) opsSub.textContent = opsSubText(Array.isArray(d.anomalies) ? d.anomalies.length : 0);
     }
@@ -4136,18 +4187,57 @@
     }
     lines.push("");
     lines.push("【指标原理】以上缠论标注由逐根前缀实时计算，会随新 K 线重绘、事后补标或消失，" +
-      "不是固定的历史事实，也不能当成确定的买卖信号；因此这些信息只适合用来做分析、做判断。");
-    lines.push("【分析目标】请站在缠论交易者的角度，重点不是逐一解读当下每个标签，而是帮投资者" +
-      "找到一个合适的机会——等待边界清晰、盈亏比划算的标准买卖点。请给出关键价位、各级别" +
-      "共振、可等待的机会类型及其触发/防守/证伪条件，并评估空间与盈亏比。优先赔率高的机会，" +
-      "并参考大盘环境、个股 RS 等评估概率（赔率优先、概率加权）。");
-    lines.push("【止损规则】定盈亏比必须按此止损算：按交易逻辑所属级别（非下单周期）定防守位，" +
-      "主规则 close[1] < 防守位，下方另配远端 OCO 硬 Stop 防闪崩；亏损时严禁把止损往大级别挪。");
-    lines.push("【交易摩擦】越显眼、越多级别重合的 ZG/ZD 边界，越容易假突破、扫止损、抢跑，" +
-      "定触发与防守时要把这类情形计入。原因：用同类工具/提示词的人会看到同一个显眼边界，" +
-      "止损与挂单堆在同一处，对手盘正盯这些共识点位；所以越「教科书般完美」的边界，" +
-      "越不是干净机会，赔率越薄。多问一句：若大多数人已看到这个买点，它是不是已被计价？" +
-      "它们共同依赖、又共同漏掉了什么假设，哪个假设一旦不成立就会反噬？");
+      "不是固定的历史事实，也不能当成确定的买卖信号；未完成笔/未锁死边界仅作动态参考，" +
+      "已标「ZG已锁死/ZD已锁死」的区间视为静态主边界。若卡片缺失 RS/ATR14/成交量/半日市标记" +
+      "或 K 线截图，只在开头一次注明假设口径，不反复免责。");
+    lines.push("");
+    lines.push("【分析目标】请站在缠论与价格行为结合的实战交易者角度，重点不是逐一解释标签，" +
+      "而是把「现在值不值得动、值多少钱风险、不回调怎么办」讲清楚。输出须包含：");
+    lines.push("1. 多级别同源去重（合并走同一波路径的周期，避免重复计数）与 3–4 道核心静态边界；");
+    lines.push("2. 明确给出【当下可执行度评级：A / B / C】——不得把所有标的笼统写成“位置不好、再等等”：");
+    lines.push("   - A 级（标准高赔率边界，可按 1.0R 标准单笔风险计划执行）：现价距清晰边界 ≤ 0.5×ATR14，" +
+      "且含滑点 T2 盈亏比 ≥ 2.0:1，方向与大盘/RS 不冲突；");
+    lines.push("   - B 级（强势顺势 / 浅回踩试错，允许 0.3R–0.5R 小仓或分批）：领涨/主升结构" +
+      "（如 RS 综合或 3月 ≥ 85、距 52 周高点较近或 FTD 后顺势回踩），即使现价或浅回踩" +
+      "含滑点 T2 盈亏比落在 1.3:1–1.9:1，也应明确标为“小仓可控试错”，并给出加仓确认条件；");
+    lines.push("   - C 级（真观望 / 中轴噪点，0R 空仓）：位于箱体中轴（约 30%–70% 分位）、" +
+      "窄箱小于单日 ATR14、多空互殴无清晰边界，或 T2 含滑点盈亏比 < 1.3:1。");
+    lines.push("3. 给出 2–4 个按优先级排序的具体剧本（含触发/证伪、主防守、远端 OCO、" +
+      "T1/T2 空间与含滑点盈亏比），同时参考大盘环境（exposureScore / 广度 / 派发日）" +
+      "与个股 RS 对概率加权。");
+    lines.push("- 相邻独立剧本的入场价（或前一个剧本止损与下一个入场）间距原则上 ≥ 1.0–1.5×ATR14；" +
+      "若多空候选距离过近导致 1–2 个交易日内可能连续触发，必须合并或删掉偏弱/窄止损的噪音档，" +
+      "只保留 2 个左右真正拉开空间的主剧本（纯日内小级别位须单独标注“仅日内参考，不计入波段主剧本”）。");
+    lines.push("");
+    lines.push("【止损与赔率口径】风控铁律不变：");
+    lines.push("- 按交易逻辑所属级别（非下单周期）定防守位，主规则 close[1] 越过防守位" +
+      "（下一根开盘离场），外侧另配 1.5–2.0×ATR14 远端 OCO 硬 Stop 防闪崩；" +
+      "亏损时严禁把止损往大级别挪。");
+    lines.push("- 滑点缓冲按估算口径透明列示（例如 4h 约 0.25–0.35×ATR14，daily 约 0.50–0.60×ATR14），" +
+      "同时并列「名义 R:R」与「含滑点估算 R:R」。");
+    lines.push("- 区分 T1（第一确认/减仓位，检验有无呼吸空间）与 T2（波段主目标，用来核算主要盈亏比）；" +
+      "高波动标的（ATR14 ≥ 7%）须明确提示用缩小仓位匹配宽止损，不要因单一贴脸小阻力或高波动" +
+      "就机械否决全部机会。");
+    lines.push("- 入场价必须与触发方式一致：限价单才能按支撑/阻力位本身核算 R:R；" +
+      "若触发要求“收线确认/收回某位”，必须按确认价（非极值价）核算，不得偷用更便宜的挂单价。");
+    lines.push("- 禁止主观编造绝对胜率区间（如“约 50%–55%”），统一改写为含滑点 T2 对应的" +
+      "「打平胜率 = 1/(1+R:R)」，再定性说明大盘/RS 是推高还是压低胜率。");
+    lines.push("- 若名义止损宽度 < 0.5×ATR14，须标红提示“窄分母虚高 R:R”；" +
+      "当 OCO 设于防守位外侧时，须一并写出从入场价到 OCO 的最坏风险倍数，" +
+      "确认按建议仓位（0.3R–1.0R）算不失控。");
+    lines.push("");
+    lines.push("【交易摩擦（校准执行，而非一票否决）】越显眼、越多级别重合的 ZG/ZD 边界，" +
+      "确实越容易出现假突破、扫止损或抢跑；但摩擦分析的作用是「决定怎么进" +
+      "（限价挂单 vs 扫损收回 vs 突破跟随）、止损放多宽、给几成仓位」，" +
+      "而不是看到边界显眼就直接判为“不可做陷阱”。");
+    lines.push("请区分两类显眼边界：");
+    lines.push("- 拥挤逆势/弱势修复边界：优先防假突破，等扫损收回或缩短持有期待；");
+    lines.push("- 强趋势/真领涨股顺势承接边界（如高 RS 股回踩刚突破的前高或周线 ZG）：" +
+      "显眼位置往往确实吸引机构承接，允许 B 级小仓参与，不可仅因“大家都能看到”就机械否定。");
+    lines.push("分析时补问两句：① 若多数人已看到该买点，它是否已通过涨幅计价，" +
+      "哪条核心假设一旦证伪会引发踩踏？② 【反踏空校核】如果结论是观望或死等深回踩，" +
+      "请标明当前距最近可升格为 A/B 级的价位还有几个 ATR14；若未来 5 个交易日不给回踩" +
+      "反而放量突破，明确写清是放弃认踏空还是转入哪套突破跟随预案。");
     return lines.join("\n");
   }
 

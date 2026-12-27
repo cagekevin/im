@@ -1205,6 +1205,7 @@ def _anomalies(rows):
             "kind": a.get("kind"),
             "symbol": a.get("symbol"),
             "level": a.get("level"),
+            "symbols": a.get("symbols"),
             "detail": a.get("detail"),
             "resolved": False,
         })

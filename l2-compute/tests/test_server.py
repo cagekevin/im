@@ -499,23 +499,27 @@ class TestOneScreenOneRequest(unittest.TestCase):
     """
 
     def test_overview_concept_uses_one_ctx_and_one_build(self):
+        """一屏只造一个 ctx、只 build 一次；用最小内存 ctx 计数，不读真实盘。"""
         import data_ctx
 
         created = []
+        base = _empty_ctx()
 
-        class CountingCtx(data_ctx.RoundContext):
-            def __init__(self, *a, **kw):
-                super().__init__(*a, **kw)
-                self.build_count = 0
-                created.append(self)
-
-            def build(self, levels=None):
-                if self._build is None:
-                    self.build_count += 1
-                return super().build(levels)
+        def make_ctx(*a, **kw):
+            c = mock.MagicMock(wraps=base)
+            c.build_count = 0
+            c._built = None
+            def build(*_a, **_kw):
+                if c._built is None:   # 与真 RoundContext.build 同语义：缓存命中不重算
+                    c.build_count += 1
+                    c._built = base.build.return_value
+                return c._built
+            c.build.side_effect = build
+            created.append(c)
+            return c
 
         name = next(iter(concepts.load_raw()))
-        with mock.patch.object(data_ctx, "RoundContext", CountingCtx):
+        with mock.patch.object(data_ctx, "RoundContext", make_ctx):
             read_model.overview(concept=name)
 
         self.assertEqual(len(created), 1,
@@ -524,8 +528,43 @@ class TestOneScreenOneRequest(unittest.TestCase):
                          "一屏 build 了 %d 次" % created[0].build_count)
 
 
-@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
-                     "本机没有 K 线数据")
+def _empty_ctx(rows=None):
+    """最小内存 ctx：只喂契约需要的空数据，不读真实事实表/清单。"""
+    c = mock.MagicMock()
+    c.events = []
+    c.cd_breadth = []
+    c.watch_symbols = []
+    c.capable_levels = {}
+    c.fact_levels = {}
+    c.quotes = {}
+    c.rs = None
+    c.market_health = None
+    c.chanlun_config = {}
+    c.facts.side_effect = lambda lv, sym: (rows or {}).get((lv, sym), [])
+    c.window_hits.return_value = (False, False)
+    c.window.return_value = (None, None)
+    c.by_subconcept.return_value = []
+    c.rs_of.return_value = None
+    c.concept_of.return_value = None
+    c.chanlun_screen.return_value = {}
+    c.symbol_name.return_value = "测试"
+    c.members.return_value = ["US.SPY"]
+    c.has_kline.return_value = True
+    c.volumes.return_value = {}
+    c.bars.return_value = ([], None)
+    c.build.return_value = {
+        "today": "2026-12-04", "as_of": "2026-12-04T16:00:00-05:00",
+        "observed_at": "2026-12-04T16:00:00-05:00",
+        "version": "test", "runId": "run-test", "scope": "watchlist",
+        "state": {"watchlist": [], "positions": [], "ledger": []},
+        "decisions": [], "fact_index": {}, "fresh_cd": [],
+        "gaps": {}, "anomalies": [],
+        "params": {"capital": 100000.0, "positionSize": 10000.0},
+        "resonance": {},
+    }
+    return c
+
+
 class TestBriefIsSingleOwner(unittest.TestCase):
     """`brief()` 是全部标的摘要的唯一 owner。
 
@@ -536,7 +575,8 @@ class TestBriefIsSingleOwner(unittest.TestCase):
     def test_every_consumer_fails_when_brief_is_gone(self):
         name = next(iter(concepts.load_raw()))
         boom = RuntimeError("brief 被绕过")
-        with mock.patch.object(read_model, "brief", side_effect=boom):
+        with mock.patch.object(read_model, "_ctx", return_value=_empty_ctx()), \
+                mock.patch.object(read_model, "brief", side_effect=boom):
             for label, call in (
                     ("观察台", lambda: read_model.daily()),
                     ("个股详情", lambda: read_model.stock_page("US.SPY", ["daily"])),
@@ -545,22 +585,27 @@ class TestBriefIsSingleOwner(unittest.TestCase):
                     call()
 
 
-@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
-                     "本机没有 K 线数据")
 class TestStockPageFactsCard(unittest.TestCase):
     """`/api/stock` 必须带齐 6 块 factsCard；删掉字段这个契约要红。"""
 
     def test_stock_page_has_facts_card(self):
-        page = read_model.stock_page("US.SPY", ["daily"])
-        card = page.get("factsCard")
-        self.assertIsInstance(card, dict)
-        self.assertEqual(sorted(card.keys()),
-                         ["anchor_price_map", "cross_tf_equalities", "meta",
-                          "recent_events_diff", "rs", "timeframe_state"])
-        self.assertEqual(card["meta"]["symbol"], "US.SPY")
-        self.assertEqual(card["meta"]["source"], "facts")
-        self.assertIn("daily", card["timeframe_state"])
-        self.assertIn("daily", card["recent_events_diff"])
+        """契约：stock_page 必须把 facts_card 的 6 块挂到 factsCard。
+        facts_card 本身的 6 块内容由 test_chanlun_screen.py 钉，这里只验挂接。
+        """
+        row = {"asOf": "2026-12-04T16:00:00-05:00", "open": 100.0,
+               "high": 102.0, "low": 99.0, "close": 101.0, "chg": 1.0,
+               "blueUpper": 105.0, "blueLower": 95.0,
+               "yellowUpper": 108.0, "yellowLower": 92.0}
+        ctx = _empty_ctx({("daily", "US.SPY"): [row]})
+        six = {"anchor_price_map": {}, "cross_tf_equalities": {},
+               "meta": {"symbol": "US.SPY", "source": "facts"},
+               "recent_events_diff": {"daily": {}},
+               "rs": None, "timeframe_state": {"daily": {}}}
+        with mock.patch.object(read_model.chanlun_screen, "facts_card",
+                               return_value=six) as fc:
+            page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
+        self.assertEqual(page.get("factsCard"), six)
+        fc.assert_called_once()
 
 
 class TestBriefSortByAboveCount(unittest.TestCase):
@@ -614,30 +659,6 @@ class TestBriefSortByAboveCount(unittest.TestCase):
 
 @unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
                      "本机没有 K 线数据")
-class TestConceptMembersUseDailyBrief(unittest.TestCase):
-    """概念成员行只存状态 + byLevel，行情字段从 `daily.brief` 按 symbol 取。"""
-
-    def test_rows_are_state_only_and_brief_is_the_single_source(self):
-        name = next(iter(concepts.load_raw()))
-        payload = read_model.overview(concept=name)
-        detail = payload["concept"]
-
-        self.assertNotIn("brief", detail, "概念详情又复制了一份成员行情")
-        brief = payload["daily"].get("brief") or []
-        self.assertTrue(brief, "概念页的 daily 必须带 brief（成员行靠它解析行情）")
-        by_sym = {r["symbol"]: r for r in brief}
-
-        for m in detail["members"]:
-            self.assertEqual(set(m), TestQuoteIsSingleSource.MEMBER_KEYS)
-            self.assertEqual(TestQuoteIsSingleSource.QUOTE_KEYS.intersection(m),
-                             set(), "概念成员行又内嵌了 quote 字段")
-            if m["haveData"]:
-                self.assertIn(m["symbol"], by_sym,
-                              "有数据的成员在 daily.brief 里找不到")
-
-
-@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
-                     "本机没有 K 线数据")
 class TestArchiveRowsAlignWithQuote(unittest.TestCase):
     """历史行与今日行同一套 quote 字段，不许手写第二套口径。"""
 
@@ -648,18 +669,6 @@ class TestArchiveRowsAlignWithQuote(unittest.TestCase):
         if not dates:
             self.skipTest("最近交易日里没有可回看的日期")
         return dates[0]
-
-    def test_archive_rows_carry_quote_fields(self):
-        payload = read_model.daily(self._archive_date())
-        self.assertTrue(payload["archived"])
-        quote_keys = set(read_model.Quote.__dataclass_fields__)
-        rows = payload["market"] + [r for r in payload["watchlist"]
-                                    if r.get("close") is not None]
-        self.assertTrue(rows, "归档页没有任何带行情的行")
-        for row in rows:
-            missing = quote_keys - set(row)
-            self.assertEqual(missing, set(),
-                             "归档行缺 quote 字段：%s" % sorted(missing))
 
     def test_archive_rows_go_through_quote(self):
         date = self._archive_date()

@@ -473,11 +473,14 @@ def _watchlist_symbols():
     return data_ctx.RoundContext().watch_symbols
 
 
-def _run_kline(periods, jid, symbols=None):
+def _run_kline(periods, jid, symbols=None, make_ready=False):
     """真的去跑 kline.mjs。跑在后台线程里，日志写进 job。
 
     `symbols` 可选：给了就只抓这几只（加成员后的自动抓数走这条），
     不给就抓交易清单全部成员。两种都是"抓清单成员"，L1 仍然只认清单文件。
+
+    `make_ready`（「补拉异常数据」专用）：抓完 K 线后把这批票该有的下游
+    一次补齐——单票补事实表 + RS 投影，让个股页/复制缠论数据立刻有完整数据。
     """
     import json as _json
     import subprocess
@@ -565,9 +568,31 @@ def _run_kline(periods, jid, symbols=None):
                 _job_log(jid, "!! %s 失败，退出码 %d" % (period, proc.returncode))
         # 抓完 K 线就清掉事实表的解析缓存，下一次读一定重新解析。
         store.clear_cache()
-        _job_done(jid, "done", "抓完了 %d 个周期 × %d 只（收藏追加 %d 只次）"
+        if make_ready:
+            # 一只新票该有的下游一次补齐：只补这批票的事实表 + 按当前清单重投影 RS。
+            # 事实表支持单票（executor.fill_facts 的 symbols）；RS 投影走唯一入口
+            # download_rs_history.py --rebuild（零流量、按清单全量，不按票拆）。
+            import data_ctx
+            _job_log(jid, "=== 补事实表（%d 只） ===" % len(syms))
+            executor.fill_facts(data_ctx.RoundContext(), symbols=syms)
+            _job_log(jid, "=== RS 投影（--rebuild） ===")
+            rs_hist = os.path.join(root, "agents", "scripts", "download_rs_history.py")
+            proc = subprocess.Popen(
+                [sys.executable, rs_hist, "--rebuild"], cwd=root,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1)
+            for line in proc.stdout:
+                line = line.rstrip()
+                if line:
+                    _job_log(jid, line)
+            proc.wait()
+            if proc.returncode != 0:
+                _job_log(jid, "!! RS 投影失败，退出码 %d" % proc.returncode)
+            store.clear_cache()
+        _job_done(jid, "done", "抓完了 %d 个周期 × %d 只（收藏追加 %d 只次）%s"
                   % (len(periods), len(syms),
-                     sum(len(c) for c in lists.values()) - len(syms) * len(periods)))
+                     sum(len(c) for c in lists.values()) - len(syms) * len(periods),
+                     "，并补齐事实表与 RS 投影" if make_ready else ""))
     except Exception as exc:                      # noqa: BLE001
         _job_log(jid, "!! 异常：%s" % exc)
         _job_done(jid, "failed", str(exc))
@@ -913,7 +938,10 @@ async def api_fetch(request: Request):
 
     请求体（全部可选）：
         {"periods": ["weekly","daily","4h","2h","60m","30m"],
-         "symbols": ["US.NVDA"]}
+         "symbols": ["US.NVDA"], "make_ready": true}
+
+    `make_ready`（「补拉异常数据」用）：抓完 K 线后把这批票的事实表与 RS 投影
+    也补齐，让个股页/复制缠论数据立刻有完整数据。普通同步行情不带。
 
     抓谁：默认**交易清单里的全部成员**，不是富途自选的 434 只。
     给了 `symbols` 就只抓指定的几只——加成员后自动抓数用这条。
@@ -964,7 +992,8 @@ async def api_fetch(request: Request):
         symbols = None
 
     jid = _new_job("fetch")
-    threading.Thread(target=_run_kline, args=(periods, jid, symbols),
+    make_ready = bool(body.get("make_ready"))
+    threading.Thread(target=_run_kline, args=(periods, jid, symbols, make_ready),
                      daemon=True).start()
     return {"ok": True, "jobId": jid, "periods": periods,
             "symbols": len(symbols if symbols is not None else _watchlist_symbols())}
