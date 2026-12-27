@@ -614,6 +614,30 @@
       // 3.5 上层图元（蜡烛之后）：各指标模块 stage="over" 的图层
       drawStage("over", r, scaleY, first, end);
 
+      // 3.6 成交量柱：仅 opts.showVolume（「复制截图」给外部 AI 用，页面主图不开）。
+      // 坐标复用 xOf / bodyW，底部独立带、半透明按涨跌着色，不叠指标、不动价格映射。
+      if (opts.showVolume) {
+        var volH = Math.max(16, (HEIGHT - PAD.t - PAD.b) * 0.18);
+        var volTop = HEIGHT - PAD.b - volH;
+        var vmax = 0;
+        for (var vi = first; vi < end; vi++) {
+          var vv = bars[vi].v;
+          if (vv != null && vv > vmax) vmax = vv;
+        }
+        if (vmax > 0) {
+          ctx.save();
+          ctx.globalAlpha = 0.28;
+          for (var vi = first; vi < end; vi++) {
+            var vb = bars[vi];
+            if (vb.v == null) continue;
+            ctx.fillStyle = cssVar(vb.c >= vb.o ? "--up" : "--down");
+            var bh = (vb.v / vmax) * volH;
+            ctx.fillRect(xOf(vi) - bodyW * 0.5, volTop + volH - bh, bodyW, bh);
+          }
+          ctx.restore();
+        }
+      }
+
       // 4. 时间轴文字：刻度 + 最新日期（固定显示在右下）
       // 先量「最新 …」的真实宽度算其左缘，刻度标签右缘落入则跳过，避免叠字。
       var lastBar = bars[len - 1];

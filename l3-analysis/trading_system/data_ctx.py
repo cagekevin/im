@@ -75,6 +75,7 @@ class RoundContext(object):
 
         self._facts = {}        # {(level, symbol): [row, ...]}
         self._bars = {}         # {(level, symbol): (bars, gap)}
+        self._volumes = {}      # {(level, symbol): {ts: volume}}
         self._names = {}        # {(level, symbol): 名称}
         self._hits = {}         # {(level, symbol): (has_buy, has_sell)}
         self._fact_levels = None
@@ -290,6 +291,23 @@ class RoundContext(object):
         只有 `quote()` 消费它做价格/涨跌的显示投影；判定/账本/窗口都不看。
         """
         return self._quote_snap
+
+    def volumes(self, level, symbol):
+        """{asOf: volume}：L1 原始 K 线的成交量，仅给「复制截图」叠成交量柱用。
+
+        经 `l2_in.kline_doc` 读 L1、用与 facts 同一个 `bar_as_of` 对齐时间戳；
+        判定/账本/窗口都不读它。缺数据返回 {}，不填 0、不猜。
+        """
+        key = (level, symbol)
+        if key not in self._volumes:
+            doc = l2_in.kline_doc(symbol, level)
+            out = {}
+            for b in (doc or {}).get("bars") or []:
+                ts = bar_io.bar_as_of(b, level)
+                if ts is not None and b.get("volume") is not None:
+                    out[ts] = b["volume"]
+            self._volumes[key] = out
+        return self._volumes[key]
 
     def facts(self, level, symbol):
         """某只票某个周期的**纯 REST**事实，按 asOf 升序。

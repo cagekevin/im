@@ -1677,8 +1677,10 @@ def stock(symbol, level="daily", ctx=None):
 
     lag = _lag_vs_daily(ctx, symbol, level, facts[-1]["asOf"])
 
+    vol = ctx.volumes(level, symbol)
     bars = [{"ts": f["asOf"], "o": f["open"], "h": f["high"],
-             "l": f["low"], "c": f["close"], "chg": f.get("chg")}
+             "l": f["low"], "c": f["close"], "chg": f.get("chg"),
+             "v": vol.get(f["asOf"])}
             for f in facts]
     # 缠论：L2 算、L3 搬运（PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
     # 必须在下面的末根实时价叠加之前算——缠论结构认收盘 Bar，实时价只归画 K 线。

@@ -4403,7 +4403,7 @@
           bars: slice, level: lv,
           link: window.LadderChart.createLink(),
           minHeight: H, maxHeight: H, heightRatio: 0.26,
-          defaultBars: 200, layers: []
+          defaultBars: 200, layers: [], showVolume: true
         });
         if (handle) {
           if (handle.paintNow) handle.paintNow();

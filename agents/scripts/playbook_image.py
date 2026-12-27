@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
-"""把「核实过的剧本」画成一张图（K线 + 关键价位水平线 + 剧本），发到 Discord。
+"""把「核实过的剧本」渲染成结构化卡片图（仪表盘 + K线 + 关键价位），发到 Discord。
 
-**定位**：技术分析师的附属工具（CONVENTIONS §1.4），与仓库主链路完全撇开——
-不进 L1/L2/L3 运行时、不进判定/账本/告警、不参与任何测试门禁。
-只读已落盘 K 线（l2_in.kline_doc），只发一张图（Discord Bot API multipart）。
+定位：技术分析师附属工具（CONVENTIONS §1.4），不进 L1/L2/L3 运行时。
+只读已落盘 K 线（l2_in.kline_doc），支持单图或 --split 双图发送（Discord Bot API multipart）。
 
-**用法**（仓库任意目录可跑，pyenv 3.12.13）：
+用法：
     python3 agents/scripts/playbook_image.py --data output/playbook/US_AVAV.json
-    python3 agents/scripts/playbook_image.py --data <json> --no-send   # 只出图，不发送
-    python3 agents/scripts/playbook_image.py --data <json> --out /tmp/x.png
-    cat <json> | python3 agents/scripts/playbook_image.py --data -      # 从 stdin 读
-
-剧本不写死在源码里，由 `--data` 传入 JSON（字段见 output/playbook/US_AVAV.json）：
-模型把用户核实过的分析理解后落成 JSON，再跑本脚本；`-` 表示从 stdin 读。
-凭据读仓库根 .env（DISCORD_TOKEN / DISCORD_CHANNEL_ID），token 只写不回显。
+    python3 agents/scripts/playbook_image.py --data output/playbook/US_AVAV.json --split
+    python3 agents/scripts/playbook_image.py --data <json> --no-send --out /tmp/x.png
+    cat <json> | python3 agents/scripts/playbook_image.py --data -
 """
 import argparse
 import datetime
 import io
 import json
+import math
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -28,190 +25,1187 @@ import uuid
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(os.path.dirname(_HERE))
 _L2 = os.path.join(_REPO, "l2-compute")
-for p in (_L2, os.path.join(_REPO, "common")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+for _p in (_L2, os.path.join(_REPO, "common")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
-import l2_in  # noqa: E402
-import envfile  # noqa: E402
+try:
+    import l2_in  # noqa: E402
+except ImportError:
+    l2_in = None
+
+try:
+    import envfile  # noqa: E402
+except ImportError:
+    envfile = None
 
 # ---------------------------------------------------------------------------
-# 出图（剧本由 main() 从 --data 读入，作为参数传入，不留全局可变状态）
+# 全局设计令牌（1280 宽仪表盘，统一 20px 外边距 / 16px 内边距 / 14px 面板间距）
 # ---------------------------------------------------------------------------
-W = 1280           # 1280 宽仪表盘，与 HTML 模板同宽
-PAD = 20           # 页面外边距
-HEAD = 30
-GAP = 14           # 面板间距
-CHART_H = 268
-SIDE_W = 270       # 右侧价位胶囊 + 价格刻度列
-VOL_H = 34         # 半透明成交量带
-XAX_H = 18
-# 语义配色：绿=多/涨，红=空/跌，蓝=突破待确认，琥珀=摩擦警示
-BG = "#eef2f6"         # 页面底色
-SURFACE = "#ffffff"    # 卡片白底
-SUBTLE = "#f8fafc"     # 浅灰底
-BORDER = "#dde5ee"     # 卡片描边
-INK = "#0f172a"        # 主文字近黑
-INK2 = "#334155"       # 次文字
-MUTED = "#64748b"      # 辅助灰
+W = 1280
+PAD = 20          # 页面左右/上下外边距
+INNER_PAD = 16    # 面板与卡片统一内边距
+GAP = 14          # 顶层面板间距
+CARD_GAP = 10     # 同级卡片间距
+R = 12            # 大面板圆角
+R_SM = 8          # 内嵌卡片圆角
+
+CHART_H = 286     # 单个 K 线图卡片总高度
+CHART_HEAD_H = 34
+AXIS_W = 66       # 右侧 Y 轴价格刻度宽度
+CAP_W = 216       # 右侧价位胶囊列宽度
+VOL_H = 36        # 成交量区高度
+XAX_H = 18        # X 轴时间刻度高度（严格位于卡片底边之内）
+
+S = 2             # 2x 超采样抗锯齿
+
+# 美股语义配色
+BG = "#eef2f6"
+SURFACE = "#ffffff"
+SUBTLE = "#f8fafc"
+TINT = "#f1f5f9"
+BORDER = "#dde5ee"
 GRID = "#e5e7eb"
-LONG = "#059669"; LONG_BG = "#ecfdf5"; LONG_BD = "#a7f3d0"
-SHORT = "#dc2626"; SHORT_BG = "#fef2f2"; SHORT_BD = "#fecaca"
-WATCH = "#2563eb"; WATCH_BG = "#eff6ff"; WATCH_BD = "#bfdbfe"
-WARN = "#b45309"; WARN_BG = "#fffbeb"; WARN_BD = "#fcd34d"
+INK = "#0f172a"
+INK2 = "#334155"
+MUTED = "#64748b"
+
+LONG = "#059669"
+LONG_BG = "#ecfdf5"
+LONG_BD = "#a7f3d0"
+
+SHORT = "#dc2626"
+SHORT_BG = "#fef2f2"
+SHORT_BD = "#fecaca"
+
+WATCH = "#2563eb"
+WATCH_BG = "#eff6ff"
+WATCH_BD = "#bfdbfe"
+
+WARN = "#b45309"
+WARN_ACCENT = "#d97706"
+WARN_BG = "#fffbeb"
+WARN_BD = "#fcd34d"
+
+GOOD_FG = "#3730a3"
+GOOD_BG = "#eef2ff"
+GOOD_BD = "#c7d2fe"
+
 UP = "#16a34a"
 DOWN = "#dc2626"
-LEVEL_COLORS = {"up": "#dc2626", "down": "#2563eb", "mid": "#9ca3af"}
+EMA_COL = "#f59e0b"
 CURRENT_COL = "#111827"
-# 字体回退链：苹方 → 思源黑体 → 微软雅黑，取第一个能加载的；末尾留系统兜底防退化成位图字体
-FONT_CANDIDATES = [
+LEVEL_COLORS = {"up": "#dc2626", "down": "#2563eb", "mid": "#64748b"}
+
+# ---------------------------------------------------------------------------
+# 字体加载与缓存（避免重复 truetype 构造；纯 ASCII 走 HelveticaNeue，中文/特殊符号走 CJK）
+# ---------------------------------------------------------------------------
+_CJK_REG = [
     ("/System/Library/Fonts/PingFang.ttc", 0),
-    ("/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Reserved/PingFangUI.ttc", 0),
     ("/System/Library/Fonts/Supplemental/SourceHanSansSC-Regular.otf", 0),
     ("/Library/Fonts/SourceHanSansSC-Regular.otf", 0),
     (os.path.expanduser("~/Library/Fonts/SourceHanSansSC-Regular.otf"), 0),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
+    ("/usr/share/fonts/truetype/noto/NotoSansSC-Regular.otf", 0),
     ("/System/Library/Fonts/Supplemental/msyh.ttc", 0),
     ("/Library/Fonts/msyh.ttf", 0),
-    (os.path.expanduser("~/Library/Fonts/msyh.ttf"), 0),
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+    ("/System/Library/Fonts/STHeiti Light.ttc", 1),
+]
+_CJK_BOLD = [
+    ("/System/Library/Fonts/PingFang.ttc", 1),
+    ("/System/Library/Fonts/Supplemental/SourceHanSansSC-Bold.otf", 0),
+    ("/Library/Fonts/SourceHanSansSC-Bold.otf", 0),
+    (os.path.expanduser("~/Library/Fonts/SourceHanSansSC-Bold.otf"), 0),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 2),
+    ("/usr/share/fonts/truetype/noto/NotoSansSC-Bold.otf", 0),
+    ("/System/Library/Fonts/Supplemental/msyhbd.ttc", 0),
     ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
     ("/System/Library/Fonts/STHeiti Medium.ttc", 1),
 ]
-S = 2  # 2x 超采样：2 倍绘制再 LANCZOS 缩回，抗锯齿，视觉字号不变
-_FONT = None
+_NUM_REG = [
+    ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
+    ("/System/Library/Fonts/Supplemental/Arial.ttf", 0),
+    ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", 0),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+]
+_NUM_BOLD = [
+    ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
+    ("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", 0),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+]
+
+_PICK_CACHE = {}
+_FONT_CACHE = {}
+
+# 仅纯 ASCII 字母/数字/常用符号/空格切给西文字体；其余（中文、×、≈、–、—、≥、≤、·、→、…）走 CJK
+_SEG = re.compile(r"([A-Za-z0-9.,:%+\-/$<>=\[\]()_ ]+)")
+# 折行保护 token：保持价格、百分比、英文缩写、带小数/负号区间不被拆成两行
+_TOKEN = re.compile(r"[A-Za-z0-9.,:%+\-~≈×−–/$<>=\[\]_]+|\s+|.")
+_NO_LINE_START = set(".,:%):；，。！？、】）》]")
 
 
-def _font(size):
-    global _FONT
-    if _FONT is None:
-        _FONT = ("", 0)
-        for p, idx in FONT_CANDIDATES:
+def _pick(cands):
+    key = tuple(cands)
+    if key not in _PICK_CACHE:
+        found = ("", 0)
+        for p, idx in cands:
+            if not os.path.exists(p):
+                continue
             try:
                 ImageFont.truetype(p, 12, index=idx)
-                _FONT = (p, idx)
+                found = (p, idx)
                 break
             except OSError:
                 continue
-    if _FONT[0]:
+        _PICK_CACHE[key] = found
+    return _PICK_CACHE[key]
+
+
+def _font(size, bold=False, num=False):
+    key = (int(size), bool(bold), bool(num))
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    p, idx = _pick((_NUM_BOLD if bold else _NUM_REG) if num else (_CJK_BOLD if bold else _CJK_REG))
+    f = None
+    if p:
         try:
-            return ImageFont.truetype(_FONT[0], size * S, index=_FONT[1])
+            f = ImageFont.truetype(p, int(size) * S, index=idx)
         except OSError:
-            pass
-    return ImageFont.load_default()
+            f = None
+    if f is None:
+        try:
+            f = ImageFont.load_default(size=int(size) * S)
+        except TypeError:
+            f = ImageFont.load_default()
+    f._size = int(size)
+    f._bold = bool(bold)
+    f._num = bool(num)
+    f._is_ft = isinstance(f, ImageFont.FreeTypeFont)
+    _FONT_CACHE[key] = f
+    return f
 
 
-class _ScaledDraw:
-    """绘图代理：坐标乘 S、textlength 除以 S，让全部绘图代码继续用逻辑坐标、
-    测量口径不变，只在底层 2x 画布上抗锯齿渲染。"""
-    def __init__(self, draw):
-        self._d = draw
-
-    def _pt(self, p):
-        return tuple(c * S for c in p)
-
-    def _box(self, b):
-        return [c * S for c in b]
-
-    def text(self, xy, *a, **kw):
-        return self._d.text(self._pt(xy), *a, **kw)
-
-    def textlength(self, *a, **kw):
-        return self._d.textlength(*a, **kw) / S
-
-    def rectangle(self, box, *a, **kw):
-        return self._d.rectangle(self._box(box), *a, **kw)
-
-    def rounded_rectangle(self, box, *a, **kw):
-        if "radius" in kw:
-            kw["radius"] = kw["radius"] * S
-        if "width" in kw:
-            kw["width"] = kw["width"] * S
-        return self._d.rounded_rectangle(self._box(box), *a, **kw)
-
-    def line(self, xy, *a, **kw):
-        if "width" in kw:
-            kw["width"] = kw["width"] * S
-        return self._d.line([self._pt(p) for p in xy], *a, **kw)
+def _rgb(c):
+    s = str(c or "#000000").lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) != 6:
+        return (0, 0, 0)
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return (0, 0, 0)
 
 
 def _blend(fg, bg, alpha):
-    """alpha 为 fg 权重，模拟半透明。"""
-    def rgb(c):
-        c = c.lstrip("#")
-        return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
-    a, b = rgb(fg), rgb(bg)
-    return "#%02x%02x%02x" % tuple(int(a[i] * alpha + b[i] * (1 - alpha)) for i in range(3))
+    a, b = _rgb(fg), _rgb(bg)
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(a[i] * alpha + b[i] * (1 - alpha)))) for i in range(3))
 
 
-def _fit(draw, text, font, max_w):
-    """按像素宽度截断并加省略号，保证胶囊不越界压到价格轴。"""
-    if draw.textlength(text, font=font) <= max_w:
-        return text
-    out = text
-    while out and draw.textlength(out + "…", font=font) > max_w:
+class _ScaledDraw:
+    """2x 超采样绘图代理：坐标统一用逻辑像素，混排文本统一按 anchor='ls' 对齐同一基线。"""
+
+    def __init__(self, img):
+        self._img = img
+        self._d = ImageDraw.Draw(img)
+        self._metric_cache = {}
+
+    def _pt(self, p):
+        return (p[0] * S, p[1] * S)
+
+    def _box(self, b):
+        return [b[0] * S, b[1] * S, b[2] * S, b[3] * S]
+
+    def _vmetrics(self, font):
+        key = (id(font), getattr(font, "_size", 12))
+        if key not in self._metric_cache:
+            if getattr(font, "_is_ft", False):
+                try:
+                    _, top, _, bot = font.getbbox("国Ag0", anchor="ls")
+                    self._metric_cache[key] = (top / S, bot / S)
+                except (ValueError, TypeError):
+                    sz = getattr(font, "_size", 12)
+                    self._metric_cache[key] = (-sz * 0.85, sz * 0.2)
+            else:
+                sz = getattr(font, "_size", 12)
+                self._metric_cache[key] = (-sz * 0.85, sz * 0.2)
+        return self._metric_cache[key]
+
+    @staticmethod
+    def _segments(text, font):
+        txt = str(text or "")
+        if not txt:
+            return []
+        if getattr(font, "_num", False):
+            return [(txt, font)]
+        size = getattr(font, "_size", 12)
+        bold = getattr(font, "_bold", False)
+        nf = _font(size, bold=bold, num=True)
+        # 若西文字体未找到则不切分，避免空转
+        if not getattr(nf, "_is_ft", False) or nf is font:
+            return [(txt, font)]
+        out = []
+        for seg in _SEG.split(txt):
+            if not seg:
+                continue
+            out.append((seg, nf if _SEG.fullmatch(seg) else font))
+        return out
+
+    def textlength(self, text, font=None):
+        f = font or _font(12)
+        return sum(self._d.textlength(seg, font=sf) for seg, sf in self._segments(text, f)) / S
+
+    def text(self, xy, text, fill=INK, font=None, anchor=None):
+        txt = str(text or "")
+        if not txt:
+            return
+        f = font or _font(12)
+        segs = self._segments(txt, f)
+        x, y = xy
+        top, bot = self._vmetrics(f)
+        if anchor == "lm":
+            by = y - (top + bot) / 2.0
+        elif anchor == "ls":
+            by = y
+        else:
+            # 默认将 y 视为视觉行盒顶部
+            by = y - top
+        cx = x
+        for seg, sf in segs:
+            if getattr(sf, "_is_ft", False):
+                self._d.text((cx * S, by * S), seg, fill=fill, font=sf, anchor="ls")
+            else:
+                self._d.text((cx * S, y * S), seg, fill=fill, font=sf)
+            cx += self._d.textlength(seg, font=sf) / S
+
+    def rectangle(self, box, **kw):
+        if "width" in kw:
+            kw["width"] = max(1, int(round(kw["width"] * S)))
+        return self._d.rectangle(self._box(box), **kw)
+
+    def rounded_rectangle(self, box, **kw):
+        if "radius" in kw:
+            kw["radius"] = kw["radius"] * S
+        if "width" in kw:
+            kw["width"] = max(1, int(round(kw["width"] * S)))
+        return self._d.rounded_rectangle(self._box(box), **kw)
+
+    def line(self, xy, **kw):
+        if "width" in kw:
+            kw["width"] = max(1, int(round(kw["width"] * S)))
+        return self._d.line([self._pt(p) for p in xy], **kw)
+
+    def dashed_h(self, x0, x1, y, fill, width=1, dash=5, gap=5):
+        xx = float(x0)
+        while xx < x1:
+            self.line([(xx, y), (min(xx + dash, x1), y)], fill=fill, width=width)
+            xx += dash + gap
+
+    def ellipse(self, box, **kw):
+        if "width" in kw:
+            kw["width"] = max(1, int(round(kw["width"] * S)))
+        return self._d.ellipse(self._box(box), **kw)
+
+    def polygon(self, pts, **kw):
+        return self._d.polygon([self._pt(p) for p in pts], **kw)
+
+    def top_band(self, x, y, w, band_h, radius, fill):
+        """在圆角卡片顶部填充裁切到圆角的色带（彻底避免顶条戳破圆角）。"""
+        w_px = max(1, int(round(w * S)))
+        bh_px = max(1, int(round(band_h * S)))
+        r_px = max(0, int(round(radius * S)))
+        mask_h = max(bh_px, 2 * r_px + 2)
+        mask = Image.new("L", (w_px, mask_h), 0)
+        md = ImageDraw.Draw(mask)
+        md.rounded_rectangle([0, 0, w_px - 1, mask_h - 1], radius=r_px, fill=255)
+        strip = mask.crop((0, 0, w_px, bh_px))
+        self._img.paste(_rgb(fill), (int(round(x * S)), int(round(y * S))), strip)
+
+    def left_accent(self, x, y, w_bar, h, fill, radius=2):
+        self.rounded_rectangle([x, y, x + w_bar, y + h], radius=radius, fill=fill)
+
+
+# ---------------------------------------------------------------------------
+# 文本折行 / 截断 / 通用组件
+# ---------------------------------------------------------------------------
+def _fit(d, text, font, max_w):
+    txt = str(text or "")
+    if max_w <= 0:
+        return ""
+    if d.textlength(txt, font=font) <= max_w:
+        return txt
+    out = txt
+    while out and d.textlength(out + "…", font=font) > max_w:
         out = out[:-1]
-    return out + "…"
+    return (out + "…") if out else "…"
 
 
-def _wrap(draw, text, font, max_w):
-    """按像素宽度折行（中文逐字，英文尽量按词）。"""
-    lines, cur = [], ""
-    for ch in text:
-        trial = cur + ch
-        if cur and draw.textlength(trial, font=font) > max_w:
-            lines.append(cur)
+def _force_break(d, token, font, max_w):
+    """超长无空格 token 强行按字符断开，保证绝不溢出边框。"""
+    parts, cur = [], ""
+    for ch in token:
+        if cur and d.textlength(cur + ch, font=font) > max_w:
+            parts.append(cur)
             cur = ch
         else:
-            cur = trial
+            cur += ch
     if cur:
-        lines.append(cur)
-    return lines
+        parts.append(cur)
+    return parts or [""]
 
 
-def _draw_chart(draw, y0, bars, lv, levels, groups, pb):
-    """画一个周期的 K 线 + 成交量 + 关键价位（右侧胶囊）+ 现价虚线，返回占用高度。"""
-    h = CHART_H
-    draw.rectangle([PAD, y0, W - PAD, y0 + h], fill=SURFACE, outline=BORDER)
-    x0, x1 = PAD + 8, W - PAD - SIDE_W
-    axis_x = W - PAD - 62          # 右侧价格刻度列左边界
-    cap_x0, cap_x1 = x1 + 6, axis_x - 8
-    top, bot = y0 + HEAD, y0 + h - 8
-    plot_top = top + 4
-    vol_top = bot - XAX_H - VOL_H
-    vol_bot = bot - XAX_H
-    plot_bot = vol_top - 4
-    plot_w, plot_h = x1 - x0, plot_bot - plot_top
+def _wrap(d, text, font, max_w):
+    txt = str(text or "")
+    if not txt:
+        return [""]
+    lines = []
+    for raw_para in txt.split("\n"):
+        if not raw_para:
+            lines.append("")
+            continue
+        cur = ""
+        for tk in _TOKEN.findall(raw_para):
+            if not cur and tk.isspace():
+                continue
+            trial = cur + tk
+            if cur and d.textlength(trial, font=font) > max_w:
+                if tk in _NO_LINE_START:
+                    lines.append(trial.rstrip())
+                    cur = ""
+                else:
+                    lines.append(cur.rstrip())
+                    cur = "" if tk.isspace() else tk
+                    if cur and d.textlength(cur, font=font) > max_w:
+                        broken = _force_break(d, cur, font, max_w)
+                        lines.extend(broken[:-1])
+                        cur = broken[-1]
+            else:
+                if not cur and d.textlength(tk, font=font) > max_w:
+                    broken = _force_break(d, tk, font, max_w)
+                    lines.extend(broken[:-1])
+                    cur = broken[-1]
+                else:
+                    cur = trial
+        if cur:
+            lines.append(cur.rstrip())
+    return lines or [""]
 
-    # 标题
-    f_title = _font(14)
-    last = bars[-1]
-    draw.text((x0, y0 + 6), "%s · %s · 最近 %d 根 · 截至 %s · 收盘 %.2f"
-              % (pb["symbol"], lv, len(bars), _date(last), last["close"]),
-              fill=INK, font=f_title)
 
-    # Y 轴聚焦关键价位（箱体），避免远端高价把箱体压成底部窄带；K 线超出部分裁剪
-    lp = [it["price"] for it in levels]
-    if lp:
-        lo, hi = min(lp), max(lp)
-        pad = (hi - lo) * 0.12 or 1.0
-        lo, hi = lo - pad, hi + pad
+def _pill_metrics(d, text, font, pad_x=8, pad_y=3):
+    fpx = getattr(font, "_size", 12)
+    h = max(18, fpx + 2 * pad_y + 2)
+    w = d.textlength(text, font=font) + 2 * pad_x
+    return w, h
+
+
+def _pill(d, x, y, text, font, fg, bg, bd=None, pad_x=8, pad_y=3, r=6, do=True):
+    txt = str(text or "")
+    if not txt:
+        return 0, 0
+    w, h = _pill_metrics(d, txt, font, pad_x, pad_y)
+    if do:
+        d.rounded_rectangle([x, y, x + w, y + h], radius=r, fill=bg, outline=bd or bg, width=1)
+        d.text((x + pad_x, y + h / 2.0), txt, fill=fg, font=font, anchor="lm")
+    return w, h
+
+
+def _box(d, x, y, w, h, fill=SURFACE, outline=BORDER, r=R, do=True):
+    if do:
+        d.rounded_rectangle([x, y, x + w, y + h], radius=r, fill=fill, outline=outline, width=1)
+
+
+def _warn_icon(d, x, cy, sz=13, color=WARN_ACCENT, do=True):
+    """矢量警告三角（不依赖 emoji 字体，全平台零豆腐块）。"""
+    if not do:
+        return sz
+    half = sz / 2.0
+    top = cy - half + 0.5
+    bot = cy + half - 0.5
+    d.polygon([(x + half, top), (x + sz, bot), (x, bot)], fill=color)
+    d.line([(x + half, top + 4), (x + half, bot - 4)], fill="#ffffff", width=1.6)
+    d.ellipse([x + half - 0.9, bot - 2.9, x + half + 0.9, bot - 1.1], fill="#ffffff")
+    return sz
+
+
+def _sec_head(d, x, y, w, title, hint="", do=True):
+    h = 22
+    if do:
+        d.text((x, y + h / 2.0), title, fill=INK, font=_font(15, bold=True), anchor="lm")
+        if hint:
+            fh = _font(11)
+            hw = d.textlength(hint, font=fh)
+            d.text((x + w - hw, y + h / 2.0), hint, fill=MUTED, font=fh, anchor="lm")
+    return h
+
+
+# ---------------------------------------------------------------------------
+# 输入规范化（防止 AI 微调 JSON 键名导致脚本崩盘）
+# ---------------------------------------------------------------------------
+def _fmt_price(v):
+    if v is None or v == "":
+        return "—"
+    if isinstance(v, (int, float)):
+        return "%.2f" % float(v)
+    return str(v)
+
+
+def _norm_date(raw):
+    digits = re.sub(r"\D", "", str(raw or ""))
+    return digits[:8] if len(digits) >= 8 else str(raw or "")
+
+
+def _fmt_date(raw):
+    d = _norm_date(raw)
+    return "%s-%s-%s" % (d[:4], d[4:6], d[6:8]) if len(d) == 8 else str(raw or "")
+
+
+def _fmt_clock(bar):
+    tk = bar.get("time_key")
+    if not tk:
+        return ""
+    sec = float(tk) / 1000.0 if float(tk) > 1e12 else float(tk)
+    tz = datetime.timezone(datetime.timedelta(hours=bar.get("time_zone", -5)))
+    return datetime.datetime.fromtimestamp(sec, tz).strftime("%H:%M")
+
+
+def _extract_chart_levels(pb):
+    """严格区分表格行 levels 与画线锚点 chart_levels；缺失时优雅回退。"""
+    src = pb.get("chart_levels")
+    if isinstance(src, list) and src:
+        out = []
+        for it in src:
+            if isinstance(it, dict) and "price" in it:
+                try:
+                    cp = dict(it)
+                    cp["price"] = float(cp["price"])
+                    out.append(cp)
+                except (TypeError, ValueError):
+                    continue
+        if out:
+            return out
+
+    # 回退 1：旧格式把 price 放进 levels
+    tbl = pb.get("levels") or []
+    legacy = []
+    for it in tbl:
+        if isinstance(it, dict) and "price" in it:
+            try:
+                cp = dict(it)
+                cp["price"] = float(cp["price"])
+                legacy.append(cp)
+            except (TypeError, ValueError):
+                continue
+    if legacy:
+        return legacy
+
+    # 回退 2：从表格 box 字符串 "[11.11, 12.35]" 自动抽主周期边界
+    inferred = []
+    for it in tbl:
+        if not isinstance(it, dict):
+            continue
+        tf = str(it.get("tf", ""))
+        if tf not in ("daily", "4h", "60m"):
+            continue
+        m = re.findall(r"\d+(?:\.\d+)?", str(it.get("box", "")))
+        if len(m) >= 2:
+            lo, hi = float(m[0]), float(m[1])
+            pos = it.get("pos", "in")
+            inferred.append({"price": hi, "side": "up", "group": tf + "_hi", "tag": tf + " ZG"})
+            inferred.append({"price": lo, "side": "down" if pos != "below" else "mid",
+                             "group": tf + "_lo", "tag": tf + " ZD", "faint": True})
+    return inferred
+
+
+def _normalize(pb):
+    out = dict(pb)
+    meta = dict(out.get("meta") or {})
+    symbol = out.get("symbol") or meta.get("ticker") or "UNKNOWN"
+    meta["ticker"] = meta.get("ticker") or symbol
+    as_of = meta.get("asOf") or out.get("asOf") or "—"
+    meta["asOf"] = as_of
+    if "close" not in meta or meta["close"] in (None, ""):
+        meta["close"] = _fmt_price(out.get("current"))
     else:
-        lo, hi = min(b["low"] for b in bars), max(b["high"] for b in bars)
-        pad = (hi - lo) * 0.04 or 1.0
-        lo, hi = lo - pad, hi + pad
-    cur = pb.get("current", last["close"])
+        meta["close"] = _fmt_price(meta["close"])
+    meta["headline"] = str(meta.get("headline") or "%s 静态边界与剧本卡" % symbol)
+    meta["kpis"] = list(meta.get("kpis") or [])
+
+    out["symbol"] = symbol
+    out["asOf"] = as_of
+    out["meta"] = meta
+    out["plans"] = list(out.get("plans") or [])[:4]
+    out["levels"] = [r for r in (out.get("levels") or []) if isinstance(r, dict) and "tf" in r]
+    out["chart_levels"] = _extract_chart_levels(out)
+    out["groups"] = dict(out.get("groups") or {})
+    out["friction"] = [str(x) for x in (out.get("friction") or []) if x]
+    out["pa"] = [str(x) for x in (out.get("pa") or []) if x]
+    dedup = out.get("dedup")
+    out["dedup"] = ([str(x) for x in dedup if x] if isinstance(dedup, list)
+                    else ([str(dedup)] if dedup else []))
+    out["levels_to_show"] = list(out.get("levels_to_show") or ["daily", "60m"])
+    out["bars"] = int(out.get("bars") or 60)
+    out.setdefault("footerLeft", "风控铁律：逻辑级别 close[1] 离场 + 1.5–2×ATR14 远端 OCO 硬 Stop；亏损严禁往大级别挪。")
+    out.setdefault("footerRight", "盈亏比均为含滑点估算 · 快照来自静态 facts · 常规放量时段确认")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 仪表盘组件（全部严格遵循：先量高，再画框，再绘内容；do=False 零绘制）
+# ---------------------------------------------------------------------------
+def _header(d, x, y, w, m, do=True):
+    pw = w - 2 * INNER_PAD
+    tx, ty = x + INNER_PAD, y + INNER_PAD
+    right_w = 216
+    left_w = pw - right_w - CARD_GAP
+
+    f_tick = _font(16, bold=True)
+    f_sess = _font(11, bold=True)
+    f_head = _font(19, bold=True)
+    f_asof = _font(11)
+    f_price = _font(34, bold=True)
+    f_sub = _font(11)
+
+    # 左侧第 1 行：ticker + session 胶囊
+    tw, th = _pill(d, tx, ty, m["ticker"], f_tick, "#ffffff", INK, INK, 11, 3, r=7, do=do)
+    sess = m.get("session", "")
+    if sess:
+        smax = max(60, left_w - tw - CARD_GAP)
+        stxt = _fit(d, sess, f_sess, smax - 16)
+        _, sh = _pill_metrics(d, stxt, f_sess, 8, 2)
+        _pill(d, tx + tw + CARD_GAP, ty + (th - sh) / 2.0, stxt, f_sess,
+              WARN, WARN_BG, WARN_BD, 8, 2, r=999, do=do)
+
+    # 左侧第 2 行：主标题
+    hy = ty + th + 10
+    h_lines = _wrap(d, m["headline"], f_head, left_w)
+    h_lh = 26
+    if do:
+        for i, ln in enumerate(h_lines):
+            d.text((tx, hy + i * h_lh), ln, fill=INK, font=f_head)
+
+    # 左侧第 3 行：asOf
+    ay = hy + len(h_lines) * h_lh + 6
+    asof_txt = "asOf %s · 缠论 × 价格行为静态边界卡" % m.get("asOf", "—")
+    if do:
+        d.text((tx, ay), _fit(d, asof_txt, f_asof, left_w), fill=MUTED, font=f_asof)
+    left_h = (ay + 15) - ty
+
+    # 右侧：收盘大字 + 标签 + bias 胶囊
+    rx = x + w - INNER_PAD
+    p_txt = str(m.get("close", "—"))
+    if do:
+        d.text((rx - d.textlength(p_txt, font=f_price), ty - 2), p_txt, fill=INK, font=f_price)
+        lab = "参考收盘"
+        d.text((rx - d.textlength(lab, font=f_sub), ty + 40), lab, fill=MUTED, font=f_sub)
+    bias = m.get("bias", "")
+    right_h = 56
+    if bias:
+        btxt = _fit(d, bias, f_sess, right_w - 16)
+        bw, bh = _pill_metrics(d, btxt, f_sess, 8, 3)
+        _pill(d, rx - bw, ty + 59, btxt, f_sess, INK2, TINT, BORDER, 8, 3, r=6, do=do)
+        right_h = 59 + bh
+
+    return max(left_h, right_h) + 2 * INNER_PAD
+
+
+def _kpi(d, x, y, w, kpis, do=True):
+    if not kpis:
+        return 0
+    pw = w - 2 * INNER_PAD
+    n = len(kpis)
+    cw = (pw - CARD_GAP * (n - 1)) / n
+    kp = 12  # 小卡片内部独立内边距
+    f_lab = _font(11)
+    f_val = _font(18, bold=True)
+    f_sub = _font(10)
+    tone_map = {"up": LONG, "dn": SHORT, "warn": WARN}
+
+    sub_lh = 14
+    max_sub = max(1, max(len(_wrap(d, k.get("sub", ""), f_sub, cw - 2 * kp)) for k in kpis))
+    # 严格垂直预算：kp + label(16) + val(24) + gap(4) + sub + kp
+    ch = kp + 16 + 24 + 4 + max_sub * sub_lh + kp
+
+    for i, k in enumerate(kpis):
+        cx = x + INNER_PAD + i * (cw + CARD_GAP)
+        _box(d, cx, y, cw, ch, SUBTLE, BORDER, R_SM, do)
+        if do:
+            d.text((cx + kp, y + kp), _fit(d, k.get("label", ""), f_lab, cw - 2 * kp),
+                   fill=MUTED, font=f_lab)
+            val_txt = _fit(d, k.get("value", "—"), f_val, cw - 2 * kp)
+            d.text((cx + kp, y + kp + 16), val_txt,
+                   fill=tone_map.get(k.get("tone", ""), INK), font=f_val)
+            sub_lines = _wrap(d, k.get("sub", ""), f_sub, cw - 2 * kp)
+            for j, ln in enumerate(sub_lines):
+                d.text((cx + kp, y + kp + 44 + j * sub_lh), ln, fill=MUTED, font=f_sub)
+    return ch
+
+
+def _verdict(d, x, y, w, verdict, skip, do=True):
+    if not verdict and not skip:
+        return 0
+    pw = w - 2 * INNER_PAD
+    f_t = _font(11, bold=True)
+    f_v = _font(13, bold=True)
+    f_s = _font(12)
+    lh_v, lh_s = 21, 18
+
+    if verdict and skip:
+        left_w = round(pw * 0.65)
+        right_w = pw - left_w - CARD_GAP
+    else:
+        left_w = pw if verdict else 0
+        right_w = pw if skip else 0
+
+    l_lines = _wrap(d, verdict, f_v, max(40, left_w - 2 * INNER_PAD - 6)) if verdict else []
+    r_lines = _wrap(d, skip, f_s, max(40, right_w - 2 * INNER_PAD)) if skip else []
+    body_h = max(len(l_lines) * lh_v, len(r_lines) * lh_s, 18)
+    h = INNER_PAD + 18 + body_h + INNER_PAD
+
+    lx = x + INNER_PAD
+    if verdict:
+        _box(d, lx, y, left_w, h, TINT, BORDER, R_SM, do)
+        if do:
+            d.left_accent(lx, y + 6, 4, h - 12, INK, radius=2)
+            d.text((lx + INNER_PAD + 4, y + INNER_PAD - 2), "核心结论", fill=MUTED, font=f_t)
+            for i, ln in enumerate(l_lines):
+                d.text((lx + INNER_PAD + 4, y + INNER_PAD + 18 + i * lh_v), ln, fill=INK, font=f_v)
+    if skip:
+        rx = lx + (left_w + CARD_GAP if verdict else 0)
+        _box(d, rx, y, right_w, h, SUBTLE, "#94a3b8", R_SM, do)
+        if do:
+            d.text((rx + INNER_PAD, y + INNER_PAD - 2), "主动放弃区间", fill=MUTED, font=f_t)
+            for i, ln in enumerate(r_lines):
+                d.text((rx + INNER_PAD, y + INNER_PAD + 18 + i * lh_s), ln, fill=INK2, font=f_s)
+    return h
+
+
+def _target_pills(d, x, y, w, targets, do=True):
+    f = _font(11, bold=True)
+    if not targets:
+        return 0
+    row_gap = 5
+    cx, cy = x, y
+    row_h = 20
+    for t in targets:
+        if isinstance(t, str):
+            txt, good = t, False
+        else:
+            txt = ("%s %s" % (t.get("label", ""), t.get("rr", ""))).strip()
+            good = bool(t.get("good", False))
+        pw, ph = _pill_metrics(d, txt, f, 7, 2)
+        row_h = max(row_h, ph)
+        if cx + pw > x + w and cx > x:
+            cx, cy = x, cy + row_h + row_gap
+        _pill(d, cx, cy, txt, f,
+              GOOD_FG if good else INK,
+              GOOD_BG if good else TINT,
+              GOOD_BD if good else BORDER,
+              7, 2, r=5, do=do)
+        cx += pw + 6
+    return (cy - y) + row_h
+
+
+_DIR_STYLE = {
+    "short": (SHORT, SHORT_BG, SHORT_BD),
+    "long":  (LONG,  LONG_BG,  LONG_BD),
+    "watch": (WATCH, WATCH_BG, WATCH_BD),
+}
+
+
+def _plan_card(d, x, y, w, h, p, do=True):
+    cls = str(p.get("dir", "watch")).lower()
+    accent, bg, bd = _DIR_STYLE.get(cls, _DIR_STYLE["watch"])
+    label_w = 68
+    vw = w - 2 * INNER_PAD - label_w
+    f_kv_k = _font(12)
+    f_kv_v = _font(12)
+    f_kv_b = _font(12, bold=True)
+    kv_lh = 18
+
+    # 若仅测高（h is None），返回精确所需高度
+    top_row_h = 24
+    ky_rel = INNER_PAD + top_row_h + 10
+    kv_rows = [("触发条件", p.get("trigger", ""), False),
+               ("主防守",   p.get("stop", ""),    True),
+               ("远端 OCO", p.get("oco", ""),     False)]
+    wrapped_kv = []
+    for lab, val, is_bold in kv_rows:
+        lines = _wrap(d, val, f_kv_b if is_bold else f_kv_v, vw)
+        wrapped_kv.append((lab, lines, is_bold))
+        ky_rel += len(lines) * kv_lh + 5
+
+    targets = p.get("targets") or []
+    tgt_h = _target_pills(d, 0, 0, vw, targets, False) if targets else 0
+    if tgt_h:
+        ky_rel += tgt_h + 10
+
+    note = str(p.get("note", "") or "")
+    prob = str(p.get("probTag", "") or "")
+    f_note = _font(11)
+    f_prob = _font(11, bold=True)
+    prob_w = (_pill_metrics(d, prob, f_prob, 8, 2)[0] + 10) if prob else 0
+    note_lines = _wrap(d, note, f_note, max(60, w - 2 * INNER_PAD - prob_w))[:2] if note else []
+    foot_content_h = max(len(note_lines) * 15, 20 if prob else 0)
+    need_h = ky_rel + (8 + foot_content_h if foot_content_h else 0) + INNER_PAD
+    if not do:
+        return need_h
+
+    # 绘制：先铺白底 → 顶部淡底渐层 → 顶部 4px 圆角裁切色条 → 外框描边（确保边角无穿模）
+    _box(d, x, y, w, h, SURFACE, BORDER, R, True)
+    d.top_band(x, y, w, 44, R, _blend(bg, SURFACE, 0.72))
+    d.top_band(x, y, w, 4, R, accent)
+    d.rounded_rectangle([x, y, x + w, y + h], radius=R, fill=None, outline=BORDER, width=1)
+
+    cx = x + INNER_PAD
+    cy = y + INNER_PAD
+    # 头部行：rank + dirLabel + title + logicLevel 胶囊
+    rw, rh = _pill(d, cx, cy, str(p.get("rank", "")), _font(12, bold=True), "#ffffff", INK, INK, 7, 2, r=6)
+    dtag = str(p.get("dirLabel", "") or "")
+    dw = 0
+    if dtag:
+        dw, dh = _pill(d, cx + rw + 6, cy + (rh - 20) / 2.0, dtag, _font(11, bold=True),
+                       accent, bg, bd, 7, 2, r=5)
+        dw += 6
+    lv = str(p.get("logicLevel", "") or "")
+    lvw = 0
+    if lv:
+        f_lv = _font(11, bold=True)
+        lw_p, lh_p = _pill_metrics(d, lv, f_lv, 7, 2)
+        _pill(d, x + w - INNER_PAD - lw_p, cy + (rh - lh_p) / 2.0, lv, f_lv,
+              INK2, TINT, BORDER, 7, 2, r=5)
+        lvw = lw_p + 8
+    title_x = cx + rw + 6 + dw
+    title_max = (x + w - INNER_PAD - lvw) - title_x
+    if title_max > 10:
+        d.text((title_x, cy + rh / 2.0), _fit(d, p.get("title", ""), _font(15, bold=True), title_max),
+               fill=INK, font=_font(15, bold=True), anchor="lm")
+
+    # KV 内容
+    ky = y + INNER_PAD + top_row_h + 10
+    for lab, lines, is_bold in wrapped_kv:
+        d.text((cx, ky + 1), lab, fill=MUTED, font=f_kv_k)
+        vf = f_kv_b if is_bold else f_kv_v
+        vc = INK if is_bold else INK2
+        for j, ln in enumerate(lines):
+            d.text((cx + label_w, ky + j * kv_lh), ln, fill=vc, font=vf)
+        ky += len(lines) * kv_lh + 5
+
+    # 目标赔率胶囊
+    if tgt_h:
+        d.text((cx, ky + 2), "目标赔率", fill=MUTED, font=f_kv_k)
+        _target_pills(d, cx + label_w, ky, vw, targets, True)
+
+    # 底部 footer（底对齐，使 2x2 同行卡片整齐）
+    if foot_content_h:
+        fy = y + h - INNER_PAD - foot_content_h
+        d.line([(cx, fy - 7), (x + w - INNER_PAD, fy - 7)], fill=GRID, width=1)
+        if prob:
+            pw_p, ph_p = _pill_metrics(d, prob, f_prob, 8, 2)
+            _pill(d, x + w - INNER_PAD - pw_p, fy + (foot_content_h - ph_p) / 2.0,
+                  prob, f_prob, INK2, SUBTLE, BORDER, 8, 2, r=999)
+        for j, ln in enumerate(note_lines):
+            d.text((cx, fy + j * 15), ln, fill=MUTED, font=f_note)
+    return need_h
+
+
+def _level_row_cells(row):
+    """单源：测量与绘制共用同一套单元格文本。"""
+    lock_txt = str(row.get("lock", "双锁") or "双锁")
+    return [
+        str(row.get("tf", "")),
+        str(row.get("box", "")),
+        lock_txt,
+        str(row.get("posLabel", "")),
+        str(row.get("note", "")),
+    ]
+
+
+def _levels_panel(d, x, y, w, levels, min_h=0, do=True):
+    """多级别活跃中枢速览面板（圆角白框 + 标题 + 无竖线清爽表格 + 彩色胶囊）。"""
+    iw = w - 2 * INNER_PAD
+    f_cell = _font(12)
+    f_bold = _font(12, bold=True)
+    f_head = _font(11, bold=True)
+    f_pill = _font(11, bold=True)
+    cols = [0.10, 0.21, 0.11, 0.17, 0.41]
+    widths = [round(iw * c) for c in cols]
+    widths[-1] += iw - sum(widths)
+    heads = ["级别", "活跃区间", "锁死", "当前位置", "关键备注（去重后）"]
+    pad_x, pad_y, lh = 9, 8, 17
+    head_h = 28
+
+    pos_styles = {
+        "below": (SHORT, SHORT_BG, SHORT_BD),
+        "above": (LONG,  LONG_BG,  LONG_BD),
+        "in":    (INK2,  TINT,     BORDER),
+    }
+
+    rows_data = []
+    tbl_h = head_h
+    for row in levels:
+        cells = _level_row_cells(row)
+        w0 = _wrap(d, cells[0], f_bold, widths[0] - 2 * pad_x)
+        w1 = _wrap(d, cells[1], f_cell, widths[1] - 2 * pad_x)
+        w2 = _wrap(d, cells[2], f_cell, widths[2] - 2 * pad_x - 10)  # 预留圆点
+        pos_txt = _fit(d, cells[3], f_pill, widths[3] - 2 * pad_x - 10) if cells[3] else ""
+        w4 = _wrap(d, cells[4], f_cell, widths[4] - 2 * pad_x)
+        max_lines = max(len(w0), len(w1), len(w2), 1, len(w4))
+        rh = max(30, max_lines * lh + 2 * pad_y)
+        rows_data.append((row, w0, w1, w2, pos_txt, w4, rh))
+        tbl_h += rh
+
+    sec_h = 22
+    content_h = INNER_PAD + sec_h + 8 + tbl_h + INNER_PAD
+    h = max(content_h, min_h)
+    if not do:
+        return h
+
+    _box(d, x, y, w, h, SURFACE, BORDER, R, True)
+    tx, ty = x + INNER_PAD, y + INNER_PAD
+    _sec_head(d, tx, ty, iw, "多级别活跃中枢速览", "● 双锁 = ZG / ZD 均已锁死", True)
+    ty += sec_h + 8
+
+    # 表格外框 + 表头底色
+    d.top_band(tx, ty, iw, head_h, R_SM, SUBTLE)
+    cx = [tx]
+    for cw in widths[:-1]:
+        cx.append(cx[-1] + cw)
+    for i, hd in enumerate(heads):
+        d.text((cx[i] + pad_x, ty + head_h / 2.0), hd, fill=MUTED, font=f_head, anchor="lm")
+    d.line([(tx, ty + head_h), (tx + iw, ty + head_h)], fill=BORDER, width=1)
+
+    cy = ty + head_h
+    for r_idx, (row, w0, w1, w2, pos_txt, w4, rh) in enumerate(rows_data):
+        if r_idx > 0:
+            d.line([(tx, cy), (tx + iw, cy)], fill=GRID, width=1)
+        mid_y = cy + rh / 2.0
+        # 列 0: tf
+        for j, ln in enumerate(w0):
+            d.text((cx[0] + pad_x, cy + pad_y + j * lh), ln, fill=INK, font=f_bold)
+        # 列 1: box
+        for j, ln in enumerate(w1):
+            d.text((cx[1] + pad_x, cy + pad_y + j * lh), ln, fill=INK2, font=f_cell)
+        # 列 2: lock 圆点 + 文字（圆点对齐文字第一行中线，不随行高下坠）
+        lock_ok = "双锁" in (row.get("lock", "双锁") or "")
+        dot_col = LONG if lock_ok else WARN_ACCENT
+        dot_y = cy + pad_y + lh / 2.0
+        d.ellipse([cx[2] + pad_x, dot_y - 3.5, cx[2] + pad_x + 7, dot_y + 3.5], fill=dot_col)
+        for j, ln in enumerate(w2):
+            d.text((cx[2] + pad_x + 11, cy + pad_y + j * lh), ln, fill=INK2, font=f_cell)
+        # 列 3: posLabel 胶囊
+        if pos_txt:
+            fg, bg, bd = pos_styles.get(row.get("pos", "in"), pos_styles["in"])
+            _, ph = _pill_metrics(d, pos_txt, f_pill, 6, 2)
+            _pill(d, cx[3] + pad_x, mid_y - ph / 2.0, pos_txt, f_pill, fg, bg, bd, 6, 2, r=5)
+        # 列 4: 备注
+        for j, ln in enumerate(w4):
+            d.text((cx[4] + pad_x, cy + pad_y + j * lh), ln, fill=INK2, font=f_cell)
+        cy += rh
+
+    d.rounded_rectangle([tx, ty, tx + iw, ty + tbl_h], radius=R_SM, fill=None, outline=BORDER, width=1)
+    return h
+
+
+def _bullets(d, x, y, w, items, title, warn=False, min_h=0, do=True):
+    if not items:
+        return 0
+    iw = w - 2 * INNER_PAD - (6 if warn else 0)
+    f = _font(12)
+    f_t = _font(13, bold=True)
+    lh = 18
+    head_h = 22
+    wrapped = [_wrap(d, str(it), f, iw - 12) for it in items]
+    content_h = INNER_PAD + head_h + sum(len(ws) * lh + 4 for ws in wrapped) - 4 + INNER_PAD
+    h = max(content_h, min_h)
+    if not do:
+        return h
+
+    _box(d, x, y, w, h, WARN_BG if warn else SURFACE, WARN_BD if warn else BORDER, R, True)
+    tx = x + INNER_PAD
+    if warn:
+        d.left_accent(x, y + 6, 4, h - 12, WARN_ACCENT, radius=2)
+        tx += 4
+        iw_icon = _warn_icon(d, tx, y + INNER_PAD + 9, sz=13, color=WARN_ACCENT, do=True)
+        d.text((tx + iw_icon + 6, y + INNER_PAD + 9), title, fill=WARN, font=f_t, anchor="lm")
+    else:
+        d.text((tx, y + INNER_PAD + 9), title, fill=INK, font=f_t, anchor="lm")
+
+    cy = y + INNER_PAD + head_h + 2
+    dot_col = WARN_ACCENT if warn else MUTED
+    for lines in wrapped:
+        d.ellipse([tx + 1, cy + 5.5, tx + 5.5, cy + 10], fill=dot_col)
+        for ln in lines:
+            d.text((tx + 12, cy), ln, fill=INK2, font=f)
+            cy += lh
+        cy += 4
+    return h
+
+
+def _footer(d, x, y, w, pb, do=True):
+    fl = str(pb.get("footerLeft", "") or "")
+    fr = str(pb.get("footerRight", "") or "")
+    if not fl and not fr:
+        return 0
+    h = 28
+    if do:
+        f = _font(11)
+        d.line([(x, y), (x + w, y)], fill=BORDER, width=1)
+        if fl:
+            d.text((x, y + h / 2.0 + 2), _fit(d, fl, f, w * 0.58), fill=MUTED, font=f, anchor="lm")
+        if fr:
+            ftxt = _fit(d, fr, f, w * 0.40)
+            d.text((x + w - d.textlength(ftxt, font=f), y + h / 2.0 + 2),
+                   ftxt, fill=MUTED, font=f, anchor="lm")
+    return h
+
+
+def _dash(d, x, y, pw, pb, do=True):
+    """仪表盘主体，左缘 x = PAD，宽 pw = W - 2 * PAD，返回占用总高度。"""
+    m = pb["meta"]
+    cy = y
+
+    # 1 Header
+    hh = _header(d, x, cy, pw, m, False)
+    _box(d, x, cy, pw, hh, SURFACE, BORDER, R, do)
+    _header(d, x, cy, pw, m, do)
+    cy += hh + GAP
+
+    # 2 KPI 横条
+    kpis = m.get("kpis", [])
+    if kpis:
+        kh = _kpi(d, x, cy, pw, kpis, False)
+        _box(d, x, cy, pw, kh, SURFACE, BORDER, R, do)
+        _kpi(d, x, cy, pw, kpis, do)
+        cy += kh + GAP
+
+    # 3 核心结论 + 放弃区间
+    verdict, skip = pb.get("verdict", ""), pb.get("skipZone", "")
+    if verdict or skip:
+        vh = _verdict(d, x, cy, pw, verdict, skip, False)
+        _box(d, x, cy, pw, vh, SURFACE, BORDER, R, do)
+        _verdict(d, x, cy, pw, verdict, skip, do)
+        cy += vh + GAP
+
+    # 4 剧本 2x2 网格
+    plans = pb.get("plans", [])
+    if plans:
+        sh = _sec_head(d, x, cy, pw, "可等待剧本（赔率优先 · 最多 4 档）",
+                       "按逻辑级别 close[1] 核算含滑点 R:R；紫框表示 ≥ 2:1", do)
+        cy += sh + 8
+        if len(plans) == 1:
+            ph = _plan_card(d, x, cy, pw, 0, plans[0], False)
+            _plan_card(d, x, cy, pw, ph, plans[0], do)
+            cy += ph + GAP
+        else:
+            cw = (pw - CARD_GAP) / 2.0
+            ph = max(_plan_card(d, 0, 0, cw, 0, p, False) for p in plans)
+            rows = (len(plans) + 1) // 2
+            for i, p in enumerate(plans):
+                px = x + (i % 2) * (cw + CARD_GAP)
+                py = cy + (i // 2) * (ph + CARD_GAP)
+                _plan_card(d, px, py, cw, ph, p, do)
+            cy += rows * ph + (rows - 1) * CARD_GAP + GAP
+
+    # 5 多级别同源去重（可选）
+    dedup = pb.get("dedup", [])
+    if dedup:
+        dh = _bullets(d, x, cy, pw, dedup,
+                      "前提 · 多级别同源去重（避免同一笔波动重复计数）", False, 0, do)
+        cy += dh + GAP
+
+    # 6 下半双栏：左侧活跃中枢表 + 右侧摩擦/PA（自动等高对齐）
+    levels = pb.get("levels", [])
+    friction, pa = pb.get("friction", []), pb.get("pa", [])
+    has_tbl = bool(levels)
+    has_side = bool(friction or pa)
+    if has_tbl and has_side:
+        left_w = round(pw * 0.61)
+        right_w = pw - left_w - GAP
+        lh = _levels_panel(d, x, cy, left_w, levels, 0, False)
+        fh = _bullets(d, 0, 0, right_w, friction, "交易摩擦 · 反拥挤警示", True, 0, False) if friction else 0
+        pah = _bullets(d, 0, 0, right_w, pa, "价格行为（PA）补充", False, 0, False) if pa else 0
+        side_gap = GAP if (fh and pah) else 0
+        row_h = max(lh, fh + side_gap + pah)
+        _levels_panel(d, x, cy, left_w, levels, row_h, do)
+        rx = x + left_w + GAP
+        if fh and pah:
+            _bullets(d, rx, cy, right_w, friction, "交易摩擦 · 反拥挤警示", True, fh, do)
+            _bullets(d, rx, cy + fh + GAP, right_w, pa, "价格行为（PA）补充", False, row_h - fh - GAP, do)
+        elif fh:
+            _bullets(d, rx, cy, right_w, friction, "交易摩擦 · 反拥挤警示", True, row_h, do)
+        else:
+            _bullets(d, rx, cy, right_w, pa, "价格行为（PA）补充", False, row_h, do)
+        cy += row_h + GAP
+    elif has_tbl:
+        cy += _levels_panel(d, x, cy, pw, levels, 0, do) + GAP
+    elif has_side:
+        fh = _bullets(d, x, cy, pw, friction, "交易摩擦 · 反拥挤警示", True, 0, do) if friction else 0
+        if fh:
+            cy += fh + GAP
+        pah = _bullets(d, x, cy, pw, pa, "价格行为（PA）补充", False, 0, do) if pa else 0
+        if pah:
+            cy += pah + GAP
+
+    # 7 Footer
+    cy += _footer(d, x, cy, pw, pb, do)
+    return cy - y
+
+
+# ---------------------------------------------------------------------------
+# K 线图表渲染（整洁刻度 + 双向胶囊避撞 + 完整序列 EMA20 + 超界裁剪提示）
+# ---------------------------------------------------------------------------
+def _nice_ticks(lo, hi, target=5):
+    span = hi - lo
+    if span <= 0:
+        return [lo], "%.2f"
+    raw = span / max(1, target - 1)
+    exp = math.floor(math.log10(raw))
+    frac = raw / (10.0 ** exp)
+    if frac <= 1.0:
+        m = 1.0
+    elif frac <= 2.0:
+        m = 2.0
+    elif frac <= 2.5:
+        m = 2.5
+    elif frac <= 5.0:
+        m = 5.0
+    else:
+        m = 10.0
+    step = m * (10.0 ** exp)
+    p = math.ceil((lo - 1e-12) / step) * step
+    ticks = []
+    while p <= hi + 1e-12:
+        ticks.append(round(p, 6))
+        p += step
+    if step >= 1.0 and all(abs(t - round(t)) < 1e-6 for t in ticks):
+        fmt = "%.0f"
+    elif step >= 0.1 and all(abs(t * 10 - round(t * 10)) < 1e-5 for t in ticks):
+        fmt = "%.1f"
+    else:
+        fmt = "%.2f"
+    return ticks, fmt
+
+
+def _calc_ema(values, period=20):
+    if not values:
+        return []
+    k = 2.0 / (period + 1.0)
+    ema = [values[0]]
+    for v in values[1:]:
+        ema.append(v * k + ema[-1] * (1.0 - k))
+    return ema
+
+
+def _layout_capsules(items_with_anchor, pill_h, y_min, y_max, gap=4.0):
+    """双向松弛避撞：正扫推开 → 底边回推 → 反扫推回。保证绝不重叠、绝不出界。"""
+    if not items_with_anchor:
+        return []
+    items = sorted(items_with_anchor, key=lambda t: (t[0], -t[1].get("priority", 0)))
+    avail = y_max - y_min
+    if avail < pill_h:
+        return []
+    while len(items) > 1:
+        if len(items) * pill_h + (len(items) - 1) * 1.0 <= avail:
+            break
+        drop_i = min(range(len(items)),
+                     key=lambda i: (items[i][1].get("priority", 0), i))
+        items.pop(drop_i)
+    n = len(items)
+    eff_gap = max(1.0, min(float(gap), (avail - n * pill_h) / (n - 1))) if n > 1 else 0.0
+    step = pill_h + eff_gap
+    ys = [max(y_min, min(y_max - pill_h, a - pill_h / 2.0)) for a, _ in items]
+    for i in range(1, n):
+        if ys[i] < ys[i - 1] + step:
+            ys[i] = ys[i - 1] + step
+    if ys[-1] + pill_h > y_max:
+        ys[-1] = y_max - pill_h
+    for i in range(n - 2, -1, -1):
+        if ys[i] > ys[i + 1] - step:
+            ys[i] = ys[i + 1] - step
+    if ys[0] < y_min:
+        ys[0] = y_min
+        for i in range(1, n):
+            if ys[i] < ys[i - 1] + step:
+                ys[i] = ys[i - 1] + step
+    return [(ys[i], items[i][1], items[i][0]) for i in range(n)]
+
+
+def _draw_chart(d, y0, bars, ema20, lv, levels, groups, pb):
+    h = CHART_H
+    pw = W - 2 * PAD
+    _box(d, PAD, y0, pw, h, SURFACE, BORDER, R, True)
+
+    x0 = PAD + 14
+    axis_x = W - PAD - AXIS_W
+    cap_x1 = axis_x - 8
+    cap_x0 = cap_x1 - CAP_W
+    x1 = cap_x0 - 8
+    plot_w = x1 - x0
+
+    # 严格垂直预算（全部在 [y0, y0+h] 之内，绝不溢出底框）
+    plot_top = y0 + CHART_HEAD_H + 6
+    xax_bot = y0 + h - 8
+    xax_top = xax_bot - XAX_H
+    vol_bot = xax_top - 4
+    vol_top = vol_bot - VOL_H
+    plot_bot = vol_top - 8
+    plot_h = plot_bot - plot_top
+
+    last = bars[-1]
+    cur = float(pb.get("current", last["close"]))
+
+    # Y 轴聚焦关键价位（默认聚焦 box，保证箱体可读）
+    lp = [float(it["price"]) for it in levels]
+    if pb.get("chart_fit_bars", False) or not lp:
+        lo = min([float(b["low"]) for b in bars] + lp)
+        hi = max([float(b["high"]) for b in bars] + lp)
+        pad_y = (hi - lo) * 0.08 or 1.0
+        lo, hi = lo - pad_y, hi + pad_y
+    else:
+        lo, hi = min(lp), max(lp)
+        span = hi - lo or max(1.0, abs(cur) * 0.05)
+        if abs(cur - (lo + hi) / 2.0) <= span * 1.1:
+            lo, hi = min(lo, cur), max(hi, cur)
+            span = hi - lo or 1.0
+        pad_y = span * 0.14
+        lo, hi = lo - pad_y, hi + pad_y
 
     def py(price):
         return plot_bot - (price - lo) / (hi - lo) * plot_h
 
-    def clamp_y(y):
-        return max(plot_top, min(plot_bot, y))
+    def clamp_y(yy):
+        return max(plot_top, min(plot_bot, yy))
 
-    slot = plot_w / len(bars)
-    bw = max(1.0, min(slot * 0.7, 12.0))
+    # 统计完全超界裁剪的 K 线数
+    clipped_hi = sum(1 for b in bars if float(b["low"]) > hi)
+    clipped_lo = sum(1 for b in bars if float(b["high"]) < lo)
 
-    # 组装显示项：同 group 合并为阴影带；其余为单线
+    # 标题 + 图例 + 裁剪提示
+    f_title = _font(14, bold=True)
+    f_leg = _font(11)
+    title_txt = "%s · %s · 最近 %d 根 · 截至 %s · 收盘 %.2f" % (
+        pb["symbol"], lv, len(bars), _fmt_date(last.get("date")), float(last["close"]))
+    d.text((x0, y0 + CHART_HEAD_H / 2.0 + 1), title_txt, fill=INK, font=f_title, anchor="lm")
+
+    rx_head = W - PAD - 14
+    if pb.get("show_ema20", True) and ema20:
+        leg = "EMA20"
+        lw = d.textlength(leg, font=f_leg)
+        d.text((rx_head - lw, y0 + CHART_HEAD_H / 2.0 + 1), leg, fill=MUTED, font=f_leg, anchor="lm")
+        d.line([(rx_head - lw - 20, y0 + CHART_HEAD_H / 2.0 + 1),
+                (rx_head - lw - 5, y0 + CHART_HEAD_H / 2.0 + 1)], fill=EMA_COL, width=2)
+        rx_head -= lw + 32
+    if clipped_hi or clipped_lo:
+        ct = "注：超界K线已隐藏 ↑%d ↓%d" % (clipped_hi, clipped_lo)
+        cw_p, ch_p = _pill_metrics(d, ct, f_leg, 7, 2)
+        _pill(d, rx_head - cw_p, y0 + (CHART_HEAD_H - ch_p) / 2.0 + 1,
+              ct, f_leg, WARN, WARN_BG, WARN_BD, 7, 2, r=5)
+
+    # 组装显示项（同 group 合并为阴影带）
     by_group = {}
     for it in levels:
         g = it.get("group")
@@ -219,482 +1213,290 @@ def _draw_chart(draw, y0, bars, lv, levels, groups, pb):
             by_group.setdefault(g, []).append(it)
     items = []
     for g, members in by_group.items():
-        ps = sorted(m["price"] for m in members)
-        label = ("%.2f–%.2f  %s" % (ps[0], ps[-1], groups.get(g, ""))) if ps[-1] - ps[0] > 0.02 \
-                else ("%.2f  %s" % (ps[0], groups.get(g, "")))
-        items.append({"kind": "band", "lo": ps[0], "hi": ps[-1],
-                      "color": LEVEL_COLORS.get(members[0].get("side"), "#9ca3af"),
-                      "label": label, "faint": False})
+        ps = sorted(float(m["price"]) for m in members)
+        g_txt = groups.get(g) or next((m.get("tag", "") for m in members if m.get("tag")), "")
+        lbl = ("%.2f–%.2f  %s" % (ps[0], ps[-1], g_txt)).strip() if ps[-1] - ps[0] > 0.02 \
+            else ("%.2f  %s" % (ps[0], g_txt)).strip()
+        items.append({
+            "kind": "band", "lo": ps[0], "hi": ps[-1],
+            "color": LEVEL_COLORS.get(members[0].get("side"), LEVEL_COLORS["mid"]),
+            "label": lbl, "faint": False, "priority": 3,
+        })
     for it in levels:
         if it.get("group"):
             continue
-        items.append({"kind": "line", "lo": it["price"], "hi": it["price"],
-                      "color": LEVEL_COLORS.get(it.get("side"), "#9ca3af"),
-                      "label": ("%.2f  %s" % (it["price"], it["tag"])) if it.get("tag") else "",
-                      "faint": it.get("faint", False)})
+        faint = bool(it.get("faint", False))
+        items.append({
+            "kind": "line", "lo": float(it["price"]), "hi": float(it["price"]),
+            "color": LEVEL_COLORS.get(it.get("side"), LEVEL_COLORS["mid"]),
+            "label": ("%.2f  %s" % (float(it["price"]), it.get("tag", ""))).strip() if it.get("tag") else "",
+            "faint": faint, "priority": 0 if faint else 2,
+        })
     if pb.get("bands_by_level", {}).get(lv):
         items = [it for it in items if it["kind"] == "band"]
 
-    # 右侧价格刻度（Y 轴）+ 淡网格；与现价胶囊过近的刻度文字让位，避免压字
+    # 整洁 Y 轴刻度 + 淡网格
     f_ax = _font(10)
     cur_y = py(cur) if lo <= cur <= hi else None
-    n_tick = 5
-    for i in range(n_tick):
-        p = lo + (hi - lo) * i / (n_tick - 1)
-        y = py(p)
-        draw.line([(x0, y), (axis_x, y)], fill=GRID, width=1)
-        if cur_y is not None and abs(y - cur_y) < 12:
+    ticks, tick_fmt = _nice_ticks(lo, hi, target=5)
+    for p in ticks:
+        yy = py(p)
+        if yy < plot_top + 2 or yy > plot_bot - 2:
             continue
-        t = "%.2f" % p
-        draw.text((W - PAD - 4 - draw.textlength(t, font=f_ax), y - 6), t, fill=MUTED, font=f_ax)
+        d.line([(x0, yy), (axis_x, yy)], fill=GRID, width=1)
+        if cur_y is not None and abs(yy - cur_y) < 13:
+            continue
+        t = tick_fmt % p
+        d.text((W - PAD - 8 - d.textlength(t, font=f_ax), yy), t, fill=MUTED, font=f_ax, anchor="lm")
 
-    # 价位水平线 + 阴影带
+    # 成交量区底线
+    d.line([(x0, vol_bot), (x1, vol_bot)], fill=BORDER, width=1)
+
+    # 水平阴影带 + 水平线
     for it in items:
         yh, yl = py(it["hi"]), py(it["lo"])
-        col = _blend(it["color"], SURFACE, 0.32) if it["faint"] else it["color"]
-        if it["kind"] == "band":
-            draw.rectangle([x0, yh, x1, yl], fill=_blend(it["color"], SURFACE, 0.10))
-            draw.line([(x0, yh), (x1, yh)], fill=col, width=1)
-            draw.line([(x0, yl), (x1, yl)], fill=col, width=1)
-        elif it["faint"]:
-            for xx in range(int(x0), int(x1), 10):
-                draw.line([(xx, yh), (min(xx + 5, x1), yh)], fill=col, width=1)
-        else:
-            draw.line([(x0, yh), (x1, yh)], fill=col, width=1)
-
-    # 现价虚线 + 右侧胶囊
-    if lo <= cur <= hi:
-        yc = py(cur)
-        for xx in range(int(x0), int(axis_x), 10):
-            draw.line([(xx, yc), (min(xx + 5, axis_x), yc)], fill=CURRENT_COL, width=1)
-        t = "%.2f" % cur
-        tw = draw.textlength(t, font=f_ax)
-        draw.rectangle([axis_x + 2, yc - 8, W - PAD - 2, yc + 8], fill=CURRENT_COL)
-        draw.text((W - PAD - 4 - tw, yc - 6), t, fill=SURFACE, font=f_ax)
-
-    # 右侧价位胶囊（按 y 防重叠、钳制在绘图区内，绝不压 K 线）
-    f_lbl = _font(11)
-    labels = sorted([((py(it["hi"]) + py(it["lo"])) / 2, it) for it in items if it["label"]],
-                    key=lambda t: t[0])
-    prev_y = plot_top - 16
-    for anchor, it in labels:
-        ty = max(plot_top + 2, max(anchor - 7, prev_y))
-        prev_y = ty + 16
-        if ty > plot_bot - 12:
-            ty = plot_bot - 12
-        col = it["color"]
-        pill_col = _blend(col, SURFACE, 0.12) if not it["faint"] else _blend(col, SURFACE, 0.06)
-        txt_col = _blend(col, SURFACE, 0.55) if it["faint"] else col
-        lbl = _fit(draw, it["label"], f_lbl, cap_x1 - cap_x0 - 8)
-        tw = draw.textlength(lbl, font=f_lbl)
-        draw.rectangle([cap_x0, ty - 1, cap_x0 + tw + 8, ty + 14],
-                       fill=pill_col, outline=_blend(col, SURFACE, 0.45))
-        draw.text((cap_x0 + 4, ty), lbl, fill=txt_col, font=f_lbl)
-        draw.line([(x1, anchor), (cap_x0, anchor)], fill=_blend(col, SURFACE, 0.5), width=1)
-        draw.line([(cap_x0, anchor), (cap_x0, ty + 6)], fill=_blend(col, SURFACE, 0.5), width=1)
-
-    # 成交量柱（半透明，画在 K 线下方独立带）
-    vols = [b.get("volume") or 0 for b in bars]
-    vmax = max(vols) or 1
-    for i, (b, v) in enumerate(zip(bars, vols)):
-        cx = x0 + (i + 0.5) * slot
-        vh = (v / vmax) * (vol_bot - vol_top)
-        col = UP if b["close"] >= b["open"] else DOWN
-        draw.rectangle([cx - bw / 2, vol_bot - vh, cx + bw / 2, vol_bot],
-                       fill=_blend(col, SURFACE, 0.28))
-
-    # K 线（Y 裁剪到绘图区）
-    for i, b in enumerate(bars):
-        yh, yl = py(b["high"]), py(b["low"])
         if yl < plot_top or yh > plot_bot:
             continue
+        yh_c, yl_c = clamp_y(yh), clamp_y(yl)
+        col = _blend(it["color"], SURFACE, 0.35) if it["faint"] else it["color"]
+        if it["kind"] == "band":
+            d.rectangle([x0, yh_c, x1, yl_c], fill=_blend(it["color"], SURFACE, 0.10))
+            d.line([(x0, yh_c), (x1, yh_c)], fill=col, width=1)
+            d.line([(x0, yl_c), (x1, yl_c)], fill=col, width=1)
+        elif it["faint"]:
+            d.dashed_h(x0, x1, yh_c, col, width=1, dash=5, gap=5)
+        else:
+            d.line([(x0, yh_c), (x1, yh_c)], fill=col, width=1)
+
+    # 成交量柱
+    slot = plot_w / max(1, len(bars))
+    bw = max(1.4, min(slot * 0.68, 12.0))
+    vols = [float(b.get("volume") or 0) for b in bars]
+    vmax = max(vols)
+    if vmax > 0:
+        for i, (b, v) in enumerate(zip(bars, vols)):
+            if v <= 0:
+                continue
+            cx = x0 + (i + 0.5) * slot
+            vh = (v / vmax) * (vol_bot - vol_top)
+            col = UP if float(b["close"]) >= float(b["open"]) else DOWN
+            d.rectangle([cx - bw / 2.0, vol_bot - vh, cx + bw / 2.0, vol_bot],
+                        fill=_blend(col, SURFACE, 0.30))
+
+    # K 线（部分超界则钳制绘制，绝不整根丢弃）
+    for i, b in enumerate(bars):
+        bo, bh, bl, bc = float(b["open"]), float(b["high"]), float(b["low"]), float(b["close"])
         cx = x0 + (i + 0.5) * slot
-        col = UP if b["close"] >= b["open"] else DOWN
-        draw.line([(cx, clamp_y(yh)), (cx, clamp_y(yl))], fill=col, width=1)
-        yo, yc = clamp_y(py(b["open"])), clamp_y(py(b["close"]))
-        draw.rectangle([cx - bw / 2, min(yo, yc), cx + bw / 2, max(yo, yc)], fill=col)
-
-    # 时间轴（基础刻度 + 关键日期，防重叠）
-    ticks = [(0, _date(bars[0])), (len(bars) // 2, _date(bars[len(bars) // 2])),
-             (len(bars) - 1, _date(bars[-1]) + (" " + _clock(bars[-1]) if lv != "daily" else ""))]
-    for ex in pb.get("x_extra", {}).get(lv, []):
-        for i, b in enumerate(bars):
-            if str(b.get("date")) == ex["date"]:
-                ticks.append((i, ex["label"]))
-                break
-    ticks.sort(key=lambda t: t[0])
-    prev_right = -1e9
-    for idx, lbl in ticks:
-        cx = x0 + (idx + 0.5) * slot
-        lw = draw.textlength(lbl, font=f_ax)
-        lx = cx - lw / 2
-        if lx < prev_right + 6:
+        col = UP if bc >= bo else DOWN
+        if bl > hi:
+            d.polygon([(cx, plot_top - 4), (cx - 2, plot_top), (cx + 2, plot_top)],
+                      fill=_blend(col, SURFACE, 0.35))
             continue
-        prev_right = lx + lw
-        draw.text((lx, bot + 2), lbl, fill=MUTED, font=f_ax)
+        if bh < lo:
+            d.polygon([(cx, plot_bot + 4), (cx - 2, plot_bot), (cx + 2, plot_bot)],
+                      fill=_blend(col, SURFACE, 0.35))
+            continue
+        yh_c, yl_c = clamp_y(py(bh)), clamp_y(py(bl))
+        d.line([(cx, yh_c), (cx, yl_c)], fill=col, width=1.1)
+        yo, yc = clamp_y(py(bo)), clamp_y(py(bc))
+        y_top_b, y_bot_b = min(yo, yc), max(yo, yc)
+        if y_bot_b - y_top_b < 1.0:
+            y_bot_b = y_top_b + 1.0
+        d.rectangle([cx - bw / 2.0, y_top_b, cx + bw / 2.0, y_bot_b], fill=col)
+
+    # EMA20 曲线
+    if pb.get("show_ema20", True) and ema20 and len(ema20) == len(bars):
+        for i in range(1, len(bars)):
+            p0, p1 = ema20[i - 1], ema20[i]
+            if (p0 < lo and p1 < lo) or (p0 > hi and p1 > hi):
+                continue
+            d.line([(x0 + (i - 0.5) * slot, clamp_y(py(p0))),
+                    (x0 + (i + 0.5) * slot, clamp_y(py(p1)))],
+                   fill=_blend(EMA_COL, SURFACE, 0.85), width=1.5)
+
+    # 现价虚线 + 右侧黑胶囊
+    if cur_y is not None:
+        d.dashed_h(x0, axis_x, cur_y, CURRENT_COL, width=1, dash=4, gap=4)
+        ct = "%.2f" % cur
+        d.rounded_rectangle([axis_x + 2, cur_y - 9, W - PAD - 4, cur_y + 9], radius=4, fill=CURRENT_COL)
+        d.text((W - PAD - 8 - d.textlength(ct, font=f_ax), cur_y), ct, fill=SURFACE, font=f_ax, anchor="lm")
+
+    # 右侧价位胶囊（双向松弛防重叠 + 折线引导）
+    f_lbl = _font(11, bold=False)
+    pill_h = 17
+    anchors = []
+    for it in items:
+        if not it["label"]:
+            continue
+        anc = (py(it["hi"]) + py(it["lo"])) / 2.0
+        if it["hi"] < lo or it["lo"] > hi:
+            continue
+        anchors.append((clamp_y(anc), it))
+    placed = _layout_capsules(anchors, pill_h, plot_top, plot_bot, gap=4.0)
+    for ty, it, anc in placed:
+        col = it["color"]
+        faint = it["faint"]
+        pill_bg = _blend(col, SURFACE, 0.07 if faint else 0.12)
+        pill_bd = _blend(col, SURFACE, 0.30 if faint else 0.48)
+        txt_col = _blend(col, SURFACE, 0.65) if faint else col
+        lbl = _fit(d, it["label"], f_lbl, CAP_W - 10)
+        tw = d.textlength(lbl, font=f_lbl)
+        d.rounded_rectangle([cap_x0, ty, cap_x0 + tw + 10, ty + pill_h],
+                            radius=4, fill=pill_bg, outline=pill_bd, width=1)
+        d.text((cap_x0 + 5, ty + pill_h / 2.0), lbl, fill=txt_col, font=f_lbl, anchor="lm")
+        lc = _blend(col, SURFACE, 0.45)
+        mid_x = x1 + 3
+        d.line([(x1, anc), (mid_x, anc), (mid_x, ty + pill_h / 2.0), (cap_x0, ty + pill_h / 2.0)],
+               fill=lc, width=1)
+
+    # X 轴时间刻度（锁住首尾绝不裁切，中间与关键日期不碰撞）
+    n_b = len(bars)
+    last_lbl = _fmt_date(last.get("date")) + (" " + _fmt_clock(last) if lv != "daily" else "")
+    first_lbl = _fmt_date(bars[0].get("date"))
+    placed_x = []
+
+    def _draw_tick(idx, lbl, align="center"):
+        cx = x0 + (idx + 0.5) * slot
+        lw = d.textlength(lbl, font=f_ax)
+        if align == "left":
+            lx = x0
+        elif align == "right":
+            lx = x1 - lw
+        else:
+            lx = max(x0, min(x1 - lw, cx - lw / 2.0))
+        for a, b_ in placed_x:
+            if not (lx + lw + 10 <= a or lx >= b_ + 10):
+                return
+        placed_x.append((lx, lx + lw))
+        d.text((lx, xax_top + XAX_H / 2.0), lbl, fill=MUTED, font=f_ax, anchor="lm")
+
+    _draw_tick(0, first_lbl, "left")
+    if n_b > 1:
+        _draw_tick(n_b - 1, last_lbl, "right")
+    for ex in pb.get("x_extra", {}).get(lv, []):
+        ex_d = _norm_date(ex.get("date"))
+        for i, b in enumerate(bars):
+            if _norm_date(b.get("date")) == ex_d:
+                _draw_tick(i, str(ex.get("label", "")))
+                break
+    if n_b >= 6:
+        _draw_tick(n_b // 2, _fmt_date(bars[n_b // 2].get("date")))
+    if n_b >= 24:
+        _draw_tick(n_b // 4, _fmt_date(bars[n_b // 4].get("date")))
+        _draw_tick((n_b * 3) // 4, _fmt_date(bars[(n_b * 3) // 4].get("date")))
+
     return h
-
-
-def _date(bar):
-    d = str(bar.get("date") or "")
-    return "%s-%s-%s" % (d[:4], d[4:6], d[6:8]) if len(d) == 8 else d
-
-
-def _clock(bar):
-    tk = bar.get("time_key")
-    if not tk:
-        return ""
-    tz = datetime.timezone(datetime.timedelta(hours=bar.get("time_zone", -5)))
-    return datetime.datetime.fromtimestamp(tk / 1000, tz).strftime("%H:%M")
 
 
 # ---------------------------------------------------------------------------
-# 卡片式仪表盘排版（两遍：先量高度，再绘制；measure==draw 同一套口径）
+# 渲染入口：支持单图合成或 --split 拆成「决策卡 + 双周期图」两张高清图
 # ---------------------------------------------------------------------------
-_PANEL = 20          # 面板内边距
-_INNER = 18          # 卡片内边距
-_R = 12              # 圆角
-
-
-def _box(d, x, y, w, h, fill=SURFACE, outline=BORDER, r=_R, do=True):
-    if do:
-        d.rounded_rectangle([x, y, x + w, y + h], radius=r, fill=fill, outline=outline, width=1)
-
-
-def _para(d, x, y, text, font, color, max_w, lh, do=True):
-    """按宽度折行画一段文字（支持显式 \\n），返回占用高度。"""
-    lines = []
-    for para in str(text or "").split("\n"):
-        lines += _wrap(d, para, font, max_w) if para else [""]
-    if do:
-        for i, ln in enumerate(lines):
-            d.text((x, y + i * lh), ln, fill=color, font=font)
-    return len(lines) * lh
-
-
-def _pill(d, x, y, text, font, fg, bg, bd, pad_x=8, pad_y=3, do=True):
-    """画一枚胶囊标签，返回宽度。"""
-    tw = d.textlength(text, font=font)
-    w = tw + 2 * pad_x
-    h = font.size + 2 * pad_y + 2
-    if do:
-        d.rounded_rectangle([x, y, x + w, y + h], radius=6, fill=bg, outline=bd)
-        d.text((x + pad_x, y + pad_y), text, fill=fg, font=font)
-    return w
-
-
-def _sec_head(d, x, y, w, title, hint="", do=True):
-    f = _font(15)
-    d.text((x, y), title, fill=INK, font=f)
-    if hint:
-        fh = _font(11)
-        hw = d.textlength(hint, font=fh)
-        d.text((x + w - hw, y + 3), hint, fill=MUTED, font=fh)
-    return 22
-
-
-def _header(d, x, y, w, m, do=True):
-    fh1, fh2, f3 = _font(21), _font(12), _font(13)
-    pw = w - 2 * _PANEL
-    tx, ty = x + _PANEL, y + _PANEL
-    # 左侧：ticker + session + headline + asOf
-    tw = _pill(d, tx, ty, m["ticker"], _font(16), "#ffffff", INK, INK, 10, 3, do)
-    if m.get("session"):
-        _pill(d, tx + tw + 8, ty + 2, m["session"], fh2, WARN, WARN_BG, WARN_BD, 8, 2, do)
-    h = _para(d, tx, ty + 36, m["headline"], fh1, INK, pw - 210, 28, do)
-    _para(d, tx, ty + 36 + h + 4, "asOf %s · 缠论 × 价格行为静态边界卡" % m.get("asOf", "—"),
-          _font(11), MUTED, pw - 210, 16, do)
-    # 右侧：收盘价大字 + bias 徽章
-    rx = x + w - _PANEL
-    price = str(m.get("close", "—"))
-    fbig = _font(34)
-    pwidth = d.textlength(price, font=fbig)
-    d.text((rx - pwidth, ty + 2), price, fill=INK, font=fbig)
-    lab = "参考收盘"
-    d.text((rx - d.textlength(lab, font=fh2), ty + 42), lab, fill=MUTED, font=fh2)
-    if m.get("bias"):
-        fb = _font(11)
-        bias = _fit(d, m["bias"], fb, 210 - 16)   # 限宽不越右边界，与左侧 headline 预留对齐
-        bw = d.textlength(bias, font=fb) + 16
-        _pill(d, rx - bw, ty + 64, bias, fb, INK2, "#f1f5f9", BORDER, 8, 2, do)
-    return 120
-
-
-def _kpi(d, x, y, w, kpis, do=True):
-    pw = w - 2 * _PANEL
-    n = len(kpis) or 1
-    gap = 10
-    cw = (pw - gap * (n - 1)) / n
-    f_lab, f_val, f_sub = _font(11), _font(17), _font(10)
-    tone = {"up": LONG, "dn": SHORT, "warn": WARN}
-    for i, k in enumerate(kpis):
-        cx = x + _PANEL + i * (cw + gap)
-        # 两遍量高：label 1 行 + value 1 行 + sub 1~2 行
-        sub_lines = _wrap(d, k.get("sub", ""), f_sub, cw - 20)
-        ch = 8 + 15 + 22 + len(sub_lines) * 14 + 6
-        _box(d, cx, y, cw, ch, SUBTLE, BORDER, 8, do)
-        d.text((cx + 10, y + 7), k.get("label", ""), fill=MUTED, font=f_lab)
-        d.text((cx + 10, y + 23), k.get("value", ""),
-               fill=tone.get(k.get("tone", ""), INK), font=f_val)
-        for j, ln in enumerate(sub_lines):
-            d.text((cx + 10, y + 47 + j * 14), ln, fill=MUTED, font=f_sub)
-    return 8 + 15 + 22 + max(len(_wrap(d, k.get("sub", ""), f_sub, cw - 20)) for k in kpis) * 14 + 6 + 8
-
-
-def _verdict(d, x, y, w, verdict, skip, do=True):
-    pw = w - 2 * _PANEL
-    gap = 12
-    left = round(pw * 0.66)
-    right = pw - left - gap
-    f = _font(13)
-    lh = 20
-    l_lines = _wrap(d, verdict, f, left - 28)
-    r_lines = _wrap(d, skip, _font(12), right - 28)
-    h = max(28 + len(l_lines) * lh, 28 + len(r_lines) * 17) + 8
-    lx, rx = x + _PANEL, x + _PANEL + left + gap
-    _box(d, lx, y, left, h, "#f1f5f9", BORDER, 8, do)
-    if do:
-        d.rectangle([lx, y + 8, lx + 4, y + h - 8], fill=INK)
-        d.text((lx + 14, y + 8), "核心结论", fill=MUTED, font=_font(11))
-        for i, ln in enumerate(l_lines):
-            d.text((lx + 14, y + 28 + i * lh), ln, fill=INK, font=f)
-    _box(d, rx, y, right, h, "#f8fafc", "#94a3b8", 8, do)
-    if do:
-        d.text((rx + 12, y + 8), "主动放弃区间", fill=MUTED, font=_font(11))
-        for i, ln in enumerate(r_lines):
-            d.text((rx + 12, y + 28 + i * 17), ln, fill=INK2, font=_font(12))
-    return h
-
-
-def _plan_card(d, x, y, w, h, p, do=True):
-    cls = p.get("dir", "watch")
-    top, bg, bd = {"short": (SHORT, SHORT_BG, SHORT_BD),
-                   "long": (LONG, LONG_BG, LONG_BD),
-                   "watch": (WATCH, WATCH_BG, WATCH_BD)}[cls]
-    _box(d, x, y, w, h, SURFACE, BORDER, 10, do)
-    if do:
-        d.rounded_rectangle([x, y, x + w, y + 4], radius=2, fill=top)
-        cx = x + _INNER
-        cy = y + 12
-        # 顶部：rank + dir-tag + title + level
-        rw = _pill(d, cx, cy, str(p.get("rank", "")), _font(12), "#ffffff", INK, INK, 6, 2, do)
-        dw = _pill(d, cx + rw + 7, cy, p.get("dirLabel", ""), _font(11), top, bg, bd, 6, 2, do)
-        lv = p.get("logicLevel", "")
-        lvw = d.textlength(lv, font=_font(11)) + 14
-        d.text((x + w - _INNER - lvw, cy + 3), lv, fill=INK2, font=_font(11))
-        title_x = cx + rw + dw + 16
-        title_max = x + w - _INNER - lvw - title_x - 8
-        d.text((title_x, cy + 1), _fit(d, p.get("title", ""), _font(15), title_max),
-               fill=INK, font=_font(15))
-        # KV 行
-        ky = cy + 30
-        fk, fv = _font(12), _font(13)
-        for label, key in (("触发条件", "trigger"), ("主防守", "stop"), ("远端 OCO", "oco")):
-            d.text((cx, ky), label, fill=MUTED, font=fk)
-            for j, ln in enumerate(_wrap(d, p.get(key, ""), fv, w - 2 * _INNER - 76)):
-                d.text((cx + 76, ky + j * 18), ln, fill=INK, font=fv)
-            ky += max(1, len(_wrap(d, p.get(key, ""), fv, w - 2 * _INNER - 76))) * 18 + 4
-        # 目标赔率胶囊
-        d.text((cx, ky), "目标赔率", fill=MUTED, font=fk)
-        px = cx + 76
-        for t in p.get("targets", []):
-            txt = "%s %s" % (t.get("label", ""), t.get("rr", ""))
-            good = t.get("good", False)
-            px += _pill(d, px, ky - 1, txt, _font(11),
-                        "#3730a3" if good else INK,
-                        "#eef2ff" if good else "#f1f5f9",
-                        "#c7d2fe" if good else BORDER, 7, 2, do) + 6
-        # 底部 note + probTag
-        fy = y + h - 26
-        d.line([(cx, fy - 4), (x + w - _INNER, fy - 4)], fill=GRID, width=1)
-        prob = p.get("probTag", "")
-        pw2 = d.textlength(prob, font=_font(11)) + 16
-        _pill(d, x + w - _INNER - pw2, fy, prob, _font(11), INK2, SUBTLE, BORDER, 8, 2, do)
-        note_lines = _wrap(d, p.get("note", ""), _font(11), w - 2 * _INNER - pw2 - 10)
-        for j, ln in enumerate(note_lines[:2]):
-            d.text((cx, fy + 2 + j * 15), ln, fill=MUTED, font=_font(11))
-
-
-def _plan_h(d, x, y, w, p, do=True):
-    fk, fv = _font(12), _font(13)
-    vw = w - 2 * _INNER - 76
-    ky = 12 + 30
-    for key in ("trigger", "stop", "oco"):
-        ky += max(1, len(_wrap(d, p.get(key, ""), fv, vw))) * 18 + 4
-    # 目标胶囊一行(≈22) + 底部分隔/note(26) + 缓冲
-    return ky + 56
-
-
-def _levels_table(d, x, y, w, levels, do=True):
-    iw = w - 2 * _INNER
-    cols = [0.10, 0.19, 0.12, 0.17, 0.42]
-    widths = [round(iw * c) for c in cols]
-    widths[-1] += iw - sum(widths)
-    heads = ["级别", "活跃区间", "锁死", "当前位置", "关键备注（去重后）"]
-    f, fh = _font(12), _font(11)
-    hh, pad, lh = 24, 6, 17
-    cx = [x + _INNER]
-    for cw in widths[:-1]:
-        cx.append(cx[-1] + cw)
-    if do:
-        for i, h in enumerate(heads):
-            d.rectangle([cx[i], y, cx[i] + widths[i], y + hh], fill=SUBTLE, outline=BORDER)
-            d.text((cx[i] + pad, y + 5), h, fill=MUTED, font=fh)
-    cy = y + hh
-    pos_c = {"below": SHORT, "above": LONG, "in": INK2}
-    for r, row in enumerate(levels):
-        vals = [row.get("tf", ""), row.get("box", ""), "● " + row.get("lock", "双锁"),
-                row.get("posLabel", ""), row.get("note", "")]
-        wrapped = [_wrap(d, str(v), f, widths[i] - 2 * pad) for i, v in enumerate(vals)]
-        rh = max(len(w0) for w0 in wrapped) * lh + 2 * pad
-        if do:
-            for i, lines in enumerate(wrapped):
-                d.rectangle([cx[i], cy, cx[i] + widths[i], cy + rh], fill=SURFACE, outline=GRID)
-                col = pos_c.get(row.get("pos", ""), INK2) if i == 3 else (INK if i == 0 else INK2)
-                for j, ln in enumerate(lines):
-                    d.text((cx[i] + pad, cy + pad + j * lh), ln, fill=col, font=f)
-        cy += rh
-    return hh + sum(max(len(_wrap(d, str(row.get(k, "")), f, widths[i] - 2 * pad))
-                        for i, k in enumerate(("tf", "box", "lock", "posLabel", "note"))) * lh + 2 * pad
-                    for row in levels)
-
-
-def _bullets(d, x, y, w, items, title, warn=False, do=True):
-    iw = w - 2 * _INNER
-    f, fh = _font(12), _font(13)
-    lh = 18
-    wrapped = [_wrap(d, "· " + str(it), f, iw - 4) for it in items]
-    h = 26 + sum(len(w0) * lh for w0 in wrapped) + 8 + 8
-    if do:
-        _box(d, x, y, w, h, WARN_BG if warn else SUBTLE, WARN_BD if warn else BORDER, 8, do)
-        d.text((x + _INNER, y + 8), title, fill=WARN if warn else INK, font=fh)
-        cy = y + 26
-        for lines in wrapped:
-            for ln in lines:
-                d.text((x + _INNER, cy), ln, fill=INK2, font=f)
-                cy += lh
-    return h
-
-
-def _dash(d, x, y, w, pb, do=True):
-    """决策卡仪表盘主体，返回占用高度。"""
-    pw = w - 2 * PAD
-    m = pb.get("meta", {})
-    cy = y
-    # 1 header：先量高 → 画白底面板 → 再画内容
-    hh = _header(d, x, cy, pw, m, False)
-    _box(d, x, cy, pw, hh, SURFACE, BORDER, _R, do)
-    _header(d, x, cy, pw, m, do)
-    cy += hh + GAP
-    # 2 kpi
-    kh = _kpi(d, x, cy, pw, m.get("kpis", []), False)
-    _box(d, x, cy, pw, kh, SURFACE, BORDER, _R, do)
-    _kpi(d, x, cy, pw, m.get("kpis", []), do)
-    cy += kh + GAP
-    # 3 verdict + skip
-    vh = _verdict(d, x, cy, pw, pb.get("verdict", ""), pb.get("skipZone", ""), False)
-    _box(d, x, cy, pw, vh, SURFACE, BORDER, _R, do)
-    _verdict(d, x, cy, pw, pb.get("verdict", ""), pb.get("skipZone", ""), do)
-    cy += vh + GAP
-    # 4 plans 2x2
-    sh = _sec_head(d, x + 4, cy, pw, "可等待剧本（赔率优先 · 最多 4 档）",
-                   "含滑点 R:R；紫框表示 ≥ 2:1", do)
-    cy += sh + 4
-    plans = pb.get("plans", [])
-    gap = 12
-    cw = (pw - gap) / 2
-    ph = max([_plan_h(d, 0, 0, cw, p, False) for p in plans] or [0])
-    for i, p in enumerate(plans):
-        px = x + (i % 2) * (cw + gap)
-        py = cy + (i // 2) * (ph + gap)
-        _plan_card(d, px, py, cw, ph, p, do)
-    cy += max(1, (len(plans) + 1) // 2) * (ph + gap)
-    # 5 前提去重（用户强调的地基，单独一条）
-    dedup = pb.get("dedup")
-    if dedup:
-        dh = _bullets(d, x, cy, pw, dedup if isinstance(dedup, list) else [dedup],
-                      "前提 · 多级别同源去重（哪些周期走同一笔，避免重复计数）", False, do)
-        cy += dh + GAP
-    # 6 lower grid: levels table + friction/pa
-    left = round(pw * 0.62)
-    right = pw - left - GAP
-    friction, pa = pb.get("friction", []), pb.get("pa", [])
-    lh = _levels_table(d, x, cy, left, pb.get("levels", []), False)
-    fh = _bullets(d, x + left + GAP, cy, right, friction,
-                  "⚠ 交易摩擦 · 反拥挤警示", True, False) if friction else 0
-    pah = _bullets(d, x + left + GAP, cy + fh + (GAP if fh and pa else 0), right, pa,
-                   "价格行为（PA）补充", False, False) if pa else 0
-    lbox_h = max(lh + 2 * _INNER, fh + (GAP if fh and pa else 0) + pah)
-    _box(d, x, cy, left, lbox_h, SURFACE, BORDER, _R, do)
-    _levels_table(d, x, cy, left, pb.get("levels", []), do)
-    if friction:
-        _bullets(d, x + left + GAP, cy, right, friction,
-                 "⚠ 交易摩擦 · 反拥挤警示", True, do)
-    if pa:
-        _bullets(d, x + left + GAP, cy + fh + (GAP if fh else 0), right, pa,
-                 "价格行为（PA）补充", False, do)
-    cy += lbox_h
-    return cy - y
-
-
-def render(pb):
-    chart_levels = pb.get("chart_levels", pb.get("levels", []))
-    groups = pb.get("groups", {})
+def _load_bars(pb):
     bars_by_lv = {}
+    ema_by_lv = {}
+    inline_bars = pb.get("bars_data") or {}
     for lv in pb["levels_to_show"]:
-        doc = l2_in.kline_doc(pb["symbol"], lv)
-        bars = (doc or {}).get("bars") or []
-        if bars:
-            n = pb.get("bars_by_level", {}).get(lv, pb["bars"])
-            bars_by_lv[lv] = bars[-n:]
+        if lv in inline_bars and inline_bars[lv]:
+            all_bars = inline_bars[lv]
+        elif l2_in is not None:
+            doc = l2_in.kline_doc(pb["symbol"], lv)
+            all_bars = (doc or {}).get("bars") or []
+        else:
+            all_bars = []
+        if not all_bars:
+            continue
+        default_n = 200 if lv in ("60m", "30m") else pb["bars"]
+        n = int(pb.get("bars_by_level", {}).get(lv, default_n))
+        full_ema = _calc_ema([float(b["close"]) for b in all_bars], 20)
+        bars_by_lv[lv] = all_bars[-n:]
+        ema_by_lv[lv] = full_ema[-n:]
+    return bars_by_lv, ema_by_lv
+
+
+def render(raw_pb, split=False):
+    pb = _normalize(raw_pb)
+    bars_by_lv, ema_by_lv = _load_bars(pb)
     if not bars_by_lv:
         raise SystemExit("[ERROR] 没有可用 K 线：" + pb["symbol"])
 
-    probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
-    dash_h = _dash(probe, 0, 0, W, pb, False)
-    chart_h = len(bars_by_lv) * (CHART_H + GAP)
-    total_h = PAD + dash_h + GAP + chart_h + PAD
+    pw = W - 2 * PAD
+    probe = _ScaledDraw(Image.new("RGB", (10 * S, 10 * S), BG))
+    dash_h = _dash(probe, PAD, PAD, pw, pb, False)
+    charts_h = len(bars_by_lv) * CHART_H + max(0, len(bars_by_lv) - 1) * GAP
 
-    img = Image.new("RGB", (W, total_h), BG)
-    d = ImageDraw.Draw(img)
-    _dash(d, 0, PAD, W, pb, True)
+    if split:
+        # 图 1：纯决策卡
+        h1 = PAD + dash_h + PAD
+        img1 = Image.new("RGB", (W * S, int(math.ceil(h1)) * S), BG)
+        d1 = _ScaledDraw(img1)
+        _dash(d1, PAD, PAD, pw, pb, True)
+        # 图 2：纯 K 线双图
+        h2 = PAD + charts_h + PAD
+        img2 = Image.new("RGB", (W * S, int(math.ceil(h2)) * S), BG)
+        d2 = _ScaledDraw(img2)
+        y = PAD
+        for lv, bars in bars_by_lv.items():
+            y += _draw_chart(d2, y, bars, ema_by_lv[lv], lv, pb["chart_levels"], pb["groups"], pb) + GAP
+        return [
+            ("card",   img1.resize((W, int(math.ceil(h1))), Image.LANCZOS)),
+            ("charts", img2.resize((W, int(math.ceil(h2))), Image.LANCZOS)),
+        ]
+
+    total_h = int(math.ceil(PAD + dash_h + GAP + charts_h + PAD))
+    img = Image.new("RGB", (W * S, total_h * S), BG)
+    d = _ScaledDraw(img)
+    _dash(d, PAD, PAD, pw, pb, True)
     y = PAD + dash_h + GAP
     for lv, bars in bars_by_lv.items():
-        y += _draw_chart(d, y, bars, lv, chart_levels, groups, pb)
-        y += GAP
-    return img
+        y += _draw_chart(d, y, bars, ema_by_lv[lv], lv, pb["chart_levels"], pb["groups"], pb) + GAP
+    return [("full", img.resize((W, total_h), Image.LANCZOS))]
 
 
-def _send(png_bytes, pb):
+# ---------------------------------------------------------------------------
+# Discord 上传（支持 1 张或 2 张图同条消息发送）
+# ---------------------------------------------------------------------------
+def _send(named_pngs, pb):
+    if envfile is None:
+        raise SystemExit("[ERROR] 未找到 envfile 模块，无法读取 Discord 凭据")
     cfg = envfile.read()
     token, channel = cfg.get("DISCORD_TOKEN"), cfg.get("DISCORD_CHANNEL_ID")
     if not token or not channel:
         raise SystemExit("[ERROR] .env 缺 DISCORD_TOKEN / DISCORD_CHANNEL_ID")
+
     boundary = "----playbook" + uuid.uuid4().hex
-    payload = json.dumps({"content": "📊 %s 剧本图（数据截止 %s）"
-                          % (pb["symbol"], pb.get("asOf", "—")),
-                          "allowed_mentions": {"parse": []}}, ensure_ascii=False).encode("utf-8")
-    parts = []
-    parts.append(("--" + boundary + "\r\n"
-                  + 'Content-Disposition: form-data; name="payload_json"\r\n'
-                  + "Content-Type: application/json\r\n\r\n").encode("utf-8")
-                 + payload + b"\r\n")
-    parts.append(("--" + boundary + "\r\n"
-                  + 'Content-Disposition: form-data; name="files[0]"; filename="%s.png"\r\n'
-                    % pb["symbol"].replace(".", "_")
-                  + "Content-Type: image/png\r\n\r\n").encode("utf-8")
-                 + png_bytes + b"\r\n")
-    parts.append(("--" + boundary + "--\r\n").encode("utf-8"))
+    sym_safe = pb["symbol"].replace(".", "_")
+    as_of = pb.get("meta", {}).get("asOf") or pb.get("asOf") or "—"
+    payload = json.dumps({
+        "content": "📊 %s 剧本图（数据截止 %s）" % (pb["symbol"], as_of),
+        "allowed_mentions": {"parse": []},
+    }, ensure_ascii=False).encode("utf-8")
+
+    parts = [
+        ("--%s\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n"
+         "Content-Type: application/json\r\n\r\n" % boundary).encode("utf-8") + payload + b"\r\n"
+    ]
+    for idx, (tag, png_bytes) in enumerate(named_pngs):
+        fname = "%s.png" % sym_safe if tag == "full" else "%s_%s.png" % (sym_safe, tag)
+        parts.append(
+            ("--%s\r\nContent-Disposition: form-data; name=\"files[%d]\"; filename=\"%s\"\r\n"
+             "Content-Type: image/png\r\n\r\n" % (boundary, idx, fname)).encode("utf-8")
+            + png_bytes + b"\r\n"
+        )
+    parts.append(("--%s--\r\n" % boundary).encode("utf-8"))
     body = b"".join(parts)
+
     url = "https://discord.com/api/v10/channels/%s/messages" % channel
     req = urllib.request.Request(
         url, data=body,
-        headers={"Content-Type": "multipart/form-data; boundary=" + boundary,
-                 "User-Agent": "DiscordBot (https://example.com, 1.0)",
-                 "Authorization": "Bot " + str(token)})
+        headers={
+            "Content-Type": "multipart/form-data; boundary=" + boundary,
+            "User-Agent": "DiscordBot (https://example.com, 1.0)",
+            "Authorization": "Bot " + str(token),
+        },
+    )
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
-            return r.status == 200, "HTTP %d" % r.status
+            return 200 <= r.status < 300, "HTTP %d" % r.status
     except urllib.error.HTTPError as exc:
         try:
             detail = json.loads(exc.read().decode("utf-8", "replace")).get("message", "")
@@ -704,7 +1506,6 @@ def _send(png_bytes, pb):
 
 
 def _load_playbook(data):
-    """从文件路径或 '-'（stdin）读剧本 JSON。"""
     try:
         if data == "-":
             pb = json.load(sys.stdin)
@@ -713,30 +1514,41 @@ def _load_playbook(data):
                 pb = json.load(f)
     except (OSError, ValueError) as exc:
         raise SystemExit("[ERROR] 读剧本失败 %s：%s" % (data, exc))
-    if not isinstance(pb, dict) or not pb.get("symbol"):
-        raise SystemExit("[ERROR] 剧本 JSON 缺 symbol 或不是对象")
+    if not isinstance(pb, dict) or not (pb.get("symbol") or (pb.get("meta") or {}).get("ticker")):
+        raise SystemExit("[ERROR] 剧本 JSON 缺 symbol / meta.ticker")
     return pb
 
 
 def main():
-    ap = argparse.ArgumentParser(description="剧本 JSON → 图片 → Discord")
+    ap = argparse.ArgumentParser(description="剧本 JSON → 结构化卡片图 → Discord")
     ap.add_argument("--data", required=True, help="剧本 JSON 文件路径，'-' 表示 stdin")
     ap.add_argument("--no-send", action="store_true", help="只出图不发送")
-    ap.add_argument("--out", default=None, help="图片输出路径")
+    ap.add_argument("--split", action="store_true", help="拆成决策卡 + K线图两张同发（Discord 预览更清晰）")
+    ap.add_argument("--out", default=None, help="图片输出路径（--split 时自动加 _card/_charts 后缀）")
     args = ap.parse_args()
-    pb = _load_playbook(args.data)
-    img = render(pb)
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    png = buf.getvalue()
-    out = args.out or os.path.join(_REPO, "output", "playbook",
-                                   pb["symbol"].replace(".", "_") + ".png")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "wb") as f:
-        f.write(png)
-    print("已出图：%s (%d×%d, %d 字节)" % (out, img.width, img.height, len(png)))
+
+    pb = _normalize(_load_playbook(args.data))
+    images = render(pb, split=args.split)
+
+    base_out = args.out or os.path.join(_REPO, "output", "playbook",
+                                        pb["symbol"].replace(".", "_") + ".png")
+    root, ext = os.path.splitext(base_out)
+    ext = ext or ".png"
+    os.makedirs(os.path.dirname(os.path.abspath(base_out)), exist_ok=True)
+
+    named_pngs = []
+    for tag, img in images:
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        png = buf.getvalue()
+        path = base_out if tag == "full" else "%s_%s%s" % (root, tag, ext)
+        with open(path, "wb") as f:
+            f.write(png)
+        print("已出图：%s (%d×%d, %d 字节)" % (path, img.width, img.height, len(png)))
+        named_pngs.append((tag, png))
+
     if not args.no_send:
-        ok, detail = _send(png, pb)
+        ok, detail = _send(named_pngs, pb)
         print("Discord：" + ("已发送 " if ok else "发送失败 ") + detail)
 
 
