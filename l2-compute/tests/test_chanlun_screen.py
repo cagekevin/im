@@ -357,6 +357,28 @@ class TestFactsCard(unittest.TestCase):
         self.assertEqual(ev["shown"], 14)
         self.assertEqual(ev["total"], 20)
 
+    def test_cent_level_price_align(self):
+        """仅合并 |价差| <= 0.01 的分币噪声，不合并更远的价位。"""
+        s = self._series()
+        d = s["daily"]["indicators"]["chanlun"]
+        d["mmds"] = [
+            {"points": {"time": 5, "price": 255.45}, "text": "笔:2B"},
+            {"points": {"time": 6, "price": 255.46}, "text": "笔:3B"},
+            {"points": {"time": 7, "price": 255.50}, "text": "笔:1B"},
+        ]
+        s["4h"] = {"asOf": s["daily"]["asOf"], "bars": s["daily"]["bars"],
+                   "indicators": {"chanlun": {"bis": [], "xds": [], "bi_zss": [],
+                                              "xd_zss": [], "mmds": d["mmds"], "bcs": []}}}
+        a = cs.facts_card(s, "US.T")
+        ladder = a["anchor_price_map"]
+        prices = [r["price"] for r in ladder]
+        self.assertIn(255.46, prices)      # 255.45 与 255.46 合并到代表价 255.46
+        self.assertNotIn(255.45, prices)
+        self.assertIn(255.50, prices)      # 差 0.04 不合并
+        row = next(r for r in ladder if r["price"] == 255.46)
+        self.assertIn("daily.mmd[笔:2B（二买）]", row["sources"])
+        self.assertIn("4h.mmd[笔:3B（三买）]", row["sources"])
+
     def test_no_adjective_in_rule_tags(self):
         a = cs.facts_card(self._series(), "US.T")
         blob = json.dumps(a, ensure_ascii=False)

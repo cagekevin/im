@@ -1803,6 +1803,11 @@ def stock_page(symbol, levels, ctx=None):
     rs_fact = None
     if isinstance(rs_rec, dict):
         rs_fact = {k: rs_rec.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
+        full = rs_rec.get("full") or {}
+        rs_fact["week52HighDist"] = full.get("week_52_high_distance")
+        rs_fact["week52LowDist"] = full.get("week_52_low_distance")
+        rs_fact["marketCapUsd"] = full.get("market_cap_usd")
+        rs_fact["atr14Pct"] = full.get("se_atr14_pct")
         if rs_fact.get("rs") is None:
             rs_fact = None
     facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,

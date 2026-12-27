@@ -3926,17 +3926,17 @@
     var mh = healthPayload();
     if (mh) {
       var bd = mh.breadthDivergence || {};
-      var comp = mh.components || {};
       var sgn = function (v) {
         return isMissing(v) ? "—" : (v > 0 ? "+" : "") + num(v, 2) + "%";
       };
       var hl = (!isMissing(bd.new_high_52week_count) && !isMissing(bd.new_low_52week_count))
         ? (bd.new_high_52week_count + " / " + bd.new_low_52week_count) : "—";
       lines.push("【大盘基准·" + (mh.benchmarkSymbol || "") + " " + (mh.date || "—") + "】" +
-        "距50/200日均线 " + sgn(comp.dist_from_50dma) + " / " + sgn(comp.dist_from_200dma) +
-        " · 站上200日均线占比 " + num(bd.above_sma200_pct, 2) + "%" +
+        "站上200日均线占比 " + num(bd.above_sma200_pct, 2) + "%" +
         " · 距52周高点 " + sgn(bd.index_off_high_pct) +
         " · 52周新高/新低 " + hl +
+        " · 派发日 " + (isMissing(mh.distributionDays) ? "—" : mh.distributionDays) +
+        " · 最近FTD触发日(非当日) " + (mh.followThroughDate || "—") +
         " · VIX " + num(mh.vix, 1));
       var hist = mh.history || [];
       if (hist.length) {
@@ -3948,13 +3948,14 @@
       }
       lines.push("  【大盘口径·外部 stock-screener，见 docs/参考-stock-screener完整算法.md §7】" +
         "派发日=近25交易日(约5周)内基准跌幅≥0.2%且成交量>前一日；" +
-        "距50/200日均线=(收盘/MA−1)×100%，MA=50/200日简单均线；" +
         "站上200日均线占比=全市场收盘>MA200比例；" +
         "52周新高/新低=近52周(约250交易日)创新高/新低家数；" +
         "大盘分(0–100)=50起 +clamp((收盘/MA200−1)×250,±30) +clamp((收盘/MA50−1)×250,±12) " +
         "+(MA50≥MA200?+8:−8) −min(20,3×max(0,派发日−3)) −(net4%<0?6:0) −(VIX>20?8:0) −(VIX>30?10:0)，" +
         "硬上限:收盘<MA200封顶50、派发日≥8封顶45，FTD保底45；" +
-        "近20日序列=history 最近20个交易日(约4周)的大盘分，用来看变化方向。");
+        "近20日序列=history 最近20个交易日(约4周)的大盘分，用来看变化方向。" +
+        "【时效】本行读数均为快照当日(" + (mh.date || "—") + ")，仅最近FTD触发日与近20日序列是历史；" +
+        "公式含net4%项但快照未下发当日net4%值，故无法逐项复算大盘分。");
     }
     if (card.rs && card.rs.rs !== null && card.rs.rs !== undefined) {
       var r = card.rs, rsDoc = rsPayload(), segs = ["RS 相对强度（全市场百分位）: " + r.rs];
@@ -3964,6 +3965,20 @@
       if (rsDoc && rsDoc.asOf) segs.push("快照 " + String(rsDoc.asOf).slice(0, 10));
       if (rsDoc && rsDoc.universe) segs.push("全市场 " + rsDoc.universe + " 只");
       lines.push(segs.join(" · "));
+      if (!isMissing(r.week52HighDist) || !isMissing(r.week52LowDist)) {
+        var rsDate = (rsDoc && rsDoc.asOf) ? String(rsDoc.asOf).slice(0, 10) : "—";
+        lines.push("  52周位置(RS快照 " + rsDate +
+          "): 距52周高 " + (isMissing(r.week52HighDist) ? "—" : num(r.week52HighDist, 2) + "%") +
+          "（0=在最高，越大离高越远）· 高于52周低 " +
+          (isMissing(r.week52LowDist) ? "—" : num(r.week52LowDist, 2) + "%"));
+        var cap = r.marketCapUsd;
+        var capTxt = isMissing(cap) ? "—"
+          : (cap >= 1e12 ? num(cap / 1e12, 2) + "万亿美元"
+             : (cap >= 1e8 ? num(cap / 1e8, 1) + "亿美元" : num(cap, 0) + "美元"));
+        lines.push("  市值(RS快照 " + rsDate + ") " + capTxt +
+          " · ATR14日均波幅 " + (isMissing(r.atr14Pct) ? "—" : num(r.atr14Pct, 2) + "%") +
+          "（供 OCO 远端 Stop 留 1.5–2 倍）");
+      }
     }
     lines.push("参考收盘 " + p2(meta.closeRef) + "；asOf " + (meta.asOfTs || "—") +
       (meta.tz ? " (tz " + meta.tz + ")" : "") +

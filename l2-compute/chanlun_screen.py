@@ -304,6 +304,7 @@ def triple_signals(snaps, symbols=None):
 
 _TAGS_SHOW = {"bis": 8, "xds": 8, "bi_zss": 3, "xd_zss": 3, "mmds": 14, "bcs": 14}
 _LADDER_WINDOW_PCT = 15
+_PRICE_TOL = 0.01   # 分币级浮点/复权噪声对齐；不代表 ±1% 模糊聚类
 # 中文含义唯一一份，key = chart 缩写（9 类结构文本域）。引擎 name 先经 _norm_tag 归一到该域。
 _TAG_CN = {
     "1B": "一买", "2B": "二买", "3B": "三买", "L2B": "类二买", "L3B": "类三买",
@@ -684,6 +685,18 @@ def facts_card(series, symbol, rs=None, config=None):
             "counts": {"bis": len(bis), "xds": len(xds), "bi_zss": len(zss),
                        "xd_zss": len(xd_zss), "mmds": len(mmds), "bcs": len(bcs)},
         }
+
+    # 分币级对齐：仅合并 |价差| <= 0.01 的浮点/复权噪声（如 255.45 vs 255.46），
+    # 代表价取簇内最高（降序首值），不是 ±1% 模糊聚类、不造"共振"结论。
+    merged = {}
+    rep = None
+    for price in sorted(anchors.keys(), reverse=True):
+        if rep is not None and (rep - price) <= _PRICE_TOL + 1e-9:
+            merged[rep].extend(anchors[price])
+        else:
+            rep = price
+            merged[rep] = list(anchors[price])
+    anchors = {p: sorted(set(s)) for p, s in merged.items()}
 
     # 价位阶梯：按价格降序，距 close 的绝对差和百分比（纯算术）
     # in_window = |dist_pct| <= 15%，前端默认只展开窗口内、远端折叠（数据不丢）

@@ -16,6 +16,12 @@
 `--why` 和 `--watch` 必填：理由来自用户原话，观察项写清到时看什么。
 两者都进 `l3-analysis/trading_system/config/reminders/{code}.md` 的触发器区；富途侧只放自动截短的 note。
 台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` §6.2。
+
+**note / --why / --watch 只写有意义的信息，禁止废话**：富途提醒卡片本身已显示标的、方向和价位，
+note 里再重复一遍「涨到 X / 跌到 X」是纯废话；「守住 / 跌破 / 低吸 / 减压带 / 关注」这类
+没有确定性内容的措辞同样禁止。要写就写这条价位在缠论里的结构身份（中枢 ZD/ZG/GG、买卖点
+级别 3B/3S/2B、背驰 BI/XD/QS/PZ 及所属级别）＋到价后对照哪只票的哪条线、怎么验真/证伪。
+判据：删掉后仍不影响到价该做什么的，就是废话，别写。改已有 note 用 `set_price_reminder.py --op MODIFY`。
 """
 import json
 import os
