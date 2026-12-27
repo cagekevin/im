@@ -686,16 +686,19 @@ def facts_card(series, symbol, rs=None, config=None):
                        "xd_zss": len(xd_zss), "mmds": len(mmds), "bcs": len(bcs)},
         }
 
-    # 分币级对齐：仅合并 |价差| <= 0.01 的浮点/复权噪声（如 255.45 vs 255.46），
+    # 分币级对齐：降序相邻价差 <= 0.01 归为一簇（如 11.13/11.12/11.11 全并到 11.13），
     # 代表价取簇内最高（降序首值），不是 ±1% 模糊聚类、不造"共振"结论。
+    # 用「相邻差」而非「簇首差」，避免贪心吸收把中间价吃掉后漏掉后续 1 分钱价。
     merged = {}
     rep = None
+    prev = None
     for price in sorted(anchors.keys(), reverse=True):
-        if rep is not None and (rep - price) <= _PRICE_TOL + 1e-9:
+        if rep is not None and (prev - price) <= _PRICE_TOL + 1e-9:
             merged[rep].extend(anchors[price])
         else:
             rep = price
             merged[rep] = list(anchors[price])
+        prev = price
     anchors = {p: sorted(set(s)) for p, s in merged.items()}
 
     # 价位阶梯：按价格降序，距 close 的绝对差和百分比（纯算术）

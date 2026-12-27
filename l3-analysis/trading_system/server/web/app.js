@@ -4137,6 +4137,11 @@
       "并参考大盘环境、个股 RS 等评估概率（赔率优先、概率加权）。");
     lines.push("【止损规则】定盈亏比必须按此止损算：按交易逻辑所属级别（非下单周期）定防守位，" +
       "主规则 close[1] < 防守位，下方另配远端 OCO 硬 Stop 防闪崩；亏损时严禁把止损往大级别挪。");
+    lines.push("【交易摩擦】越显眼、越多级别重合的 ZG/ZD 边界，越容易假突破、扫止损、抢跑，" +
+      "定触发与防守时要把这类情形计入。原因：用同类工具/提示词的人会看到同一个显眼边界，" +
+      "止损与挂单堆在同一处，对手盘正盯这些共识点位；所以越「教科书般完美」的边界，" +
+      "越不是干净机会，赔率越薄。多问一句：若大多数人已看到这个买点，它是不是已被计价？" +
+      "它们共同依赖、又共同漏掉了什么假设，哪个假设一旦不成立就会反噬？");
     return lines.join("\n");
   }
 
@@ -4344,22 +4349,102 @@
     var copyBtn = h("button", "preset-btn", "复制缠论数据");
     copyBtn.type = "button";
     copyBtn.title = "复制本标的全部周期的缠论事实卡（只含事实，供 AI 分析）到剪贴板";
-    function doneCopy(ok) {
-      var old = copyBtn.textContent;
-      copyBtn.textContent = ok ? "已复制 ✓" : "复制失败";
-      setTimeout(function () { copyBtn.textContent = old; }, 1600);
+    function flashBtn(btn, ok) {
+      var old = btn.textContent;
+      btn.textContent = ok ? "已复制 ✓" : "复制失败";
+      setTimeout(function () { btn.textContent = old; }, 1600);
     }
     copyBtn.addEventListener("click", function () {
-      if (!payload.factsCard) { doneCopy(false); return; }
+      if (!payload.factsCard) { flashBtn(copyBtn, false); return; }
       var text = buildChanlunCopyText(payload.factsCard);
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { doneCopy(true); },
-          function () { doneCopy(fallbackCopy(text)); });
+        navigator.clipboard.writeText(text).then(function () { flashBtn(copyBtn, true); },
+          function () { flashBtn(copyBtn, fallbackCopy(text)); });
       } else {
-        doneCopy(fallbackCopy(text));
+        flashBtn(copyBtn, fallbackCopy(text));
       }
     });
     presets.appendChild(copyBtn);
+
+    // 一键复制截图：日线 + 60m 各最近 200 根纯 K 线（不叠指标），带标的/周期/截至日期标题，
+    // 上下拼一张 PNG 写剪贴板。离屏渲染不复用页面 canvas，故不受当前勾选周期/缩放影响。
+    var shotBtn = h("button", "preset-btn", "复制截图");
+    shotBtn.type = "button";
+    shotBtn.title = "复制日线 + 60分钟各最近 200 根纯 K 线（含标的与周期标题），拼成一张图片";
+    function dataUrlToBlob(url) {
+      var bin = atob(url.split(",")[1]);
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: "image/png" });
+    }
+    shotBtn.addEventListener("click", function () {
+      var W = 1000, H = 260, HEAD = 30, GAP = 8;
+      var holder = h("div");
+      holder.style.cssText = "position:fixed;left:-99999px;top:0;width:" + W + "px;pointer-events:none;";
+      document.body.appendChild(holder);
+      var charts = [];
+      var css = getComputedStyle(document.documentElement);
+      var cardBg = css.getPropertyValue("--card").trim() || "#ffffff";
+      var ink = css.getPropertyValue("--ink").trim() || "#111827";
+      ["daily", "60m"].forEach(function (lv) {
+        var d = series[lv] || {};
+        var bars = Array.isArray(d.bars) ? d.bars : [];
+        if (!bars.length) return;
+        var slice = bars.slice(-200);
+        var host = h("div");
+        holder.appendChild(host);
+        var handle = window.LadderChart.render(host, {
+          bars: slice, level: lv,
+          link: window.LadderChart.createLink(),
+          minHeight: H, maxHeight: H, heightRatio: 0.26,
+          defaultBars: 200, layers: []
+        });
+        if (handle) {
+          if (handle.paintNow) handle.paintNow();
+          if (handle.canvas) {
+            charts.push({
+              canvas: handle.canvas,
+              title: symbol + " · " + levelName(lv) + "（" + lv + "） · 最近 " +
+                slice.length + " 根 · 截至 " + String(slice[slice.length - 1].ts || "").slice(0, 10)
+            });
+          }
+        }
+      });
+      var ok = false;
+      if (charts.length && navigator.clipboard && window.ClipboardItem) {
+        try {
+          var out = document.createElement("canvas");
+          var unit = HEAD + H;
+          out.width = W;
+          out.height = charts.length * unit + (charts.length - 1) * GAP;
+          var octx = out.getContext("2d");
+          octx.fillStyle = cardBg;
+          octx.fillRect(0, 0, out.width, out.height);
+          charts.forEach(function (c, idx) {
+            var y = idx * (unit + GAP);
+            octx.fillStyle = cardBg;
+            octx.fillRect(0, y, W, HEAD);
+            octx.fillStyle = ink;
+            octx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+            octx.textAlign = "left";
+            octx.textBaseline = "middle";
+            octx.fillText(c.title, 12, y + HEAD / 2);
+            octx.drawImage(c.canvas, 0, y + HEAD, W, H);
+          });
+          var blob = dataUrlToBlob(out.toDataURL("image/png"));
+          navigator.clipboard.write([new ClipboardItem({ "image/png": blob })])
+            .then(function () { flashBtn(shotBtn, true); },
+                  function () { flashBtn(shotBtn, false); });
+          ok = true;
+        } catch (e) { ok = false; }
+      }
+      Array.prototype.forEach.call(holder.children, function (host) {
+        if (host._ladderCleanup) host._ladderCleanup();
+      });
+      holder.remove();
+      if (!ok) flashBtn(shotBtn, false);
+    });
+    presets.appendChild(shotBtn);
     frag.appendChild(toolbar);
 
     // 图表网格：所有周期一次渲染，切换只切可见性（LadderChart 状态不丢）。

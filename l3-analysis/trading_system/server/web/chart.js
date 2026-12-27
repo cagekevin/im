@@ -247,7 +247,8 @@
     function autoBarWidth() {
       // 短历史周期（如周线只有 66 根）不能按 120 根算宽度，
       // 否则 visibleSlots > len，start 被夹到 0，最新 Bar 跑到画面中间/左边。
-      var target = Math.min(DEFAULT_BARS, len);
+      // opts.defaultBars 供离屏截图指定要展示的根数（如 200）。
+      var target = Math.min(opts.defaultBars || DEFAULT_BARS, len);
       return Math.max(BAR_W_MIN, Math.min(BAR_W_MAX, plotW() / target));
     }
     function visibleSlots() {
@@ -614,21 +615,25 @@
       drawStage("over", r, scaleY, first, end);
 
       // 4. 时间轴文字：刻度 + 最新日期（固定显示在右下）
+      // 先量「最新 …」的真实宽度算其左缘，刻度标签右缘落入则跳过，避免叠字。
       var lastBar = bars[len - 1];
       var lastX = xOf(len - 1);
       ctx.font = FONT;
+      var latestText = "最新 " + labelOf(lastBar.ts, level, true);
+      var latestRight = Math.min(W - PAD.r - 2, Math.max(PAD.l + 64, lastX + 12));
+      var latestLeft = latestRight - ctx.measureText(latestText).width;
       ctx.fillStyle = cssVar("--faint");
       ctx.textAlign = "center";
       for (var xi = first; xi < end; xi += step) {
         var lblX = xOf(xi);
-        if (Math.abs(lblX - lastX) < 64) continue;
-        ctx.fillText(labelOf(bars[xi].ts, level, false), lblX, HEIGHT - 8);
+        var lbl = labelOf(bars[xi].ts, level, false);
+        var lblW = ctx.measureText(lbl).width;
+        if (lblX + lblW / 2 > latestLeft - 8) continue;
+        ctx.fillText(lbl, lblX, HEIGHT - 8);
       }
       ctx.fillStyle = cssVar("--blue");
       ctx.textAlign = "right";
-      ctx.fillText("最新 " + labelOf(lastBar.ts, level, true),
-                   Math.min(W - PAD.r - 2, Math.max(PAD.l + 64, lastX + 12)),
-                   HEIGHT - 8);
+      ctx.fillText(latestText, latestRight, HEIGHT - 8);
 
       // 5. 最新价标尺
       var lastY = PAD.t + (r.hi - lastBar.c) * scaleY;
@@ -1013,10 +1018,16 @@
 
     resize();
     // 指标开关切换用：换图元不销毁实例，缩放窗口 / link 联动状态保留。
+    // canvas / paintNow 供离屏纯 K 线截图（复制截图按钮）用，不改业务语义。
     return {
       setLayers: function (next) {
         currentLayers = Array.isArray(next) ? next : [];
         schedulePaint();
+      },
+      canvas: canvas,
+      paintNow: function () {
+        paintPending = false;
+        paint();
       }
     };
   }

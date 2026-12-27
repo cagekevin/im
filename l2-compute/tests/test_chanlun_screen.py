@@ -378,6 +378,18 @@ class TestFactsCard(unittest.TestCase):
         row = next(r for r in ladder if r["price"] == 255.46)
         self.assertIn("daily.mmd[笔:2B（二买）]", row["sources"])
         self.assertIn("4h.mmd[笔:3B（三买）]", row["sources"])
+        # 连续 1 分钱 11.13/11.12/11.11 全并到簇首 11.13（贪心吸收会漏掉 11.11）
+        s2 = self._series()
+        d2 = s2["daily"]["indicators"]["chanlun"]
+        d2["mmds"] = [
+            {"points": {"time": 5 + i, "price": 11.13 - 0.01 * i}, "text": "笔:2B"}
+            for i in range(3)
+        ]
+        a2 = cs.facts_card(s2, "US.T")
+        p2 = [r["price"] for r in a2["anchor_price_map"]]
+        self.assertIn(11.13, p2)
+        self.assertNotIn(11.12, p2)
+        self.assertNotIn(11.11, p2)
 
     def test_no_adjective_in_rule_tags(self):
         a = cs.facts_card(self._series(), "US.T")
