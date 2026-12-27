@@ -855,3 +855,61 @@ def build_level(level, symbols, config):
     _atomic_write_json(path, doc)
     return {"level": level, "symbols": len(symbols_doc),
             "asOf": latest, "path": path}
+
+
+def zs_detail_from_cl(cd):
+    """CL 对象最后一个活跃笔中枢的明细（ZD/ZG/lines/锁死态/done），不逐根回放。
+
+    锁死态复用唯一 _zg_lock/_zd_lock；无中枢返回 None。供推荐操作周期用。
+    """
+    zss = cd.get_bi_zss("zs_type_bz") or []
+    if not zss:
+        return None
+    z = zss[-1]
+    zg_locked, _ = _zg_lock(z)
+    zd_locked, _ = _zd_lock(z)
+    return {
+        "zd": _r2(z.zd), "zg": _r2(z.zg),
+        "lines": len(z.lines), "done": bool(z.done),
+        "zg_locked": zg_locked, "zd_locked": zd_locked,
+    }
+
+
+# 主波段周期推荐：默认锚点 daily/4h，2h 是允许下沉的底线；
+# 60m/30m 只做区间套找扳机，绝不作为主波段周期。
+RECOMMEND_ORDER = ("daily", "4h", "2h")
+BOX_ATR_MIN = 1.5
+BOX_ATR_MAX = 4.0
+LINES_MIN = 4
+LINES_MAX = 8
+
+
+def _zs_ok(d, atr14):
+    """单周期活跃中枢是否「干净且宽度匹配日常波动」（3 条硬标准）。"""
+    if not d or not atr14 or atr14 <= 0:
+        return False
+    lines = d.get("lines")
+    if lines is None or lines < LINES_MIN or lines > LINES_MAX:
+        return False
+    if d.get("zg_locked") is not True or d.get("zd_locked") is not True:
+        return False
+    zg, zd = d.get("zg"), d.get("zd")
+    if zg is None or zd is None:
+        return False
+    box_atr = (zg - zd) / atr14
+    return BOX_ATR_MIN <= box_atr <= BOX_ATR_MAX
+
+
+def recommend_level(zs_by_lv, atr14):
+    """按「箱宽/ATR14 + 4–8 笔 + 双锁」客观推荐唯一主波段周期。
+
+    zs_by_lv: {level: zs_detail_from_cl 的返回}；atr14: ATR14 绝对值（同币种）。
+    从默认锚点 daily 起就近找第一个合格周期（daily→4h→2h）；都不合格返回 None
+    （不硬凑 60m/30m 当主波段，也不事后翻遍周期挑顺眼的）。纯事实、不下买卖结论。
+    """
+    if not atr14 or atr14 <= 0:
+        return None
+    for lv in RECOMMEND_ORDER:
+        if _zs_ok(zs_by_lv.get(lv), atr14):
+            return lv
+    return None

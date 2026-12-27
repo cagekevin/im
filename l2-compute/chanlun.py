@@ -57,6 +57,22 @@ def inputs(bars):
 _inputs = inputs
 
 
+def compute_with_zs(bars, config):
+    """同一次 process_klines 出 (9 类结构, 活跃中枢明细)，避免建两次 CL 对象。
+
+    交给 `read_model.stock()` 用：结构进 indicators.chanlun，中枢明细挂 zsDetail。
+    中枢明细（ZD/ZG/lines/锁死态）的判据归 chanlun_screen.zs_detail_from_cl，这里只桥接。
+    """
+    if not bars:
+        return {}, None
+    import chanlun_screen  # 延迟导入，避免模块加载期循环（chanlun_screen 顶部 import chanlun）
+    cd = chanlun_core.CL(config=dict(config))
+    cd.process_klines(_inputs(bars))
+    out = chanlun_chart.cl_data_to_tv_chart(cd, dict(config), to_frequency=None)
+    struct = {k: out[k] for k in _STRUCT_KEYS if k in out} if out is not None else {}
+    return struct, chanlun_screen.zs_detail_from_cl(cd)
+
+
 def compute(bars, config):
     """bars → 缠论 9 类结构（形状 = 原仓库 `cl_data_to_tv_chart` 的 9 个键，time=bar 下标）。
 
@@ -64,11 +80,5 @@ def compute(bars, config):
     config：config/chanlun.json 的完整 dict（算法键 + 显示键）。
     引擎/转换异常原样向上抛，由 L3 接住成 `{"error": ...}`，这里不吞。
     """
-    if not bars:
-        return {}
-    cd = chanlun_core.CL(config=dict(config))
-    cd.process_klines(_inputs(bars))
-    out = chanlun_chart.cl_data_to_tv_chart(cd, dict(config), to_frequency=None)
-    if out is None:
-        return {}
-    return {k: out[k] for k in _STRUCT_KEYS if k in out}
+    struct, _ = compute_with_zs(bars, config)
+    return struct

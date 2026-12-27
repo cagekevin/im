@@ -1756,8 +1756,9 @@ def stock(symbol, level="daily", ctx=None):
     # 缠论：L2 算、L3 搬运（PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
     # 必须在下面的末根实时价叠加之前算——缠论结构认收盘 Bar，实时价只归画 K 线。
     # 算不出不静默：返回 {"error": ...}，前端不画并报「算不出」。
+    zs_detail = None
     try:
-        chanlun_data = chanlun.compute(bars, ctx.chanlun_config)
+        chanlun_data, zs_detail = chanlun.compute_with_zs(bars, ctx.chanlun_config)
     except Exception as exc:
         chanlun_data = {"error": "%s: %s" % (type(exc).__name__, exc)}
     # 末根跟实时价：影线/涨跌一并跟着，OHLC 保持自洽。
@@ -1777,6 +1778,7 @@ def stock(symbol, level="daily", ctx=None):
 
     return {
         "symbol": symbol, "level": level,
+        "zsDetail": zs_detail,
         "bars": bars,
         # 指标数据统一挂在 indicators 下，键 = 前端指标模块 id（PLAN-31）。
         # 拉模型不认识任何具体指标，只按 id 把数据交给对应模块。
@@ -1829,6 +1831,7 @@ class StockPage:
     asOf: object
     reason: object
     factsCard: object
+    recommendLevel: object = None
 
 
 def stock_page(symbol, levels, ctx=None, with_facts_card=False):
@@ -1875,6 +1878,15 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     b = ctx.build()
     view = fact_view(ctx, b)
     q = quote(view, symbol)
+    # 主波段周期推荐：各周期活跃中枢明细（stock() 已随 series 算出，不重算）+ ATR14 绝对值
+    atr14 = None
+    rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol)
+    if isinstance(rs_rec, dict):
+        atr_pct = (rs_rec.get("full") or {}).get("se_atr14_pct")
+        if atr_pct is not None and q.get("close") is not None:
+            atr14 = float(q["close"]) * float(atr_pct) / 100.0
+    zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
+    recommend_level = chanlun_screen.recommend_level(zs_by_lv, atr14)
     facts_card = None
     if with_facts_card:
         # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
@@ -1894,7 +1906,8 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     page = StockPage(symbol=symbol, levels=levels, series=series,
                      quote=q, brief=brief(ctx, b),
                      profile=company_profile(symbol), asOf=as_of,
-                     reason=None, factsCard=facts_card)
+                     reason=None, factsCard=facts_card,
+                     recommendLevel=recommend_level)
     return asdict(page)
 
 

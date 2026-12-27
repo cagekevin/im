@@ -4451,8 +4451,9 @@
     var toolbar = h("div", "chart-toolbar");
     var picker = h("div", "tf-picker");
     var pills = {};
+    var recLevel = payload.recommendLevel;
     allLevels.forEach(function (lv) {
-      var btn = h("button", "tf-btn", levelName(lv));
+      var btn = h("button", "tf-btn" + (lv === recLevel ? " tf-rec" : ""), levelName(lv));
       btn.type = "button";
       var pv0 = q && q.periods && q.periods[lv];
       var buy0 = !!(pv0 && pv0.cdBuy), sell0 = !!(pv0 && pv0.cdSell);
