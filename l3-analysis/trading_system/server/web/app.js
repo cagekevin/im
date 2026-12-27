@@ -4441,7 +4441,8 @@
     indWrap.appendChild(indPanel);
     presets.insertBefore(indWrap, presets.firstChild);
 
-    // 一键复制缠论数据（渲染 L2 算好的 payload.factsCard 纯事实卡，前端零计算/零口径）。
+    // 一键复制缠论数据（渲染 L2 算好的 factsCard 纯事实卡，前端零计算/零口径）。
+    // factsCard 默认不随个股页下发（逐根回放 ~3~7 s），点按钮时才按需取一次。
     var copyBtn = h("button", "preset-btn", "复制缠论数据");
     copyBtn.type = "button";
     copyBtn.title = "复制本标的全部周期的缠论事实卡（只含事实，供 AI 分析）到剪贴板";
@@ -4450,14 +4451,28 @@
       btn.textContent = ok ? "已复制 ✓" : "复制失败";
       setTimeout(function () { btn.textContent = old; }, 1600);
     }
-    copyBtn.addEventListener("click", function () {
-      if (!payload.factsCard) { flashBtn(copyBtn, false); return; }
-      var text = buildChanlunCopyText(payload.factsCard);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { flashBtn(copyBtn, true); },
-          function () { flashBtn(copyBtn, fallbackCopy(text)); });
-      } else {
-        flashBtn(copyBtn, fallbackCopy(text));
+    copyBtn.addEventListener("click", async function () {
+      if (copyBtn.disabled) return;
+      copyBtn.disabled = true;
+      var old = copyBtn.textContent;
+      copyBtn.textContent = "生成中…";
+      try {
+        var fc = await api("/api/stock/" + encodeURIComponent(symbol) +
+          "?levels=" + encodeURIComponent(allLevels.join(",")) + "&factsCard=1");
+        copyBtn.textContent = old;
+        if (!fc || !fc.factsCard) { flashBtn(copyBtn, false); return; }
+        var text = buildChanlunCopyText(fc.factsCard);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { flashBtn(copyBtn, true); },
+            function () { flashBtn(copyBtn, fallbackCopy(text)); });
+        } else {
+          flashBtn(copyBtn, fallbackCopy(text));
+        }
+      } catch (e) {
+        copyBtn.textContent = old;
+        flashBtn(copyBtn, false);
+      } finally {
+        copyBtn.disabled = false;
       }
     });
     presets.appendChild(copyBtn);
@@ -5110,11 +5125,13 @@
 
     try {
       if (STATIC && !SNAPSHOT) throw new Error("静态快照数据缺失");
+      var srP = STATIC ? Promise.resolve(null) : api("/api/starred");
+      var pair = await Promise.all([srP, api("/api/health")]);
       if (!STATIC) {
-        var sr = await api("/api/starred");
+        var sr = pair[0];
         STARRED_SYMBOLS = Array.isArray(sr.starredSymbols) ? sr.starredSymbols : [];
       }
-      var health = await api("/api/health");
+      var health = pair[1];
       HEALTH = health;
       LEVELS = Array.isArray(health.levels) ? health.levels : [];
       SYMBOLS = Array.isArray(health.symbols) ? health.symbols : [];

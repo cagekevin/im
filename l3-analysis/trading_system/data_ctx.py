@@ -82,6 +82,7 @@ class RoundContext(object):
         self._capable = None
         self._kline_syms = {}
         self._index = None
+        self._by_symbol_index = None     # (id(fact_index), {sym: {lv: Fact}})
         self._by_concept = None
         self._by_sub = None
         self._market_health = None
@@ -381,6 +382,20 @@ class RoundContext(object):
         kwargs.pop("symbol", None)     # 文件名里有，行里本来没有；防御老数据
         kwargs.pop("level", None)
         return l2_out.Fact(symbol=symbol, level=level, **kwargs)
+
+    def fact_index_by_symbol(self, index):
+        """{(sym, lv): Fact} → {sym: {lv: Fact}}，按 index 身份只建一次。
+
+        `quote()` 要按 symbol 取该票全部周期；没有分桶时每次线性扫全量
+        index（一次 overview 354 次 quote × 1111 条 ≈ 39 万次）。分桶挂 ctx
+        上，一轮只建一次——不是每次 `fact_view()` 重建（一次 overview 调 4 次）。
+        """
+        if self._by_symbol_index is None or self._by_symbol_index[0] is not index:
+            out = {}
+            for (sym, lv), f in index.items():
+                out.setdefault(sym, {})[lv] = f
+            self._by_symbol_index = (index, out)
+        return self._by_symbol_index[1]
 
     def latest_facts(self, level, symbols):
         """{(symbol): (前一根 Fact 或 None, 这一根 Fact)}，以及缺口。

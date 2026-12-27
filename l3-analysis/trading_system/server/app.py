@@ -224,11 +224,14 @@ def api_log(name: str = "tick", lines: int = 200):
 
 
 @app.get("/api/stock/{symbol}")
-def api_stock(symbol: str, levels: str = "daily"):
+def api_stock(symbol: str, levels: str = "daily", factsCard: bool = False):
     """任意标的都能打开；多周期一次给全（共用 ctx），不再按周期拆分请求。
 
     参数要么全用、要么报错：`levels=daily,30m,4h` 全拿；含未知周期 → 422，
     不再静默只取第一个（那会让调用方以为拿到了全部）。
+
+    `factsCard=1` 只在点「复制缠论数据」时带：纯事实卡片要逐根回放 ~3~7 s，
+    默认不算，避免拖慢每次打开个股页。
     """
     raw = (levels or "daily").split(",")
     lv_list = [x.strip() for x in raw if x.strip()]
@@ -240,7 +243,8 @@ def api_stock(symbol: str, levels: str = "daily"):
         return _err(422, "bad_levels", "未知周期：" + ", ".join(bad),
                     {"levels": list(read_model.scan.LEVELS)})
     try:
-        return read_model.stock_page(symbol, lv_list)
+        return read_model.stock_page(symbol, lv_list,
+                                     with_facts_card=bool(factsCard))
     except KeyError:
         return _err(404, "unknown_symbol", "该标的没有 K 线文件，不在标的池",
                     {"symbol": symbol})
@@ -1304,6 +1308,19 @@ async def api_events(request: Request):
             "reason": reason}
 
 
+def _warm_facts_cache():
+    """后台预热事实表缓存：把 6 周期 × 全部标的解析进 store，避免首个请求撞冷启动。
+
+    读盘收在 owner `store.warm_cache()` 里，路由层只起线程调用，不绕过 ctx；
+    daemon 线程不阻塞启动与退出。事实表为空 / 部分缺失照实跳过，不填假数据。
+    """
+    try:
+        store.warm_cache(scan.LEVELS)
+    except Exception as exc:                       # noqa: BLE001
+        print("[warm] 事实表预热中断：%s: %s" % (type(exc).__name__, exc),
+              file=sys.stderr)
+
+
 def main():
     import uvicorn
     port = int(os.environ.get("PORT", "8765"))
@@ -1317,6 +1334,8 @@ def main():
           % ("TRADING_STATE_DIR=" + os.environ["TRADING_STATE_DIR"]
              if os.environ.get("TRADING_STATE_DIR") else "否（写真账本）"))
     print("=" * 60)
+    threading.Thread(target=_warm_facts_cache, daemon=True,
+                     name="warm-facts").start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

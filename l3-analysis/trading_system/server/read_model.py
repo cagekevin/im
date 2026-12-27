@@ -1044,6 +1044,7 @@ class FactView:
     所以“另写一套行”没有入口。
     """
     index: dict
+    by_symbol: dict
     window_hits: Any
     name_of: Any
     concepts_of: Any
@@ -1055,9 +1056,12 @@ def fact_view(ctx, b):
     """今天的事实视图：索引就是 REST 事实索引，窗口/名字/概念/快照来自 ctx。
 
     价格/涨跌的实时值在 `quote()` 里从 `quotes` 叠加；索引本身恒 REST，
-    窗口 CD 也恒 REST（离散事件和账本同源）。
+    窗口 CD 也恒 REST（离散事件和账本同源）。`by_symbol` 是 index 按票分桶，
+    ctx 上只建一次，供 `quote()` 按票取周期，不再每次扫全量 index。
     """
-    return FactView(index=b["fact_index"], window_hits=ctx.window_hits,
+    return FactView(index=b["fact_index"],
+                    by_symbol=ctx.fact_index_by_symbol(b["fact_index"]),
+                    window_hits=ctx.window_hits,
                     name_of=ctx.symbol_name, concepts_of=ctx.concept_of,
                     default_level=decide.default_level(), quotes=ctx.quotes)
 
@@ -1116,7 +1120,7 @@ def quote(view, sym):
     # 原来按 `periods.order(periods.KNOWN)` 遍历再过滤，于是追加周期
     # （收藏票的 15m）永远进不来——它不在 KNOWN 里。
     # 现在从 idx 里取这只票真实有的周期：有才显示，没有就不显示。
-    levels = periods.order(lv for (s, lv) in idx if s == sym)
+    levels = periods.order(view.by_symbol.get(sym, {}))
     if not levels:
         return None
     default = view.default_level
@@ -1338,6 +1342,7 @@ def _payload_from_archive(ctx, date):
     # 历史页的 CD 当时没落盘：窗口来源明确返回空，不拿今天的信号冒充。
     # 行情字段仍走唯一的 quote 实体，和今日页同口径。
     view = FactView(index=fact_index,
+                    by_symbol=ctx.fact_index_by_symbol(fact_index),
                     window_hits=lambda _lv, _sym: (False, False),
                     name_of=ctx.symbol_name,
                     concepts_of=ctx.concept_of,
@@ -1761,7 +1766,7 @@ class StockPage:
     factsCard: object
 
 
-def stock_page(symbol, levels, ctx=None):
+def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     """多周期序列：**一个 ctx、一次读盘、一次序列化**。
 
     原来是前端按周期各发一次 `/api/stock`，每个请求各造 ctx、各读一遍事实表。
@@ -1769,6 +1774,10 @@ def stock_page(symbol, levels, ctx=None):
 
     响应必须带齐 `StockPage` 的所有块：当前票 quote、多周期 series、
     全部标的 brief（列表块）、profile。少一块就构造失败。
+
+    `with_facts_card` 默认 False：纯事实卡片要逐根回放缠论（~3~7 s），只给
+    「复制缠论数据」按钮用，不能挂在每次打开个股页上；点按钮时才带
+    `?factsCard=1` 走同一套组装算一次。
     """
     levels = list(levels or [])
     for lv in levels:
@@ -1801,20 +1810,22 @@ def stock_page(symbol, levels, ctx=None):
     b = ctx.build()
     view = fact_view(ctx, b)
     q = quote(view, symbol)
-    # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
-    rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol)
-    rs_fact = None
-    if isinstance(rs_rec, dict):
-        rs_fact = {k: rs_rec.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
-        full = rs_rec.get("full") or {}
-        rs_fact["week52HighDist"] = full.get("week_52_high_distance")
-        rs_fact["week52LowDist"] = full.get("week_52_low_distance")
-        rs_fact["marketCapUsd"] = full.get("market_cap_usd")
-        rs_fact["atr14Pct"] = full.get("se_atr14_pct")
-        if rs_fact.get("rs") is None:
-            rs_fact = None
-    facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
-                                           config=ctx.chanlun_config)
+    facts_card = None
+    if with_facts_card:
+        # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
+        rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol)
+        rs_fact = None
+        if isinstance(rs_rec, dict):
+            rs_fact = {k: rs_rec.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
+            full = rs_rec.get("full") or {}
+            rs_fact["week52HighDist"] = full.get("week_52_high_distance")
+            rs_fact["week52LowDist"] = full.get("week_52_low_distance")
+            rs_fact["marketCapUsd"] = full.get("market_cap_usd")
+            rs_fact["atr14Pct"] = full.get("se_atr14_pct")
+            if rs_fact.get("rs") is None:
+                rs_fact = None
+        facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
+                                               config=ctx.chanlun_config)
     page = StockPage(symbol=symbol, levels=levels, series=series,
                      quote=q, brief=brief(ctx, b),
                      profile=company_profile(symbol), asOf=as_of,

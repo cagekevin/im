@@ -93,6 +93,17 @@ def clear_cache():
     _FACTS_CACHE.clear()
 
 
+def warm_cache(levels):
+    """启动时预热全部事实表进 `_FACTS_CACHE`，避免首个请求撞冷启动。
+
+    只读、复用 `read_facts` 的 (mtime,size) 指纹，不改任何数据；
+    由事实表 owner 自己提供，路由层只起线程调用，不绕过 ctx 读盘。
+    """
+    for lv in levels:
+        for sym in cd_breadth_symbols(lv):
+            read_facts(lv, sym)
+
+
 def read_facts(level, symbol):
     """读某只票某个周期的全部事实，按 asOf 升序。
 

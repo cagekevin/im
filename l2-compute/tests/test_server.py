@@ -377,6 +377,9 @@ class _FakeCtx(object):
     def concept_of(self, symbol):
         return list(self._concepts)
 
+    def fact_index_by_symbol(self, index):
+        return _bucket(index)
+
 
 def _quote_fixture():
     """一只只挂了日线、有数据的票 + 一份最小 build 结果。"""
@@ -528,6 +531,14 @@ class TestOneScreenOneRequest(unittest.TestCase):
                          "一屏 build 了 %d 次" % created[0].build_count)
 
 
+def _bucket(index):
+    """{(sym, lv): Fact} → {sym: {lv: Fact}}，与 data_ctx.fact_index_by_symbol 同形。"""
+    out = {}
+    for (sym, lv), f in index.items():
+        out.setdefault(sym, {})[lv] = f
+    return out
+
+
 def _empty_ctx(rows=None):
     """最小内存 ctx：只喂契约需要的空数据，不读真实事实表/清单。"""
     c = mock.MagicMock()
@@ -541,6 +552,7 @@ def _empty_ctx(rows=None):
     c.market_health = None
     c.chanlun_config = {}
     c.facts.side_effect = lambda lv, sym: (rows or {}).get((lv, sym), [])
+    c.fact_index_by_symbol.side_effect = lambda index: _bucket(index)
     c.window_hits.return_value = (False, False)
     c.window.return_value = (None, None)
     c.by_subconcept.return_value = []
@@ -586,24 +598,36 @@ class TestBriefIsSingleOwner(unittest.TestCase):
 
 
 class TestStockPageFactsCard(unittest.TestCase):
-    """`/api/stock` 必须带齐 6 块 factsCard；删掉字段这个契约要红。"""
+    """factsCard 按需：默认打开个股页不算，带 with_facts_card 才挂齐 6 块。"""
 
-    def test_stock_page_has_facts_card(self):
-        """契约：stock_page 必须把 facts_card 的 6 块挂到 factsCard。
-        facts_card 本身的 6 块内容由 test_chanlun_screen.py 钉，这里只验挂接。
-        """
+    def _ctx_with_row(self):
         row = {"asOf": "2026-12-04T16:00:00-05:00", "open": 100.0,
                "high": 102.0, "low": 99.0, "close": 101.0, "chg": 1.0,
                "blueUpper": 105.0, "blueLower": 95.0,
                "yellowUpper": 108.0, "yellowLower": 92.0}
-        ctx = _empty_ctx({("daily", "US.SPY"): [row]})
+        return _empty_ctx({("daily", "US.SPY"): [row]})
+
+    def test_default_skips_facts_card(self):
+        """默认 stock_page 不触发 facts_card（逐根回放 ~3~7 s 不能挂在打开页上）。"""
+        ctx = self._ctx_with_row()
+        with mock.patch.object(read_model.chanlun_screen, "facts_card") as fc:
+            page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
+        self.assertIsNone(page.get("factsCard"))
+        fc.assert_not_called()
+
+    def test_with_facts_card_has_six_blocks(self):
+        """with_facts_card=True 才把 facts_card 的 6 块挂到 factsCard。
+        facts_card 本身的 6 块内容由 test_chanlun_screen.py 钉，这里只验挂接。
+        """
+        ctx = self._ctx_with_row()
         six = {"anchor_price_map": {}, "cross_tf_equalities": {},
                "meta": {"symbol": "US.SPY", "source": "facts"},
                "recent_events_diff": {"daily": {}},
                "rs": None, "timeframe_state": {"daily": {}}}
         with mock.patch.object(read_model.chanlun_screen, "facts_card",
                                return_value=six) as fc:
-            page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
+            page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx,
+                                         with_facts_card=True)
         self.assertEqual(page.get("factsCard"), six)
         fc.assert_called_once()
 
