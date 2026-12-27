@@ -417,6 +417,16 @@ class TestFactsCard(unittest.TestCase):
         self.assertIn("dd", st["active_zs"])
         self.assertIn("gg", st["active_zs"])
         self.assertIn("lines", st["active_zs"])
+        self.assertIn("zg_locked", st["active_zs"])
+        self.assertIn("zg_cap", st["active_zs"])
+        self.assertIn("zd_locked", st["active_zs"])
+        self.assertIn("zd_cap", st["active_zs"])
+        # zg_locked 是布尔、zg_cap 是数值且 >= zg（已锁死时相等、半静态时给封顶）
+        self.assertIsInstance(st["active_zs"]["zg_locked"], bool)
+        self.assertGreaterEqual(st["active_zs"]["zg_cap"], st["active_zs"]["zg"])
+        # 与 ZG 对称：zd_locked 是布尔、zd_cap <= zd（已锁死时相等、半静态时给封底）
+        self.assertIsInstance(st["active_zs"]["zd_locked"], bool)
+        self.assertLessEqual(st["active_zs"]["zd_cap"], st["active_zs"]["zd"])
         # 有信号的事件必须带 anchor_ts / first_seen_ts / lag_bars
         ev = st["mmds"]["items"][-1]
         self.assertIsNotNone(ev["anchor_ts"])
@@ -431,6 +441,60 @@ class TestFactsCard(unittest.TestCase):
         blob = json.dumps(a, ensure_ascii=False)
         for word in ("阻力", "支撑", "看空", "看多", "入场", "强势", "弱势", "洗盘"):
             self.assertNotIn(word, blob)
+
+    def test_zg_lock_two_states(self):
+        """_zg_lock：前三笔锁死 vs 第3笔未完且 H3<min(H1,H2) 的半静态封顶。"""
+        class _L:
+            def __init__(self, high, done):
+                self.zs_high = high
+                self._done = done
+
+            def is_done(self):
+                return self._done
+
+        class _Z:
+            def __init__(self, lines, zg):
+                self.lines = lines
+                self.zg = zg
+
+        # 第3笔未完成、H3=640 < min(H1,H2)=645 → 半静态，封顶 645
+        half = _Z([_L(700, True), _L(650, True), _L(645, True), _L(640, False)], 640.0)
+        self.assertEqual(cs._zg_lock(half), (False, 645.0))
+        # 第3笔已完成 → 锁死，zg_cap = 当前 zg
+        done = _Z([_L(700, True), _L(650, True), _L(645, True), _L(640, True)], 640.0)
+        self.assertEqual(cs._zg_lock(done), (True, 640.0))
+        # 第3笔未完成但 H3 已越过 min(H1,H2) → 已锁死在封顶值
+        over = _Z([_L(700, True), _L(650, True), _L(645, True), _L(648, False)], 645.0)
+        self.assertEqual(cs._zg_lock(over), (True, 645.0))
+        # 构成笔不足 → 不造值
+        self.assertEqual(cs._zg_lock(_Z([_L(1, True)] * 3, 1.0)), (None, None))
+
+    def test_zd_lock_two_states(self):
+        """_zd_lock：与 _zg_lock 对称，前三笔锁死 vs 第3笔未完且 L3>max(L1,L2) 的半静态封底。"""
+        class _L:
+            def __init__(self, low, done):
+                self.zs_low = low
+                self._done = done
+
+            def is_done(self):
+                return self._done
+
+        class _Z:
+            def __init__(self, lines, zd):
+                self.lines = lines
+                self.zd = zd
+
+        # 第3笔未完成、L3=140 > max(L1,L2)=130 → 半静态，封底 130
+        half = _Z([_L(100, True), _L(125, True), _L(130, True), _L(140, False)], 140.0)
+        self.assertEqual(cs._zd_lock(half), (False, 130.0))
+        # 第3笔已完成 → 锁死，zd_cap = 当前 zd
+        done = _Z([_L(100, True), _L(125, True), _L(130, True), _L(140, True)], 140.0)
+        self.assertEqual(cs._zd_lock(done), (True, 140.0))
+        # 第3笔未完成但 L3 已跌破 max(L1,L2) → 已锁死在封底值
+        over = _Z([_L(100, True), _L(125, True), _L(130, True), _L(120, False)], 130.0)
+        self.assertEqual(cs._zd_lock(over), (True, 130.0))
+        # 构成笔不足 → 不造值
+        self.assertEqual(cs._zd_lock(_Z([_L(1, True)] * 3, 1.0)), (None, None))
 
     def test_norm_tag_matches_chart_maps(self):
         """引擎 name/type 推导到 chart 缩写，中文表只留一份。"""

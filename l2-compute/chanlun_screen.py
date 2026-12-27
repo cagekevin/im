@@ -374,6 +374,46 @@ def _sig_of(all_lines, bis):
     }
 
 
+def _zg_lock(z):
+    """活跃中枢 ZG 的锁定状态与续涨封顶（只由历史笔端点算术，零预测）。
+
+    引擎 create_zs 默认 zs_cd_three：ZG = min(H1,H2,H3)，H1/H2/H3 为 ZS.lines[1..3]
+    三笔的 zs_high。第 3 笔未完成且 H3 < min(H1,H2) 时，ZG 是半静态、会随续涨上移，
+    封顶在 min(H1,H2)；否则 ZG 已锁死，zg_cap 取当前 zg（无上移空间）。
+    返回 (zg_locked, zg_cap)；构成笔不足返回 (None, None)。
+    """
+    lines = getattr(z, "lines", None) or []
+    if len(lines) < 4:
+        return None, None
+    h1, h2, h3 = lines[1].zs_high, lines[2].zs_high, lines[3].zs_high
+    # 自校验：前三笔高点下限必须等于引擎 ZG，否则索引未对齐、不造值
+    if abs(min(h1, h2, h3) - z.zg) > 0.01:
+        return None, None
+    cap = min(h1, h2)
+    locked = bool(lines[3].is_done()) or h3 >= cap
+    return locked, _r2(z.zg if locked else cap)
+
+
+def _zd_lock(z):
+    """活跃中枢 ZD 的锁定状态与续跌封底（与 _zg_lock 对称，纯历史笔端点算术，零预测）。
+
+    引擎 create_zs 默认 zs_cd_three：ZD = max(L1,L2,L3)，L1/L2/L3 为 ZS.lines[1..3]
+    三笔的 zs_low。第 3 笔未完成且 L3 > max(L1,L2) 时，ZD 是半静态、会随续跌下移，
+    封底在 max(L1,L2)；否则 ZD 已锁死，zd_cap 取当前 zd（无下移空间）。
+    返回 (zd_locked, zd_cap)；构成笔不足或索引未对齐返回 (None, None)。
+    """
+    lines = getattr(z, "lines", None) or []
+    if len(lines) < 4:
+        return None, None
+    l1, l2, l3 = lines[1].zs_low, lines[2].zs_low, lines[3].zs_low
+    # 自校验：前三笔低点上限必须等于引擎 ZD，否则索引未对齐、不造值
+    if abs(max(l1, l2, l3) - z.zd) > 0.01:
+        return None, None
+    cap = max(l1, l2)
+    locked = bool(lines[3].is_done()) or l3 <= cap
+    return locked, _r2(z.zd if locked else cap)
+
+
 def _replay_level(bars, config):
     """单 CL 对象逐根增量回放，提取所有「事后才可见」的事实。
 
@@ -471,11 +511,16 @@ def _replay_level(bars, config):
                                     for s in sorted(set(sig["bis"]) - set(prev_sig["bis"]))]
         prev_sig = sig
 
-    zs_detail = [
-        {"zd": _r2(z.zd), "zg": _r2(z.zg), "dd": _r2(z.dd), "gg": _r2(z.gg),
-         "done": bool(z.done), "lines": len(z.lines)}
-        for z in cd.get_bi_zss("zs_type_bz")
-    ]
+    zs_detail = []
+    for z in cd.get_bi_zss("zs_type_bz"):
+        zg_locked, zg_cap = _zg_lock(z)
+        zd_locked, zd_cap = _zd_lock(z)
+        zs_detail.append(
+            {"zd": _r2(z.zd), "zg": _r2(z.zg), "dd": _r2(z.dd), "gg": _r2(z.gg),
+             "done": bool(z.done), "lines": len(z.lines),
+             "zg_locked": zg_locked, "zg_cap": zg_cap,
+             "zd_locked": zd_locked, "zd_cap": zd_cap})
+
     return {"first_seen": first_seen, "bc_evidence": bc_evidence,
             "mmd_ref": mmd_ref, "line_done": line_done,
             "zs_detail": zs_detail, "last_diff": last_diff}
@@ -561,7 +606,11 @@ def facts_card(series, symbol, rs=None, config=None):
             detail = zs_detail[-1] if zs_detail else {}
             active_zs = {"zd": zd, "zg": zg, "done": done,
                          "dd": detail.get("dd"), "gg": detail.get("gg"),
-                         "lines": detail.get("lines")}
+                         "lines": detail.get("lines"),
+                         "zg_locked": detail.get("zg_locked"),
+                         "zg_cap": detail.get("zg_cap"),
+                         "zd_locked": detail.get("zd_locked"),
+                         "zd_cap": detail.get("zd_cap")}
             zs_by_level[lv] = (zd, zg)
             anchors.setdefault(zd, []).append(lv + ".active_zs.zd")
             anchors.setdefault(zg, []).append(lv + ".active_zs.zg")

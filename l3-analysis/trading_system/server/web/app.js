@@ -4039,6 +4039,12 @@
           (az.dd !== null && az.dd !== undefined ? " · DD " + p2(az.dd) : "") +
           (az.gg !== null && az.gg !== undefined ? " · GG " + p2(az.gg) : "") +
           (az.lines !== null && az.lines !== undefined ? " · 构成笔数 " + az.lines : "") +
+          (az.zg_locked === true ? " · ZG已锁死" :
+            (az.zg_locked === false && az.zg_cap !== null && az.zg_cap !== undefined
+              ? " · ZG未锁死 · H1/H2较低值 " + p2(az.zg_cap) : "")) +
+          (az.zd_locked === true ? " · ZD已锁死" :
+            (az.zd_locked === false && az.zd_cap !== null && az.zd_cap !== undefined
+              ? " · ZD未锁死 · L1/L2较高值 " + p2(az.zd_cap) : "")) +
           (st.close_zone ? " · 收盘位置 " + st.close_zone.enum +
             (st.close_zone.pos_in_zs_pct !== null && st.close_zone.pos_in_zs_pct !== undefined
               ? "(" + st.close_zone.pos_in_zs_pct + "%)" : "") +
