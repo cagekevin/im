@@ -350,9 +350,13 @@ def _header(d, x, y, w, m, do=True):
     fbig = _font(34)
     pwidth = d.textlength(price, font=fbig)
     d.text((rx - pwidth, ty + 2), price, fill=INK, font=fbig)
-    _para(d, rx - 80, ty + 42, "参考收盘", fh2, MUTED, 80, 16, do)
+    lab = "参考收盘"
+    d.text((rx - d.textlength(lab, font=fh2), ty + 42), lab, fill=MUTED, font=fh2)
     if m.get("bias"):
-        bw = _pill(d, rx, ty + 64, m["bias"], _font(11), INK2, "#f1f5f9", BORDER, 8, 2, do)
+        fb = _font(11)
+        bias = _fit(d, m["bias"], fb, 210 - 16)   # 限宽不越右边界，与左侧 headline 预留对齐
+        bw = d.textlength(bias, font=fb) + 16
+        _pill(d, rx - bw, ty + 64, bias, fb, INK2, "#f1f5f9", BORDER, 8, 2, do)
     return 120
 
 
