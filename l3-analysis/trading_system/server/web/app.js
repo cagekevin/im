@@ -4233,20 +4233,27 @@
           }
           if (x.evidence && x.evidence.length) {
             s += " [力度 " + x.evidence.map(function (e) {
-              var seg = function (tag, bars, rng, sum, up, down) {
+              var line = function (o) {
+                return o ? (o.end + "[" + o.min + "," + o.max + "]") : "";
+              };
+              var seg = function (tag, bars, rng, sum, up, down, dif, dea) {
                 return tag + "(" +
                   (bars !== null && bars !== undefined ? bars + "根," : "") +
                   (rng !== null && rng !== undefined ? "振幅" + rng + "%," : "") +
                   (sum !== null && sum !== undefined ? "MACD面积" + sum + "," : "") +
                   (up !== null && up !== undefined ? "红柱" + up : "") +
-                  (down !== null && down !== undefined ? ",绿柱" + down : "") + ")";
+                  (down !== null && down !== undefined ? ",绿柱" + down : "") +
+                  (dif ? ",DIF" + line(dif) : "") +
+                  (dea ? ",DEA" + line(dea) : "") + ")";
               };
               return "bc=" + e.bc + " " +
                 seg("当前段", e.curr_bars, e.curr_range_pct,
-                  e.curr_macd_hist_sum, e.curr_macd_hist_up_sum, e.curr_macd_hist_down_sum) +
+                  e.curr_macd_hist_sum, e.curr_macd_hist_up_sum, e.curr_macd_hist_down_sum,
+                  e.curr_dif, e.curr_dea) +
                 " vs " +
                 seg("对比段", e.compare_bars, e.compare_range_pct,
-                  e.macd_hist_sum, e.macd_hist_up_sum, e.macd_hist_down_sum);
+                  e.macd_hist_sum, e.macd_hist_up_sum, e.macd_hist_down_sum,
+                  e.dif, e.dea);
             }).join("|") + "]";
           }
           return s;
@@ -4285,9 +4292,9 @@
     lines.push("机器分解只是「结合律/多义性」下的一种合法划分，并非唯一答案；美股大缺口可等价视为一段极强推动，" +
       "且易造成包含关系吞掉真实极值——有附图时须以真实 K 线核验并简述一次常见引擎异常（自引用中枢框、" +
       "跨断崖关联旧框、MACD 红绿柱极性异常、吞极值），不展开刷屏。");
-    lines.push("数据边界（严禁脑补）：事实卡未下发 MACD 黄白线（DIF/DEA）、均线数值及 1m/5m K 线，" +
-      "不得编造“黄白线已回抽零轴”“均线飞吻/唇吻/湿吻”或“5m 精确定位”等结论；若缺失 RS/ATR14/成交量/" +
-      "半日市标记/net4% 或附图，仅在开头一次注明假设口径，不反复免责。");
+    lines.push("数据边界（严禁脑补）：事实卡已在背驰力度证据中下发 MACD 黄白线（DIF/DEA）末端与区间数值，" +
+      "可据此判断黄白线相对零轴的位置；未下发均线数值及 1m/5m K 线，"
+      "若缺失 RS/ATR14/成交量/半日市标记/net4% 或附图，仅在开头一次注明假设口径，不反复免责。");
     lines.push("");
     lines.push("【分析目标】回答第一句先用一句话给 " + meta.symbol + " 做总结（必须带上股票名称），" +
       "点明它当前处在什么状态、值不值得动；随后请以「缠论为主干、价格行为作辅助、ATR 与盈亏比作后置风控体检卡」的实战顺序作答，" +

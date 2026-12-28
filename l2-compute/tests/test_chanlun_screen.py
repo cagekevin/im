@@ -537,6 +537,11 @@ class TestFactsCard(unittest.TestCase):
         for key in ("curr_bars", "curr_range_pct", "curr_macd_hist_sum",
                     "compare_bars", "compare_range_pct", "macd_hist_up_sum", "macd_hist_down_sum"):
             self.assertIn(key, bcev["evidence"][0])
+        # 黄白线（DIF/DEA）末端与区间数值随背驰力度证据下发
+        for key in ("curr_dif", "curr_dea", "dif", "dea"):
+            self.assertIn(key, bcev["evidence"][0])
+            for k in ("end", "max", "min"):
+                self.assertIn(k, bcev["evidence"][0][key])
         # lag_bars 非负（= 首现前缀 - 锚点），is_done 为 bool/None
         for kind in ("mmds", "bcs"):
             for x in st[kind]["items"]:

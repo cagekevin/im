@@ -106,6 +106,37 @@ def _ev_text(o):
         ref = x.get("ref_anchor")
         if ref:
             s += " [关联中枢 " + "|".join("[%s,%s]" % (_p2(r.get("zd")), _p2(r.get("zg"))) for r in ref) + "]"
+        ev = x.get("evidence")
+        if ev:
+            def _line(o):
+                return "%s[%s,%s]" % (_p2(o.get("end")), _p2(o.get("min")), _p2(o.get("max"))) if o else ""
+            def _seg(tag, bars, rng, summ, up, down, dif, dea):
+                parts = [tag + "("]
+                if bars is not None:
+                    parts.append("%s根," % bars)
+                if rng is not None:
+                    parts.append("振幅%s%%," % _fmt(rng, "", 1))
+                if summ is not None:
+                    parts.append("MACD面积%s," % _fmt(summ, "", 1))
+                if up is not None:
+                    parts.append("红柱%s" % _fmt(up, "", 1))
+                if down is not None:
+                    parts.append(",绿柱%s" % _fmt(down, "", 1))
+                if dif:
+                    parts.append(",DIF" + _line(dif))
+                if dea:
+                    parts.append(",DEA" + _line(dea))
+                return "".join(parts) + ")"
+            s += " [力度 " + "|".join(
+                "bc=%s %s vs %s" % (
+                    e.get("bc"),
+                    _seg("当前段", e.get("curr_bars"), e.get("curr_range_pct"),
+                         e.get("curr_macd_hist_sum"), e.get("curr_macd_hist_up_sum"),
+                         e.get("curr_macd_hist_down_sum"), e.get("curr_dif"), e.get("curr_dea")),
+                    _seg("对比段", e.get("compare_bars"), e.get("compare_range_pct"),
+                         e.get("macd_hist_sum"), e.get("macd_hist_up_sum"),
+                         e.get("macd_hist_down_sum"), e.get("dif"), e.get("dea")))
+                for e in ev) + "]"
         out.append(s)
     return "；".join(out)
 
@@ -295,8 +326,9 @@ def main(argv=None):
            "机器分解只是「结合律/多义性」下的一种合法划分，并非唯一答案；美股大缺口可等价视为一段极强推动，"
            "且易造成包含关系吞掉真实极值——有附图时须以真实 K 线核验并简述一次常见引擎异常（自引用中枢框、"
            "跨断崖关联旧框、MACD 红绿柱极性异常、吞极值），不展开刷屏。",
-           "数据边界（严禁脑补）：事实卡未下发 MACD 黄白线（DIF/DEA）、均线数值及 1m/5m K 线，"
-           "不得编造相关结论；若缺失 RS/ATR14/成交量/半日市标记/net4% 或附图，仅注明假设口径，不反复免责。", ""]
+           "数据边界（严禁脑补）：事实卡已在背驰力度证据中下发 MACD 黄白线（DIF/DEA）末端与区间数值，"
+           "可据此判断黄白线相对零轴的位置；未下发均线数值及 1m/5m K 线，"
+           "若缺失 RS/ATR14/成交量/半日市标记/net4% 或附图，仅注明假设口径，不反复免责。", ""]
 
     gaps = []
     for code in syms:

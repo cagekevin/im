@@ -475,6 +475,11 @@ def _replay_level(bars, config):
                 if hasattr(line, "start") and hasattr(line, "end") and
                 hasattr(line.start, "k_index") and hasattr(line.end, "k_index")
                 else None)
+        def _macd_lines(key):
+            v = macd.get(key) if isinstance(macd, dict) else None
+            return ({k: _r2(v[k]) for k in ("end", "max", "min") if k in v}
+                    if isinstance(v, dict) else None)
+
         return {
             "high": _r2(hi) if hi is not None else None,
             "low": _r2(lo) if lo is not None else None,
@@ -483,6 +488,8 @@ def _replay_level(bars, config):
             "macd_hist_sum": _r2(hist["sum"]) if hist.get("sum") is not None else None,
             "macd_hist_up_sum": _r2(hist["up_sum"]) if hist.get("up_sum") is not None else None,
             "macd_hist_down_sum": _r2(hist["down_sum"]) if hist.get("down_sum") is not None else None,
+            "dif": _macd_lines("dif"),
+            "dea": _macd_lines("dea"),
         }
 
     for i in range(len(bars)):
@@ -519,11 +526,13 @@ def _replay_level(bars, config):
                         "curr_macd_hist_sum": cur["macd_hist_sum"],
                         "curr_macd_hist_up_sum": cur["macd_hist_up_sum"],
                         "curr_macd_hist_down_sum": cur["macd_hist_down_sum"],
+                        "curr_dif": cur["dif"], "curr_dea": cur["dea"],
                         "compare_high": cmp["high"], "compare_low": cmp["low"],
                         "compare_bars": cmp["bars"], "compare_range_pct": cmp["range_pct"],
                         "macd_hist_sum": cmp["macd_hist_sum"],
                         "macd_hist_up_sum": cmp["macd_hist_up_sum"],
                         "macd_hist_down_sum": cmp["macd_hist_down_sum"],
+                        "dif": cmp["dif"], "dea": cmp["dea"],
                     }
         # 最后一根相对前一根的状态变更（纯集合差）
         if i == len(bars) - 1 and prev_sig is not None:
