@@ -61,6 +61,29 @@ XAX_H = 18        # X 轴时间刻度高度（严格位于卡片底边之内）
 
 S = 2             # 2x 超采样抗锯齿
 
+# 移动端开关：--mobile 时由 _apply_mobile_tokens() 覆盖上面的令牌为竖屏单列尺寸
+MOBILE = False
+
+
+def _apply_mobile_tokens():
+    """切到 750 逻辑宽 × 2x 超采样、单列卡片流的移动端令牌。"""
+    global MOBILE, W, PAD, INNER_PAD, GAP, CARD_GAP, R, R_SM
+    global CHART_H, CHART_HEAD_H, AXIS_W, CAP_W, VOL_H, XAX_H
+    MOBILE = True
+    W = 750
+    PAD = 16
+    INNER_PAD = 14
+    GAP = 12
+    CARD_GAP = 10
+    R = 12
+    R_SM = 8
+    CHART_H = 330
+    CHART_HEAD_H = 36
+    AXIS_W = 56       # 仅保留紧凑 Y 轴，价位标签改画在图内避免挤占 K 线
+    CAP_W = 0         # 关闭宽胶囊列
+    VOL_H = 40
+    XAX_H = 20
+
 # 美股语义配色
 BG = "#eef2f6"
 SURFACE = "#ffffff"
@@ -984,6 +1007,156 @@ def _footer(d, x, y, w, pb, do=True):
     return h
 
 
+# ---------------------------------------------------------------------------
+# 移动端布局函数（750 逻辑宽，单列卡片流；--mobile 时由 _dash 分派）
+# ---------------------------------------------------------------------------
+def _header_mobile(d, x, y, w, m, do=True):
+    """移动端 Header：顶行 ticker + session + 收盘价，下方全宽标题与定性。"""
+    pw = w - 2 * INNER_PAD
+    tx, ty = x + INNER_PAD, y + INNER_PAD
+
+    f_tick = _font(15, bold=True)
+    f_sess = _font(11, bold=True)
+    f_head = _font(18, bold=True)
+    f_asof = _font(11)
+    f_bias = _font(12, bold=True)
+    f_price = _font(28, bold=True)
+    f_sub = _font(10)
+
+    p_txt = str(m.get("close", "—"))
+    pw_price = d.textlength(p_txt, font=f_price) if do else 0
+
+    tw, th = _pill(d, tx, ty, m["ticker"], f_tick, "#ffffff", INK, INK, 10, 3, r=7, do=do)
+    sess = m.get("session", "")
+    if sess:
+        smax = max(40, pw - tw - pw_price - 24)
+        stxt = _fit(d, sess, f_sess, smax - 14)
+        _, sh = _pill_metrics(d, stxt, f_sess, 7, 2)
+        _pill(d, tx + tw + 8, ty + (th - sh) / 2.0, stxt, f_sess,
+              WARN, WARN_BG, WARN_BD, 7, 2, r=999, do=do)
+
+    if do:
+        rx = x + w - INNER_PAD
+        d.text((rx - pw_price, ty - 2), p_txt, fill=INK, font=f_price)
+        lab = "参考收盘"
+        d.text((rx - d.textlength(lab, font=f_sub), ty + 32), lab, fill=MUTED, font=f_sub)
+
+    hy = ty + max(th, 42) + 8
+    h_lines = _wrap(d, m["headline"], f_head, pw)
+    h_lh = 24
+    if do:
+        for i, ln in enumerate(h_lines):
+            d.text((tx, hy + i * h_lh), ln, fill=INK, font=f_head)
+
+    by = hy + len(h_lines) * h_lh + 6
+    bias = m.get("bias", "")
+    bias_h = 0
+    if bias:
+        b_lines = _wrap(d, bias, f_bias, pw)
+        bias_lh = 17
+        bias_h = len(b_lines) * bias_lh
+        if do:
+            for i, ln in enumerate(b_lines):
+                d.text((tx, by + i * bias_lh), ln, fill=INK2, font=f_bias)
+
+    ay = by + bias_h + 6
+    asof_txt = "asOf %s · 缠论 × PA 移动端边界卡" % m.get("asOf", "—")
+    if do:
+        d.text((tx, ay), _fit(d, asof_txt, f_asof, pw), fill=MUTED, font=f_asof)
+    return (ay + 16) - y + INNER_PAD
+
+
+def _kpi_mobile(d, x, y, w, kpis, do=True):
+    """移动端 KPI：固定 2 列网格，避免多指标挤成窄条。"""
+    if not kpis:
+        return 0
+    pw = w - 2 * INNER_PAD
+    cols = 2
+    cw = (pw - CARD_GAP) / cols
+    kp = 10
+    f_lab = _font(11)
+    f_val = _font(17, bold=True)
+    f_sub = _font(10)
+    tone_map = {"up": LONG, "dn": SHORT, "warn": WARN}
+
+    rows = [kpis[i:i + cols] for i in range(0, len(kpis), cols)]
+    cy = y
+    for r_items in rows:
+        sub_lh = 14
+        max_sub = max(1, max(len(_wrap(d, k.get("sub", ""), f_sub, cw - 2 * kp)) for k in r_items))
+        ch = kp + 15 + 22 + 4 + max_sub * sub_lh + kp
+        for i, k in enumerate(r_items):
+            cx = x + INNER_PAD + i * (cw + CARD_GAP)
+            _box(d, cx, cy, cw, ch, SUBTLE, BORDER, R_SM, do)
+            if do:
+                d.text((cx + kp, cy + kp), _fit(d, k.get("label", ""), f_lab, cw - 2 * kp),
+                       fill=MUTED, font=f_lab)
+                val_txt = _fit(d, k.get("value", "—"), f_val, cw - 2 * kp)
+                d.text((cx + kp, cy + kp + 15), val_txt,
+                       fill=tone_map.get(k.get("tone", ""), INK), font=f_val)
+                sub_lines = _wrap(d, k.get("sub", ""), f_sub, cw - 2 * kp)
+                for j, ln in enumerate(sub_lines):
+                    d.text((cx + kp, cy + kp + 41 + j * sub_lh), ln, fill=MUTED, font=f_sub)
+        cy += ch + CARD_GAP
+    return (cy - CARD_GAP) - y
+
+
+def _levels_panel_mobile(d, x, y, w, levels, min_h=0, do=True):
+    """移动端中枢速览：每级别一行卡片，杜绝 5 列宽表折行错位。"""
+    iw = w - 2 * INNER_PAD
+    f_tf = _font(12, bold=True)
+    f_box = _font(12, bold=True)
+    f_pill = _font(10, bold=True)
+    f_note = _font(11)
+    pos_styles = {
+        "below": (SHORT, SHORT_BG, SHORT_BD),
+        "above": (LONG,  LONG_BG,  LONG_BD),
+        "in":    (INK2,  TINT,     BORDER),
+    }
+
+    cards = []
+    total_h = 0
+    for row in levels:
+        tf = str(row.get("tf", ""))
+        box_txt = str(row.get("box", ""))
+        lock_txt = str(row.get("lock", "双锁") or "双锁")
+        pos = str(row.get("pos", "in"))
+        pos_label = str(row.get("posLabel", ""))
+        note_lines = _wrap(d, str(row.get("note", "")), f_note, iw - 20)
+        ch = 10 + 22 + 6 + len(note_lines) * 16 + 10
+        cards.append((tf, box_txt, lock_txt, pos, pos_label, note_lines, ch))
+        total_h += ch + 8
+
+    sec_h = 22
+    h = max(INNER_PAD + sec_h + 8 + max(0, total_h - 8) + INNER_PAD, min_h)
+    if not do:
+        return h
+
+    _box(d, x, y, w, h, SURFACE, BORDER, R, True)
+    tx, ty = x + INNER_PAD, y + INNER_PAD
+    _sec_head(d, tx, ty, iw, "多级别活跃中枢速览", "● 双锁已确认", True, title_size=14)
+    cy = ty + sec_h + 8
+
+    for tf, box_txt, lock_txt, pos, pos_label, note_lines, ch in cards:
+        _box(d, tx, cy, iw, ch, SUBTLE, GRID, R_SM, True)
+        fg, bg, bd = pos_styles.get(pos, pos_styles["in"])
+        d.text((tx + 10, cy + 10), tf, fill=INK, font=f_tf)
+        bx = tx + 64
+        d.text((bx, cy + 10), _fit(d, box_txt, f_box, 170), fill=INK2, font=f_box)
+        if pos_label:
+            pw_p, ph_p = _pill_metrics(d, pos_label, f_pill, 6, 2)
+            _pill(d, tx + iw - 10 - pw_p, cy + 9, pos_label, f_pill, fg, bg, bd, 6, 2, r=5)
+        dot_col = LONG if "双锁" in lock_txt else WARN_ACCENT
+        d.ellipse([tx + iw - 105, cy + 16, tx + iw - 99, cy + 22], fill=dot_col)
+        d.text((tx + iw - 94, cy + 11), _fit(d, lock_txt, f_note, 70), fill=MUTED, font=f_note)
+        ny = cy + 34
+        for ln in note_lines:
+            d.text((tx + 10, ny), ln, fill=INK2, font=f_note)
+            ny += 16
+        cy += ch + 8
+    return h
+
+
 def _dash(d, x, y, pw, pb, do=True, charts_cb=None):
     """仪表盘主体，左缘 x = PAD，宽 pw = W - 2 * PAD，返回占用总高度。
 
@@ -994,9 +1167,10 @@ def _dash(d, x, y, pw, pb, do=True, charts_cb=None):
     cy = y
 
     # 1 Header
-    hh = _header(d, x, cy, pw, m, False)
+    _header_fn = _header_mobile if MOBILE else _header
+    hh = _header_fn(d, x, cy, pw, m, False)
     _box(d, x, cy, pw, hh, SURFACE, BORDER, R, do)
-    _header(d, x, cy, pw, m, do)
+    _header_fn(d, x, cy, pw, m, do)
     cy += hh + GAP
 
     # 2 核心结论 + 放弃/预案（各自独占全宽，_verdict 自绘框）
@@ -1012,10 +1186,12 @@ def _dash(d, x, y, pw, pb, do=True, charts_cb=None):
         sh = _sec_head(d, x, cy, pw, "可等待剧本（赔率优先 · 最多 4 档）",
                        "赔率 名义 / 含滑点（以含滑点为准）；紫框 ≥ 2:1", do)
         cy += sh + 8
-        if len(plans) == 1:
-            ph = _plan_card(d, x, cy, pw, 0, plans[0], False)
-            _plan_card(d, x, cy, pw, ph, plans[0], do)
-            cy += ph + GAP
+        if MOBILE or len(plans) == 1:
+            for p in plans:
+                ph = _plan_card(d, x, cy, pw, 0, p, False)
+                _plan_card(d, x, cy, pw, ph, p, do)
+                cy += ph + CARD_GAP
+            cy += GAP - CARD_GAP
         else:
             cw = (pw - CARD_GAP) / 2.0
             ph = max(_plan_card(d, 0, 0, cw, 0, p, False) for p in plans)
@@ -1039,12 +1215,20 @@ def _dash(d, x, y, pw, pb, do=True, charts_cb=None):
                       "前提 · 多级别同源去重（避免同一笔波动重复计数）", False, 0, do)
         cy += dh + GAP
 
-    # 6 下半双栏：左侧活跃中枢表 + 右侧摩擦/PA（自动等高对齐）
+    # 6 下半：桌面双栏（左中枢表 + 右摩擦/PA），移动端单列堆叠
     levels = pb.get("levels", [])
     friction, pa = pb.get("friction", []), pb.get("pa", [])
     has_tbl = bool(levels)
     has_side = bool(friction or pa)
-    if has_tbl and has_side:
+    if MOBILE:
+        _levels_fn = _levels_panel_mobile
+        if has_tbl:
+            cy += _levels_fn(d, x, cy, pw, levels, 0, do) + GAP
+        if friction:
+            cy += _bullets(d, x, cy, pw, friction, "交易摩擦 · 反拥挤警示", True, 0, do) + GAP
+        if pa:
+            cy += _bullets(d, x, cy, pw, pa, "价格行为（PA）补充", False, 0, do) + GAP
+    elif has_tbl and has_side:
         left_w = round(pw * 0.61)
         right_w = pw - left_w - GAP
         lh = _levels_panel(d, x, cy, left_w, levels, 0, False)
@@ -1072,12 +1256,13 @@ def _dash(d, x, y, pw, pb, do=True, charts_cb=None):
         if pah:
             cy += pah + GAP
 
-    # 7 背景指标 KPI 横条（大盘/广度/RS/ATR，后置作决策背景，不占首屏）
+    # 7 背景指标 KPI（桌面横条 / 移动端 2 列网格，后置作决策背景，不占首屏）
     kpis = m.get("kpis", [])
     if kpis:
-        kh = _kpi(d, x, cy, pw, kpis, False)
+        _kpi_fn = _kpi_mobile if MOBILE else _kpi
+        kh = _kpi_fn(d, x, cy, pw, kpis, False)
         _box(d, x, cy, pw, kh, SURFACE, BORDER, R, do)
-        _kpi(d, x, cy, pw, kpis, do)
+        _kpi_fn(d, x, cy, pw, kpis, do)
         cy += kh + GAP
 
     # 8 Footer
@@ -1363,21 +1548,34 @@ def _draw_chart(d, y0, bars, ema20, lv, levels, groups, pb):
             continue
         anchors.append((clamp_y(anc), it))
     placed = _layout_capsules(anchors, pill_h, plot_top, plot_bot, gap=4.0)
+    # 移动端 CAP_W=0：价位标签改画在图内右侧，防重叠 + 半透明白底避免压住 K 线
+    in_cap_max_w = min(180.0, plot_w * 0.5)
     for ty, it, anc in placed:
         col = it["color"]
         faint = it["faint"]
         pill_bg = _blend(col, SURFACE, 0.07 if faint else 0.12)
         pill_bd = _blend(col, SURFACE, 0.30 if faint else 0.48)
         txt_col = _blend(col, SURFACE, 0.65) if faint else col
-        lbl = _fit(d, it["label"], f_lbl, CAP_W - 10)
-        tw = d.textlength(lbl, font=f_lbl)
-        d.rounded_rectangle([cap_x0, ty, cap_x0 + tw + 10, ty + pill_h],
-                            radius=4, fill=pill_bg, outline=pill_bd, width=1)
-        d.text((cap_x0 + 5, ty + pill_h / 2.0), lbl, fill=txt_col, font=f_lbl, anchor="lm")
-        lc = _blend(col, SURFACE, 0.45)
-        mid_x = x1 + 3
-        d.line([(x1, anc), (mid_x, anc), (mid_x, ty + pill_h / 2.0), (cap_x0, ty + pill_h / 2.0)],
-               fill=lc, width=1)
+        if MOBILE:
+            lbl = _fit(d, it["label"], f_lbl, in_cap_max_w - 10)
+            tw = d.textlength(lbl, font=f_lbl)
+            px0 = x1 - tw - 12
+            d.rounded_rectangle([px0, ty, px0 + tw + 10, ty + pill_h],
+                                radius=4, fill=_blend(SURFACE, pill_bg, 0.45),
+                                outline=pill_bd, width=1)
+            d.text((px0 + 5, ty + pill_h / 2.0), lbl, fill=txt_col, font=f_lbl, anchor="lm")
+            d.line([(px0 - 5, anc), (px0, ty + pill_h / 2.0)],
+                   fill=_blend(col, SURFACE, 0.45), width=1)
+        else:
+            lbl = _fit(d, it["label"], f_lbl, CAP_W - 10)
+            tw = d.textlength(lbl, font=f_lbl)
+            d.rounded_rectangle([cap_x0, ty, cap_x0 + tw + 10, ty + pill_h],
+                                radius=4, fill=pill_bg, outline=pill_bd, width=1)
+            d.text((cap_x0 + 5, ty + pill_h / 2.0), lbl, fill=txt_col, font=f_lbl, anchor="lm")
+            lc = _blend(col, SURFACE, 0.45)
+            mid_x = x1 + 3
+            d.line([(x1, anc), (mid_x, anc), (mid_x, ty + pill_h / 2.0), (cap_x0, ty + pill_h / 2.0)],
+                   fill=lc, width=1)
 
     # X 轴时间刻度（锁住首尾绝不裁切，中间与关键日期不碰撞）
     n_b = len(bars)
@@ -1563,14 +1761,19 @@ def main():
     ap.add_argument("--data", required=True, help="剧本 JSON 文件路径，'-' 表示 stdin")
     ap.add_argument("--no-send", action="store_true", help="只出图不发送")
     ap.add_argument("--split", action="store_true", help="拆成决策卡 + K线图两张同发（Discord 预览更清晰）")
+    ap.add_argument("--mobile", action="store_true", help="移动端竖屏卡（750 宽单列）；默认桌面宽图")
     ap.add_argument("--out", default=None, help="图片输出路径（--split 时自动加 _card/_charts 后缀）")
     args = ap.parse_args()
+
+    if args.mobile:
+        _apply_mobile_tokens()
 
     pb = _normalize(_load_playbook(args.data))
     images = render(pb, split=args.split)
 
+    suffix = "_mobile" if args.mobile else ""
     base_out = args.out or os.path.join(_REPO, "output", "playbook",
-                                        pb["symbol"].replace(".", "_") + ".png")
+                                        pb["symbol"].replace(".", "_") + suffix + ".png")
     root, ext = os.path.splitext(base_out)
     ext = ext or ".png"
     os.makedirs(os.path.dirname(os.path.abspath(base_out)), exist_ok=True)
