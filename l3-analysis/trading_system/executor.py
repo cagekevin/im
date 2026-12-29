@@ -11,9 +11,14 @@
 import argparse
 import json
 import os
+import subprocess
+import tempfile
 import sys
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
+import settings
+import filelock
+import paths_l3 as paths
 
 import concepts
 import decide as decide_mod
@@ -37,7 +42,7 @@ def indices(ctx):
 
     成员是清单的一部分，从 ctx 拿（清单一次请求只读一次）。
     """
-    return ctx.members(decide_mod.intent()["marketConcept"])
+    return ctx.members(settings.intent()["marketConcept"])
 
 # 只有"候选被放弃"才写 skipped（PRD 5.4）。
 # not_in_pool / already_open / lifecycle_used 都是"本来就没资格"，不是排序后被放弃；
@@ -114,7 +119,7 @@ def new_cd_signals(ctx, state, latest, levels=None):
     existing = {(w["symbol"], w["level"]) for w in state["watchlist"]}
     out = []
     seen = set()
-    for lv in (levels or [decide_mod.default_level()]):
+    for lv in (levels or [settings.default_level()]):
         for sym in ctx.watch_symbols:
             key = (sym, lv)
             if key in existing or key in seen:
@@ -306,7 +311,7 @@ def open_event(b, d, source="auto"):
         # 两者都取"全场最大日期"会让信号时间在账本里丢掉（审计第 3 条）
         "asOf": (f.asOf if f else b["as_of"]),
         # filledAt = 实际执行时刻（PRD 4.4）。旧名 observedAt 是 Fact/Signal 的"看到 K 线"，
-        # 同一个 tick 内数值相同但语义不同——事件上只留 filledAt 一个名字。
+        # 同一轮内数值相同但语义不同——事件上只留 filledAt 一个名字。
         "filledAt": b["observed_at"],
         "signalAt": signal_at,
         "lagMin": _lag_min(signal_at, b["observed_at"]),
@@ -322,7 +327,39 @@ def open_event(b, d, source="auto"):
     }
 
 
-def build(level="daily", date=None, ctx=None, coverage=True):
+def active_watch_state(ctx):
+    """按入池 CD 的有效窗口整理观察池，持仓和账本独立保留。
+
+    与入池使用同一份 ctx.window。事实缺失时无法判过期，保留记录。
+    更新的 CD 会结束旧入池并由 new_cd_signals 建立新一轮记录。
+    旧事件只追加移出记录，历史事件不改写。
+    """
+    state = ctx.state
+    active, expired = [], []
+    for w in state["watchlist"]:
+        if w.get("direction", "buy") != "buy":
+            active.append(w)
+            continue
+        rows = ctx.facts(w["level"], w["symbol"])
+        if not rows or not w.get("cdDate"):
+            active.append(w)
+            continue
+        last_date = (rows[-1].get("asOf") or "")[:10]
+        if not last_date or last_date < w["cdDate"]:
+            active.append(w)
+            continue
+        hit, _ = ctx.window(w["level"], w["symbol"])
+        hit_date = (hit.get("asOf") or "")[:10] if hit else None
+        if hit_date == w["cdDate"]:
+            active.append(w)
+        elif hit and (not hit_date or hit_date < w["cdDate"]):
+            active.append(w)
+        else:
+            expired.append(w)
+    return dict(state, watchlist=active), expired
+
+
+def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
     """跑完一轮的全部中间结果。
 
     run() 和 --json 共用这一个函数：两条路径各跑一遍的话，
@@ -339,7 +376,9 @@ def build(level="daily", date=None, ctx=None, coverage=True):
     params, version = ctx.params, ctx.version
     concept_index = ctx.symbol_index()
     observed_at = ctx.observed_at
-    state = ctx.state
+    state, expired_watch = watch_state if watch_state is not None else active_watch_state(ctx)
+    if watch_state is None:
+        expired_watch = [w for w in expired_watch if w["level"] == level]
     today = date or ctx.today
     run_id = ctx.runId
 
@@ -424,6 +463,7 @@ def build(level="daily", date=None, ctx=None, coverage=True):
     return {
         "params": params, "version": version, "concepts": concept_index,
         "facts": facts, "signals": signals, "gaps": gaps, "state": state,
+        "expired_watch": expired_watch,
         "observed_at": observed_at, "today": today,
         "fresh_cd": fresh_cd, "decisions": decisions,
         "fact_index": {(f.symbol, f.level): f for f in facts},
@@ -437,7 +477,7 @@ def build(level="daily", date=None, ctx=None, coverage=True):
         # 的 kline_exists 探测，一次都不留。
         "anomalies": collect_anomalies(facts, state, params, latest,
                                        missing_files, level=level)
-                     + (decide_mod.check_coverage(ctx, decide_mod.want_levels())
+                     + (decide_mod.check_coverage(ctx, settings.want_levels())
                         if coverage else []),
     }
 
@@ -450,7 +490,7 @@ def build_levels(levels=None, date=None, ctx=None):
     "对账说 30m 覆盖 4/81，执行层却从不真的扫那 4 只"——
     意图说了要做，动作没做，只有一条"覆盖率不足"的异常，没人知道是哪边。
 
-    周期集合 = `decide.want_levels()` = **全部**（2026-12-06 用户定）：
+    周期集合 = `settings.want_levels()` = **全部**（2026-12-06 用户定）：
     周期是数据的属性，不是意图。L1 有什么，L2 就算什么，L3 就都判。
 
     **不改 `build(level)` 的签名**：页面按 level 查询要用单周期版本，
@@ -462,7 +502,7 @@ def build_levels(levels=None, date=None, ctx=None):
       anomalies        合并 + 跨周期对账（check_coverage 只在合并时跑一次）
       as_of            取所有周期里最新的那个（页面显示"数据截止"）
     """
-    levels = list(levels or decide_mod.want_levels())
+    levels = list(levels or settings.want_levels())
     if not levels:
         raise ValueError("没有任何周期可判，拒绝空跑")
 
@@ -472,11 +512,12 @@ def build_levels(levels=None, date=None, ctx=None):
         import data_ctx
         ctx = data_ctx.RoundContext(date)
 
+    watch_state = active_watch_state(ctx)
     per_level = {}
     for lv in levels:
         # coverage=False：逐周期的对账结果会被下面的合并逻辑整体丢掉
         # （level_* 三条全部过滤），跑它只是 3 × 81 次白探。
-        per_level[lv] = build(lv, date, ctx, coverage=False)
+        per_level[lv] = build(lv, date, ctx, coverage=False, watch_state=watch_state)
 
     # ---- 合并 ----
     facts, signals, decisions, anomalies = [], [], [], []
@@ -504,7 +545,7 @@ def build_levels(levels=None, date=None, ctx=None):
 
     # 全局只有一份的那几块（state / params / 展示用默认值）取 defaultLevel 那份，
     # 不能让每个周期各报一个。
-    main = per_level.get(decide_mod.default_level()) or per_level[levels[0]]
+    main = per_level.get(settings.default_level()) or per_level[levels[0]]
     latest_all = max((b["as_of"] for b in per_level.values() if b["as_of"]),
                      default=None)
 
@@ -600,7 +641,7 @@ def build_levels(levels=None, date=None, ctx=None):
         "params": main["params"], "version": main["version"],
         "concepts": main["concepts"],
         "facts": facts, "signals": signals, "decisions": decisions,
-        "state": main["state"],
+        "state": main["state"], "expired_watch": main["expired_watch"],
         "observed_at": main["observed_at"], "today": main["today"],
         "fresh_cd": fresh_cd,
         "fact_index": {(f.symbol, f.level): f for f in facts},
@@ -627,7 +668,7 @@ def fill_facts(ctx, symbols=None):
     """判定前先把事实表补齐——这是「执行扫描」按钮的完整链路。
 
     `symbols` 可选：给了就只补这几只（「补拉异常数据」按异常票单票补齐）；
-    不给则补清单全部成员，与执行扫描/定时一致。两种都是同一套 scan.fill。
+    不给则补清单全部成员，与执行扫描一致。两种都是同一套 scan.fill。
 
     为什么必须在这里做（2026-12-05）：
     以前 run() 只写事件账本，事实表要另跑 CLI（scan.py --fill / store.archive_today）。
@@ -650,7 +691,7 @@ def fill_facts(ctx, symbols=None):
     capable = ctx.capable_levels
     want = [lv for lv in periods.order(periods.KNOWN)
             if (capable.get(lv) or {}).get("symbols", 0) > 0]
-    for lv in decide_mod.want_levels():
+    for lv in settings.want_levels():
         if lv not in want:
             want.append(lv)
     written = 0
@@ -687,7 +728,72 @@ def _refresh_chanlun_screen(level, symbols, ctx):
         return None
 
 
+def round_symbols(ctx):
+    """手动同步范围为清单与持仓的并集。"""
+    symbols = list(ctx.watch_symbols)
+    for position in ctx.state["positions"]:
+        if position["symbol"] not in symbols:
+            symbols.append(position["symbol"])
+    return symbols
+
+
+def _kline_script():
+    import l2_in
+    return os.path.join(l2_in.adapter_dir("futu-rest"), "kline.mjs")
+
+
+def fetch(symbols, levels):
+    """调 L1 的脚本抓 K 线。返回 {ok, periods, failed}。
+
+    成败**不看退出码的细节、不解析日志文本**——只看进程是否报错，
+    有没有新数据交给 `scan.fill` 去判断（它按 asOf 决定补哪几根或重算末根，这是正常，不是失败）。
+    """
+    if not symbols or not levels:
+        return {"ok": True, "periods": [], "failed": []}
+
+    script = _kline_script()
+    tmpdir = tempfile.mkdtemp(prefix="fetch-list-")
+    failed = []
+    try:
+        list_path = os.path.join(tmpdir, "list.json")
+        with open(list_path, "w", encoding="utf-8") as f:
+            # 清单是一次性投影：交易清单是意图，落一份静态副本必然和它分叉。
+            json.dump({"symbols": [{"code": s} for s in symbols]}, f)
+
+        for lv in levels:
+            proc = subprocess.run(
+                ["node", script, "--list", list_path, "--period", lv],
+                cwd=paths.ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace")
+            if proc.returncode != 0:
+                failed.append({"level": lv, "code": proc.returncode})
+                print("[fetch] 抓数失败 %s（退出码 %d）" % (lv, proc.returncode),
+                      file=sys.stderr)
+    finally:
+        import shutil
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    return {"ok": not failed, "periods": list(levels), "failed": failed}
+
+
+
+def prepare_round(ctx, level="all"):
+    """补表后重建上下文，整轮共享同一份判定输入。"""
+    written = fill_facts(ctx)
+    store.clear_cache()
+    import data_ctx
+    fresh = data_ctx.RoundContext(ctx.date)
+    b = fresh.build() if level == "all" else build(level, ctx=fresh)
+    return fresh, b, written
+
+
 def run(level="daily", write=False, date=None, limit=40):
+    """非阻塞地执行一轮，避免并发读判写。"""
+    with filelock.exclusive(paths.round_lock(), blocking=False):
+        return _run(level, write, date, limit)
+
+
+def _run(level="daily", write=False, date=None, limit=40):
     """跑一轮判定。
 
     level="all" → 全部周期（build_levels）。
@@ -697,13 +803,7 @@ def run(level="daily", write=False, date=None, limit=40):
     # dry-run 也补：不写事件账本，但事实表是"算过的数"，落盘不算判断。
     import data_ctx
     ctx = data_ctx.RoundContext(date)
-    levels = decide_mod.want_levels() if level == "all" else [level]
-    fill_facts(ctx)
-
-    if level == "all":
-        b = build_levels(levels=levels, ctx=ctx)
-    else:
-        b = build(level, date, ctx)
+    ctx, b, _written = prepare_round(ctx, level)
     params, state, decisions = b["params"], b["state"], b["decisions"]
     today, observed_at, as_of = b["today"], b["observed_at"], b["as_of"]
     gaps, facts = b["gaps"], b["facts"]
@@ -804,34 +904,82 @@ def run(level="daily", write=False, date=None, limit=40):
     return commit(b, ctx)
 
 
+def close_event(b, d, ctx):
+    params, today, observed_at, as_of = (b["params"], b["today"],
+                                         b["observed_at"], b["as_of"])
+    state = b["state"]
+    pos = next((p for p in state["positions"] if p["tradeId"] == d.tradeId), None)
+    f = b["fact_index"].get((d.symbol, d.level))
+    qty = (pos or {}).get("qty") or 0
+    entry = (pos or {}).get("entry") or 0
+    hi, lo = closed_range(ctx, d.symbol, d.level,
+                          (pos or {}).get("openDate") or today)
+    entry_fee = (pos or {}).get("fee") or 0
+    exit_fee = money.sell(params)
+    return {
+        "date": today, "type": "close", "symbol": d.symbol, "level": d.level,
+        "price": d.price, "tradeId": d.tradeId, "qty": qty,
+        "fee": exit_fee,
+        # pnl 是**净额**：价差 × 股数 − 买入费 − 卖出费。
+        # 平仓那一刻费率就冻在事件里，事后改配置不改历史。
+        "pnl": round((d.price - entry) * qty - entry_fee - exit_fee, 2) if qty else None,
+        "highSinceOpen": hi, "lowSinceOpen": lo,
+        "maxGain": round((hi / entry - 1) * 100, 2) if (hi and entry) else None,
+        "maxLoss": round((lo / entry - 1) * 100, 2) if (lo and entry) else None,
+        "asOf": (f.asOf if f else as_of), "filledAt": observed_at,
+        "reason": "break_down",
+        "detail": d.detail or "收盘跌破蓝梯下沿",
+        "signalAt": d.signalAt or (f.asOf if f else as_of),
+        "runId": b["runId"],
+    }
+
+
+def watch_add_event(s, today):
+    return {"date": today, "type": "watch_add", "symbol": s.symbol,
+            "level": s.level, "cdDate": s.asOf[:10], "direction": "buy",
+            "source": "cd",
+            **({"resonance": s.resonance}
+               if getattr(s, "resonance", None) is not None else {})}
+
+
+def watch_remove_event(today, symbol, level, reason):
+    return {"date": today, "type": "watch_remove", "symbol": symbol,
+            "level": level, "reason": reason, "source": "user"}
+
+
+def skipped_event(b, d):
+    return {"date": b["today"], "type": "skipped", "symbol": d.symbol,
+            "level": d.level, "reason": d.reason, "rank": d.rank,
+            "quotaRemain": d.quotaRemain, "asOf": b["as_of"]}
+
+
 def commit(b, ctx):
     """把一轮判定的结果写成事件。**账本的唯一写入口。**
 
-    为什么从 run() 里抽出来（2026-12-06）：
-    tick 要用**同一份 b** 去发通知（notify.generate(b)），而 run() 只返回退出码。
-    两条路各写一遍写事件，就是第二套账本格式——迟早分叉，而且分叉时账本已经脏了。
+    手动执行扫描与命令行共用事件组装和写入。
 
     顺序不可换：先把新 CD 落成 watch_add（入池），再执行判定结果。
     """
     params, state, decisions = b["params"], b["state"], b["decisions"]
     today, observed_at, as_of = b["today"], b["observed_at"], b["as_of"]
 
-    written = {"open": 0, "close": 0, "skip": 0, "watch_add": 0, "deduped": 0}
+    written = {"open": 0, "close": 0, "skip": 0, "watch_add": 0,
+               "watch_remove": 0, "deduped": 0}
+
+    # 先移出过期入池，再写新 CD，持仓继续由独立的平仓链路管理。
+    for w in b.get("expired_watch", []):
+        ev = watch_remove_event(today, w["symbol"], w["level"], "CD 窗口已过期")
+        ev["source"] = "auto"
+        r = writer.append(ev)
+        written["watch_remove"] += r["appended"]
+        written["deduped"] += int(r["deduped"])
 
     # 先把新 CD 落成 watch_add（入池），再执行判定
     # 共振级已经在 build_levels 里回填到 **Signal 自己身上**（`s.resonance`）。
     # 不要去 state.watchlist 里找——那是**默认周期**的池子，
     # CD 入池常常发生在 weekly/30m，查不到就会写成 null，页面显示"算不出"。
     for s in b["fresh_cd"]:
-        w = {"resonance": getattr(s, "resonance", None)}
-        r = writer.append({
-            "date": today, "type": "watch_add", "symbol": s.symbol, "level": s.level,
-            "cdDate": s.asOf[:10], "direction": "buy", "source": "cd",
-            # 共振级随事件落盘：它是"当时算出来的强度"，事后要能追溯。
-            # 算不出就不写这个字段，不填 1。
-            **({"resonance": w["resonance"]}
-               if w.get("resonance") is not None else {}),
-        })
+        r = writer.append(watch_add_event(s, today))
         written["watch_add"] += r["appended"]
         written["deduped"] += 1 if r["deduped"] else 0
 
@@ -845,57 +993,48 @@ def commit(b, ctx):
             written["open"] += r["appended"]
             written["deduped"] += 1 if r["deduped"] else 0
         elif d.action == "close":
-            pos = next((p for p in state["positions"] if p["tradeId"] == d.tradeId), None)
-            f = b["fact_index"].get((d.symbol, d.level))
-            qty = (pos or {}).get("qty") or 0
-            entry = (pos or {}).get("entry") or 0
-            hi, lo = closed_range(ctx, d.symbol, d.level,
-                                  (pos or {}).get("openDate") or today)
-            entry_fee = (pos or {}).get("fee") or 0
-            exit_fee = money.sell(params)
-            r = writer.append({
-                "date": today, "type": "close", "symbol": d.symbol, "level": d.level,
-                "price": d.price, "tradeId": d.tradeId, "qty": qty,
-                "fee": exit_fee,
-                # pnl 是**净额**：价差 × 股数 − 买入费 − 卖出费。
-                # 平仓那一刻费率就冻在事件里，事后改配置不改历史。
-                "pnl": round((d.price - entry) * qty - entry_fee - exit_fee, 2) if qty else None,
-                "highSinceOpen": hi, "lowSinceOpen": lo,
-                "maxGain": round((hi / entry - 1) * 100, 2) if (hi and entry) else None,
-                "maxLoss": round((lo / entry - 1) * 100, 2) if (lo and entry) else None,
-                "asOf": (f.asOf if f else as_of), "filledAt": observed_at,
-                "reason": "break_down",
-                "detail": d.detail or "收盘跌破蓝梯下沿",
-                "signalAt": d.signalAt or (f.asOf if f else as_of),
-                "runId": b["runId"],
-            })
+            r = writer.append(close_event(b, d, ctx))
             written["close"] += r["appended"]
             written["deduped"] += 1 if r["deduped"] else 0
         else:
-            r = writer.append({
-                "date": today, "type": "skipped", "symbol": d.symbol, "level": d.level,
-                "reason": d.reason, "rank": d.rank,
-                "quotaRemain": d.quotaRemain, "asOf": as_of,
-            })
+            r = writer.append(skipped_event(b, d))
             written["skip"] += r["appended"]
             written["deduped"] += 1 if r["deduped"] else 0
 
     print()
-    print("已写入：入池 %d / 开 %d / 平 %d / 跳过 %d（去重 %d）"
-          % (written["watch_add"], written["open"], written["close"], written["skip"], written["deduped"]))
+    print("已写入：入池 %d / 过期移出 %d / 开 %d / 平 %d / 跳过 %d（去重 %d）"
+          % (written["watch_add"], written["watch_remove"], written["open"],
+             written["close"], written["skip"], written["deduped"]))
     return written
 
 
 def main():
     ap = argparse.ArgumentParser(description="执行一轮判定（默认 dry-run）")
     ap.add_argument("--level", default="daily",
-                    choices=list(scan.LEVELS) + ["all"],
+                    choices=list(periods.order(periods.KNOWN)) + ["all"],
                     help='周期；all = 全部周期')
+    ap.add_argument("--fetch", action="store_true", help="先手动同步全部清单和持仓的行情")
     ap.add_argument("--write", action="store_true", help="真的写事件（默认只打印）")
     ap.add_argument("--date", default=None, help="指定交易日，默认今天（美东）")
     ap.add_argument("--limit", type=int, default=40)
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     args = ap.parse_args()
+
+    try:
+        with filelock.exclusive(paths.round_lock(), blocking=False):
+            return execute_args(args)
+    except filelock.LockBusy:
+        print("上一轮还在跑，稍后再试", file=sys.stderr)
+        return 1
+
+
+def execute_args(args):
+    if args.fetch:
+        import data_ctx
+        ctx = data_ctx.RoundContext(args.date)
+        result = fetch(round_symbols(ctx), periods.order(periods.KNOWN))
+        if not result["ok"]:
+            return 1
 
     if args.json:
         import data_ctx
@@ -917,7 +1056,7 @@ def main():
         }, ensure_ascii=False, indent=2))
         return 0
 
-    return run(args.level, args.write, args.date, args.limit)
+    return _run(args.level, args.write, args.date, args.limit)
 
 
 if __name__ == "__main__":

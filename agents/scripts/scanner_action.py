@@ -113,19 +113,8 @@ def _local_columns():
 
 
 # --------------------------------------------------------------------------- 快照 / 统一行
-def _dates_of(dirpath):
-    if not os.path.isdir(dirpath):
-        return []
-    out = []
-    for name in os.listdir(dirpath):
-        if not name.endswith(".json") or name.startswith("_") or name.endswith(".meta.json"):
-            continue
-        out.append(name[:-5])
-    return sorted(out)
-
-
 def _resolve_date(arg, universe):
-    dates = _dates_of(l1_out.rs_history_dir() if universe == "market" else l1_out.rs_dir())
+    dates = l1_out.rs_history_dates() if universe == "market" else l1_out.rs_dates()
     if not dates:
         if universe == "market":
             raise ValueError("rs-history 目录没有原始快照；先跑 "
@@ -371,7 +360,7 @@ def _print_presets(labels):
 
 
 def _print_dates(universe):
-    dates = _dates_of(l1_out.rs_history_dir() if universe == "market" else l1_out.rs_dir())
+    dates = l1_out.rs_history_dates() if universe == "market" else l1_out.rs_dates()
     label = "rs-history" if universe == "market" else "rs/ 清单投影"
     if not dates:
         print("(没有 %s 快照)" % label)

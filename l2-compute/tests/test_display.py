@@ -259,10 +259,11 @@ class TestChartsFollowSnapshot(unittest.TestCase):
                 card = read_model._card_by_level(ctx, q)
                 self.assertEqual(card["daily"]["spark"][-1], 99.0,
                                  "迷你图末点跟实时价")
-                st = read_model.stock("US.X", "daily", ctx)
-                self.assertEqual(st["bars"][-1]["c"], 99.0, "K 线末根跟实时价")
-                self.assertGreaterEqual(st["bars"][-1]["h"], 99.0,
-                                        "影线要包住实时价，OHLC 自洽")
+                bars = [{"ts": r["asOf"], "open": r["close"], "high": r["close"],
+                         "low": r["close"], "close": r["close"]} for r in rows]
+                with mock.patch.object(ctx, "bars", return_value=(bars, None)):
+                    st = read_model.stock("US.X", "daily", ctx)
+                self.assertEqual(st["bars"][-1]["c"], 10.5, "K 线使用本地收盘数据")
 
 
 class TestStarredImpliesOpenD(unittest.TestCase):

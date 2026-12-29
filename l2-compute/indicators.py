@@ -198,6 +198,19 @@ def price_percentile(closes, n=250):
     return sum(1 for x in w if x < w[-1]) / len(w) * 100
 
 
+def wilder_mean(values, n):
+    """Wilder 平滑，前 n 项均值为首值，输出与输入等长。"""
+    if n < 1 or len(values) < n:
+        return None
+    out = [None] * len(values)
+    value = sum(values[:n]) / n
+    out[n - 1] = value
+    for i in range(n, len(values)):
+        value = (value * (n - 1) + values[i]) / n
+        out[i] = value
+    return out
+
+
 def atr(highs, lows, closes, n=14):
     """Wilder ATR（真实波幅均值）。返回与输入等长列表，前 n-1 个为 None。
 
@@ -212,13 +225,45 @@ def atr(highs, lows, closes, n=14):
               abs(highs[i] - closes[i - 1]),
               abs(lows[i] - closes[i - 1])) if i else highs[i] - lows[i]
           for i in range(size)]
-    out = [None] * size
-    seed = sum(tr[:n]) / n
-    out[n - 1] = seed
-    for i in range(n, size):
-        seed = (seed * (n - 1) + tr[i]) / n
-        out[i] = seed
-    return out
+    return wilder_mean(tr, n)
+
+
+def price_metric(facts, metric):
+    """从本地日线事实计算指定价格指标，历史不足时返回 None。"""
+    if not facts:
+        return None
+    closes = [f.get("close") for f in facts]
+    if any(v is None or v <= 0 for v in closes):
+        return None
+    kind, size = metric
+    if kind == "return":
+        return return_over_n(closes, size)
+    if kind == "ema_distance":
+        if len(closes) < size:
+            return None
+        return (closes[-1] / ema(closes, size)[-1] - 1) * 100
+    if kind == "atr_pct":
+        highs = [f.get("high") for f in facts]
+        lows = [f.get("low") for f in facts]
+        if any(v is None for v in highs + lows):
+            return None
+        values = atr(highs, lows, closes, size)
+        return values[-1] / closes[-1] * 100 if values else None
+    if kind in ("high_distance", "low_distance"):
+        if len(facts) < size:
+            return None
+        key = "high" if kind == "high_distance" else "low"
+        values = [f.get(key) for f in facts[-size:]]
+        if any(v is None or v <= 0 for v in values):
+            return None
+        if kind == "high_distance":
+            return (1 - closes[-1] / max(values)) * 100
+        return (closes[-1] / min(values) - 1) * 100
+    if kind == "gap_pct":
+        opening = facts[-1].get("open")
+        return ((opening / closes[-2] - 1) * 100
+                if len(closes) >= 2 and opening is not None else None)
+    raise ValueError("未知价格指标 %s" % (kind,))
 
 
 def ema50_retest(facts, x_atr=1.0, pullback_atr=1.0, ema_n=50, atr_n=14,

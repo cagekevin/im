@@ -34,12 +34,7 @@ from datetime import date as _date, timedelta as _timedelta
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
-_L2 = os.path.join(_ROOT, "l2-compute")
-_L1 = os.path.join(_ROOT, "l1-base")
-for _p in (_L2, _L1):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
+import _boot_agents  # noqa: E402,F401
 import indicators  # noqa: E402  复用 L2 公式
 import l1_out       # noqa: E402  L1 总输出口（路径）
 import l2_in        # noqa: E402  L2 总输入口
@@ -47,32 +42,20 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import price_action as pa  # noqa: E402  复用摆动/背驰/量比（同一套口径）
 
-WATCHLIST = os.path.join(_ROOT, "l3-analysis", "trading_system",
-                         "config", "watchlist.json")
+from ledger import concepts  # noqa: E402  清单成员唯一入口
+
+watchlist = concepts.load_raw
 LOOKBACK = 20          # 动态变化的窗口（交易日）
 CONTINUITY_DAYS = 60   # 延续性统计的回看窗口
 
 
 # --------------------------------------------------------------------------- 取数
-def watchlist():
-    with open(WATCHLIST, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def concepts(cfg):
-    return [k for k, v in cfg.items()
-            if not k.startswith("_") and isinstance(v, dict)]
-
-
 def members_of(cfg, group):
-    node = cfg.get(group)
-    if not node:
-        return []
-    out = []
-    for ms in (node.get("subs") or {}).values():
-        if isinstance(ms, list):
-            out.extend(ms)
-    return sorted(set(out))
+    return sorted(concepts.members(group, raw=cfg))
+
+
+def groups_of(cfg):
+    return list(concepts.members_by_concept(raw=cfg))
 
 
 def load_rs_all():
@@ -106,7 +89,7 @@ def rs_coverage(cfg, rs_all):
           "missing_all": [整天都缺的代码...],
           "partial": [(代码, 有值天数, [缺失日期...])...]}
     """
-    member_list = sorted({s for g in concepts(cfg) for s in members_of(cfg, g)})
+    member_list = sorted({s for g in groups_of(cfg) for s in members_of(cfg, g)})
     dates = sorted(rs_all.keys())
     days = len(dates)
     full = 0
@@ -250,7 +233,7 @@ def fetch_earnings(symbols, begin, end, timeout=60):
     import subprocess
     if not symbols:
         return {"earnings": None, "errors": [{"error": "symbols 为空"}]}
-    cmd = [sys.executable, os.path.join(_HERE, "calendar.py"), "earnings",
+    cmd = [sys.executable, os.path.join(_HERE, "market_calendar.py"), "earnings",
            "--begin", begin, "--end", end, "--symbols", ",".join(symbols)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -721,7 +704,7 @@ def _fmt_half(halves, idx):
 
 def cmd_all(events=False):
     cfg = watchlist()
-    groups = concepts(cfg)
+    groups = groups_of(cfg)
     rs_all = load_rs_all()
     dates = sorted(rs_all.keys())
     if not dates:

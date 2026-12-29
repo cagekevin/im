@@ -11,7 +11,7 @@ state/events.jsonl、snapshots/*.html）。L2 的模块一旦调 `paths.events_p
 
 规矩：
 - 本文件可以 import L2 的 paths（拿 ROOT），反过来不行。
-- 页面、账本、快照、配置的位置只在这里定义，别处不许拼。
+- 页面、账本、配置的位置只在这里定义，别处不许拼。
 """
 import os
 
@@ -30,24 +30,8 @@ from paths import rel  # noqa: E402,F401
 # ---------- 交易系统（蓝黄梯子） ----------
 
 def trading_dir():
-    """交易系统根目录。页面、状态、快照都在它下面。"""
+    """交易系统根目录。页面、状态都在它下面。"""
     return L3_TRADING
-
-
-def snapshots_dir():
-    """每日快照页目录，一天一份，永不覆盖历史。"""
-    d = os.path.join(trading_dir(), "snapshots")
-    os.makedirs(d, exist_ok=True)
-    return d
-
-
-def snapshot_page(date):
-    """某天的快照页。"""
-    return os.path.join(snapshots_dir(), "%s.html" % date)
-
-
-def snapshot_index():
-    return os.path.join(snapshots_dir(), "index.html")
 
 
 def trading_state_dir():
@@ -73,14 +57,9 @@ def messages_path():
     return os.path.join(trading_state_dir(), "messages.jsonl")
 
 
-def tick_lock():
-    """一轮的锁。**定时和手动共用一把。**
-
-    为什么要覆盖整轮（含抓数）：抓数几分钟，分段会多出"抓到一半被别人插进来"的状态；
-    而两轮同时"读-判-写"，writer 的锁只包单行写入，挡不住两笔 open。
-    撞上就返回 busy——页面说一句"上一轮还在跑"，不排队。
-    """
-    return os.path.join(trading_state_dir(), "tick.lock")
+def round_lock():
+    """手动扫描与命令行共用的整轮锁。"""
+    return os.path.join(trading_state_dir(), "round.lock")
 
 
 # 能给人看的日志。**白名单，不是路径拼接**——接口收参数，拼路径就是目录穿越。
@@ -93,15 +72,6 @@ def log_path(name):
         raise ValueError("没有这个日志：%r（可选 %s）"
                          % (name, " / ".join(sorted(LOGS))))
     return os.path.join(trading_state_dir(), LOGS[name])
-
-
-def scheduler_path():
-    """定时开关（前端右上角那个播放/暂停）。
-
-    跟着 TRADING_STATE_DIR 走：验收时把状态目录指到临时目录，
-    切开关不会动到真系统的定时。
-    """
-    return os.path.join(trading_state_dir(), "scheduler.json")
 
 
 # ---------- L3 的意图（配置） ----------
@@ -125,15 +95,6 @@ def intent_path():
 def starred_path():
     """收藏清单（展示意图）：哪些票进收藏区。只影响显示，不进判定、不置顶。"""
     return os.path.join(config_dir(), "starred.json")
-
-
-def hidden_path():
-    """信号池隐藏（展示意图）：藏掉哪几次入池信号。只影响显示，不进判定。
-
-    存的是 eventId 数组。为什么按 eventId 不按 symbol、为什么不写账本：
-    理由只写在 `read_model.hidden_ids()`，这里不重复。
-    """
-    return os.path.join(config_dir(), "hidden.json")
 
 
 def opend_path():

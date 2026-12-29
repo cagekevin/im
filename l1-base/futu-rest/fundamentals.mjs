@@ -27,7 +27,7 @@ import { DATA_ROOT } from '../paths.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
-const OUT_DIR = join(ROOT, 'data', 'fundamentals');
+const OUT_DIR = join(DATA_ROOT, 'fundamentals');
 mkdirSync(OUT_DIR, { recursive: true });
 
 // ---------------------------------------------------------------- 拉取项定义

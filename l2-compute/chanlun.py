@@ -35,7 +35,7 @@ class _Rows(object):
             yield i, row
 
 
-def inputs(bars):
+def inputs(bars, replay=False):
     # 字段名就是图上 bars 的形状（ts/o/h/l/c），在这里取同一份对象，不要求 L3 再拼一份。
     rows = []
     for i, b in enumerate(bars):
@@ -50,27 +50,27 @@ def inputs(bars):
             "close": float(b["c"]),
             "volume": 0.0,
         })
+    if replay:
+        import pandas as pd
+        return pd.DataFrame(rows)
     return _Rows(rows)
 
 
-# 兼容旧调用名（本仓内部原有脚本/测试用过 _inputs）
-_inputs = inputs
 
 
 def compute_with_zs(bars, config):
     """同一次 process_klines 出 (9 类结构, 活跃中枢明细)，避免建两次 CL 对象。
 
     交给 `read_model.stock()` 用：结构进 indicators.chanlun，中枢明细挂 zsDetail。
-    中枢明细（ZD/ZG/lines/锁死态）的判据归 chanlun_screen.zs_detail_from_cl，这里只桥接。
+    中枢明细由本模块的 zs_detail_from_cl 从同一个引擎结果提取。
     """
     if not bars:
         return {}, None
-    import chanlun_screen  # 延迟导入，避免模块加载期循环（chanlun_screen 顶部 import chanlun）
-    cd = chanlun_core.CL(config=dict(config))
-    cd.process_klines(_inputs(bars))
+    cd = new_engine(config)
+    cd.process_klines(inputs(bars))
     out = chanlun_chart.cl_data_to_tv_chart(cd, dict(config), to_frequency=None)
     struct = {k: out[k] for k in _STRUCT_KEYS if k in out} if out is not None else {}
-    return struct, chanlun_screen.zs_detail_from_cl(cd)
+    return struct, zs_detail_from_cl(cd)
 
 
 def compute(bars, config):
@@ -82,3 +82,70 @@ def compute(bars, config):
     """
     struct, _ = compute_with_zs(bars, config)
     return struct
+
+
+def new_engine(config):
+    return chanlun_core.CL(config=dict(config))
+
+def _r2(v):
+    import math
+    x = float(v)
+    return round(x, 2) if math.isfinite(x) else None
+
+
+def _zg_lock(z):
+    """活跃中枢 ZG 的锁定状态与续涨封顶（只由历史笔端点算术，零预测）。
+
+    引擎 create_zs 默认 zs_cd_three：ZG = min(H1,H2,H3)，H1/H2/H3 为 ZS.lines[1..3]
+    三笔的 zs_high。第 3 笔未完成且 H3 < min(H1,H2) 时，ZG 是半静态、会随续涨上移，
+    封顶在 min(H1,H2)；否则 ZG 已锁死，zg_cap 取当前 zg（无上移空间）。
+    返回 (zg_locked, zg_cap)；构成笔不足返回 (None, None)。
+    """
+    lines = getattr(z, "lines", None) or []
+    if len(lines) < 4:
+        return None, None
+    h1, h2, h3 = lines[1].zs_high, lines[2].zs_high, lines[3].zs_high
+    # 自校验：前三笔高点下限必须等于引擎 ZG，否则索引未对齐、不造值
+    if abs(min(h1, h2, h3) - z.zg) > 0.01:
+        return None, None
+    cap = min(h1, h2)
+    locked = bool(lines[3].is_done()) or h3 >= cap
+    return locked, _r2(z.zg if locked else cap)
+
+
+def _zd_lock(z):
+    """活跃中枢 ZD 的锁定状态与续跌封底（与 _zg_lock 对称，纯历史笔端点算术，零预测）。
+
+    引擎 create_zs 默认 zs_cd_three：ZD = max(L1,L2,L3)，L1/L2/L3 为 ZS.lines[1..3]
+    三笔的 zs_low。第 3 笔未完成且 L3 > max(L1,L2) 时，ZD 是半静态、会随续跌下移，
+    封底在 max(L1,L2)；否则 ZD 已锁死，zd_cap 取当前 zd（无下移空间）。
+    返回 (zd_locked, zd_cap)；构成笔不足或索引未对齐返回 (None, None)。
+    """
+    lines = getattr(z, "lines", None) or []
+    if len(lines) < 4:
+        return None, None
+    l1, l2, l3 = lines[1].zs_low, lines[2].zs_low, lines[3].zs_low
+    # 自校验：前三笔低点上限必须等于引擎 ZD，否则索引未对齐、不造值
+    if abs(max(l1, l2, l3) - z.zd) > 0.01:
+        return None, None
+    cap = max(l1, l2)
+    locked = bool(lines[3].is_done()) or l3 <= cap
+    return locked, _r2(z.zd if locked else cap)
+
+
+def zs_detail_from_cl(cd):
+    """CL 对象最后一个活跃笔中枢的明细（ZD/ZG/lines/锁死态/done），不逐根回放。
+
+    锁死态复用唯一 _zg_lock/_zd_lock；无中枢返回 None。供推荐操作周期用。
+    """
+    zss = cd.get_bi_zss("zs_type_bz") or []
+    if not zss:
+        return None
+    z = zss[-1]
+    zg_locked, _ = _zg_lock(z)
+    zd_locked, _ = _zd_lock(z)
+    return {
+        "zd": _r2(z.zd), "zg": _r2(z.zg),
+        "lines": len(z.lines), "done": bool(z.done),
+        "zg_locked": zg_locked, "zd_locked": zd_locked,
+    }

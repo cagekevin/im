@@ -32,8 +32,11 @@ import sys
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CONTRIB_DIR = os.path.join(ROOT, "l1-base", "data", "context", "breadth_contrib")
-EXT = os.path.join(ROOT, "l1-base", "data", "context")
+import _boot_agents
+import l1_out
+
+CONTRIB_DIR = os.path.join(l1_out.context_dir(), "breadth_contrib")
+EXT = l1_out.context_dir()
 OUT = os.path.join(ROOT, "output", "context", "background.txt")
 ENTER_STREAK = 3  # 连正进榜门槛（连正热度，非「持续」）
 BOARD_LBL_ENTER = f"连正{ENTER_STREAK}天"
@@ -265,24 +268,10 @@ def _date_key(d):
 
 
 def _l2_imports():
-    """返回 (l2_in, chanlun, chanlun_screen, cfg)，失败返回 None。
-    本脚本直接运行时 sys.path[0]=agents/scripts，其中的 calendar.py 遮蔽标准库，
-    故先移开自身目录、加载标准库 calendar，再注入 L2 入口。"""
-    here = os.path.dirname(os.path.abspath(__file__))
-    saved = sys.path[:]
-    sys.path[:] = [p for p in saved if os.path.abspath(p or ".") != here]
-    try:
-        import calendar  # noqa: F401 确保标准库
-        l2 = os.path.join(ROOT, "l2-compute")
-        if l2 not in sys.path:
-            sys.path.insert(0, l2)
-        import l2_in, chanlun, chanlun_screen
-        cfg = _load(os.path.join(ROOT, "l3-analysis", "trading_system", "config", "chanlun.json")) or {}
-        return l2_in, chanlun, chanlun_screen, cfg
-    except Exception:
-        return None
-    finally:
-        sys.path[:] = saved
+    import _boot_agents
+    import data_ctx
+    import l2_in, chanlun, chanlun_screen
+    return l2_in, chanlun, chanlun_screen, data_ctx.RoundContext().chanlun_config
 
 
 def _rs_index(rs_rows, rs_columns):
@@ -326,10 +315,10 @@ def _daily_sequence(br, days_n=40):
     dates = sorted(by_date)[-days_n:]
     idx = {}
     for sym in ("SPY", "QQQ", "IWM"):
-        doc = _load(os.path.join(ROOT, "l1-base", "data", "kline", "daily", "US." + sym + ".json"))
+        doc = _load(l1_out.kline_path("US." + sym, "daily"))
         bars = (doc or {}).get("bars") or []
         idx[sym] = {_date_key(b.get("date")): b for b in bars}
-    mh_dir = os.path.join(ROOT, "l1-base", "data", "market-health")
+    mh_dir = l1_out.market_health_dir()
     mh_by_date = {}
     for p in glob.glob(os.path.join(mh_dir, "*.json")):
         d = _load(p)
@@ -402,14 +391,14 @@ def _index_chanlun_cards():
             bars = (doc or {}).get("bars") or []
             if not bars:
                 continue
-            norm = [{"ts": b.get("date"), "o": b.get("open"), "h": b.get("high"),
-                     "l": b.get("low"), "c": b.get("close")} for b in bars]
+            from bars import normalize_bars, chart_bars
+            norm = chart_bars(normalize_bars(bars, lv), time_key="ts")
             cl = chanlun.compute(norm, cfg)
             series[lv] = {"bars": norm, "asOf": doc.get("last_time"), "indicators": {"chanlun": cl}}
         if not series:
             out.append("- %s：无 K 线" % sym)
             continue
-        card = chanlun_screen.facts_card(series, sym, config=cfg)
+        card = chanlun_screen.facts_card(series, sym, config=cfg, source="kline")
         levels = card.get("meta", {}).get("levels", {}) or {}
         out.append("- **%s**（close %s）" % (sym, _fmt(levels.get("daily", {}).get("close"))))
         for lv in ("weekly", "daily", "4h"):
@@ -584,13 +573,14 @@ def _chanlun_probe(sym, imp, atr14=None, with_struct=False):
         bars = (doc or {}).get("bars") or []
         if not bars:
             continue
-        norm = [{"ts": b.get("date"), "o": b.get("open"), "h": b.get("high"),
-                 "l": b.get("low"), "c": b.get("close")} for b in bars]
+        from bars import normalize_bars, chart_bars
+        norm = chart_bars(normalize_bars(bars, lv), time_key="ts")
+
         series[lv] = {"bars": norm, "asOf": doc.get("last_time"),
                       "indicators": {"chanlun": chanlun.compute(norm, cfg)}}
     if "daily" not in series:
         return (na, None) if with_struct else na
-    card = chanlun_screen.facts_card(series, "US." + sym, config=cfg)
+    card = chanlun_screen.facts_card(series, "US." + sym, config=cfg, source="kline")
     tf = card.get("timeframe_state") or {}
     d = tf.get("daily") or {}
     h = tf.get("4h") or {}
@@ -789,8 +779,7 @@ AI_EXEC_PROMPT = """## AI 执行词（解读本份粗筛包的固定顺序）
 def _rs_snapshots(n_days=2):
     """读最近 n_days 个 rs-history 快照，返回 [(日期, {symbol: {字段}})]。
     用于候选池「进严出宽」滞回判定（昨日池 vs 今日池，各自用当日快照算顶端概念，不用未来函数），只读已落盘数据、不编。"""
-    files = sorted([p for p in glob.glob(os.path.join(ROOT, "l1-base", "data", "rs-history", "*.json"))
-                    if not p.endswith(".meta.json")])[-n_days:]
+    files = [l1_out.rs_history_path(d) for d in l1_out.rs_history_dates()[-n_days:]]
     need = ("rs_rating", "rs_rating_1m", "rs_rating_3m", "rs_rating_12m",
             "market_cap_usd", "adv_usd", "se_atr14_pct",
             "perf_month", "ema_50_distance", "week_52_high_distance")
@@ -857,8 +846,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="大盘环境三层粗筛包 v1.0+v1.1 → output/context/background.txt")
     ap.add_argument("--for-prompt", action="store_true", help="剥掉末尾溯源说明")
     args = ap.parse_args(argv)
-    mh = _load(_latest(os.path.join(ROOT, "l1-base", "data", "market-health")))
-    br = _load(_latest(os.path.join(ROOT, "l1-base", "data", "market-breadth")))
+    mh = _load(_latest(l1_out.market_health_dir()))
+    br = _load(_latest(l1_out.breadth_dir()))
     days = _contribs()
     groups = _load(os.path.join(EXT, "groups.json"))
     members_doc = _load(MEMBERS_PATH)
@@ -866,8 +855,7 @@ def main(argv=None):
     terms = _load_terms()
     micro_zh = _load(MICRO_ZH_PATH) or {}
     rrg = _load(os.path.join(EXT, "rrg.json"))
-    rs_files = [p for p in sorted(glob.glob(os.path.join(ROOT, "l1-base", "data", "rs-history", "*.json")))
-                if not p.endswith(".meta.json")]
+    rs_files = [l1_out.rs_history_path(d) for d in l1_out.rs_history_dates()]
     rs_doc = _load(rs_files[-1] if rs_files else None)
     rs_asof = (rs_doc or {}).get("as_of_date") or "—"
     rs_rows = (rs_doc or {}).get("rows") or []
@@ -880,7 +868,7 @@ def main(argv=None):
     # rs_rating 非空即对方 scannable 池；perf_month 为 20d 涨幅
     pool = [r for r in rs_idx.values() if r.get("rs_rating") is not None]
     # SPY 近20日涨幅基准（本地日线）；末日与 rs_asof 不对齐时如实标缺口，不混算
-    spy_doc = _load(os.path.join(ROOT, "l1-base", "data", "kline", "daily", "US.SPY.json"))
+    spy_doc = _load(l1_out.kline_path("US.SPY", "daily"))
     spy_bars = [b for b in (spy_doc or {}).get("bars", []) if b.get("close") is not None]
     spy_cl = [b["close"] for b in spy_bars]
     spy20 = (spy_cl[-1] / spy_cl[-21] - 1) * 100 if len(spy_cl) >= 21 else None
@@ -1073,7 +1061,7 @@ def main(argv=None):
     L.append("")
 
     # 快照 4：本地 K 线覆盖率
-    kdir = os.path.join(ROOT, "l1-base", "data", "kline")
+    kdir = os.path.dirname(l1_out.kline_dir("daily"))
     has_k = lambda s, lv: os.path.exists(os.path.join(kdir, lv, "US." + s + ".json"))
     L.append("### 快照4 · 本地 K 线覆盖率（第二层盯结构的前置）")
     L.append("")

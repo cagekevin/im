@@ -17,6 +17,8 @@ _ROOT = os.path.dirname(_L2)
 if _L2 not in sys.path:
     sys.path.insert(0, _L2)
 
+import l2_out
+import chanlun
 import chanlun_screen as cs  # noqa: E402
 
 
@@ -253,7 +255,7 @@ class TestBuildLevel(unittest.TestCase):
         cfg = _cfg()
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "chanlun-screen", "daily.json")
-            with mock.patch.object(cs, "chanlun_screen_path", return_value=out):
+            with mock.patch.object(l2_out, "chanlun_screen_path", return_value=out):
                 got = cs.build_level("daily", ["US.SPY"], cfg)
             self.assertEqual(got["level"], "daily")
             self.assertEqual(got["symbols"], 1)
@@ -275,7 +277,7 @@ class TestBuildLevel(unittest.TestCase):
         cfg = _cfg()
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "daily.json")
-            with mock.patch.object(cs, "chanlun_screen_path", return_value=out):
+            with mock.patch.object(l2_out, "chanlun_screen_path", return_value=out):
                 cs.build_level("daily", ["US.NO_SUCH"], cfg)
             doc = json.load(open(out, encoding="utf-8"))
             self.assertEqual(doc["symbols"]["US.NO_SUCH"]["bars"], 0)
@@ -459,15 +461,15 @@ class TestFactsCard(unittest.TestCase):
 
         # 第3笔未完成、H3=640 < min(H1,H2)=645 → 半静态，封顶 645
         half = _Z([_L(700, True), _L(650, True), _L(645, True), _L(640, False)], 640.0)
-        self.assertEqual(cs._zg_lock(half), (False, 645.0))
+        self.assertEqual(chanlun._zg_lock(half), (False, 645.0))
         # 第3笔已完成 → 锁死，zg_cap = 当前 zg
         done = _Z([_L(700, True), _L(650, True), _L(645, True), _L(640, True)], 640.0)
-        self.assertEqual(cs._zg_lock(done), (True, 640.0))
+        self.assertEqual(chanlun._zg_lock(done), (True, 640.0))
         # 第3笔未完成但 H3 已越过 min(H1,H2) → 已锁死在封顶值
         over = _Z([_L(700, True), _L(650, True), _L(645, True), _L(648, False)], 645.0)
-        self.assertEqual(cs._zg_lock(over), (True, 645.0))
+        self.assertEqual(chanlun._zg_lock(over), (True, 645.0))
         # 构成笔不足 → 不造值
-        self.assertEqual(cs._zg_lock(_Z([_L(1, True)] * 3, 1.0)), (None, None))
+        self.assertEqual(chanlun._zg_lock(_Z([_L(1, True)] * 3, 1.0)), (None, None))
 
     def test_zd_lock_two_states(self):
         """_zd_lock：与 _zg_lock 对称，前三笔锁死 vs 第3笔未完且 L3>max(L1,L2) 的半静态封底。"""
@@ -486,15 +488,15 @@ class TestFactsCard(unittest.TestCase):
 
         # 第3笔未完成、L3=140 > max(L1,L2)=130 → 半静态，封底 130
         half = _Z([_L(100, True), _L(125, True), _L(130, True), _L(140, False)], 140.0)
-        self.assertEqual(cs._zd_lock(half), (False, 130.0))
+        self.assertEqual(chanlun._zd_lock(half), (False, 130.0))
         # 第3笔已完成 → 锁死，zd_cap = 当前 zd
         done = _Z([_L(100, True), _L(125, True), _L(130, True), _L(140, True)], 140.0)
-        self.assertEqual(cs._zd_lock(done), (True, 140.0))
+        self.assertEqual(chanlun._zd_lock(done), (True, 140.0))
         # 第3笔未完成但 L3 已跌破 max(L1,L2) → 已锁死在封底值
         over = _Z([_L(100, True), _L(125, True), _L(130, True), _L(120, False)], 130.0)
-        self.assertEqual(cs._zd_lock(over), (True, 130.0))
+        self.assertEqual(chanlun._zd_lock(over), (True, 130.0))
         # 构成笔不足 → 不造值
-        self.assertEqual(cs._zd_lock(_Z([_L(1, True)] * 3, 1.0)), (None, None))
+        self.assertEqual(chanlun._zd_lock(_Z([_L(1, True)] * 3, 1.0)), (None, None))
 
     def test_norm_tag_matches_chart_maps(self):
         """引擎 name/type 推导到 chart 缩写，中文表只留一份。"""

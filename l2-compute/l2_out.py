@@ -188,39 +188,11 @@ def fact_levels():
 
 
 def last_asof(level, symbol):
-    """某只票事实表里**最大的** asOf。没有就返回 None。
-
-    ⚠️ 必须是 max，不是"文件最后一行"（2026-12-05 修）。
-    追加顺序不保证时间顺序：先回填旧数据、后来又补了新数据，
-    最后一行可能比中间某一行更早。取"最后一行"会让增量判断永远认为有缺口，
-    于是每天把整段历史重算一遍（白烧 CPU），而且看起来"数据一直在更新"。
-
-    代价：要读整个文件。日线 658 行、30m 1000+ 行，读一次约几毫秒，
-    比"判断错了重算整段"便宜得多。
-
-    另一条路是写的时候保证有序（`append_facts` 按 asOf 排序），
-    但那样"最后一行"才可靠——而现在历史数据已经写进去了，
-    改写入规则不会修好已存在的文件。读的时候取 max 对两种情况都对。
-    """
-    path = facts_path(level, symbol)
-    if not os.path.exists(path):
-        return None
-    latest = None
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                v = json.loads(line).get("asOf")
-            except json.JSONDecodeError:
-                continue
-            if v and (latest is None or v > latest):
-                latest = v
-    return latest
+    rows = read_fact_rows(level, symbol)
+    return rows[-1].get("asOf") if rows else None
 
 
-def _rows_of(level, symbol):
+def read_fact_rows(level, symbol):
     """读事实表全部行（坏行跳过）。路径只从 facts_path 取——测试会 mock 它。"""
     path = facts_path(level, symbol)
     if not os.path.exists(path):
@@ -235,10 +207,10 @@ def _rows_of(level, symbol):
                 rows.append(json.loads(line))
             except json.JSONDecodeError:
                 continue
-    return rows
+    return sorted(rows, key=lambda r: r.get("asOf") or "")
 
 
-def facts_state(level, symbol):
+def facts_state(level, symbol, rows=None):
     """一次读文件，同时给出 (最新 asOf, 缺失的 core 字段, 已有行数)。
 
     为什么合在一起：scan.fill 要同时问"数据到哪了""schema 是不是旧的"
@@ -250,7 +222,7 @@ def facts_state(level, symbol):
     """
     expected = frozenset(CORE_FIELDS)
     latest, missing, count = None, frozenset(), 0
-    for row in _rows_of(level, symbol):
+    for row in (read_fact_rows(level, symbol) if rows is None else rows):
         count += 1
         v = row.get("asOf")
         if v and (latest is None or v > latest):
@@ -261,6 +233,7 @@ def facts_state(level, symbol):
 
 def _write_rows(path, rows):
     """原子替换整张事实表。只在 schema 重建时用；日常写入走 append_facts。"""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as f:
         for row in rows:
@@ -270,7 +243,7 @@ def _write_rows(path, rows):
     os.replace(tmp, path)
 
 
-def append_facts(facts, replace=False):
+def append_facts(facts, replace=False, existing=None):
     """把一批 Fact 写进事实表。返回**本次传入**的行数。
 
     同一 asOf 以这次算出来的为准：老行被覆盖，新行按 asOf 排序追加。
@@ -297,10 +270,31 @@ def append_facts(facts, replace=False):
         if replace:
             rows = {}
         else:
-            rows = {r["asOf"]: r for r in _rows_of(level, symbol) if r.get("asOf")}
+            old = existing if existing is not None else read_fact_rows(level, symbol)
+            rows = {r["asOf"]: r for r in old if r.get("asOf")}
         for f in group:
             rows[f.asOf] = _row(f)
         _write_rows(path, [rows[k] for k in sorted(rows)])
         n += len(group)
     return n
 
+
+
+def chanlun_screen_path(level):
+    return os.path.join(_HERE, "output", "chanlun-screen", level + ".json")
+
+
+def read_chanlun_screen(level):
+    path = chanlun_screen_path(level)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write_chanlun_screen(level, doc):
+    from atomic_json import write_json
+    path = chanlun_screen_path(level)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_json(path, doc)
+    return path

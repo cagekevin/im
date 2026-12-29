@@ -49,14 +49,14 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
-_L2 = os.path.join(_ROOT, "l2-compute")
-if _L2 not in sys.path:
-    sys.path.insert(0, _L2)
-
+import _boot_agents  # noqa: E402,F401
 import indicators  # noqa: E402  复用 L2 的 EMA
 import l2_in       # noqa: E402  L2 总输入口
 
-WATCHLIST = os.path.join(_ROOT, "l3-analysis", "trading_system", "config", "watchlist.json")
+from ledger import concepts  # noqa: E402  清单成员唯一入口
+
+watchlist = concepts.load_raw
+members_of = concepts.members
 BENCH = ["US.SPY", "US.QQQ", "US.DIA", "US.IWM"]
 DEFAULT_LEVELS = ["weekly", "daily", "4h", "2h", "60m", "30m"]
 SWING_K = 5          # 主摆动点：左右各 5 根，看结构方向
@@ -86,29 +86,9 @@ def load_bars(symbol, level):
     return bars, None
 
 
-def watchlist():
-    with open(WATCHLIST, encoding="utf-8") as f:
-        return json.load(f)
-
-
 def group_of(cfg, symbol):
-    for name, node in cfg.items():
-        if name.startswith("_"):
-            continue
-        for members in (node.get("subs") or {}).values():
-            if symbol in members:
-                return name
-    return None
-
-
-def members_of(cfg, group):
-    node = cfg.get(group)
-    if not node:
-        return []
-    out = []
-    for members in (node.get("subs") or {}).values():
-        out.extend(members)
-    return out
+    return next((group for group, members in
+                 concepts.members_by_concept(raw=cfg).items() if symbol in members), None)
 
 
 # --------------------------------------------------------------------------- 计算（事实，非判断）
@@ -201,12 +181,11 @@ def vol_ratio(bars):
 
 
 def ret(bars, n):
-    return (bars[-1]["close"] / bars[-n - 1]["close"] - 1) * 100 if len(bars) > n else None
+    return indicators.return_over_n([b["close"] for b in bars], n)
 
 
 def dist_high(bars, n=250):
-    hi = max(b["close"] for b in bars[-n:])
-    return (bars[-1]["close"] / hi - 1) * 100 if hi else None
+    return indicators.distance_from_high([b["close"] for b in bars], n)
 
 
 def pct(v, digits=2):

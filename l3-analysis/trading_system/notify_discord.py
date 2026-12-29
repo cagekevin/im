@@ -10,7 +10,7 @@ Telegram 的纯文本好，也是换通道的原因。
 token 从 Developer Portal → Bot 拿；channelId 是目标文字频道的 ID。
 **token 只写不回显**：日志、返回、diff 里都不许出现它。
 
-什么时候发：只跟着 tick 的档位走（时刻表在 config/intent.json，这里不抄）。
+供显式调用的 Discord 通知发送函数。
 手动跑一轮不发。失败不许影响这一轮——push() 永远不抛，只返回结果。
 """
 import json
@@ -54,7 +54,7 @@ def _num(v):
     return "—" if v is None else "%.2f" % float(v)
 
 
-def compose(b, slot=None):
+def compose(b):
     """一轮结果 → embed 对象（纯函数，不读盘、不发网络）。
 
     Discord embed 没有 HTML 转义问题（文本就是纯文本），票名里的 & < > 原样即可。
@@ -66,7 +66,7 @@ def compose(b, slot=None):
 
     opens = sum(1 for d in decisions if d.action == "open")
     closes = sum(1 for d in decisions if d.action == "close")
-    head = "%s %s" % (b["today"], slot) if slot else b["today"]
+    head = b["today"]
 
     fields = [
         {"name": "概览", "value": "数据截止 %s"
@@ -76,24 +76,6 @@ def compose(b, slot=None):
          % (opens, closes, len(state.get("positions") or []), len(anomalies)),
          "inline": False},
     ]
-
-    pool = state.get("watchlist") or []
-    rows = []
-    for w in pool[:8]:
-        f = idx.get((w["symbol"], w.get("level")))
-        if f is None:
-            rows.append("· %s（无数据）" % w["symbol"])
-            continue
-        res = w.get("resonance")
-        res_txt = (" · 共振 %d" % res) if res else ""
-        rows.append("· **%s** %s %s · 距上沿 %s · CD %s%s"
-                    % (w["symbol"].replace("US.", ""), _num(f.close),
-                       _pct(f.chg), _pct(getattr(f, "distBlueUpper", None)),
-                       (w.get("cdDate") or "—")[5:], res_txt))
-    if len(pool) > 8:
-        rows.append("…另 %d 只" % (len(pool) - 8))
-    fields.append({"name": "信号池", "value": "\n".join(rows) or "（空）",
-                   "inline": False})
 
     return {"title": "美股复盘 · %s" % head, "color": COLOR_REVIEW, "fields": fields}
 
@@ -129,17 +111,13 @@ def send(embeds, cfg, content=None):
     return _post(embeds, cfg, content)
 
 
-def push(b, slot=None, document=None):
-    """发一轮。永远不抛异常，返回结果供 tick 写进日志。
-
-    `document` 保留是为了兼容调用方——Discord 不上传 HTML 快照附件
-    （embed 已经承载同样信息，附件体验反而差），参数收到后忽略。
-    """
+def push(b):
+    """发送一轮结论并返回发送结果。"""
     cfg = _read_config()
     if cfg is None:
         return {"skipped": "no_config"}
 
-    embed = compose(b, slot)
+    embed = compose(b)
     push_advice(cfg)  # 每次推送前先发纪律提示，正文在后
     ok, detail = _post([embed], cfg)
     if not ok:

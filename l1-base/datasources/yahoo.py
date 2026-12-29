@@ -7,7 +7,7 @@
 import sys
 import json
 import urllib.request
-from common import load_mapping, record, gap, emit, load_required_fields
+from source_records import load_mapping, record, gap, emit, load_required_fields
 
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range={rng}"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36"}

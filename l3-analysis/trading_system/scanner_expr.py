@@ -268,6 +268,25 @@ def expression_groups(expression):
     return out
 
 
+
+def evaluate_with_coverage(row, expression):
+    """返回 (命中, 可判定)。缺字段时保留未知，组合条件按逻辑短路。"""
+    def combine(values, mode):
+        if mode == "any":
+            return True if True in values else None if None in values else False
+        return False if False in values else None if None in values else True
+
+    def check(cond):
+        return None if _value(row, cond.get("column")) is None else _match_condition(row, cond)
+
+    required = [check(c) for c in expression_required_conditions(expression)]
+    groups = [combine([check(c) for c in g["conditions"]], g["match"])
+              for g in expression_groups(expression) if g["enabled"]]
+    value = combine(required, "all")
+    if groups:
+        value = combine([value, combine(groups, (expression or {}).get("group_join", "any"))], "all")
+    return value is True, value is not None
+
 def evaluate_from_expression(row, expression):
     """对一行数据求值 canonical expression（required + groups + group_join）。"""
     required = expression_required_conditions(expression)

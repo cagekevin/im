@@ -20,15 +20,9 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
-import indicators
 import l2_in
 import periods
 import timeutil
-
-# 梯子/ CD 的预热长度（EMA(90) 收敛）。**不是准入门槛**：
-# 历史不足这么多根时，用现有全部根预热、有多少算多少，不做"整只票不出数"。
-MIN_BARS = 90
-
 
 def bar_as_of(bar, level):
     """把 Futu 的 time_key（UTC 毫秒）转成"美东 ISO8601 带偏移"。
@@ -113,33 +107,13 @@ def load_bars(symbol, level, drop_unclosed=True):
     fetched_at = timeutil.parse(raw.get("fetched_at"))
     now_dt = timeutil.parse(now)
     out = []
-    for b in bars:
-        ts = bar_as_of(b, level)
-        if ts is None:
-            continue
-        ts_dt = timeutil.parse(ts)
-        # 丢掉未收盘的最后一根（PRD 6.3.1）。ISO8601 同偏移下字符串序=时间序。
-        #
-        # 为什么用 fetched_at 而不是 now（2026-12-05 修，真实事故）：
-        # 铜/铂/银三只期货 12-04 凌晨 01:41 ET 抓过一次，当时 12-04 这个交易日
-        # 才刚开始，抓到的是残缺 Bar。晚上 20:24 再跑，`ts > now` 早就不成立了
-        # （16:00 < 20:24），那根残缺 Bar 被当成已收盘收下，asOf 顶到 12-04。
-        # 于是全市场最新时刻被三只期货抬到 12-04，78 只美股全被判"落后"，
-        # 9 条穿出信号全判过期——**整个交易系统当天一笔不开**。
-        #
-        # 正确的问法不是"现在收盘了吗"，而是"抓它的时候收盘了吗"：
-        # 数据是那个时刻的快照，之后没重抓，它就永远是那个时刻的样子。
+    for b in normalize_bars(bars, level):
+        ts_dt = timeutil.parse(b["ts"])
         if drop_unclosed and fetched_at and ts_dt and ts_dt > fetched_at:
             continue
         if drop_unclosed and ts_dt and now_dt and ts_dt > now_dt:
             continue
-        out.append({
-            "ts": ts,
-            "open": b.get("open"),
-            "high": b.get("high"),
-            "low": b.get("low"),
-            "close": b.get("close"),
-        })
+        out.append(b)
 
     if not out:
         return [], "no_closed_bar"
@@ -182,3 +156,18 @@ def symbol_name(symbol, level):
     return (doc or {}).get("name") or ""
 
 
+
+def normalize_bars(raw_bars, level):
+    """源行映射为计算 Bar，时间口径与磁盘读取一致。"""
+    out = []
+    for b in raw_bars:
+        ts = bar_as_of(b, level)
+        if ts is not None:
+            out.append({"ts": ts, **{k: b.get(k) for k in ("open", "high", "low", "close")}})
+    return out
+
+
+def chart_bars(rows, *, time_key):
+    """计算 Bar 或 Fact 行投影为图表输入。"""
+    return [{"ts": r[time_key], "o": r["open"], "h": r["high"],
+             "l": r["low"], "c": r["close"]} for r in rows]

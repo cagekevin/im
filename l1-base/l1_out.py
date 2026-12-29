@@ -16,9 +16,7 @@
 """
 import json
 import os
-import sys
 
-import _boot_l1  # noqa: E402,F401  sys.path 只在这里设一次
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -211,3 +209,31 @@ def latest_breadth():
 def latest_rs():
     """全市场 RS 快照：永远读最新一期。没有返回 None。"""
     return _read_json(_latest_path(rs_dir()))
+
+
+def context_dir():
+    return os.path.join(data_root(), "context")
+
+
+def backtest_dir():
+    return os.path.join(data_root(), "backtest")
+
+
+def _rs_dates(directory):
+    if not os.path.isdir(directory):
+        return []
+    return sorted(n[:-5] for n in os.listdir(directory)
+                  if n.endswith(".json") and not n.endswith(".meta.json") and not n.startswith("_"))
+
+
+def rs_history_dates():
+    return _rs_dates(rs_history_dir())
+
+
+def rs_dates():
+    return _rs_dates(rs_dir())
+
+
+def rs_snapshot(date):
+    """指定日期的 RS 投影，缺失返回 None。"""
+    return _read_json(rs_path(date))

@@ -33,15 +33,14 @@ import data_ctx    # noqa: E402
 import decide      # noqa: E402
 import events      # noqa: E402
 import executor    # noqa: E402
+import filelock    # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import read_model  # noqa: E402
-import scheduler   # noqa: E402
 import settings    # noqa: E402
 import store       # noqa: E402
 import scan        # noqa: E402
 import l2_in       # noqa: E402
 import periods as periods_mod  # noqa: E402
-import snapshot_page  # noqa: E402
 import timeutil    # noqa: E402
 import writer      # noqa: E402
 
@@ -52,7 +51,7 @@ WEB = os.path.join(HERE, "web")
 # 事实表里永远没有它的行，而系统不会报错。
 # 六个周期一视同仁，不再排除 weekly——周线由 L1 用 ktype:3 直接抓，
 # 排除它等于让 weekly 永远停在旧数据上，且删一次就再也回不来。
-DEFAULT_FETCH = tuple(scan.LEVELS)
+DEFAULT_FETCH = tuple(periods_mod.order(periods_mod.KNOWN))
 
 app = FastAPI(title="蓝黄梯子 · 读模型", version="0.1")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
@@ -116,36 +115,9 @@ def health():
     }
 
 
-@app.get("/api/scheduler")
-def api_scheduler():
-    """定时开关的当前状态（右上角播放/暂停读它）。
-
-    为什么单独一个端点、不塞进 `/api/overview`：
-    开关属于**全局运行时状态**，不属于某一天的视图；而且切换后要立刻回读，
-    混进日视图会让"切开关"看起来像"换了一天"。
-    """
-    return scheduler.status()
-
-
-@app.post("/api/scheduler")
-async def api_scheduler_set(request: Request):
-    """改定时开关。**只有人能改**，tick 只读。
-
-    这是唯一一个不产生事件的写入口：它写的不是判断结果，是"要不要自动跑"。
-    前端必须显式传 bool——`{"enabled": "false"}` 这种要拒绝，不许猜。
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
-        return _err(422, "bad_body", '需要 {"enabled": true} 或 {"enabled": false}')
-    return scheduler.set_enabled(body["enabled"])
-
-
 @app.get("/api/alerts")
 def api_alerts():
-    """告警总开关当前状态（页面读它）。和 /api/scheduler 同形状。"""
+    """告警总开关当前状态（页面读它）。仅返回启用状态。"""
     return alert_service.status()
 
 
@@ -172,7 +144,7 @@ async def api_settings_write(request: Request):
     """写一块设置。一次提交一块，返回 diff。
 
     校验规则全在 `settings.write()` 里（**只有一份**），这里不判断参数合不合法，
-    只把 `ValueError` 翻成 422 —— 和 `/api/scheduler` 的错误形状一致。
+    只把 `ValueError` 翻成 422 —— 供页面显示错误。
     """
     try:
         body = await request.json()
@@ -190,7 +162,7 @@ async def api_settings_write(request: Request):
 def api_log(name: str = "tick", lines: int = 200):
     """看日志尾巴。**只读白名单里的两个文件。**
 
-    为什么要有它：定时"跑没跑"在页面上和"没信号"长得一样。
+    日志记录历史运行情况。
     日志里每次真的跑一轮都有一行（带时刻），点一下就能对上。
     这也替代了"再存一份上次运行结果"——同一件事不存两份。
     """
@@ -237,11 +209,11 @@ def api_stock(symbol: str, levels: str = "daily", factsCard: bool = False):
     lv_list = [x.strip() for x in raw if x.strip()]
     if not lv_list:
         return _err(422, "bad_levels", "levels 至少给一个周期",
-                    {"levels": list(read_model.scan.LEVELS)})
-    bad = [x for x in lv_list if x not in read_model.scan.LEVELS]
+                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
+    bad = [x for x in lv_list if x not in periods_mod.order(periods_mod.KNOWN)]
     if bad:
         return _err(422, "bad_levels", "未知周期：" + ", ".join(bad),
-                    {"levels": list(read_model.scan.LEVELS)})
+                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
     try:
         return read_model.stock_page(symbol, lv_list,
                                      with_facts_card=bool(factsCard))
@@ -250,18 +222,20 @@ def api_stock(symbol: str, levels: str = "daily", factsCard: bool = False):
                     {"symbol": symbol})
     except ValueError as exc:
         return _err(422, "schema_invalid", str(exc),
-                    {"levels": list(read_model.scan.LEVELS)})
+                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
 
 
 @app.get("/api/overview")
 def api_overview(date: str = None, concept: str = None, sub: str = None,
-                 anomalies: bool = False):
+                 anomalies: bool = False, view: str = None, scope: str = None):
     """**一屏一次请求**：观察台 + 某个概念详情，共用一轮 build。
 
     前端概念页原来发两个请求（`Promise.all`），服务端就把同一轮算了两遍。
     这里一次出两块——"一次页面加载只 build 一次"靠**接口形状**保证，不靠缓存。
     """
     try:
+        if view:
+            return read_model.terminal_page(view, scope, concept, sub)
         return read_model.overview(date, concept, sub, anomalies)
     except KeyError:
         return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
@@ -276,7 +250,7 @@ def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "de
         ctx = data_ctx.RoundContext()
         return read_model.scanner_payload(ctx, preset_id=preset,
                                           sort_by=sortBy, sort_order=sortOrder,
-                                          level=level)
+                                          level=level, symbols=read_model.terminal_scope(ctx))
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))
 
@@ -307,70 +281,13 @@ async def api_scanner_post(request: Request):
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
             level=body.get("level") or "daily",
+            symbols=read_model.terminal_scope(ctx),
         )
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))
 
 
-@app.get("/api/sidebar-list")
-def api_sidebar_list(screen: str = "", period: str = "all"):
-    """详情页左侧可筛列表：一级缠论胶囊 + 二级周期（all=任一周期命中）。
-
-    判据归 chanlun_screen.hit_levels，列表投影归 read_model.brief()，一屏一 ctx。
-    """
-    try:
-        ctx = data_ctx.RoundContext()
-        return read_model.sidebar_list(ctx, screen=screen, period=period)
-    except Exception as exc:                       # noqa: BLE001
-        return _err(400, "sidebar_list_failed", str(exc))
-
-
 # ---------------------------------------------------------------------------
-# 静态快照：单文件 HTML，收盘后生成，手机断网也能开（PRD 3.5）
-# ---------------------------------------------------------------------------
-
-@app.post("/api/snapshot")
-async def api_snapshot(request: Request):
-    """生成某天的静态快照页。默认今天；历史日已存在就跳过（不覆盖）。
-
-    请求体（可选）：{"date": "2026-12-05"}
-    返回：{ok, date, path, url, kb, skipped, reason}
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    date = (body.get("date") or "").strip() or None
-    info = snapshot_page.generate(date)
-    target = info["date"]
-    return {
-        "ok": not info["skipped"],
-        "date": target,
-        "path": paths.rel(info["path"]) if info["path"] else None,
-        "url": "/snapshots/" + target + ".html" if info["path"] else None,
-        "kb": info["kb"],
-        "skipped": info["skipped"],
-        "reason": info["reason"],
-    }
-
-
-@app.get("/snapshots/index.html")
-def snapshot_index_page():
-    """快照索引页：一行一天，扫一眼看趋势。"""
-    return FileResponse(paths.snapshot_index())
-
-
-@app.get("/snapshots/{date}.html")
-def snapshot_html(date: str):
-    """某天的单文件快照。只接受 YYYY-MM-DD，防目录穿越。"""
-    if len(date) != 10 or date[4] != "-" or date[7] != "-":
-        return _err(422, "bad_date", "日期格式应为 YYYY-MM-DD")
-    path = paths.snapshot_page(date)
-    if not os.path.exists(path):
-        return _err(404, "not_found", "该日期还没有快照")
-    return FileResponse(path)
-
-
 # ---------------------------------------------------------------------------
 # 写入口（Plan6 P6-a）：只做路由和请求校验，判断一律在 decide
 # ---------------------------------------------------------------------------
@@ -383,7 +300,7 @@ WRITE_TYPES = ("open", "watch_remove")
 async def api_run(request: Request):
     """**手动跑一轮账本**（前端「更新数据」按钮）。
 
-    这就是定时任务要干的事，只是由人按按钮触发。
+    由用户按按钮触发，使用本地数据。
 
     为什么放在服务里而不是前端自己调：
     拉数据要凭据（REST 签名）、跑 L2 要几十秒、写事件要加锁。
@@ -425,7 +342,10 @@ async def api_run(request: Request):
 
     # executor.run 是同步的（读文件 + 算 + 写），丢到线程里，
     # 否则会卡住整个事件循环，页面其他请求全部排队。
-    r, log, elapsed = await asyncio.to_thread(_do)
+    try:
+        r, log, elapsed = await asyncio.to_thread(_do)
+    except filelock.LockBusy:
+        return _err(409, "busy", "上一轮还在跑，稍后再试")
     # 事实表的解析缓存要清掉（判断结果不缓存——每个请求现算一轮，
     # 所以"页面还是旧的"这件事从结构上不会发生）。
     store.clear_cache()
@@ -518,7 +438,7 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
     extra = read_model.starred_extra_periods()
     # 只把**不在默认集里**的周期当追加。用户在 extraPeriods 里写了默认周期
     # （如 ["30m"]）是冗余，不能因此把 30m 变成"只抓收藏的票"。
-    extra_periods = {p for ps in extra.values() for p in ps if p not in scan.LEVELS}
+    extra_periods = {p for ps in extra.values() for p in ps if p not in periods_mod.order(periods_mod.KNOWN)}
     lists = {}
     for p in periods:
         if p in extra_periods:
@@ -593,9 +513,9 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
             _job_log(jid, "=== 补事实表（%d 只） ===" % len(syms))
             executor.fill_facts(data_ctx.RoundContext(), symbols=syms)
             _job_log(jid, "=== RS 投影（--rebuild） ===")
-            rs_hist = os.path.join(root, "agents", "scripts", "download_rs_history.py")
+            rs_hist = os.path.join(l2_in.adapter_dir("stock-screener"), "download_rs_history.py")
             proc = subprocess.Popen(
-                [sys.executable, rs_hist, "--rebuild"], cwd=root,
+                [sys.executable, rs_hist, "--rebuild", "--symbols", ",".join(data_ctx.RoundContext().watch_symbols)], cwd=root,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1)
             for line in proc.stdout:
@@ -637,6 +557,37 @@ def _external_symbols():
     return syms
 
 
+def _run_local_metrics(jid):
+    """为已有本地 K 线补事实和缠论摘要，沿用整轮写锁。"""
+    import chanlun_screen
+
+    try:
+        with filelock.exclusive(paths.round_lock(), blocking=False):
+            ctx = data_ctx.RoundContext()
+            levels = [lv for lv in periods_mod.order(periods_mod.KNOWN)
+                      if ctx.kline_symbols(lv)]
+            for index, level in enumerate(levels):
+                symbols = sorted(ctx.kline_symbols(level))
+                result = scan.fill(level, symbols)
+                _job_log(jid, "%s · %d 只 · 写入 %d 行 · 缺口 %d" %
+                         (level, len(symbols), result["written"], len(result["gap"])))
+                for symbol, reason in result["gap"].items():
+                    _job_log(jid, "%s %s · %s" % (level, symbol, reason))
+                existing = ctx.chanlun_screen(level) or {}
+                members = sorted(set(symbols) | set(existing.get("symbols") or {}))
+                summary = chanlun_screen.build_level(level, members, ctx.chanlun_config)
+                _job_log(jid, "%s · 缠论摘要 %d 只" % (level, summary["symbols"]))
+                with _JOB_LOCK:
+                    if jid in _RUN_JOBS:
+                        _RUN_JOBS[jid]["progress"] = {"done": index + 1, "total": len(levels)}
+        _job_done(jid, "done", "本地指标补算完成")
+    except filelock.LockBusy:
+        _job_done(jid, "failed", "上一轮写入仍在运行")
+    except Exception as exc:
+        _job_log(jid, "%s: %s" % (type(exc).__name__, exc))
+        _job_done(jid, "failed", "本地指标补算中断")
+
+
 def _run_external(jid, symbols):
     """后台跑三类外部数据：大盘健康/宽度 + RS 原始 + RS 投影。
 
@@ -649,7 +600,7 @@ def _run_external(jid, symbols):
 
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
     adapter = os.path.join(l2_in.adapter_dir("stock-screener"), "adapter.py")
-    rs_hist = os.path.join(root, "agents", "scripts", "download_rs_history.py")
+    rs_hist = os.path.join(l2_in.adapter_dir("stock-screener"), "download_rs_history.py")
 
     def run(cmd, progress_total=None):
         """跑一段子进程：stdout → _job_log；返回退出码。
@@ -688,9 +639,9 @@ def _run_external(jid, symbols):
 
     try:
         steps = [
-            ("大盘健康/宽度", [sys.executable, adapter, "--symbols", ",".join(symbols)], None),
+            ("大盘健康/宽度", [sys.executable, adapter], None),
             ("RS 原始下载", [sys.executable, rs_hist, "--days", "5"], 5),
-            ("RS 投影", [sys.executable, rs_hist, "--rebuild"], None),
+            ("RS 投影", [sys.executable, rs_hist, "--rebuild", "--symbols", ",".join(symbols)], None),
         ]
         for label, cmd, total in steps:
             _job_log(jid, "=== %s ===" % label)
@@ -726,19 +677,6 @@ def _poll_periods():
     return list(dict.fromkeys(
         opend_config.read()["periods"]
         + [p for ps in read_model.starred_extra_periods().values() for p in ps]))
-
-
-def _to_internal_bars(live_bars, level):
-    """adapter 的 L1 富 JSON bars → L2 内部形状（有 ts），复用 bar_as_of，不做第二套转换。"""
-    import bars as bars_mod
-    out = []
-    for b in live_bars:
-        ts = bars_mod.bar_as_of(b, level)
-        if ts is None:
-            continue
-        out.append({"ts": ts, "open": b.get("open"), "high": b.get("high"),
-                    "low": b.get("low"), "close": b.get("close")})
-    return out
 
 
 def _market_closed_reason():
@@ -872,7 +810,8 @@ def _opend_kline_tick():
                     if b.get("time_key") is not None:
                         raw_bars[b["time_key"]] = b
                 bars_l1 = sorted(raw_bars.values(), key=lambda x: x["time_key"])[-370:]
-                internal = _to_internal_bars(bars_l1, lv)
+                import bars as bars_mod
+                internal = bars_mod.normalize_bars(bars_l1, lv)
                 if not internal:
                     continue
                 fact, _signals, gap = scan.scan_one(sym, lv, bars=internal)
@@ -972,6 +911,11 @@ async def api_fetch(request: Request):
     except Exception:
         body = {}
 
+    if body.get("source") == "local_metrics":
+        jid = _new_job("local_metrics")
+        threading.Thread(target=_run_local_metrics, args=(jid,), daemon=True).start()
+        return {"ok": True, "jobId": jid}
+
     # OpenD 盘中：开关语义，不是一次性 job（Plan 第三步）
     if body.get("source") == "opend":
         action = body.get("action")
@@ -984,10 +928,10 @@ async def api_fetch(request: Request):
         return {"ok": True, "source": "opend",
                 "running": _opend_status()}
 
-    # 收藏追加的周期（如 15m）不在 scan.LEVELS 里——那是 L2 认识的**默认**周期。
+    # 收藏追加的周期（如 15m）不在 periods_mod.order(periods_mod.KNOWN) 里——那是 L2 认识的**默认**周期。
     # 追加周期由 L1 的 periods.mjs 声明能抓，所以合法性要两边都认。
     extra_periods = {p for ps in read_model.starred_extra_periods().values() for p in ps}
-    known = set(scan.LEVELS) | extra_periods
+    known = set(periods_mod.order(periods_mod.KNOWN)) | extra_periods
     periods = body.get("periods") or (list(DEFAULT_FETCH) + sorted(extra_periods))
     periods = [p for p in periods if p in known]
     if not periods:
@@ -1190,42 +1134,6 @@ async def api_starred(request: Request):
             "starredSymbols": read_model.starred_symbols()}
 
 
-@app.post("/api/hidden")
-async def api_hidden(request: Request):
-    """信号池显隐。**只影响显示，不进判定、不产生事件。**
-
-    请求体：{"eventIds": ["evt-...", ...], "hidden": true/false}
-    按 eventId（这次入池信号的身份）存，不按 symbol：下一次 CD 是新事件、
-    新编号，自动回到信号池。二选一弹窗（全部周期 / 当前周期）由前端把要
-    藏的编号一次交齐。
-
-    `eventIds` 必须是非空字符串数组，`hidden` 必须是 bool——不猜。
-
-    为什么不走 `/api/events` 的 `watch_remove`：那是账本操作，会终结入池
-    生命周期、影响开仓；这里只是藏显示。完整理由见 `read_model.hidden_ids()`。
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        return _err(400, "bad_json", "请求体不是 JSON")
-    event_ids = body.get("eventIds")
-    hidden = body.get("hidden")
-    if (not isinstance(event_ids, list) or not event_ids
-            or any(not isinstance(x, str) or not x.strip() for x in event_ids)):
-        return _err(422, "bad_event_ids", "eventIds 必须是非空编号数组")
-    if not isinstance(hidden, bool):
-        return _err(422, "bad_hidden", "hidden 必须是 true/false")
-
-    ids = read_model.hidden_ids()
-    if hidden:
-        ids.update(x.strip() for x in event_ids)
-    else:
-        ids.difference_update(x.strip() for x in event_ids)
-    _save_watchlist(paths.hidden_path(), sorted(ids))
-    return {"ok": True, "hidden": hidden, "eventIds": sorted(set(x.strip() for x in event_ids)),
-            "hiddenEventIds": sorted(ids)}
-
-
 @app.post("/api/events")
 async def api_events(request: Request):
     """写一条事件。**这是页面唯一的写入口，判断权仍然在 decide。**
@@ -1261,9 +1169,9 @@ async def api_events(request: Request):
                     "本阶段只收 %s" % " / ".join(WRITE_TYPES), {"got": t})
     if not symbol or not level:
         return _err(422, "schema_invalid", "symbol 和 level 必填")
-    if level not in scan.LEVELS:
+    if level not in periods_mod.order(periods_mod.KNOWN):
         return _err(422, "schema_invalid", "未知级别 %r" % level,
-                    {"levels": list(scan.LEVELS)})
+                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
 
     # ---- 判断一律问 L3（Plan7 P7-e）----
     # app.py 不许自己找 Decision、自己查池、自己决定"能不能开"。
@@ -1311,11 +1219,7 @@ async def api_events(request: Request):
     if not reason:
         return _err(422, "schema_invalid",
                     "人工移出必须填原因：三个月后只能靠这句话回忆为什么放弃")
-    r = writer.append({
-        "date": today, "type": "watch_remove",
-        "symbol": symbol, "level": level,
-        "reason": reason, "source": "user",
-    })
+    r = writer.append(executor.watch_remove_event(today, symbol, level, reason))
     return {"ok": True, "appended": r["appended"], "deduped": r["deduped"],
             "eventId": r["eventId"], "symbol": symbol, "level": level,
             "reason": reason}
@@ -1328,7 +1232,7 @@ def _warm_facts_cache():
     daemon 线程不阻塞启动与退出。事实表为空 / 部分缺失照实跳过，不填假数据。
     """
     try:
-        store.warm_cache(scan.LEVELS)
+        store.warm_cache(periods_mod.order(periods_mod.KNOWN))
     except Exception as exc:                       # noqa: BLE001
         print("[warm] 事实表预热中断：%s: %s" % (type(exc).__name__, exc),
               file=sys.stderr)

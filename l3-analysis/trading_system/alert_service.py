@@ -2,8 +2,7 @@
 
 它只回答"要不要通知用户"，不回答"要不要交易"。结构上只读事实/live、
 不写账本、不进判定：不 import decide / executor / ledger / read_model。
-两个数据出口各调一次 `evaluate()`（tick._round commit 后、_opend_kline_tick
-写 live_state 后），没有自己的 timer。
+实时数据写入 live_state 后调用 `evaluate()`，没有自己的 timer。
 
 **时间口径（最容易错的一处）**：跨周期对齐与去重都锚定"那根轴 Bar 的 ts"。
 REST 行的 ts 是 `asOf`（美东 ISO）；live 行的 ts 必须用 `bars.bar_as_of()`

@@ -59,8 +59,6 @@ let APP_NAME = "复盘终端"
 // 服务脚本（pyenv Python 3.12 —— 系统 Python 没有 fastapi）
 let PYTHON_BIN = (HOME as NSString).appendingPathComponent(".pyenv/versions/3.12.13/bin/python3")
 let SERVER_SCRIPT = (PROJECT_DIR as NSString).appendingPathComponent("l3-analysis/trading_system/server/app.py")
-// 定时任务的安装/卸载脚本（launchd 每分钟敲 tick.py --trigger scheduler）。
-let LAUNCHD_SCRIPT = (PROJECT_DIR as NSString).appendingPathComponent("packaging/mac/launchd/install.sh")
 let STATE_DIR = (PROJECT_DIR as NSString).appendingPathComponent("l3-analysis/trading_system/state")
 let LOG_FILE = (STATE_DIR as NSString).appendingPathComponent("server.log")
 let PID_FILE = (STATE_DIR as NSString).appendingPathComponent("server.pid")
@@ -72,6 +70,8 @@ func buildPathEnv() -> String {
   var dirs: [String] = []
   dirs.append((HOME as NSString).appendingPathComponent(".pyenv/versions/3.12.13/bin"))
   dirs.append((HOME as NSString).appendingPathComponent(".local/bin"))
+  // 与本机 fnm 默认入口一致，供服务启动行情抓取脚本。
+  dirs.append((HOME as NSString).appendingPathComponent(".local/share/fnm/aliases/default/bin"))
   dirs.append(contentsOf: [
     "/opt/homebrew/bin", "/opt/homebrew/sbin",
     "/usr/local/bin", "/usr/local/sbin",
@@ -420,28 +420,6 @@ func generateSnapshot() {
   }
 }
 
-// MARK: - 定时任务（launchd）
-
-// 安装 / 卸载 / 查看状态都走 packaging/mac/launchd/install.sh——
-// 那是这份配置的唯一实现，App 里不再拼一遍 plist。
-func launchdAction(_ args: [String], title: String) {
-  guard FileManager.default.fileExists(atPath: LAUNCHD_SCRIPT) else {
-    showError("\(APP_NAME)：\(title)失败", "找不到脚本：\n\(LAUNCHD_SCRIPT)")
-    return
-  }
-  DispatchQueue.global(qos: .userInitiated).async {
-    setBusy(title)
-    let (code, out) = runCommand("/bin/bash", args: [LAUNCHD_SCRIPT] + args, cwd: PROJECT_DIR)
-    setHealthy()
-    let text = out.trimmingCharacters(in: .whitespacesAndNewlines)
-    if code != 0 {
-      showError("\(APP_NAME)：\(title)失败", text.isEmpty ? "退出码 \(code)" : text)
-      return
-    }
-    showInfo("\(APP_NAME)：\(title)", text.isEmpty ? "完成" : text)
-  }
-}
-
 // 触发数据维护：POST /api/fetch（抓 K 线）或 /api/run（执行扫描）。
 func postEndpoint(_ path: String, title: String, body: String) {
   DispatchQueue.global(qos: .userInitiated).async {
@@ -548,9 +526,6 @@ class MenuController: NSObject {
   @objc func actFetch(_ s: Any) { postEndpoint("/api/fetch", title: "同步行情", body: "{}") }
   @objc func actScan(_ s: Any) { postEndpoint("/api/run", title: "执行扫描", body: "{\"write\":true,\"level\":\"all\"}") }
 
-  @objc func actTimerStatus(_ s: Any) { launchdAction(["--status"], title: "定时任务状态") }
-  @objc func actTimerInstall(_ s: Any) { launchdAction([], title: "安装定时任务") }
-  @objc func actTimerUninstall(_ s: Any) { launchdAction(["--uninstall"], title: "卸载定时任务") }
 
   @objc func actLog(_ s: Any) { openLog() }
   @objc func actStateDir(_ s: Any) { openStateDir() }
@@ -601,9 +576,6 @@ func buildMenu() -> NSMenu {
   m.addItem(item("执行扫描（写账本）", #selector(MenuController.actScan)))
   m.addItem(.separator())
 
-  m.addItem(item("定时任务：安装", #selector(MenuController.actTimerInstall)))
-  m.addItem(item("定时任务：卸载", #selector(MenuController.actTimerUninstall)))
-  m.addItem(item("定时任务：状态与日志", #selector(MenuController.actTimerStatus)))
   m.addItem(.separator())
 
   m.addItem(item("查看运行日志", #selector(MenuController.actLog)))

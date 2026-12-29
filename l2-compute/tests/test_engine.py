@@ -27,10 +27,12 @@ sys.path.insert(0, os.path.join(_TL3, "ledger"))                  # 交易线 L3
 sys.path.insert(0, _TL3)                                          # L3 decide/executor/paths_l3
 
 import decide
+import settings
 import events
 import executor
 import money
 import scan
+import l2_out
 import writer
 
 PARAMS = {
@@ -42,7 +44,7 @@ PARAMS = {
 
 def make_fact(symbol, close, lower, upper=None, age=0, position=2,
               as_of="2026-12-03T16:00:00-05:00"):
-    return scan.Fact(
+    return l2_out.Fact(
         symbol=symbol, level="daily", asOf=as_of,
         close=close, open=close, high=close, low=close,
         blueUpper=upper if upper is not None else close + 1,
@@ -70,6 +72,11 @@ class BaseCase(unittest.TestCase):
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
+        from unittest import mock
+        lock_path = os.path.join(self.tmpdir, "round.lock")
+        patcher = mock.patch.object(executor.paths, "round_lock", return_value=lock_path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self._old_path = events.EVENTS_PATH
         events.EVENTS_PATH = os.path.join(self.tmpdir, "events.jsonl")
         open(events.EVENTS_PATH, "w").close()
@@ -473,13 +480,19 @@ class TestRunBehaviour(BaseCase):
                               return_value=(["US.INPOOL", "US.OUTPOOL"], [], [])),
             mock.patch.object(data_ctx.RoundContext, "latest_facts",
                               new=fake_latest),
-            mock.patch.object(decide, "load_params",
+            mock.patch.object(settings, "load_params",
                               return_value=(tight_params, "tight")),
         ]
 
     def _rows(self):
         with open(events.EVENTS_PATH) as f:
             return [json.loads(l) for l in f if l.strip()]
+
+    def test_concurrent_round_is_busy(self):
+        import filelock
+        with filelock.exclusive(executor.paths.round_lock(), blocking=False):
+            with self.assertRaises(filelock.LockBusy):
+                executor.run(write=True)
 
     def test_write_only_keeps_whitelisted_skips(self):
         """run(write=True) 只能多出白名单里的 skipped（审计 C）。"""

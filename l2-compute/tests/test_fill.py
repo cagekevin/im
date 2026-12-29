@@ -100,7 +100,7 @@ class TestScanFill(unittest.TestCase):
 
         self.assertEqual(r["incr"], ["US.X"])
         self.assertEqual(r["written"], 9)
-        asofs = sorted(x["asOf"] for x in l2_out._rows_of("daily", "US.X"))
+        asofs = sorted(x["asOf"] for x in l2_out.read_fact_rows("daily", "US.X"))
         self.assertEqual(len(asofs), 10, "缺口里每一根都要在表里")
         self.assertEqual(asofs, [b["ts"] for b in bars[90:]])
 
@@ -150,7 +150,7 @@ class TestScanFill(unittest.TestCase):
         kw.update(symbol="US.X", level="weekly", asOf=ts, close=37.98)
         self.assertEqual(l2_out.append_facts([l2_out.Fact(**kw)]), 1)
 
-        rows = l2_out._rows_of("weekly", "US.X")
+        rows = l2_out.read_fact_rows("weekly", "US.X")
         self.assertEqual(len(rows), 2, "同一根 Bar 仍然只有一行")
         by_asof = {r["asOf"]: r for r in rows}
         self.assertEqual(by_asof[ts]["close"], 37.98)
@@ -223,7 +223,7 @@ class TestSchemaAutoRebuild(unittest.TestCase):
 
         self.assertEqual(r["rebuild"], ["US.X"])
         self.assertEqual(r["written"], 2)
-        rows = l2_out._rows_of("daily", "US.X")
+        rows = l2_out.read_fact_rows("daily", "US.X")
         self.assertEqual(len(rows), 2, "整表替换，不能留下旧行")
         self.assertEqual([x["asOf"] for x in rows],
                          ["2026-12-04T16:00:00-05:00",

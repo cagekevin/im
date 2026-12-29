@@ -30,26 +30,10 @@ def _full_sym(sym):
 
 
 def _l2_imports():
-    """返回 (l2_in, chanlun, chanlun_screen, cfg)，失败返回 None；先加载标准库 calendar 防遮蔽。"""
-    here = os.path.dirname(os.path.abspath(__file__))
-    saved = sys.path[:]
-    sys.path[:] = [p for p in saved if os.path.abspath(p or ".") != here]
-    try:
-        cal = sys.modules.get("calendar")
-        if cal is not None and not hasattr(cal, "day_abbr"):
-            del sys.modules["calendar"]
-        import calendar  # noqa: F401
-        l2 = os.path.join(ROOT, "l2-compute")
-        if l2 not in sys.path:
-            sys.path.insert(0, l2)
-        import l2_in, chanlun, chanlun_screen
-        cfg_path = os.path.join(ROOT, "l3-analysis", "trading_system", "config", "chanlun.json")
-        cfg = json.load(open(cfg_path, encoding="utf-8")) if os.path.exists(cfg_path) else {}
-        return l2_in, chanlun, chanlun_screen, cfg
-    except Exception:
-        return None
-    finally:
-        sys.path[:] = saved
+    import _boot_agents
+    import data_ctx
+    import l2_in, chanlun, chanlun_screen
+    return l2_in, chanlun, chanlun_screen, data_ctx.RoundContext().chanlun_config
 
 
 def _switch(market, override):
@@ -88,12 +72,12 @@ def _prev_state(l2_in, chanlun, chanlun_screen, cfg, sym, lv, atr14):
     bars = (doc or {}).get("bars") or []
     if len(bars) < 2:
         return None, None
-    norm = [{"ts": b.get("date"), "o": b.get("open"), "h": b.get("high"),
-             "l": b.get("low"), "c": b.get("close")} for b in bars[:-1]]
+    from bars import normalize_bars, chart_bars
+    norm = chart_bars(normalize_bars(bars[:-1], lv), time_key="ts")
     cl = chanlun.compute(norm, cfg)
     card = chanlun_screen.facts_card(
         {lv: {"bars": norm, "asOf": doc.get("last_time"), "indicators": {"chanlun": cl}}},
-        _full_sym(sym), config=cfg
+        _full_sym(sym), config=cfg, source="kline"
     )
     cz = ((card.get("timeframe_state") or {}).get(lv, {}).get("close_zone") or {})
     enum = cz.get("enum")

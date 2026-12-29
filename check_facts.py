@@ -24,21 +24,20 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 L2 = os.path.join(_HERE, "l2-compute")
 L1 = os.path.join(_HERE, "l1-base")
-FACTS = os.path.join(L2, "output", "facts")
-KLINE = os.path.join(L1, "data", "kline")
+sys.path.insert(0, L2)
+import _boot_l2
+import l1_out
+import l2_out
+import metrics
+import periods
+import scan
 
-MIN_BARS = 90
-
-# 系统认定的周期全集（l2-compute/periods.py 的 KNOWN）。
-# L1 和 facts 两边都没有的周期，只对比"磁盘上有什么"是查不出来的——
-# 那正是 weekly 消失后脚本仍然报"未发现问题"的原因。
-ALL_PERIODS = ("weekly", "daily", "4h", "2h", "60m", "30m")
-
-# 与 l2_out.CORE_FIELDS 一致。不 import 它，是为了让脚本能在 L2 环境坏掉时照样跑。
-CORE_FIELDS = ("asOf", "close", "open", "high", "low", "blueUpper", "blueLower",
-               "blueMid", "yellowUpper", "yellowLower", "yellowMid", "position",
-               "blueOverYellow", "bars", "cdBuy", "cdSell", "chg")
-OPTIONAL = ("chg20", "chg60", "distHigh", "pct250", "distBlueUpper")
+FACTS = os.path.dirname(os.path.dirname(l2_out.facts_path("daily", "_")))
+KLINE = os.path.dirname(l1_out.kline_dir("daily"))
+MIN_BARS = scan.MIN_BARS
+ALL_PERIODS = periods.KNOWN
+CORE_FIELDS = l2_out.CORE_FIELDS
+OPTIONAL = tuple(metrics.ALL)
 
 WATCHLIST = os.path.join(_HERE, "l3-analysis", "trading_system",
                          "config", "watchlist.json")
@@ -89,7 +88,7 @@ def symbols_in(path, ext):
 
 def load_bars_count(symbol, level):
     """L1 原始文档里的 bars 根数。读不到返回 None。"""
-    p = os.path.join(KLINE, level, symbol + ".json")
+    p = l1_out.kline_path(symbol, level)
     if not os.path.exists(p):
         return None
     try:
@@ -231,7 +230,7 @@ def main():
                 % (lv, len(orphan), ", ".join(orphan[:8]) + ("..." if len(orphan) > 8 else "")))
 
         for sym in sorted(fact_syms):
-            path = os.path.join(FACTS, lv, sym + ".jsonl")
+            path = l2_out.facts_path(lv, sym)
             try:
                 st = check_file(path)
             except OSError as e:

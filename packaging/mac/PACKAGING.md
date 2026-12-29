@@ -52,7 +52,7 @@ cd packaging/mac/menubar
 
 - 双击后 macOS 会弹**通知授权**请求 —— 必须允许，否则菜单操作的后台结果看不到（对话框类不受影响）。
 - **系统 Python 没有 fastapi** —— 菜单栏工具内置 `~/.pyenv/versions/3.12.13/bin/python3` 路径，Finder 双击也能找到。
-- 工具内部自带 `PATH`（含 pyenv / `/opt/homebrew/bin` / `~/.local/bin` / 系统路径），不依赖 shell 配置。
+- 工具内部自带 `PATH`（含 pyenv / fnm 默认 Node 目录 / `/opt/homebrew/bin` / `~/.local/bin` / 系统路径），不依赖 shell 配置。
 
 ## 文件与资源
 
@@ -111,27 +111,6 @@ packaging/mac/
 | 编译 | Go + Swift | 只有 Swift（Python 不用编译） |
 | 项目根标识 | `go.mod` | `AGENTS.md` + `l2-compute/` + `l3-analysis/` |
 | 快照 | 无 | `POST /api/snapshot` 生成单文件 HTML |
-
-## 定时（launchd）
-
-`packaging/mac/launchd/install.sh` 把 `tick.py --trigger scheduler` 挂上 launchd，
-每 60 秒叫醒一次。
-
-```bash
-packaging/mac/launchd/install.sh            # 安装并启动
-packaging/mac/launchd/install.sh --status   # 看加载状态 / 开关 / 最近日志
-packaging/mac/launchd/install.sh --uninstall
-```
-
-三点必须知道：
-
-1. **每分钟敲一次，但不一定跑。** 跑不跑由 `tick` 自己判断：开关（页面右上角播放/暂停）
-   + 档位窗口（10:03 / 10:33 / 11:03 / 11:33 / 16:03，+3 分钟延迟，宽 15 分钟）。
-   不在窗口就直接退出，零请求。
-2. **开关默认是暂停。** 装上之后要去页面右上角按播放，它才会真的抓数判定。
-3. **plist 里写死了 `PATH`。** launchd 的环境极简，不写这条，`tick` 里 `node` 会找不到。
-
-日志：`l3-analysis/trading_system/state/tick.log`（不在窗口的跳过不写，避免一天 1440 行噪音）。
 
 ## 另一入口 launch-all.command
 

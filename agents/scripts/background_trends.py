@@ -13,6 +13,7 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import background as bg
+import l1_out
 
 EXT = bg.EXT
 
@@ -49,7 +50,7 @@ def cum_series(daily, names):
 def build_data():
     data = {}
     # 环境（压缩到最少，只留 exposure 一条主线）
-    mh_dir = os.path.join(ROOT, 'l1-base', 'data', 'market-health')
+    mh_dir = l1_out.market_health_dir()
     data['exposure'] = series_from_dir(mh_dir, lambda d: d.get('exposure_score'), 128)
 
     days = bg._contribs()

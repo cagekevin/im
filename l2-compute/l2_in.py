@@ -64,3 +64,14 @@ def rs_doc():
 def kline_path(symbol, level):
     """给页面/日志显示用的路径。**不要拿它去 open**——用 `kline_doc`。"""
     return l1_out.kline_path(symbol, level)
+
+
+def rs_snapshots(count):
+    """最近 count 个已落盘 RS 交易日，按日期升序。"""
+    return [doc for date in l1_out.rs_dates()[-count:]
+            for doc in [l1_out.rs_snapshot(date)] if doc]
+
+
+def market_breadth_doc():
+    """外部市场广度最新快照。"""
+    return l1_out.latest_breadth()

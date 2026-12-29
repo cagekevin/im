@@ -91,7 +91,7 @@
   function labelOf(ts, level, full) {
     if (!ts) return "";
     var day = full ? ts.slice(0, 10) : ts.slice(5, 10);
-    return level === "daily" ? day : day + " " + ts.slice(11, 16);
+    return ["daily","weekly","monthly"].includes(level) ? day : day + " " + ts.slice(11, 16);
   }
 
   function roundRect(ctx, x, y, w, h, r) {
@@ -339,7 +339,7 @@
         if (b.l < lo) lo = b.l;
         if (b.h > hi) hi = b.h;
       }
-      for (var li = 0; li < currentLayers.length; li++) {
+      for (var li = 0; !opts.fitPrice && li < currentLayers.length; li++) {
         var L = currentLayers[li];
         if (!L) continue;
         if (L.kind === "line" && Array.isArray(L.points)) {
@@ -699,12 +699,14 @@
       var latestLeft = latestRight - ctx.measureText(latestText).width;
       ctx.fillStyle = cssVar("--faint");
       ctx.textAlign = "center";
+      var previousRight = PAD.l;
       for (var xi = first; xi < end; xi += step) {
         var lblX = xOf(xi);
         var lbl = labelOf(bars[xi].ts, level, false);
         var lblW = ctx.measureText(lbl).width;
-        if (lblX + lblW / 2 > latestLeft - 8) continue;
+        if (lblX - lblW / 2 < previousRight + 6 || lblX + lblW / 2 > latestLeft - 8) continue;
         ctx.fillText(lbl, lblX, HEIGHT - 8);
+        previousRight = lblX + lblW / 2;
       }
       ctx.fillStyle = cssVar("--blue");
       ctx.textAlign = "right";
@@ -1043,8 +1045,11 @@
 
     function resize() {
       var nextW = Math.max(240, box.clientWidth);
+      var desiredHeight = opts.fitViewport
+        ? window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24
+        : Math.round(nextW * heightRatio);
       var nextH = autoHeight
-        ? Math.max(minHeight, Math.min(maxHeight, Math.round(nextW * heightRatio)))
+        ? Math.max(minHeight, Math.min(maxHeight, desiredHeight))
         : HEIGHT;
       if (nextW === W && nextH === HEIGHT &&
           canvas.width === Math.round(nextW * dpr) &&

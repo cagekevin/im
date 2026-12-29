@@ -40,9 +40,8 @@ def build_data():
     # RS History（唯一 owner = l1_out.rs_history_dir / rs_history_path）：
     # 逐日 {symbol: rs_rating} + 最新一天的展示字段（stage/action_state/setup/枢轴距离）
     rs_days, rs_dates, company_name, rs_meta = [], [], {}, {}
-    for f in sorted(glob.glob(os.path.join(l1_out.rs_history_dir(), '*.json'))):
-        if f.endswith('.meta.json'):
-            continue
+    for date in l1_out.rs_history_dates():
+        f = l1_out.rs_history_path(date)
         doc = bg._load(f)
         if not doc or 'columns' not in doc:
             continue

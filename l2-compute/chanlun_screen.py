@@ -23,8 +23,10 @@ import os
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
+from chanlun import _r2
+import bars as bar_io
 import chanlun          # noqa: E402  输入桥梁（图上 bars → 引擎行）
-import chanlun_core     # noqa: E402
+
 import l2_out           # noqa: E402  事实表所在层（只取该周期已有行）
 import periods          # noqa: E402  周期顺序（高→低）；纯语法，不读盘
 
@@ -44,9 +46,6 @@ TRIPLE_SELL_MMDS = ("1sell", "2sell")
 _EMPTY_LINE = None
 
 
-def chanlun_screen_path(level):
-    """某周期快照文件路径（L2 产物，L3 只读这个路径）。"""
-    return os.path.join(_HERE, "output", "chanlun-screen", level + ".json")
 
 
 def _epoch(ts):
@@ -89,7 +88,7 @@ def level_state(bars, config):
         return _empty_state()
     epochs = [_epoch(b.get("ts")) for b in bars]
 
-    cd = chanlun_core.CL(config=dict(config))
+    cd = chanlun.new_engine(config)
     cd.process_klines(chanlun.inputs(bars))
 
     xds = cd.get_xds()
@@ -229,6 +228,26 @@ def single_hit(state, side, mmds=None, allow_bc=True):
         return _line_ok(state, "bi", SELL_DIRECTION, mmds if mmds is not None else SELL_MMDS,
                         allow_bc=allow_bc)
     return False
+
+
+def buy_points_by_level(snaps, symbols):
+    """各周期末笔的具体买点。缺快照或结构不足用 None，无买点用空列表。"""
+    result = {sym: [] for sym in symbols}
+    for level in periods.order(snaps):
+        doc = snaps[level] or {}
+        states = doc.get("symbols") or {}
+        for sym in result:
+            state = states.get(sym)
+            types = None
+            if (isinstance(state, dict) and state.get("has_xd") and state.get("has_bi")
+                    and isinstance(state.get("bi"), dict)):
+                types = []
+                if single_hit(state, "buy", allow_bc=False):
+                    marks = (state.get("bi") or {}).get("mmds") or []
+                    types = [m for m in BUY_MMDS if m in marks]
+            result[sym].append({"level": level, "types": types,
+                                "asOf": state.get("asOf") if isinstance(state, dict) else None})
+    return result
 
 
 def hit_levels(snaps, side, mmds=None, allow_bc=True):
@@ -373,12 +392,6 @@ def _date_of(bars, idx):
     return None
 
 
-def _r2(v):
-    import math
-    x = float(v)
-    return round(x, 2) if math.isfinite(x) else None
-
-
 def _config_hash(config):
     """算法配置的确定性指纹（sha256 前 12 位），用于溯源防口径串线。"""
     import hashlib
@@ -398,46 +411,6 @@ def _sig_of(all_lines, bis):
     }
 
 
-def _zg_lock(z):
-    """活跃中枢 ZG 的锁定状态与续涨封顶（只由历史笔端点算术，零预测）。
-
-    引擎 create_zs 默认 zs_cd_three：ZG = min(H1,H2,H3)，H1/H2/H3 为 ZS.lines[1..3]
-    三笔的 zs_high。第 3 笔未完成且 H3 < min(H1,H2) 时，ZG 是半静态、会随续涨上移，
-    封顶在 min(H1,H2)；否则 ZG 已锁死，zg_cap 取当前 zg（无上移空间）。
-    返回 (zg_locked, zg_cap)；构成笔不足返回 (None, None)。
-    """
-    lines = getattr(z, "lines", None) or []
-    if len(lines) < 4:
-        return None, None
-    h1, h2, h3 = lines[1].zs_high, lines[2].zs_high, lines[3].zs_high
-    # 自校验：前三笔高点下限必须等于引擎 ZG，否则索引未对齐、不造值
-    if abs(min(h1, h2, h3) - z.zg) > 0.01:
-        return None, None
-    cap = min(h1, h2)
-    locked = bool(lines[3].is_done()) or h3 >= cap
-    return locked, _r2(z.zg if locked else cap)
-
-
-def _zd_lock(z):
-    """活跃中枢 ZD 的锁定状态与续跌封底（与 _zg_lock 对称，纯历史笔端点算术，零预测）。
-
-    引擎 create_zs 默认 zs_cd_three：ZD = max(L1,L2,L3)，L1/L2/L3 为 ZS.lines[1..3]
-    三笔的 zs_low。第 3 笔未完成且 L3 > max(L1,L2) 时，ZD 是半静态、会随续跌下移，
-    封底在 max(L1,L2)；否则 ZD 已锁死，zd_cap 取当前 zd（无下移空间）。
-    返回 (zd_locked, zd_cap)；构成笔不足或索引未对齐返回 (None, None)。
-    """
-    lines = getattr(z, "lines", None) or []
-    if len(lines) < 4:
-        return None, None
-    l1, l2, l3 = lines[1].zs_low, lines[2].zs_low, lines[3].zs_low
-    # 自校验：前三笔低点上限必须等于引擎 ZD，否则索引未对齐、不造值
-    if abs(max(l1, l2, l3) - z.zd) > 0.01:
-        return None, None
-    cap = max(l1, l2)
-    locked = bool(lines[3].is_done()) or l3 <= cap
-    return locked, _r2(z.zd if locked else cap)
-
-
 def _replay_level(bars, config):
     """单 CL 对象逐根增量回放，提取所有「事后才可见」的事实。
 
@@ -449,14 +422,8 @@ def _replay_level(bars, config):
       zs_detail: [{"zd","zg","dd","gg","done","lines"}]（与 get_bi_zss 同序）
       last_diff: {"added","mutated","removed"}（最后一根相对前一根的信号状态变更）
     """
-    import chanlun_core
-    import pandas as pd
-    df = pd.DataFrame([
-        {"date": i, "open": float(b["o"]), "high": float(b["h"]),
-         "low": float(b["l"]), "close": float(b["c"]), "volume": 0.0}
-        for i, b in enumerate(bars)
-    ])
-    cd = chanlun_core.CL(config=dict(config))
+    df = chanlun.inputs(bars, replay=True)
+    cd = chanlun.new_engine(config)
     first_seen = {}
     bc_evidence = {}
     mmd_ref = {}
@@ -546,8 +513,8 @@ def _replay_level(bars, config):
 
     zs_detail = []
     for z in cd.get_bi_zss("zs_type_bz"):
-        zg_locked, zg_cap = _zg_lock(z)
-        zd_locked, zd_cap = _zd_lock(z)
+        zg_locked, zg_cap = chanlun._zg_lock(z)
+        zd_locked, zd_cap = chanlun._zd_lock(z)
         zs_detail.append(
             {"zd": _r2(z.zd), "zg": _r2(z.zg), "dd": _r2(z.dd), "gg": _r2(z.gg),
              "done": bool(z.done), "lines": len(z.lines),
@@ -559,7 +526,7 @@ def _replay_level(bars, config):
             "zs_detail": zs_detail, "last_diff": last_diff}
 
 
-def facts_card(series, symbol, rs=None, config=None):
+def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
     """个股页 series → 纯事实卡片。
 
     series: {level: {"bars":[{ts,o,h,l,c}], "asOf":..., "indicators":{"chanlun":{9类}}}}
@@ -569,7 +536,7 @@ def facts_card(series, symbol, rs=None, config=None):
     不做模糊聚类（只按精确相等合并同价位），不造"共振"结论，不写形容词。
     """
     levels = [lv for lv in periods.order(list(series.keys())) if lv in series]
-    meta = {"symbol": symbol, "levels": {}, "source": "facts",
+    meta = {"symbol": symbol, "levels": {}, "source": source,
             "configHash": _config_hash(config) if config else None,
             "engineVersion": "chanlun-pro-replica@a0f49c0"}
     anchors = {}          # price -> [source 标签]
@@ -826,30 +793,17 @@ def facts_card(series, symbol, rs=None, config=None):
     return card
 
 
-def _atomic_write_json(path, doc):
-    d = os.path.dirname(path)
-    if d and not os.path.isdir(d):
-        os.makedirs(d, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        json.dump(doc, f, ensure_ascii=False, sort_keys=True)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
-
-
 def build_level(level, symbols, config):
     """重建某周期缠论筛选用快照文件（原子写）。
 
-    数据来源：L2 事实表（l2_out._rows_of；与图上 bars 同一份 facts）。
+    数据来源：L2 事实表（l2_out.read_fact_rows；与图上 bars 同一份 facts）。
     返回 {"level","symbols","asOf","path"}（asOf 取本周期快照里最新的 asOf，仅元信息）。
     """
     symbols_doc = {}
     latest = None
     for sym in symbols:
-        rows = l2_out._rows_of(level, sym)
-        bars = [{"ts": r["asOf"], "o": r["open"], "h": r["high"],
-                 "l": r["low"], "c": r["close"]} for r in rows]
+        rows = l2_out.read_fact_rows(level, sym)
+        bars = bar_io.chart_bars(rows, time_key="asOf")
         st = level_state(bars, config)
         symbols_doc[sym] = st
         if st.get("asOf") and (latest is None or st["asOf"] > latest):
@@ -860,40 +814,20 @@ def build_level(level, symbols, config):
         "asOf": latest,
         "symbols": symbols_doc,
     }
-    path = chanlun_screen_path(level)
-    _atomic_write_json(path, doc)
+    path = l2_out.write_chanlun_screen(level, doc)
     return {"level": level, "symbols": len(symbols_doc),
             "asOf": latest, "path": path}
 
 
-def zs_detail_from_cl(cd):
-    """CL 对象最后一个活跃笔中枢的明细（ZD/ZG/lines/锁死态/done），不逐根回放。
-
-    锁死态复用唯一 _zg_lock/_zd_lock；无中枢返回 None。供推荐操作周期用。
-    """
-    zss = cd.get_bi_zss("zs_type_bz") or []
-    if not zss:
-        return None
-    z = zss[-1]
-    zg_locked, _ = _zg_lock(z)
-    zd_locked, _ = _zd_lock(z)
-    return {
-        "zd": _r2(z.zd), "zg": _r2(z.zg),
-        "lines": len(z.lines), "done": bool(z.done),
-        "zg_locked": zg_locked, "zd_locked": zd_locked,
-    }
-
-
 # 主波段周期推荐：默认锚点 daily/4h，2h 是允许下沉的底线；
 # 60m/30m 只做区间套找扳机，绝不作为主波段周期。
-RECOMMEND_ORDER = ("daily", "4h", "2h")
 BOX_ATR_MIN = 1.5
 BOX_ATR_MAX = 4.0
 LINES_MIN = 4
 LINES_MAX = 8
 
 
-def _zs_ok(d, atr14):
+def zs_qualified(d, atr14):
     """单周期活跃中枢是否「干净且宽度匹配日常波动」（3 条硬标准）。"""
     if not d or not atr14 or atr14 <= 0:
         return False
@@ -907,18 +841,3 @@ def _zs_ok(d, atr14):
         return False
     box_atr = (zg - zd) / atr14
     return BOX_ATR_MIN <= box_atr <= BOX_ATR_MAX
-
-
-def recommend_level(zs_by_lv, atr14):
-    """按「箱宽/ATR14 + 4–8 笔 + 双锁」客观推荐唯一主波段周期。
-
-    zs_by_lv: {level: zs_detail_from_cl 的返回}；atr14: ATR14 绝对值（同币种）。
-    从默认锚点 daily 起就近找第一个合格周期（daily→4h→2h）；都不合格返回 None
-    （不硬凑 60m/30m 当主波段，也不事后翻遍周期挑顺眼的）。纯事实、不下买卖结论。
-    """
-    if not atr14 or atr14 <= 0:
-        return None
-    for lv in RECOMMEND_ORDER:
-        if _zs_ok(zs_by_lv.get(lv), atr14):
-            return lv
-    return None

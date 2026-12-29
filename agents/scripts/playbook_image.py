@@ -32,6 +32,7 @@ for _p in (_L2, os.path.join(_REPO, "common")):
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 try:
+    import indicators
     import l2_in  # noqa: E402
 except ImportError:
     l2_in = None
@@ -1305,16 +1306,6 @@ def _nice_ticks(lo, hi, target=5):
     return ticks, fmt
 
 
-def _calc_ema(values, period=20):
-    if not values:
-        return []
-    k = 2.0 / (period + 1.0)
-    ema = [values[0]]
-    for v in values[1:]:
-        ema.append(v * k + ema[-1] * (1.0 - k))
-    return ema
-
-
 def _layout_capsules(items_with_anchor, pill_h, y_min, y_max, gap=4.0):
     """双向松弛避撞：正扫推开 → 底边回推 → 反扫推回。保证绝不重叠、绝不出界。"""
     if not items_with_anchor:
@@ -1635,7 +1626,7 @@ def _load_bars(pb):
             continue
         default_n = 200 if lv in ("60m", "30m") else pb["bars"]
         n = int(pb.get("bars_by_level", {}).get(lv, default_n))
-        full_ema = _calc_ema([float(b["close"]) for b in all_bars], 20)
+        full_ema = indicators.ema([float(b["close"]) for b in all_bars], 20)
         bars_by_lv[lv] = all_bars[-n:]
         ema_by_lv[lv] = full_ema[-n:]
     return bars_by_lv, ema_by_lv

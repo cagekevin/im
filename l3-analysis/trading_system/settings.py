@@ -1,8 +1,5 @@
 """设置页的读写。**L3 的能力，不是页面的能力** —— `server/app.py` 只路由。
 
-调度就是 `intent.json` 里的 `schedule.slots`：一天要刷的那几个时刻。
-读就把它原样交出去，写就把整张表原样写回去。这里不判断"哪一档是收盘"、
-不生成时刻表、不改节奏——代码只负责到点刷新。
 
 通知段（token / channelId）仍是第二块：凭据不回显，读只给"配没配"。
 
@@ -10,16 +7,104 @@
 设置屏**不派生任何东西** —— 它把配置文件原样读出来。
 """
 import json
+import os
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 import alert_service
 import atomic_json
-import decide
 import envfile
 import paths_l3 as paths
-import scheduler
+import periods
 import timeutil
+
+
+def load_params(path=None):
+    """读 params.json。这是唯一的参数来源，代码里不许硬编码数字。"""
+    path = path or os.path.join(paths.config_dir(), "params.json")
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    return doc["params"], doc.get("version", "unknown")
+
+
+_INTENT_CACHE = {}
+
+
+def intent():
+    """L3 的意图：默认展示周期与概念名称。
+
+    **周期集合不在这里。** 六个周期一视同仁，全都要算（2026-12-06 用户定）。
+    留一个 `wantLevels` 白名单，等于允许"某些周期的信号天生不存在"——
+    而它们的数据一直都在（L2 补表扫的是全部有 K 线的周期），只是没人判。
+
+    **只有 L3 能读这个。** L1/L2 不许 import 本函数——
+    "我要什么"是判断，不是事实；下面两层只接收它转成的参数。
+    """
+    path = paths.intent_path()
+    mtime = os.path.getmtime(path)
+    hit = _INTENT_CACHE.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+
+    default = doc.get("defaultLevel")
+    if default is None:
+        raise ValueError("%s 缺 defaultLevel" % path)
+    if default not in periods.KNOWN:
+        raise ValueError("%s 的 defaultLevel=%r 不是合法周期（可选 %s）"
+                         % (path, default, " / ".join(periods.KNOWN)))
+
+    # 大盘是清单里的一个普通概念，名字是意图。
+    # 缺了它不许兜一个默认值：兜了就是"破位判定找不到成员却照样算出 0/4"，
+    # 额度按最坏情况缩到 0，看起来像"市场全破"，实际是配置没配。
+    market = doc.get("marketConcept")
+    if not isinstance(market, str) or not market.strip():
+        raise ValueError("%s 缺 marketConcept（大盘在清单里的概念名，"
+                         "破位判定按它找成员）" % path)
+
+    out = {"defaultLevel": default, "version": doc.get("version"),
+           "marketConcept": market}
+    _INTENT_CACHE[path] = (mtime, out)
+    return out
+
+
+def want_levels():
+    """这一轮要算的周期：**全部，从长到短。**
+
+    不读配置。周期是数据的属性，不是意图：
+    L1 有什么 → L2 算什么 → L3 就都判。
+    """
+    return list(periods.order(periods.KNOWN))
+
+
+def default_level():
+    """页面没指定周期时用哪个（意图）。"""
+    return intent()["defaultLevel"]
+
+
+def _config_json(name, what):
+    """读 L3 自己的配置。只有 L3 能调——下面两层不许碰。"""
+    path = os.path.join(paths.config_dir(), name)
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    if not doc:
+        raise RuntimeError("%s（%s）是空的 —— 拒绝启动" % (path, what))
+    return doc
+
+
+def discipline_items():
+    """六条纪律的文案。规则本身在执行手册里，这里只提供"给页面显示的那一份"。"""
+    return _config_json("discipline.json", "纪律总表").get("items") or []
+
+
+def ui_text():
+    """展示词：action / position 的中文名。只翻字，不做判断。"""
+    doc = _config_json("ui.json", "展示词")
+    return {"decisionAction": doc.get("decisionAction") or {},
+            "position": doc.get("position") or {}}
+
 
 
 # ---------------------------------------------------------------------------
@@ -28,17 +113,7 @@ import timeutil
 
 def read():
     """设置屏要的东西。一次出齐。**不 build、不读事实表。**"""
-    sked = decide.intent()["schedule"]
-    st = scheduler.status()
     return {
-        "schedule": {
-            "enabled": bool(st.get("enabled")),
-            "changedAt": st.get("changedAt"),
-            "slots": list(sked["slots"]),
-            "notifyAt": list(sked["notifyAt"]),
-            "delayMinutes": sked["delayMinutes"],
-            "scheduleChangedAt": sked.get("changedAt"),
-        },
         "notify": _read_notify(),
         "opend": _read_opend(),
         "alerts": alert_service.status(),
@@ -68,51 +143,11 @@ def write(section, payload):
     """写一块。返回 `{"ok": True, "diff": [...]}`。校验不过抛 ValueError。"""
     if not isinstance(payload, dict):
         raise ValueError("请求体必须是对象")
-    if section == "schedule":
-        return _write_schedule(payload)
     if section == "notify":
         return _write_notify(payload)
     if section == "opend":
         return _write_opend(payload)
-    raise ValueError("没有这个 section：%r（可选 schedule / notify / opend）" % (section,))
-
-
-def _write_schedule(payload):
-    """写调度段：刷新时刻表 + 推送时刻。**只写 intent.json 一个文件。**"""
-    slots = payload.get("slots")
-    if not isinstance(slots, list) or not slots:
-        raise ValueError("slots 必须是非空数组")
-    for t in slots:
-        if not _is_hhmm(t):
-            raise ValueError("刷新时代 %r 不是 HH:MM" % (t,))
-    notify_at = payload.get("notifyAt")
-    if not isinstance(notify_at, list) or not notify_at:
-        raise ValueError("notifyAt 必须是非空数组")
-    for t in notify_at:
-        if not _is_hhmm(t):
-            raise ValueError("推送时刻 %r 不是 HH:MM" % (t,))
-
-    path = paths.intent_path()
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-    old = doc["schedule"]
-    diff = []
-    if slots != old["slots"]:
-        diff.append({"field": "slots", "from": old["slots"], "to": slots})
-    if notify_at != old["notifyAt"]:
-        diff.append({"field": "notifyAt", "from": old["notifyAt"], "to": notify_at})
-    if not diff:
-        # 没改就不写。写一遍只会把 changedAt 刷成"现在"——
-        # 页面上的"最后改动时间"就变成"最后点击保存的时间"了。
-        return {"ok": True, "diff": []}
-
-    doc["schedule"]["slots"] = slots
-    doc["schedule"]["notifyAt"] = notify_at
-    # 留痕用 changedAt。**不给 intent.version 造读者** —— 它没有读者（Plan D6）：
-    # 每次保存都升一版加一条 changelog，一个月后那文件全是"把 11:30 改成 12:00"。
-    doc["schedule"]["changedAt"] = timeutil.now_iso()
-    atomic_json.write_json(path, doc)
-    return {"ok": True, "diff": diff}
+    raise ValueError("没有这个 section：%r（可选 notify / opend）" % (section,))
 
 
 def _read_opend():
@@ -174,14 +209,3 @@ def _write_notify(payload):
 # ---------------------------------------------------------------------------
 # 校验
 # ---------------------------------------------------------------------------
-
-def _is_hhmm(v):
-    """`HH:MM`。用 split 判，**不用正则**。"""
-    if not isinstance(v, str):
-        return False
-    parts = v.split(":")
-    if len(parts) != 2 or len(parts[0]) != 2 or len(parts[1]) != 2:
-        return False
-    if not parts[0].isdigit() or not parts[1].isdigit():
-        return False
-    return 0 <= int(parts[0]) <= 23 and 0 <= int(parts[1]) <= 59

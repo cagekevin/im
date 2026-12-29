@@ -275,19 +275,20 @@ class TestIntentMatchesExecution(unittest.TestCase):
         anomalies_by_level = anomalies_by_level or {}
         scanned = []
 
-        def fake_build(lv, date=None, ctx=None, coverage=True):
+        def fake_build(lv, date=None, ctx=None, coverage=True, watch_state=None):
             scanned.append(lv)
             return {
                 "facts": [], "signals": [], "decisions": [],
                 "anomalies": list(anomalies_by_level.get(lv, [])),
                 "as_of": None, "scope": "watchlist",
-                "state": {"watchlist": []}, "fresh_cd": [],
+                "state": {"watchlist": []}, "fresh_cd": [], "expired_watch": [],
                 "params": {}, "version": "test", "concepts": {},
                 "observed_at": "2026-12-04T16:00:00-05:00", "today": "2026-12-04",
                 "gaps": {}, "runId": "run-test",
             }
 
         class FakeCtx:
+            state = {"watchlist": [], "positions": [], "ledger": []}
             capable_levels = {}
             fact_levels = {}
             watch_symbols = []
@@ -305,12 +306,12 @@ class TestIntentMatchesExecution(unittest.TestCase):
 
     def test_every_want_level_gets_scanned(self):
         """`want_levels()`（= 全部周期）里的每个周期，build_levels 都必须真的扫。"""
-        import decide
+        import settings
         b, scanned = self._fake_build_levels()
         self.assertIn("levels", b, "build_levels 必须回报扫了哪些周期")
         self.assertIn("perLevel", b, "build_levels 必须回报逐周期结果")
-        self.assertEqual(set(scanned), set(decide.want_levels()),
-                         "意图要的周期没全部扫到：%s" % (set(decide.want_levels()) - set(scanned)))
+        self.assertEqual(set(scanned), set(settings.want_levels()),
+                         "意图要的周期没全部扫到：%s" % (set(settings.want_levels()) - set(scanned)))
         missing = [lv for lv in b["levels"] if lv not in b["perLevel"]]
         self.assertEqual(missing, [], "意图要的周期没出现在 perLevel 里：%s" % missing)
 
@@ -325,12 +326,12 @@ class TestIntentMatchesExecution(unittest.TestCase):
           daily 覆盖 30/80 和 30m 覆盖 0/80 是两件不同的事，必须各报一条；
           真重复是同一周期报两遍，所以键里要带 level。
         """
-        import decide
+        import settings
         # 每个周期都塞同一条有 symbol 的异常 + 一条无 symbol 的周期级异常
         by_lv = {lv: [
             {"kind": "stale_data", "symbol": "US.X", "level": lv, "detail": "x"},
             {"kind": "out_of_scope", "symbol": None, "level": lv, "detail": "p"},
-        ] for lv in decide.want_levels()}
+        ] for lv in settings.want_levels()}
         b, _ = self._fake_build_levels(by_lv)
         seen = {}
         dup = []
@@ -346,7 +347,7 @@ class TestIntentMatchesExecution(unittest.TestCase):
         # 有 symbol 的跨周期只留 1 条；无 symbol 的按周期各留 1 条
         self.assertEqual(sum(1 for a in b["anomalies"] if a.get("kind") == "stale_data"), 1)
         self.assertEqual(sum(1 for a in b["anomalies"] if a.get("kind") == "out_of_scope"),
-                         len(decide.want_levels()))
+                         len(settings.want_levels()))
 
 
 class TestCommonIsLeaf(unittest.TestCase):

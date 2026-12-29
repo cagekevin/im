@@ -14,8 +14,7 @@
     python agents/scripts/alarm.py del US.ATEN --id 1797220736264102318
 
 `--why` 和 `--watch` 必填：理由来自用户原话，观察项写清到时看什么。
-两者都进 `l3-analysis/trading_system/config/reminders/{code}.md` 的触发器区；富途侧只放自动截短的 note。
-台账正文（假设 / 每日判定 / 已了结）由模型维护，见 `agents/技术分析师.md` §6.2。
+富途 note 默认使用截短的理由。观察项在命令输出中显示。
 
 **note / --why / --watch 只写有意义的信息，禁止废话**：富途提醒卡片本身已显示标的、方向和价位，
 note 里再重复一遍「涨到 X / 跌到 X」是纯废话；「守住 / 跌破 / 低吸 / 减压带 / 关注」这类
@@ -26,7 +25,6 @@ note 里再重复一遍「涨到 X / 跌到 X」是纯废话；「守住 / 跌�
 import json
 import os
 import sys
-from datetime import date
 from pathlib import Path
 
 import futu_env
@@ -34,7 +32,6 @@ import futu_env
 REPO = futu_env.REPO
 SET_SCRIPT = futu_env.SKILL_SCRIPTS / "set_price_reminder.py"
 GET_SCRIPT = futu_env.SKILL_SCRIPTS / "get_price_reminder.py"
-LEDGERS_DIR = REPO / "l3-analysis" / "trading_system" / "config" / "reminders"
 WATCHLIST = REPO / "l3-analysis" / "trading_system" / "config" / "watchlist.json"
 
 NOTE_LIMIT = 40          # 富途服务端限制：note 40 个"单位"，中文占 2、ASCII 占 1（=纯中文 20 字）
@@ -50,7 +47,7 @@ def _units(text):
 
 
 def _short_note(text):
-    """把理由压进富途的 40 单位。完整理由在台账里，note 只是 App 卡片上的一行标签。
+    """把理由压进富途的 40 单位。note 是 App 卡片上显示的一行标签。
 
     按单位算而不是按字数算：混进数字和英文能多装近一倍。
     """
@@ -65,35 +62,6 @@ def _short_note(text):
         out.append(ch)
         used += cost
     return "".join(out) + "…"
-
-
-def _ledger_path(code):
-    """一票一文件：查「这只票在等什么」只需读自己的那一页。"""
-    return LEDGERS_DIR / ("%s.md" % code)
-
-
-def _append_ledger(code, direction, price, key, note, why, watch):
-    """只往触发器区追加——假设正文归模型写，脚本不碰，避免两处写同一份理由。"""
-    path = _ledger_path(code)
-    if not path.exists():
-        LEDGERS_DIR.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            "# {code}\n\n"
-            "## 活跃假设\n\n"
-            "（模型维护：一条可证伪的假设，写立场 / 立论 / 验证 / 失效 / 观察窗）\n\n"
-            "## 已了结\n\n"
-            "（模型维护：假设结案后压成一行，不删）\n\n"
-            "## 触发器（alarm.py 维护）\n".format(code=code),
-            encoding="utf-8")
-    arrow = "涨到" if direction == "up" else "跌到"
-    block = """
-- {arrow} {price} · key `{key}` · note「{note}」 · {today}
-  - 为什么这个价位：{why}
-  - 到价看什么：{watch}
-""".format(arrow=arrow, price=price, key=key, note=note,
-           today=date.today().isoformat(), why=why.strip(), watch=watch.strip())
-    with open(path, "a", encoding="utf-8", newline="\n") as f:
-        f.write(block)
 
 
 def _fetch(code):
@@ -177,10 +145,9 @@ def cmd_add(args):
         sys.exit("[ERROR] 富途拒绝：%s" % res["error"])
 
     key = res.get("result")
-    _append_ledger(args.code, direction, price, key, note, args.why, args.watch)
-    print("已下闹钟：%s %s %s\n  富途 key: %s\n  note: %s\n  完整理由已写入 %s"
-          % (args.code, "涨到" if direction == "up" else "跌到", price, key, note,
-             _ledger_path(args.code).relative_to(REPO)))
+    print("已下闹钟：%s %s %s\n  富途 key: %s\n  note: %s\n  到价观察：%s"
+          % (args.code, "涨到" if direction == "up" else "跌到", price, key, note, args.watch))
+
 
 
 def _del_one(code, key):
@@ -202,12 +169,11 @@ def cmd_del(args):
             sys.exit("[ERROR] 这些 key 在富途当前快照里找不到：%s" % ", ".join(missing))
         for k in args.keys:
             _del_one(index[k], k)
-        print("批量删除完成 %d 条；记得同步删掉台账里对应触发器" % len(args.keys))
+        print("批量删除完成 %d 条" % len(args.keys))
         return
     if not args.code:
         sys.exit("[ERROR] --id 单条删必须给 code；批量删用 --keys")
     _del_one(args.code, args.id)
-    print("记得同步删掉 %s 里对应那行触发器" % _ledger_path(args.code).relative_to(REPO))
 
 
 def main():

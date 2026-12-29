@@ -13,8 +13,6 @@ packaging/
 ├── mac/                   ← macOS
 │   ├── PACKAGING.md
 │   ├── launch-all.command ← 终端守护启动器
-│   ├── launchd/
-│   │   └── install.sh     ← 定时任务（launchd，每 60 秒）
 │   └── menubar/
 │       ├── main.swift     ← 菜单栏工具主源码（Swift）
 │       └── build.sh       ← 一键编译 → Review.app
@@ -23,10 +21,8 @@ packaging/
     ├── TROUBLESHOOTING.md
     ├── launch-all.ps1     ← 终端守护启动器
     ├── build.ps1          ← 一键编译 → 复盘终端.exe
-    ├── src/
-    │   └── ReviewTray.cs  ← 托盘工具主源码（C# / WinForms）
-    └── schedule/
-        └── install.ps1    ← 定时任务（计划任务，每 60 秒）
+    └── src/
+        └── ReviewTray.cs  ← 托盘工具主源码（C# / WinForms）
 ```
 
 > 打包步骤：见 `mac/PACKAGING.md`、`windows/PACKAGING.md`。
@@ -42,7 +38,6 @@ packaging/
 | 单实例 | `flock` 文件锁 | 命名 Mutex |
 | 崩溃回收 | ❌ 无 | ✅ Job Object（内核兜底） |
 | 终端启动器 | `launch-all.command` | `launch-all.ps1` |
-| 定时 | `launchd/install.sh` | `schedule/install.ps1` |
 | 端口 | 8765 | 8765 |
 
 ## 各端用法
@@ -89,4 +84,4 @@ powershell -ExecutionPolicy Bypass -File .\packaging\windows\launch-all.ps1
 ## 产物不进 git
 
 `Review.app/` 和 `复盘终端.exe` 都是可复现重建的产物，已在 `.gitignore` 里。
-源码（`main.swift` / `ReviewTray.cs` / `build.*` / `install.*`）正常版本管理。
+源码（`main.swift` / `ReviewTray.cs` / `build.*`）正常版本管理。

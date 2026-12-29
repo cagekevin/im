@@ -33,19 +33,12 @@ import paths
 import periods
 import timeutil
 
-# 合法周期名（名字层，不等于"有数据"）。有数据用 l2_in.kline_levels() 探测。
-LEVELS = periods.order(periods.KNOWN)
-
 # 预热长度：黄梯要 89/90 根才收敛。**不是准入门槛**——
 # 历史不足这么多根时，用现有全部根预热、有多少算多少，不许整只票不出数。
-MIN_BARS = bar_io.MIN_BARS
+MIN_BARS = 90
 
 
 # Fact 定义在 l2_out——它是事实表 schema 的唯一来源（CORE_FIELDS 从它派生）。
-# 这里只做 re-export：scan.Fact 和 l2_out.Fact 是同一个类，不维护第二份字段清单。
-Fact = l2_out.Fact
-
-
 @dataclass
 class Signal:
     """客观信号。字段对齐架构 3.4。
@@ -86,13 +79,8 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
         i = len(bars) - 1
     last = bars[i]
 
-    if lad is None:
-        lad = indicators.ladder([b["high"] for b in bars],
-                                [b["low"] for b in bars])
-    if cd is None:
-        cd = indicators.cd_signals(closes,
-                                   [b["high"] for b in bars],
-                                   [b["low"] for b in bars])
+    if lad is None or cd is None:
+        _, lad, cd = _prepare(bars, lad=lad, cd=cd)
     blue_upper = lad["blue_upper"][i]
     blue_lower = lad["blue_lower"][i]
     yellow_upper = lad["yellow_upper"][i]
@@ -109,7 +97,7 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
     close = last["close"]
     position = ladder_position(close, blue_upper, blue_lower)
 
-    return Fact(
+    return l2_out.Fact(
         symbol=symbol,
         level=level,
         asOf=last["ts"],
@@ -284,17 +272,23 @@ def detect_signals(symbol, level, bars, observed_at=None, lad=None, cd=None):
     if len(bars) < 2:
         return []
 
-    if lad is None:
-        lad = indicators.ladder([b["high"] for b in bars],
-                                [b["low"] for b in bars])
-    if cd is None:
-        cd = indicators.cd_signals([b["close"] for b in bars],
-                                   [b["high"] for b in bars],
-                                   [b["low"] for b in bars])
+    if lad is None or cd is None:
+        _, lad, cd = _prepare(bars, lad=lad, cd=cd)
 
     prev = _BarFace(bars, lad, cd, len(bars) - 2)
     cur = _BarFace(bars, lad, cd, len(bars) - 1)
     return signals_between(symbol, level, prev, cur, observed_at)
+
+
+def _prepare(bars, lad=None, cd=None):
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    closes = [b["close"] for b in bars]
+    if lad is None:
+        lad = indicators.ladder(highs, lows)
+    if cd is None:
+        cd = indicators.cd_signals(closes, highs, lows)
+    return closes, lad, cd
 
 
 def scan_one(symbol, level, observed_at=None, bars=None):
@@ -315,18 +309,14 @@ def scan_one(symbol, level, observed_at=None, bars=None):
     # **梯子和 CD 各算一次，都进 Fact。之后谁都不许再算。**
     # 这是整个系统的唯一计算点：
     #   grep "indicators.ladder\|indicators.cd_signals" 只应命中 scan.py
-    highs = [b["high"] for b in bars]
-    lows = [b["low"] for b in bars]
-    closes = [b["close"] for b in bars]
-    lad = indicators.ladder(highs, lows)
-    cd = indicators.cd_signals(closes, highs, lows)
+    closes, lad, cd = _prepare(bars)
 
-    fact = compute_fact(symbol, level, bars, observed_at, lad=lad, cd=cd)
+    fact = compute_fact(symbol, level, bars, observed_at, lad=lad, cd=cd, closes=closes)
     signals = detect_signals(symbol, level, bars, observed_at, lad=lad, cd=cd)
     return fact, signals, None
 
 
-def scan_history(symbol, level):
+def scan_history(symbol, level, bars=None):
     """把这只票**全部历史 Bar** 算成 Fact 列表。
 
     为什么需要它（2026-12-05）：
@@ -338,17 +328,14 @@ def scan_history(symbol, level):
 
     返回 (facts, gap)。gap 非空表示这只票算不了。
     """
-    bars, gap = bar_io.load_bars(symbol, level)
-    if gap:
-        return [], gap
+    if bars is None:
+        bars, gap = bar_io.load_bars(symbol, level)
+        if gap:
+            return [], gap
     if not bars:
         return [], "no_bars"
 
-    highs = [b["high"] for b in bars]
-    lows = [b["low"] for b in bars]
-    closes = [b["close"] for b in bars]
-    lad = indicators.ladder(highs, lows)
-    cd = indicators.cd_signals(closes, highs, lows)
+    closes, lad, cd = _prepare(bars)
 
     out = []
     # 前 MIN_BARS-1 根不产 Fact：梯子和 CD 都还没稳定。
@@ -367,7 +354,7 @@ def scan_history(symbol, level):
     return out, None
 
 
-def scan_fill(symbol, level):
+def scan_fill(symbol, level, existing=None):
     """**缺历史 / 缺字段 / 有新 Bar 三条路，自己判断。** 返回 (facts, mode, gap)。
 
     为什么需要它（2026-12-05 用户定）：
@@ -405,12 +392,12 @@ def scan_fill(symbol, level):
         return [], "none", "no_bars"
 
     newest = bars[-1]["ts"]
-    latest, missing, count = l2_out.facts_state(level, symbol)
+    latest, missing, count = l2_out.facts_state(level, symbol, rows=existing)
     if missing:
-        facts, gap = scan_history(symbol, level)
+        facts, gap = scan_history(symbol, level, bars=bars)
         return (facts or []), "rebuild", gap
     if latest is None:
-        facts, gap = scan_history(symbol, level)
+        facts, gap = scan_history(symbol, level, bars=bars)
         return (facts or []), "full", gap
 
     # K 线回退（事实表比源还新）时不能写回去，否则数据倒退。
@@ -421,7 +408,7 @@ def scan_fill(symbol, level):
     # 旧规则可能只落过末尾一根（ANT 日线 11 根 → 1 行），这里整段重算，
     # `append_facts` 同 asOf 覆盖，只会补缺、不会重复写——不用手动删表重建。
     if len(bars) < MIN_BARS and count < len(bars):
-        facts, gap = scan_history(symbol, level)
+        facts, gap = scan_history(symbol, level, bars=bars)
         return (facts or []), "incr", gap
 
     # asOf 相同 = 最后一根还在同一周期内（周线固定在周一，盘中日线也可能重抓），
@@ -439,11 +426,7 @@ def scan_fill(symbol, level):
 
     # 梯子和 CD 各算一次，按下标取每一根（和 scan_history 同一套依据：
     # 它们是因果序列，第 i 项只依赖第 i 根及之前，所以 lad[k][i] 就是截至第 i 根的值）。
-    highs = [b["high"] for b in bars]
-    lows = [b["low"] for b in bars]
-    closes = [b["close"] for b in bars]
-    lad = indicators.ladder(highs, lows)
-    cd = indicators.cd_signals(closes, highs, lows)
+    closes, lad, cd = _prepare(bars)
     facts = [compute_fact(symbol, level, bars, None,
                           lad=lad, cd=cd, i=i, closes=closes) for i in pending]
     return facts, "incr", None
@@ -497,7 +480,8 @@ def fill(level, symbols):
     out = {"full": [], "rebuild": [], "incr": [], "skip": [],
            "gap": {}, "written": 0}
     for sym in symbols:
-        facts, mode, gap = scan_fill(sym, level)
+        existing = l2_out.read_fact_rows(level, sym)
+        facts, mode, gap = scan_fill(sym, level, existing=existing)
         if gap:
             out["gap"][sym] = gap
             continue
@@ -507,13 +491,13 @@ def fill(level, symbols):
         out[mode].append(sym)
         if facts:
             out["written"] += l2_out.append_facts(
-                facts, replace=(mode == "rebuild"))
+                facts, replace=(mode == "rebuild"), existing=existing)
     return out
 
 
 def main():
     ap = argparse.ArgumentParser(description="L2 扫描：Bar → Fact/Signal（只算数，不写盘）")
-    ap.add_argument("--level", default="daily", choices=LEVELS)
+    ap.add_argument("--level", default="daily", choices=periods.order(periods.KNOWN))
     ap.add_argument("--symbols", default=None, help="逗号分隔；不给则扫该周期全部")
     ap.add_argument("--json", action="store_true", help="输出 JSON 而不是统计")
     ap.add_argument("--limit", type=int, default=5, help="每个信号最多列几个例子")

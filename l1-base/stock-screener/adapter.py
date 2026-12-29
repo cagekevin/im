@@ -7,14 +7,14 @@
     → <data_root>markets/us/breadth.json       大盘宽度（4%涨跌/比率/站上均线…自带历史）
 
 **RS 不再从这里拉**：RS 唯一来源是对方 release `market-history-us-v1`，
-由 `agents/scripts/download_rs_history.py --days` 下载原始到 rs-history/、
+由同目录的 `download_rs_history.py --days` 下载原始到 rs-history/、
 `--rebuild` 投影到 rs/。本脚本若也拉 chunks 里的 RS，会和 release 形成两个
 源、两个"最新日期"的分叉。
 
-`select_rows` 保留：它是 RS 投影的唯一实现，被 download_rs_history.py 复用。
+RS 投影由同目录的 rs_projection.py 提供，下载与重投影由 download_rs_history.py 负责。
 
 用法：
-  python adapter.py --symbols US.AAPL,US.NVDA
+  python adapter.py
   （--symbols 为兼容旧调用保留；本脚本已不用它筛选，RS 筛选在 --rebuild 按当前清单做。）
 
 两个产物各自独立：一条失败不回滚其它，仅以退出码报告。
@@ -32,7 +32,7 @@ import _boot_l1  # noqa: E402,F401  sys.path 只在这里设一次
 
 import l1_out  # noqa: E402
 
-BASE_URL = "https://xang1234.github.io/stock-screener/static-data/"
+from screener_static import MANIFEST_URL, data_url
 
 
 def _get_json(url):
@@ -40,49 +40,9 @@ def _get_json(url):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _rating(v):
-    """RS 分位 → 整数。算不出返回 None（不填 0）。"""
-    if v is None:
-        return None
-    try:
-        return int(round(float(v)))
-    except (TypeError, ValueError):
-        return None
-
-
-def select_rows(rows, wanted):
-    """从一片 chunk 里筛出 wanted 的票。没拿到 RS 的票不写入。
-
-    两层输出（2026-12-19）：
-    - 顶层 5 字段是历史投影，页面/板块层/测试都读它，保持兼容不删；
-    - `full` 是对方该行的**全部原始字段**（125 列原样），供筛选器按任意字段过滤。
-      字段以对方快照为准，不在我们这边维护第二份字段清单——对方加字段自动可用。
-    """
-    out = {}
-    for row in rows:
-        code = row.get("symbol")
-        if not code:
-            continue
-        sym = str(code) if str(code).startswith("US.") else "US." + str(code)
-        if sym not in wanted:
-            continue
-        rs = _rating(row.get("rs_rating"))
-        if rs is None:
-            continue
-        out[sym] = {
-            "rs": rs,
-            "rs1m": _rating(row.get("rs_rating_1m")),
-            "rs3m": _rating(row.get("rs_rating_3m")),
-            "rs12m": _rating(row.get("rs_rating_12m")),
-            "stage": row.get("stage"),
-            "full": row,
-        }
-    return out
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description="同步 stock-screener 外部快照")
-    ap.add_argument("--symbols", required=True,
+    ap.add_argument("--symbols", default="",
                     help="逗号串，如 US.AAPL,US.NVDA（清单 ∪ 持仓）")
     args = ap.parse_args(argv)
 
@@ -90,14 +50,11 @@ def main(argv=None):
     # 按当前清单做）。manifest 里只取 health/breadth，不碰 RS。
 
     try:
-        manifest = _get_json(BASE_URL + "manifest.json")
+        manifest = _get_json(MANIFEST_URL)
     except Exception as exc:                       # noqa: BLE001
         print("!! manifest 拉取失败：%s" % exc, file=sys.stderr, flush=True)
         return 1
 
-    data_root = manifest.get("data_root") or ""
-    if data_root and not data_root.endswith("/"):
-        data_root += "/"
     as_of = manifest.get("as_of_date")
 
     # 两个快照都在才跳（RS 不归本脚本管）。对方同日修正（as_of 不变、
@@ -107,7 +64,7 @@ def main(argv=None):
         print("[skip] %s health/breadth 都已存在，不重拉" % as_of, flush=True)
         return 0
 
-    root_url = BASE_URL + data_root
+    root_url = data_url(manifest)
 
     failed = False
 

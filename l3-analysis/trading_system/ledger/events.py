@@ -226,9 +226,6 @@ def derive(events=None, as_of=None, watch_symbols=None):
     #   也判为"有资格开仓" → 开了一笔日线仓，但依据是 60 分钟的信号。
     #   这是把两个周期的判断混成一个，账本上事后无法分辨这笔该不该开。
     #
-    # 页面上的"同一只票显示多张卡"不是靠合并数据解决的，是在读模型里
-    # 按 symbol 分组合成一张卡（见 read_model._group_watchlist_entries）。
-    # 数据层保留每周期一条，展示层负责合并——两层各管各的。
     watch = {}        # (sym, level) -> watch_add 事件
     positions = {}    # tradeId -> open 事件（未平）
     open_all = {}     # (sym, level) -> 全部 open 事件（含已平，用于生命周期判定）
@@ -286,8 +283,6 @@ def derive(events=None, as_of=None, watch_symbols=None):
             "symbol": sym,
             "level": level,
             # 这次入池的身份（事件自带字段，只是透出来，derive 不藏只给身份）。
-            # 消费方是 read_model 的信号池隐藏：按 eventId 藏、新编号自动回来。
-            # 为什么这样设计只写在 read_model.hidden_ids()，不在这里重复。
             "eventId": ev.get("eventId"),
             "cdDate": ev.get("cdDate") or ev.get("date"),
             "direction": ev.get("direction", "buy"),
@@ -309,12 +304,6 @@ def derive(events=None, as_of=None, watch_symbols=None):
     # 降序按 cdDate，同一日期用 (level, symbol) 兜底让顺序确定——不能只按
     # cdDate 排，同一天多只票时顺序会随 dict 遍历变，页面每次刷新都在跳。
     #
-    # 为什么最近的在前：信号池是"现在该看什么"。刚出 CD 的票是当天的机会，
-    # 早入池的已经等了几天，排在后面才符合使用顺序。
-    #
-    # 注意 `_build_watchlist_row` 取 `max(entries, key=cdDate)` 决定卡片显示
-    # 哪条——那是"同一只票多周期里选最新"，与这里的"票与票之间怎么排"是两件事，
-    # 都取最新方向一致，但一个按 symbol 分组内、一个跨 symbol。
     watchlist.sort(key=lambda x: (x["cdDate"] or "", x["level"] or "",
                                   x["symbol"] or ""), reverse=True)
 

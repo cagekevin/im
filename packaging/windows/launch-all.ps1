@@ -41,7 +41,6 @@ $Config = @{
     LocalTool = @{ Port = 8765; Name = "复盘服务" }
 }
 $script:ServerScript = Join-Path $ProjectRoot "l3-analysis\trading_system\server\app.py"
-$script:SchedulePs1  = Join-Path $ProjectRoot "packaging\windows\schedule\install.ps1"
 
 $script:MutexName = "ImReviewTray_SingleInstance"
 $script:AppMutex  = $null
@@ -374,46 +373,6 @@ function Invoke-Api {
     }
 }
 
-# ── ⏰ 定时任务（走 schedule\install.ps1，唯一实现）──
-function Invoke-ScheduleAction {
-    param([string]$ScriptArgs, [string]$Title)
-    if (-not (Test-Path $script:SchedulePs1)) {
-        if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(6000, "复盘终端", "找不到脚本：$($script:SchedulePs1)", [System.Windows.Forms.ToolTipIcon]::Error) }
-        return
-    }
-    Write-Log "⏰ $Title ..." "Info"
-    try {
-        # 用 .NET ProcessStartInfo：-noConsole exe 里 Start-Process -NoNewWindow 会静默失败
-        $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $ps
-        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$($script:SchedulePs1)`" $ScriptArgs"
-        $psi.WorkingDirectory = $ProjectRoot
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $p = New-Object System.Diagnostics.Process
-        $p.StartInfo = $psi
-        if (-not $p.Start()) {
-            if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(6000, "复盘终端", "无法启动 powershell.exe", [System.Windows.Forms.ToolTipIcon]::Error) }
-            return
-        }
-        $out = $p.StandardOutput.ReadToEnd()
-        $err = $p.StandardError.ReadToEnd()
-        $p.WaitForExit(120000) | Out-Null
-        $text = "$out$err".Trim()
-        if ($p.ExitCode -ne 0) {
-            if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(10000, "复盘终端：$Title 失败", $(if ($text) { $text } else { "退出码 $($p.ExitCode)" }), [System.Windows.Forms.ToolTipIcon]::Error) }
-        } else {
-            if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(8000, "复盘终端：$Title", $(if ($text) { $text } else { "完成" }), [System.Windows.Forms.ToolTipIcon]::Info) }
-        }
-    } catch {
-        if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(10000, "复盘终端：$Title 失败", $_.Exception.Message, [System.Windows.Forms.ToolTipIcon]::Error) }
-    }
-}
-
 function Start-LocalTool {
     if (-not (Test-Path $script:ServerScript)) {
         Write-Log "❌ 未找到服务脚本: $($script:ServerScript)" "Error"
@@ -677,19 +636,6 @@ function Start-TrayDaemon {
     $null = $menu.Items.Add($miScan)
 
     $null = $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-
-    # ── ⏰ 定时任务（走 schedule\install.ps1，唯一实现）──
-    $miTimerInstall = New-Object System.Windows.Forms.ToolStripMenuItem("定时任务：安装")
-    $miTimerInstall.Add_Click({ Invoke-ScheduleAction -ScriptArgs "" -Title "安装定时任务" })
-    $null = $menu.Items.Add($miTimerInstall)
-
-    $miTimerUninstall = New-Object System.Windows.Forms.ToolStripMenuItem("定时任务：卸载")
-    $miTimerUninstall.Add_Click({ Invoke-ScheduleAction -ScriptArgs "--uninstall" -Title "卸载定时任务" })
-    $null = $menu.Items.Add($miTimerUninstall)
-
-    $miTimerStatus = New-Object System.Windows.Forms.ToolStripMenuItem("定时任务：状态与日志")
-    $miTimerStatus.Add_Click({ Invoke-ScheduleAction -ScriptArgs "-Status" -Title "定时任务状态" })
-    $null = $menu.Items.Add($miTimerStatus)
 
     $null = $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 

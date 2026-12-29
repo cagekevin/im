@@ -7,7 +7,7 @@
 memo，下次又在别处长回来。用户的原话："你他妈要从根上去治疗它。"
 
 这里把外部世界收成一个对象：**构造时读一次，之后只发数据。**
-组装层（read_model / executor / snapshot_page）只收 ctx——
+组装层（read_model / executor）只收 ctx——
 拿不到 `store` / `l2_in` / `concepts` 的引用，就不可能在背后再读一遍。
 
 ## 为什么这不是缓存
@@ -29,6 +29,7 @@ memo，下次又在别处长回来。用户的原话："你他妈要从根上去
 在这一轮里不会再变（事实表只追加、事件流只追加）。
 """
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
+import settings
 
 import json                # noqa: E402
 import os                  # noqa: E402
@@ -91,6 +92,8 @@ class RoundContext(object):
         self._rs_loaded = False
         self._rs_map = None
         self._cd_breadth = None
+        self._terminal_rs_history = None
+        self._market_breadth = None
         self._chanlun_config = None
         self._chanlun_screen = {}
 
@@ -134,7 +137,7 @@ class RoundContext(object):
     @property
     def params(self):
         if self._params is None:
-            self._params, self._version = decide.load_params()
+            self._params, self._version = settings.load_params()
         return self._params
 
     @property
@@ -162,12 +165,7 @@ class RoundContext(object):
         """
         if level in self._chanlun_screen:
             return self._chanlun_screen[level]
-        import chanlun_screen
-        path = chanlun_screen.chanlun_screen_path(level)
-        doc = {}
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                doc = json.load(f)
+        doc = l2_out.read_chanlun_screen(level)
         self._chanlun_screen[level] = doc
         return doc
 
@@ -240,6 +238,19 @@ class RoundContext(object):
         if self._cd_breadth is None:
             self._cd_breadth = store.cd_breadth_series()
         return self._cd_breadth
+
+    @property
+    def rs_history(self):
+        """板块比较所需的最近 21 个 RS 快照。"""
+        if self._terminal_rs_history is None:
+            self._terminal_rs_history = l2_in.rs_snapshots(21)
+        return self._terminal_rs_history
+
+    @property
+    def market_breadth(self):
+        if self._market_breadth is None:
+            self._market_breadth = l2_in.market_breadth_doc() or {}
+        return self._market_breadth
 
     def rs_of(self, symbol):
         """某只票的 RS 整数（0-100）；没有返回 None。不填 0、不猜。"""
@@ -448,7 +459,7 @@ class RoundContext(object):
     # 一轮判定（结果也只算一次）
     # ------------------------------------------------------------------
 
-    def build(self, levels=None):
+    def build(self):
         """跑一轮判定。同一份 ctx 上只跑一次——这就是"页面各块共用一份判断"。
 
         `facts()` 恒为纯 REST，判定/账本结构上不可能读到 live，
@@ -456,5 +467,5 @@ class RoundContext(object):
         """
         if self._build is None:
             import executor     # 延迟 import：executor 也要 import 本模块
-            self._build = executor.build_levels(ctx=self, levels=levels)
+            self._build = executor.build_levels(ctx=self)
         return self._build

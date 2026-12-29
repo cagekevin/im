@@ -11,7 +11,7 @@
 ### 1.1 层级与可见性边界
 
 * **三层归因**：数据异常归 L1、算法异常归 L2、决策/判定异常归 L3。
-* **`sys.path` 强制约束**：由 `_boot_*.py` 决定可见性，越界导入直接触发 `ModuleNotFoundError`。
+* **`sys.path` 强制约束**：由 `_boot_*.py` 设置搜索路径。层间源码依赖保持单向，源适配器目录不加入共享路径；同进程加载 L2 后，L1 根模块可见。
 
 | 层级 / 目录 | 可见范围 | 不可见范围 | 核心职责边界 |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@
 * **兄弟隔离**：父目录 `l3-analysis/` 不加入任何 `sys.path`，各兄弟线之间互不可见。
 * **向内/向外门禁**：
   * `l2_in` 是 L2 读取外部世界（L1 及 L2 既有产物）的输入口，**不可读取 L3**，也不作为 L2 向 L3 输出的门。L3 直接 import 下层属于既有合法模式。
-  * **能 import ≠ 能自行计算**：L3 可直接使用 `periods` 的常量与语法；涉及 `indicators` / `scan` 公式时，仅允许调用 `scan_one`；缠论公式只允许调用 `chanlun.compute(bars, config)`（PLAN-31），严禁在 L3 重写公式或直接碰 `chanlun_core`。
+  * **能 import ≠ 能自行计算**：L3 可直接使用 `periods` 的常量与语法；交易判定使用 `scan_one` 的事实；离线研究可复用 `indicators` 的公式。缠论计算通过 `chanlun.compute` / `compute_with_zs` 与 `chanlun_screen` 的投影入口，严禁在 L3 重写公式或直接碰 `chanlun_core`。
   * 新建转发层或新规则前，先核查仓库同类文件现有实现；若与现有模式冲突，则不新建。
 * **结构优先于文档**：落实一条规则的优先级是 **结构 > 入口/类型 > 唯一产出点 > 扫描 > ADR**。规则若只能靠 ADR 或测试维持，就还没做完——能升级为类型/入口/唯一产出点的必须升级；ADR 只记录"为什么"，不当完成标准。
   * 实例：`FactView` / `Quote` / `StockPage` 用 `frozen dataclass`，少一个块或原地改都在构造时报错；`quote` 唯一构造器；常量只留一个 owner。
@@ -34,7 +34,7 @@
 | 层级 | 总输入口 | 总输出口 |
 | --- | --- | --- |
 | L1 | 各数据源适配器 | `l1-base/l1_out.py`（Python）+ `paths.mjs`（JS） |
-| L2 | `l2-compute/l2_in.py` | `l2-compute/l2_out.py` |
+| L2 | `l2-compute/l2_in.py` | `l2-compute/l2_out.py`（产物读写） |
 | L3 | `trading_system/data_ctx.py`（读）+ `decide.py`（判定） | `ledger/writer.py`（写） |
 
 * 绕过总输入/总输出口属于违规，受 `TestNoHardcodedPaths`、`TestOneOwnerPerFile`、`TestDataComesFromOnePlace` 自动化守卫约束。
@@ -57,9 +57,9 @@
 | 不动项目文件 | 不修改 L1/L2/L3 源码、`config/`、账本、`state/`、`snapshots/`，不写 `l1-base/data/`、`l2-compute/output/`。唯一允许写盘的是分析产物 `output/`（已 gitignore） | 工具变成第二套数据生产者，项目状态被旁路改写 |
 | 只调用，不复制 | 公式复用 `l2-compute/indicators.py`；本地数据走 `l2_in`；路径走 `l1_out`；筛选器口径复用 `scanner_expr.py` 与 `config/scanner_fields.json` / `scanner_presets.json` / `scanner_labels.json`。不另抄一份公式/字段映射/预设/清单 | 同一口径两处实现，改一处漏一处 |
 | 依赖单向 | 附属工具可以 import 项目只读模块；L1/L2/L3 运行时不得 import `agents/scripts/`，不进判定/账本/调度/告警 | 运行时依赖离线脚本，链路反向耦合 |
-| 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/`、回测冻结快照等），不联网抓数、不写回源数据。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率/台账主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
+| 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/`、回测冻结快照等），不联网抓数、不写回源数据。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
 | 只出事实，不下结论 | 输出事实/统计/候选行，买卖判断、仓位、账本归 L3 模型按 SOP 做；工具里不写信号定性或账本写逻辑 | 判断被编译进代码，绕开 SOP |
-| 写类工具不适用 | `alarm.py`（写 reminders 台账与富途闹钟）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
+| 写类工具不适用 | `alarm.py`（写富途到价提醒）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
 
 完成标准：新增或修改 `agents/scripts/` 下工具后，项目内被修改的文件只有分析产物（`output/`）；删掉该脚本不会影响任何运行时链路。
 
@@ -153,28 +153,28 @@
 | 公式（EMA / 梯子 / CD） | `l2-compute/indicators.py` |
 | 缠论算法本体（原样搬运，不改口径） | `l2-compute/chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0） |
 | 缠论结构→图表数据（原样搬运原仓库 `cl_data_to_tv_chart`，函数体不改） | `l2-compute/chanlun_chart.py`（9 类原生形状；分组/文字/显示开关都归它，本仓不重写） |
-| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓唯一缠论入口；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
+| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs` 与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
 | 缠论多周期选股摘要/判据/快照（PLAN-32；照参考仓库 `xg_multiple_xd_bi_mmd` / `xg_multiple_low_level_12mmd`） | `l2-compute/chanlun_screen.py`（`level_state` / `pair_hits` / `triple_hits` / `single_hit` / `pair_signals` / `triple_signals` / `build_level`）；快照产物 `l2-compute/output/chanlun-screen/{level}.json`（可重建、不进 git、不在请求里现算）；L3 读取 `data_ctx.chanlun_screen(level)`；字段/胶囊 `config/scanner_fields.json`（source=`chanlun`）+ `read_model.scanner_payload(cl_levels=...)`；前端 `scanner.js` 自选周期行 |
 | 缠论纯事实卡片（个股页复制给 AI 分析，单一真源） | `l2-compute/chanlun_screen.py::facts_card(series, symbol, rs, config)`（L2 纯函数，读个股页已算好的 9 类结构投影出 `meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs` 6 块；给了 config 才逐根回放补 `first_seen_ts`/`lag_bars`/`bars_ago`/`is_done`/`evidence`(当前段 vs 对比段)/`ref_anchor`/DD·GG/`zg_locked`·`zg_cap`·`zd_locked`·`zd_cap`(ZG/ZD 锁死态与半静态封界，纯前三笔算术)/增量 diff；只出确定性事实、零形容词、分币级对齐（仅 ±0.01 噪声、禁 ±1% 共振聚类）、显式截断、原地翻译、`_r2` 拒绝 nan）；L3 `read_model.stock_page` 调一次挂 `StockPage.factsCard`；前端 `app.js::buildChanlunCopyText(card)` 只做固定模板渲染、零计算（复制按钮） |
 | 图表渲染器（蜡烛/网格/十字/浮窗 + 通用图元 + 指标注册表） | `server/web/chart.js`（不认识具体指标；颜色只写 style.css 的 CSS 变量名） |
 | 指标模块（指标数据 → 通用图元） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（计算） |
-| `Fact` 读取与重建 | `trading_system/data_ctx.py` |
+| `Fact` 读取与重建 | `l2_out.read_fact_rows` 解析，`trading_system/data_ctx.py` 在请求内复用并重建 |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |
 | 屏幕读模型（一屏一口） | `server/read_model.py`（`overview` / `stock_page`） |
-| 信号池隐藏（展示意图） | `server/read_model.py` 的 `hidden_ids()`（唯一读）+ `visible_watch_entries()`（唯一过滤）；写 `app.api_hidden()`。设计理由只写在 `hidden_ids()` |
 | 周期语法（分钟数、中文名） | `l2-compute/periods.py` |
 | 周期能力（富途支持的 `ktype`） | `l1-base/futu-rest/lib/periods.mjs` 中的 `FUTU_KTYPE` |
 | 页面显示周期 | `server/read_model.py` 的 `known_levels()` |
 | 默认抓取周期 | `l2-compute/periods.py` 的 `KNOWN` |
-| 路径定义 | 各层 `paths*` / `l1_out` / `l2_out` |
+| 路径定义 | 各层 `paths*` / `l1_out` / `l2_out`；RS 日期枚举由 `l1_out.rs_history_dates` / `rs_dates` 提供 |
 | 账本推导与写入 | `ledger/events.py`（推导）+ `ledger/writer.py`（写入） |
 | 交易成本 | `ledger/money.py` |
 | 清单成员 | `ledger/concepts.py` |
 | 判定逻辑 | `trading_system/decide.py` |
 | CD 事件（这一根有没有，用于入池） | `new_cd_signals()` 取 `latest` 的末根 |
 | CD 状态（窗口内有没有，用于共振/简表/概念） | `ctx.window()` 是 5 日窗口唯一实现，`window_hits()` 是它的布尔视图；都读 `Fact.cdBuy`，别处不自己切窗口 |
-| 外部 RS 数据（唯一真相源） | `l1-base/data/rs-history/`（对方 release 原样，唯一真相源）；`rs/` 只由 `agents/scripts/download_rs_history.py --rebuild` 从真相源确定性派生，**不许直接写 `rs/`**。`adapter.py` 不再拉 RS |
+| stock-screener 静态发布地址 | `l1-base/stock-screener/screener_static.py` 统一 manifest 地址和版本目录解析，健康宽度与背景采集共用 |
+| 外部 RS 数据（唯一真相源） | `l1-base/data/rs-history/`（对方 release 原样，唯一真相源）；`rs/` 只由 `l1-base/stock-screener/download_rs_history.py --rebuild --symbols <代码串>` 从真相源确定性派生，**不许直接写 `rs/`**。`adapter.py` 不再拉 RS |
 | 真实成交口径（回测/plan 基准共用） | `price_action.py::PLAN_SLIP_PCT`（滑点）/ `_is_confirm_bar`（确认）/ `high_bucket`（分档）；`backtest.py` 两种模式引用不重写，`--plan-base` 默认模式口径一致。改口径两处同步 |
 | 筛选器表达式与字段形状 | `scanner_expr.py`（求值 + `field→column` 归一，唯一实现）；字段元数据 `config/scanner_fields.json`、预设 `config/scanner_presets.json`；一屏组装 `read_model.scanner_payload`。前端零计算、不复制字段映射表 |
 | 筛选器数据定义（加数据/改来源唯一入口） | `config/scanner_fields.json` 每条记录：`column`/`kind`/`source`/`shape`/`group`/`label`。数据只有两种形态——`shape=scalar`（单值，默认）与 `shape=series`（数组，如 spark）；`source=external`→`rs/full`、`source=local`→`ctx.facts()`。`scanner_payload` 的唯一"统一行"函数按字段表逐条取值，**条件求值/排序/展示共用这一行**（禁再直接吃 `full`、禁静态投影白名单）。**加数据/改来源只改字段表一处** |
@@ -202,7 +202,7 @@
 | 同一事件流重复截断或读取 | 截断一次，推导与计数复用同一结果 | `read_model._payload` |
 | 逐根重算梯子 / CD | 整段一次性计算，按下标取各根结果 | `scan.scan_history` |
 
-**整轮锁**：页面按钮与 tick 必须共用同一把锁，且锁覆盖整轮（含抓数）——`writer` 的锁只包单行写入，不包"读-判-写"事务，两边并发会各写一笔开仓，**账本污染不可逆**。锁必须**非阻塞**：撞上就回 `busy` 让页面提示"上一轮还在跑"，不排队（排队才是复杂方案）。唯一的状态是事实表：不另造"跑过没"的 `tick.json` / `backfilled` 文件——`scan_fill` 幂等、writer 查重，重复触发本来就安全；多一个状态文件就多一个"文件和事实不一致"的排查方向。
+**整轮锁**：手动执行入口须共用同一把锁，且锁覆盖整轮（含抓数）——`writer` 的锁只包单行写入，不包"读-判-写"事务，两边并发会各写一笔开仓，**账本污染不可逆**。锁必须**非阻塞**：撞上就回 `busy` 让页面提示"上一轮还在跑"，不排队（排队才是复杂方案）。唯一的状态是事实表：不另造"跑过没"的 `tick.json` / `backfilled` 文件——`scan_fill` 幂等、writer 查重，重复触发本来就安全；多一个状态文件就多一个"文件和事实不一致"的排查方向。
 
 ### 5.2 目录布局与产物归属
 

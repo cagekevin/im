@@ -3,8 +3,8 @@
 为什么抽出来（2026-12-06）：
 仓库里原本有两份，各写各的：
 
-  - `scheduler.set_enabled`：锁 + tmp + fsync + replace   ← 完整
-  - `server/app.py::_save_watchlist`：tmp + replace        ← 缺锁、缺 fsync
+  - 写配置时使用锁、临时文件、fsync 和 replace
+  - 旧清单写入只使用临时文件和 replace
 
 再加设置页就是三份。同一件事三份实现 = 改一处漏一处，
 而漏掉的那份不报错，只是偶尔写坏一个文件。

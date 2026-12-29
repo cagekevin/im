@@ -773,34 +773,13 @@ class TestCallSites(AlertCase):
         self.assertEqual(seen.get("symbols"), ["US.STAR"],
                          "live 出口的 evaluate 只收 starred_opend() 的票")
 
-    def test_rest_exit_scope_is_watchlist_union_positions(self):
-        """REST 出口 = 清单全部 ∪ 持仓，持仓即使移出清单也要盯。"""
-        import tick
-
-        seen = {}
-        def fake_evaluate(ctx, symbols):
-            seen["symbols"] = list(symbols)
-            return 0
-
-        class IntentCtx:
-            watch_symbols = ["US.WATCH"]
-            state = {"positions": [{"symbol": "US.HELD"}, {"symbol": "US.WATCH"}]}
-            def build(self):
-                return {"decisions": [], "anomalies": [], "as_of": "x"}
-
-        inst = IntentCtx()
-        with mock.patch.object(tick.data_ctx, "RoundContext", return_value=inst), \
-                mock.patch.object(tick.periods, "order", side_effect=lambda x: list(x)), \
-                mock.patch.object(tick, "fetch", return_value={}), \
-                mock.patch.object(tick.executor, "fill_facts", return_value=0), \
-                mock.patch.object(tick.executor, "commit", return_value={}), \
-                mock.patch.object(tick.store, "clear_cache"), \
-                mock.patch.object(tick.notify, "generate", return_value=[]), \
-                mock.patch.object(alert_service, "evaluate", side_effect=fake_evaluate):
-            tick._round("manual", "2026-12-10T16:00:00-05:00", None)
-
-        self.assertEqual(set(seen.get("symbols", [])), {"US.WATCH", "US.HELD"},
-                         "REST 出口要传清单 ∪ 持仓")
+    def test_manual_fetch_scope_includes_positions(self):
+        import executor
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(watch_symbols=["US.WATCH"],
+                              state={"positions": [{"symbol": "US.HELD"},
+                                                   {"symbol": "US.WATCH"}]})
+        self.assertEqual(executor.round_symbols(ctx), ["US.WATCH", "US.HELD"])
 
 
 class TestNotTouchLedger(AlertCase):

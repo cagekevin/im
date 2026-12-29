@@ -1,64 +1,9 @@
-"""Fact / Signal 的落盘调度。
-
-为什么还要这一层（P4-a 的隐藏前置）：
-`scan.py` 是纯函数、不写盘（这是对的）。但没有落盘，`/api/overview?date=2026-12-03`
-就只能"用今天的代码重算昨天"——PRD 3.5.1 明令禁止。
-
-**落盘这件事本身归 L2**（`l2_out.append_facts`）：写哪、怎么写、幂等键、rev 取舍，
-都是 L2 产物的定义。本文件只负责"什么时候写"——那是编排，归 L3。
-
-2026-12-05 改：
-以前这里自己 `open(paths.l2_facts(date), "a")`，等于 L3 在决定 L2 的产物长什么样。
-现在只调 `l2_out`，L3 不再碰 L2 的目录结构和文件格式。
-"""
-import sys
+"""L3 请求使用的事实表解析缓存。"""
 import os
-import json
+import sys
 
-# 直接运行本文件时 sys.path[0] 是 server/，找不到上一级的 _boot_trading。
-# 只加这一行（父目录），加完立刻交给 _boot_trading——路径规则仍只有一处。
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
-
-import executor
+import _boot_trading
 import l2_out
-import paths
-
-
-def append_run(b, date=None):
-    """把一轮 build 的 Fact 落盘。
-
-    写盘细节（锁、fsync、按 symbol 累积、asOf 幂等）全在 `l2_out`，
-    这里只管传数据。
-    """
-    date = date or b["today"]
-    n = l2_out.append_facts(b["facts"])
-    return {"date": date, "runId": b["runId"], "facts": n}
-
-
-def archive_today(date=None):
-    """跑一轮 build 并落盘。这个是 CLI，不是 GET —— 读接口绝不落盘。"""
-    b = executor.build("daily", date)
-    if not b["facts"]:
-        print("没有可落盘的 Fact（缺口：%s）" % (b["gaps"] or "无"))
-        return 1
-    info = append_run(b, date)
-    print("[落盘] %s · %s · 新增 %d 行"
-          % (info["date"], info["runId"], info["facts"]))
-    return 0
-
-
-def main():
-    import argparse
-    ap = argparse.ArgumentParser(description="把一轮 Fact/Signal 落盘（只追加）")
-    ap.add_argument("--date", default=None, help="跑数日期，默认今天（美东）")
-    a = ap.parse_args()
-    return archive_today(a.date)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-
 
 # ---------------------------------------------------------------------------
 # 读事实表（L3 的读取层）
@@ -126,20 +71,7 @@ def read_facts(level, symbol):
     if hit and hit[0] == stamp:
         return hit[1]
 
-    rows, bad = [], 0
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                bad += 1
-    if bad:
-        print("[store] 警告：%s 有 %d 行无法解析，已跳过" % (path, bad),
-              file=sys.stderr)
-    rows.sort(key=lambda r: r.get("asOf") or "")
+    rows = l2_out.read_fact_rows(level, symbol)
 
     if len(_FACTS_CACHE) >= _FACTS_CACHE_MAX:
         _FACTS_CACHE.clear()      # 简单粗暴：满了就清，比 LRU 少一堆代码
@@ -159,7 +91,6 @@ def read_facts(level, symbol):
 # 一轮里 ctx 只调一次（惰性属性），所以一屏只算一次。
 # ---------------------------------------------------------------------------
 
-CD_BREADTH_SPY = "US.SPY"       # 对比基准：SPY 收盘价，与回测基准同一只
 CD_BREADTH_MIN_N = 20           # 当天有数据的股票少于此数，比例算不出（早期数据不足）
 
 
@@ -175,16 +106,15 @@ def cd_breadth_symbols(level="daily"):
 def cd_breadth_series(level="daily"):
     """全市场 CD 广度序列，按日期升序。
 
-    每天出两个 CD 口径的计数与比例（buy 抄底 / sell 卖出），外加涨跌家数的
-    净占比（涨-跌）÷当天总数，范围 -100~+100，0 轴居中。分母是**当天有数据
+    每天出两个 CD 口径的计数与比例（buy 抄底 / sell 卖出）及涨跌家数。
+    分母是**当天有数据
     的股票数**——早期只有 82 只票有数据，用固定 188 会把比例系统性压低。
     不足 MIN_N 只的日子比例为 None（"算不出"，不填 0）。
 
     返回扁平 dict，等长数组供前端只读、零计算：
-      dates, spy, n, buyC/buyP, sellC/sellP, upC, downC, netP
+      dates, n, buyC/buyP, sellC/sellP, upC, downC
     """
     by = {}                       # date -> [n, buy, sell, up, down]
-    spy_close = {}
     for sym in cd_breadth_symbols(level):
         for r in read_facts(level, sym):
             dt = (r.get("asOf") or "")[:10]
@@ -203,24 +133,20 @@ def cd_breadth_series(level="daily"):
                     e[3] += 1
                 elif chg < 0:
                     e[4] += 1
-            if sym == CD_BREADTH_SPY:
-                spy_close[dt] = r.get("close")
 
     dates = sorted(by)
     out = {
         "dates": dates,
-        "spy": [], "n": [],
+        "n": [],
         "buyC": [], "buyP": [], "sellC": [], "sellP": [],
-        "upC": [], "downC": [], "netP": [],
+        "upC": [], "downC": [],
     }
     for dt in dates:
         n, buy, sell, up, down = by[dt]
         enough = n >= CD_BREADTH_MIN_N
         out["n"].append(n)
-        out["spy"].append(spy_close.get(dt))
         out["upC"].append(up)
         out["downC"].append(down)
-        out["netP"].append(round(100.0 * (up - down) / n, 2) if enough else None)
         for key, c in (("buy", buy), ("sell", sell)):
             out[key + "C"].append(c)
             out[key + "P"].append(round(100.0 * c / n, 2) if enough else None)

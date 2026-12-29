@@ -18,9 +18,6 @@
 开仓不再看四个指数破不破，破位这个概念已从系统移除。额度只回答
 "钱和本金上限够不够开下一笔"，不再是风控旋钮。
 """
-import json
-import os
-import sys
 from dataclasses import dataclass, asdict
 
 # sys.path 只由 _bootstrap 设一次：它加本线目录 + L1 + L2，**不加父目录**。
@@ -28,7 +25,6 @@ from dataclasses import dataclass, asdict
 import _boot_trading  # noqa: E402,F401
 
 import money
-import paths_l3 as paths
 import periods
 import timeutil    # 时间解析唯一 owner 在 common
 
@@ -68,149 +64,6 @@ class Decision:
 # ---------------------------------------------------------------------------
 # 参数
 # ---------------------------------------------------------------------------
-
-def load_params(path=None):
-    """读 params.json。这是唯一的参数来源，代码里不许硬编码数字。"""
-    path = path or os.path.join(paths.config_dir(), "params.json")
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-    return doc["params"], doc.get("version", "unknown")
-
-
-_INTENT_CACHE = {}
-
-
-def _schedule(doc, path):
-    """校验并规范化 schedule 段。坏配置直接抛错，**不兜默认值**。
-
-    档位只回答"几点刷"，不回答"刷什么"——每档都抓全周期。
-    数组最后一项就是"停止刷新"：过了它后半夜不再开。
-    """
-    raw = doc.get("schedule")
-    if not isinstance(raw, dict):
-        raise ValueError("%s 缺 schedule 段" % path)
-
-    entries = raw.get("slots")
-    if not isinstance(entries, list) or not entries:
-        raise ValueError("%s 的 schedule.slots 必须是非空数组" % path)
-
-    slots = []
-    for t in entries:
-        if (not isinstance(t, str) or len(t) != 5 or t[2] != ":"
-                or not t[:2].isdigit() or not t[3:].isdigit()
-                or not (0 <= int(t[:2]) <= 23 and 0 <= int(t[3:]) <= 59)):
-            raise ValueError("%s 的档位时刻 %r 不是 HH:MM" % (path, t))
-        if t in slots:
-            raise ValueError("%s 的档位时刻重复：%s" % (path, t))
-        slots.append(t)
-
-    window = raw.get("windowMinutes")
-    if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
-        raise ValueError("%s 的 windowMinutes 必须是正整数，收到 %r" % (path, window))
-
-    # 推送时刻和刷新时刻是两件事：刷新是抓数补表，推送是打扰用户。
-    # 推送是数组：一天发几次，就写几个时刻。
-    notify = raw.get("notifyAt")
-    if not isinstance(notify, list) or not notify:
-        raise ValueError("%s 的 notifyAt 必须是非空数组" % path)
-    notify_at = []
-    for t in notify:
-        if (not isinstance(t, str) or len(t) != 5 or t[2] != ":"
-                or not t[:2].isdigit() or not t[3:].isdigit()
-                or not (0 <= int(t[:2]) <= 23 and 0 <= int(t[3:]) <= 59)):
-            raise ValueError("%s 的 notifyAt 有非 HH:MM 项：%r" % (path, t))
-        if t in notify_at:
-            raise ValueError("%s 的 notifyAt 时刻重复：%s" % (path, t))
-        notify_at.append(t)
-
-    # 延迟 = 档位时刻往后推几分钟才去取数（数据有几十秒延迟，卡整点会拿到上一根）。
-    # 它住在 schedule 里而不是 params.json：它决定的是"什么时候跑"，
-    # 跟交易数值不是一回事，混在 params 里会让 paramsVersion 记上一笔假的变更。
-    delay = raw.get("delayMinutes")
-    if not isinstance(delay, int) or isinstance(delay, bool) or delay < 0:
-        raise ValueError("%s 的 delayMinutes 必须是非负整数，收到 %r" % (path, delay))
-
-    return {"slots": tuple(slots), "notifyAt": tuple(notify_at),
-            "windowMinutes": window, "delayMinutes": delay,
-            "changedAt": raw.get("changedAt")}
-
-
-def intent():
-    """L3 的意图：默认展示哪个周期、什么时候跑、每档跑哪些周期。
-
-    **周期集合不在这里。** 六个周期一视同仁，全都要算（2026-12-06 用户定）。
-    留一个 `wantLevels` 白名单，等于允许"某些周期的信号天生不存在"——
-    而它们的数据一直都在（L2 补表扫的是全部有 K 线的周期），只是没人判。
-
-    **只有 L3 能读这个。** L1/L2 不许 import 本函数——
-    "我要什么"是判断，不是事实；下面两层只接收它转成的参数。
-    """
-    path = paths.intent_path()
-    mtime = os.path.getmtime(path)
-    hit = _INTENT_CACHE.get(path)
-    if hit and hit[0] == mtime:
-        return hit[1]
-
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-
-    default = doc.get("defaultLevel")
-    if default is None:
-        raise ValueError("%s 缺 defaultLevel" % path)
-    if default not in periods.KNOWN:
-        raise ValueError("%s 的 defaultLevel=%r 不是合法周期（可选 %s）"
-                         % (path, default, " / ".join(periods.KNOWN)))
-
-    # 大盘是清单里的一个普通概念，名字是意图。
-    # 缺了它不许兜一个默认值：兜了就是"破位判定找不到成员却照样算出 0/4"，
-    # 额度按最坏情况缩到 0，看起来像"市场全破"，实际是配置没配。
-    market = doc.get("marketConcept")
-    if not isinstance(market, str) or not market.strip():
-        raise ValueError("%s 缺 marketConcept（大盘在清单里的概念名，"
-                         "破位判定按它找成员）" % path)
-
-    out = {"defaultLevel": default, "version": doc.get("version"),
-           "marketConcept": market,
-           "schedule": _schedule(doc, path)}
-    _INTENT_CACHE[path] = (mtime, out)
-    return out
-
-
-def want_levels():
-    """这一轮要算的周期：**全部，从长到短。**
-
-    不读配置。周期是数据的属性，不是意图：
-    L1 有什么 → L2 算什么 → L3 就都判。
-    """
-    return list(periods.order(periods.KNOWN))
-
-
-def default_level():
-    """页面没指定周期时用哪个（意图）。"""
-    return intent()["defaultLevel"]
-
-
-def _config_json(name, what):
-    """读 L3 自己的配置。只有 L3 能调——下面两层不许碰。"""
-    path = os.path.join(paths.config_dir(), name)
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-    if not doc:
-        raise RuntimeError("%s（%s）是空的 —— 拒绝启动" % (path, what))
-    return doc
-
-
-def discipline_items():
-    """六条纪律的文案。规则本身在执行手册里，这里只提供"给页面显示的那一份"。"""
-    return _config_json("discipline.json", "纪律总表").get("items") or []
-
-
-def ui_text():
-    """展示词：action / position 的中文名。只翻字，不做判断。"""
-    doc = _config_json("ui.json", "展示词")
-    return {"decisionAction": doc.get("decisionAction") or {},
-            "position": doc.get("position") or {}}
-
 
 def check_coverage(ctx, want):
     """**L3 的对账**：我要的周期 vs L1 实际有什么。

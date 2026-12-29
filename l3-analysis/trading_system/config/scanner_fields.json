@@ -118,8 +118,13 @@
       "column": "se_atr14_pct",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "atr_pct",
+        14
+      ]
     },
     "seAtr14PctTrend": {
       "column": "se_atr14_pct_trend",
@@ -216,8 +221,10 @@
       "column": "current_price",
       "kind": "range",
       "group": "fundamental",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "localColumn": "close"
     },
     "adrPercent": {
       "column": "adr_percent",
@@ -328,57 +335,94 @@
       "column": "price_change_1d",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "localColumn": "chg"
     },
     "perfWeek": {
       "column": "perf_week",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "return",
+        5
+      ]
     },
     "perfMonth": {
       "column": "perf_month",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "return",
+        21
+      ]
     },
     "perf3m": {
       "column": "perf_3m",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "return",
+        63
+      ]
     },
     "perf6m": {
       "column": "perf_6m",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "return",
+        126
+      ]
     },
     "ema10Distance": {
       "column": "ema_10_distance",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "ema_distance",
+        10
+      ]
     },
     "ema20Distance": {
       "column": "ema_20_distance",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "ema_distance",
+        20
+      ]
     },
     "ema50Distance": {
       "column": "ema_50_distance",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "ema_distance",
+        50
+      ]
     },
     "ema50Retest": {
       "column": "ema50_retest",
@@ -433,15 +477,25 @@
       "column": "week_52_high_distance",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "high_distance",
+        252
+      ]
     },
     "week52LowDistance": {
       "column": "week_52_low_distance",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "low_distance",
+        252
+      ]
     },
     "ipoDate": {
       "column": "ipo_date",
@@ -489,8 +543,13 @@
       "column": "gap_percent",
       "kind": "range",
       "group": "technical",
-      "source": "external",
-      "shape": "scalar"
+      "source": "local",
+      "shape": "scalar",
+      "level": "daily",
+      "metric": [
+        "gap_pct",
+        1
+      ]
     },
     "volumeSurge": {
       "column": "volume_surge",
@@ -695,13 +754,6 @@
       "source": "external",
       "shape": "scalar"
     },
-    "currentPrice": {
-      "column": "current_price",
-      "kind": "range",
-      "group": "fundamental",
-      "source": "external",
-      "shape": "scalar"
-    },
     "rsTrend": {
       "column": "rs_trend",
       "kind": "range",
@@ -769,6 +821,20 @@
       "kind": "boolean",
       "source": "derived",
       "group": "chanlun",
+      "shape": "scalar"
+    },
+    "cdBuy": {
+      "column": "cdBuy",
+      "kind": "boolean",
+      "group": "technical",
+      "source": "local",
+      "shape": "scalar"
+    },
+    "cdSell": {
+      "column": "cdSell",
+      "kind": "boolean",
+      "group": "technical",
+      "source": "local",
       "shape": "scalar"
     }
   }

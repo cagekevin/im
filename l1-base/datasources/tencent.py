@@ -6,7 +6,7 @@
 """
 import sys
 import urllib.request
-from common import load_mapping, load_tencent_fields, record, gap, emit, load_required_fields
+from source_records import load_mapping, load_tencent_fields, record, gap, emit, load_required_fields
 
 REALTIME_URL = "https://qt.gtimg.cn/q={sym}"
 KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={sym},day,,,60,qfq"

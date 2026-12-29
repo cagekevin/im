@@ -36,7 +36,11 @@ def _lock_path():
 def idempotent_key(event):
     """返回该事件的幂等键元组。类型不认识就抛错，不许静默放过。"""
     t = event.get("type")
-    if t in ("watch_add", "watch_remove"):
+    if t == "watch_add":
+        # 同一天补跑时可能先补到旧 CD，再遇到新 CD。按 CD 日期区分入池。
+        return (t, event.get("date"), event.get("symbol"), event.get("level"),
+                event.get("cdDate") or event.get("date"))
+    if t == "watch_remove":
         return (t, event.get("date"), event.get("symbol"), event.get("level"))
     if t in ("open", "close"):
         return (t, event.get("tradeId"))

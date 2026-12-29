@@ -14,6 +14,7 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import background as bg
+import l1_out
 
 # 复用 background.py 的加载器（同源，保证与 TXT 逐字一致）
 EXT = bg.EXT
@@ -167,8 +168,8 @@ table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}th,td{bo
 def build():
     manifest = _load(os.path.join(EXT, "_manifest.json")) or {}
     base_date = manifest.get("as_of_date")
-    mh = _load(_latest(os.path.join(ROOT, "l1-base", "data", "market-health")))
-    br = _load(_latest(os.path.join(ROOT, "l1-base", "data", "market-breadth")))
+    mh = _load(_latest(l1_out.market_health_dir()))
+    br = _load(_latest(l1_out.breadth_dir()))
     days = _contribs()
     groups = _load(os.path.join(EXT, "groups.json"))
     members_doc = _load(bg.MEMBERS_PATH)

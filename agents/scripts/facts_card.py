@@ -23,45 +23,27 @@ import urllib.request
 import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ALL_LEVELS = ("weekly", "daily", "4h", "2h", "60m", "30m")
-LVZH = {"weekly": "周线", "daily": "日线", "4h": "4小时", "2h": "2小时",
-        "60m": "60分钟", "30m": "30分钟"}
+import _boot_agents
+import periods
+
+ALL_LEVELS = tuple(periods.order(periods.KNOWN))
 DEFAULT_OUT = os.path.join(ROOT, "output", "context", "facts_cards.txt")
 
 
 def _l2_imports():
-    """返回 (l2_in, chanlun, chanlun_screen, cfg)，失败返回 None。
-    移开 agents/scripts 自身目录以防 calendar.py 遮蔽标准库，再注入 L2 入口。"""
-    here = os.path.dirname(os.path.abspath(__file__))
-    saved = sys.path[:]
-    sys.path[:] = [p for p in saved if os.path.abspath(p or ".") != here]
-    try:
-        # 顶部 import datetime/argparse 可能已把 agents/scripts/calendar.py 塞进 sys.modules，
-        # 若被污染则清掉再加载标准库 calendar，避免 _strptime 读到假 calendar（无 day_abbr）
-        cal = sys.modules.get("calendar")
-        if cal is not None and not hasattr(cal, "day_abbr"):
-            del sys.modules["calendar"]
-        import calendar  # noqa: F401
-        l2 = os.path.join(ROOT, "l2-compute")
-        if l2 not in sys.path:
-            sys.path.insert(0, l2)
-        import l2_in, chanlun, chanlun_screen
-        cfg_path = os.path.join(ROOT, "l3-analysis", "trading_system", "config", "chanlun.json")
-        cfg = json.load(open(cfg_path, encoding="utf-8")) if os.path.exists(cfg_path) else {}
-        return l2_in, chanlun, chanlun_screen, cfg
-    except Exception:
-        return None
-    finally:
-        sys.path[:] = saved
+    import _boot_agents
+    import data_ctx
+    import l2_in, chanlun, chanlun_screen
+    return l2_in, chanlun, chanlun_screen, data_ctx.RoundContext().chanlun_config
 
 
 def _rs_map():
-    """读最新 rs-history 快照 → {裸代码: 行dict}；无快照返回空 dict。"""
-    files = sorted([p for p in glob.glob(os.path.join(ROOT, "l1-base", "data", "rs-history", "*.json"))
-                    if not p.endswith(".meta.json")])
-    if not files:
+    import l1_out
+    dates = l1_out.rs_history_dates()
+    if not dates:
         return {}, "—"
-    d = json.load(open(files[-1], encoding="utf-8"))
+    with open(l1_out.rs_history_path(dates[-1]), encoding="utf-8") as f:
+        d = json.load(f)
     cols = d.get("columns") or []
     idx = {c: i for i, c in enumerate(cols)}
     si = idx["symbol"]
@@ -157,7 +139,7 @@ def render(card, rs, levels):
             cap / 1e8, _fmt(rs.get("se_atr14_pct"))))
     else:
         L.append("RS 相对强度: N/A（RS 快照无此票）")
-    L.append("参考收盘 %s；asOf %s；来源 facts 表；configHash %s；引擎 %s。" % (
+    L.append("参考收盘 %s；asOf %s；来源 K 线；configHash %s；引擎 %s。" % (
         _p2(meta.get("closeRef")), _asof(meta.get("asOfTs")),
         meta.get("configHash") or "—", meta.get("engineVersion") or "—"))
     L.append("")
@@ -186,7 +168,7 @@ def render(card, rs, levels):
         st, m = tf[lv], mlv.get(lv) or {}
         L.append("")
         L.append("[%s] %s根 · asOf %s · 收盘 %s" % (
-            LVZH.get(lv, lv), m.get("bars"), _asof(m.get("asOfTs")), _p2(m.get("close"))))
+            periods.cn(lv), m.get("bars"), _asof(m.get("asOfTs")), _p2(m.get("close"))))
         if m.get("error"):
             L.append("  缠论算不出: " + str(m["error"]))
             continue
@@ -239,7 +221,7 @@ def render(card, rs, levels):
             m = [str(x.get("from_ts") or "—")[:16] + "->" + str(x.get("to_ts") or "—")[:16]
                  for x in (d.get("mutated") or [])]
             L.append("  %s: added=%s；removed=%s；笔端点变更=%s" % (
-                LVZH.get(lv, lv), ",".join(a) or "无", ",".join(r) or "无", ",".join(m) or "无"))
+                periods.cn(lv), ",".join(a) or "无", ",".join(r) or "无", ",".join(m) or "无"))
     return "\n".join(L)
 
 
@@ -339,8 +321,8 @@ def main(argv=None):
             bars = (doc or {}).get("bars") or []
             if not bars:
                 continue
-            norm = [{"ts": b.get("date"), "o": b.get("open"), "h": b.get("high"),
-                     "l": b.get("low"), "c": b.get("close")} for b in bars]
+            from bars import normalize_bars, chart_bars
+            norm = chart_bars(normalize_bars(bars, lv), time_key="ts")
             series[lv] = {"bars": norm, "asOf": doc.get("last_time"),
                           "indicators": {"chanlun": chanlun.compute(norm, cfg)}}
         if not series:
@@ -353,7 +335,7 @@ def main(argv=None):
                "week52HighDist": rs.get("week_52_high_distance"),
                "week52LowDist": rs.get("week_52_low_distance"),
                "marketCapUsd": rs.get("market_cap_usd"), "atr14Pct": rs.get("se_atr14_pct")}
-        card = chanlun_screen.facts_card(series, code, rs=rsd, config=cfg)
+        card = chanlun_screen.facts_card(series, code, rs=rsd, config=cfg, source="kline")
         out += ["=" * 80, "", render(card, rs if rs else None, levels), ""]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

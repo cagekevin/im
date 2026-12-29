@@ -28,8 +28,8 @@ class TestResonanceReadsRealFields(unittest.TestCase):
 
     def test_fact_has_cd_fields(self):
         """Fact 必须有 cdBuy / cdSell 两个字段。"""
-        import scan
-        f = scan.Fact(
+        import l2_out
+        f = l2_out.Fact(
             symbol="US.X", level="daily", asOf="2026-12-04T16:00:00-05:00",
             close=1.0, open=1.0, high=1.0, low=1.0,
             blueUpper=1.0, blueLower=1.0, blueMid=1.0,
@@ -44,8 +44,8 @@ class TestResonanceReadsRealFields(unittest.TestCase):
         窗口是查询（数最后 N 行），不是事实。
         存成字段就会和 cdBuy 分叉，而且删了字段忘了改读的地方 → 永远 False。
         """
-        import scan
-        f = scan.Fact(
+        import l2_out
+        f = l2_out.Fact(
             symbol="US.X", level="daily", asOf="2026-12-04T16:00:00-05:00",
             close=1.0, open=1.0, high=1.0, low=1.0,
             blueUpper=1.0, blueLower=1.0, blueMid=1.0,

@@ -59,7 +59,7 @@ class TestScanScope(unittest.TestCase):
                                   new=fake_latest), \
                 mock.patch.object(executor.concepts, "all_members",
                                   return_value=["US.X"]), \
-                mock.patch.object(executor.decide_mod, "load_params",
+                mock.patch.object(executor.settings, "load_params",
                                   return_value=(PARAMS, "t")), \
                 mock.patch.object(executor.concepts, "symbol_index", return_value={}):
             b = executor.build("daily")
@@ -87,7 +87,7 @@ class TestReadModelShape(unittest.TestCase):
 
     def test_daily_required_keys(self):
         d = self.d
-        for k in ("date", "asOf", "market", "watchlist", "anomalies",
+        for k in ("date", "asOf", "market", "anomalies",
                   "brief", "positions", "ledger",
                   "g3Passed", "eventsCount", "scope"):
             self.assertIn(k, d)
@@ -130,7 +130,7 @@ class TestReadModelShape(unittest.TestCase):
         import data_ctx
         sym = l2_in.kline_symbols("daily")[0]
         # 打**数据源**：read_model 已经没有读盘能力了，它只能从 ctx 取。
-        with mock.patch.object(store, "read_facts", return_value=[]), \
+        with mock.patch.object(data_ctx.RoundContext, "bars", return_value=([], "no_file")), \
                 mock.patch.object(data_ctx.l2_in, "kline_exists", return_value=True):
             s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
@@ -234,43 +234,6 @@ class TestReadModelShape(unittest.TestCase):
                               if a["kind"] == "out_of_scope")
         self.assertNotIn("落后全市场", scope_text,
                          "清单外的旧文件不该刷成逐只 stale 异常")
-
-
-class TestWatchlistTodayChange(unittest.TestCase):
-    """信号池的「今日涨跌」必须是日线口径。
-
-    `Fact.chg` 是"本根相对前一根"：日线行等于今日，
-    30m 行只是最后 30 分钟的变化——表头写"今日"时不能拿它（2026-12-06 修）。
-    """
-
-    def test_chg_comes_from_daily_not_the_row_level(self):
-        from types import SimpleNamespace
-        from unittest import mock
-
-        import read_model
-
-        def fact(chg):
-            return SimpleNamespace(close=10.0, chg=chg, blueUpper=11.0,
-                                   blueLower=9.0, distBlueUpper=-9.0,
-                                   position=0, asOf="2026-12-04T16:00:00-05:00")
-
-        b = {
-            "state": {"watchlist": [{"symbol": "US.X", "level": "30m",
-                                     "cdDate": "2026-12-03", "days": 1}]},
-            "decisions": [],
-            "fact_index": {("US.X", "30m"): fact(0.65),
-                           ("US.X", "daily"): fact(-3.66)},
-            "resonance": {},
-        }
-        # spark 现在由 _card_by_level 从 ctx.facts 现算，不再有 _spark 可 mock。
-        # 用 _FakeCtx 提供空事实表；这条用例只关心 chg / distBlueUpper 的口径。
-        with mock.patch.object(read_model, "_concept_of", return_value=[]), \
-                mock.patch.object(read_model, "resonance_levels", return_value=[]):
-            rows = read_model._watchlist(_FakeCtx({}), b)
-
-        self.assertEqual(rows[0]["chg"], -3.66)
-        self.assertEqual(rows[0]["distBlueUpper"], -9.0,
-                         "距参考沿仍取本行周期，别一起改成日线")
 
 
 class TestSpark(unittest.TestCase):
@@ -430,7 +393,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
     def setUp(self):
         self.ctx, self.b, self.fact = _quote_fixture()
 
-    def test_brief_and_watchlist_rows_use_quote_fields(self):
+    def test_brief_uses_quote_fields(self):
         expected = {
             "close": self.fact.close,
             "blueUpper": self.fact.blueUpper,
@@ -439,10 +402,8 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             "distBlueUpper": self.fact.distBlueUpper,
         }
         brief = read_model.brief(self.ctx, self.b, ["US.X"])[0]
-        watch = read_model._watchlist(self.ctx, self.b)[0]
         for key, want in expected.items():
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
-            self.assertEqual(watch[key], want, "观察池行的 %s 不是 quote 的值" % key)
 
     def test_concept_member_row_references_brief_instead_of_copying_quote(self):
         """成员行只能带状态 + byLevel；quote 字段不许再逐行内嵌。"""
@@ -466,8 +427,6 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         with mock.patch.object(read_model, "quote", side_effect=boom):
             with self.assertRaises(RuntimeError):
                 read_model.brief(self.ctx, self.b, ["US.X"])
-            with self.assertRaises(RuntimeError):
-                read_model._watchlist(self.ctx, self.b)
             with self.assertRaises(RuntimeError):
                 read_model._build_concept_member_row(
                     self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
@@ -650,9 +609,9 @@ class TestBriefSortByAboveCount(unittest.TestCase):
             periods={lv: {"position": p} for lv, p in positions.items()},
         )
 
-    def test_sorted_by_above_count_desc_within_tie_keeps_watchlist_order(self):
+    def test_brief_preserves_scope_order_without_ladder_sort(self):
         ctx = SimpleNamespace(watch_symbols=["US.A", "US.B", "US.C", "US.D"])
-        # A/B 同为 2（并列，保持 A 在 B 前）；C 为 3；D 为 0。
+        # 周期梯子位置不同，列表仍保持传入范围顺序。
         quotes = {
             "US.A": self._quote("US.A", {"daily": 2, "4h": 2}),
             "US.B": self._quote("US.B", {"daily": 2, "4h": 2}),
@@ -664,7 +623,7 @@ class TestBriefSortByAboveCount(unittest.TestCase):
             rows = read_model.brief(ctx, {})
 
         self.assertEqual([r["symbol"] for r in rows],
-                         ["US.C", "US.A", "US.B", "US.D"])
+                         ["US.A", "US.B", "US.C", "US.D"])
 
     def test_missing_period_data_is_not_counted_as_above(self):
         """没有数据的周期（position 缺失/None）不计数，不假装站上。"""
@@ -705,6 +664,68 @@ class TestArchiveRowsAlignWithQuote(unittest.TestCase):
 class TestScannerChanlun(unittest.TestCase):
     """筛选器接入缠论（PLAN-32）：双/三周期置顶常驻 + 单周期自选胶囊 + 缺快照不编值。"""
 
+    def test_buy_points_preserve_level_type_and_missing(self):
+        import chanlun_screen as cl
+
+        snaps = {
+            "30m": {"symbols": {
+                "US.A": self._state(bi=self._line("down", ["2buy", "l3buy"])),
+                "US.B": self._state(bi=self._line("down", bcs=["pz"])),
+            }},
+            "daily": {"symbols": {"US.A": self._state(has_bi=False)}},
+        }
+        points = cl.buy_points_by_level(snaps, ["US.A", "US.B"])
+        by_level = lambda sym: {p["level"]: p["types"] for p in points[sym]}
+        self.assertEqual(by_level("US.A"), {"daily": None, "30m": ["2buy", "l3buy"]})
+        self.assertEqual(by_level("US.B"), {"daily": None, "30m": []})
+
+    def test_scanner_uses_local_facts_without_external_fallback(self):
+        class Context:
+            rs = {"date": "2026-12-23"}
+
+            def bars(self, level, symbol):
+                return ([{"ts": level}] if symbol == "US.A" else [], None)
+
+            def facts(self, level, symbol):
+                if symbol == "US.A":
+                    return [{"asOf": level, "close": 10 if level == "daily" else 20,
+                             "chg": 1 if level == "daily" else 2}]
+                return []
+
+            def concept_of(self, symbol):
+                return []
+
+        ctx = Context()
+        full = {"current_price": 9, "price_change_1d": -1}
+        local = read_model.scanner_row(ctx, "US.A", full, level="30m")
+        self.assertEqual((local["current_price"], local["price_change_1d"], local["close"]),
+                         (10, 1, 20))
+        self.assertEqual(local["fieldSources"]["current_price"],
+                         {"source": "local", "asOf": "daily"})
+        external = read_model.scanner_row(ctx, "US.B", full, level="30m")
+        self.assertEqual((external["current_price"], external["price_change_1d"]), (None, None))
+        self.assertEqual(external["fieldSources"]["price_change_1d"],
+                         {"source": None, "asOf": None})
+
+    def test_week_return_uses_five_daily_sessions(self):
+        class Context:
+            rs = {"date": "2026-12-23"}
+
+            def bars(self, level, symbol):
+                return ([{"ts": "15"}] if symbol == "US.A" and level == "daily" else [], None)
+
+            def facts(self, level, symbol):
+                if symbol == "US.A" and level == "daily":
+                    return [{"close": v, "asOf": str(v)} for v in range(10, 16)]
+                return []
+
+            def concept_of(self, symbol):
+                return []
+
+        row = read_model.scanner_row(Context(), "US.A", {"perf_week": 7}, level="30m")
+        self.assertAlmostEqual(row["perf_week"], 50)
+        self.assertEqual(row["fieldSources"]["perf_week"]["source"], "local")
+
     class Ctx(object):
         def __init__(self, syms, snaps):
             self.watch_symbols = list(syms)
@@ -715,6 +736,9 @@ class TestScannerChanlun(unittest.TestCase):
 
         def facts(self, level, sym):
             return []
+
+        def bars(self, level, sym):
+            return ([{"ts": "2026-12-26"}], None)
 
         def concept_of(self, sym):
             return []
@@ -783,72 +807,12 @@ class TestScannerChanlun(unittest.TestCase):
         import scanner_expr as sx
         return sx.filters_to_expression({camel: True})
 
-    def test_cl_pair_signals_always_present_pinned(self):
-        # 置顶区不依赖用户选的周期：常驻返回全部周期对的买/卖命中
-        p = read_model.scanner_payload(ctx=self._ctx())
-        self.assertIn("clPairSignals", p)
-        self.assertIn("buy", p["clPairSignals"])
-        self.assertIn("sell", p["clPairSignals"])
-        self.assertIn("pairs", p["clPairSignals"])
-        self.assertEqual(p["clPairSignals"]["buy"], [
-            {"symbol": "US.A", "high": "daily", "low": "2h"},
-            {"symbol": "US.A", "high": "daily", "low": "30m"},
-        ])
-        self.assertEqual(p["clPairSignals"]["sell"], [])
-        # 15 对（6 周期两两组合，全部扫）
-        self.assertEqual(len(p["clPairSignals"]["pairs"]), 15)
-
-    def test_cl_pair_signals_hit_without_user_selection(self):
-        high = self._state(xd=self._line("down", ["3buy"]), bi=self._line("down"))
-        low = self._state(xd=self._line("down"), bi=self._line("down", ["2buy"]))
-        ctx = self.Ctx(["US.HIT"], {
-            "weekly": self._snap("weekly", "2026-12-25", {"US.HIT": high}),
-            "4h": self._snap("4h", "2026-12-24", {"US.HIT": low}),
-        })
-        p = read_model.scanner_payload(ctx=ctx)
-        self.assertEqual(p["clPairSignals"]["buy"],
-                         [{"symbol": "US.HIT", "high": "weekly", "low": "4h"}])
-        self.assertEqual(p["clPairSignals"]["sell"], [])
-        self.assertEqual(p["clPairSignals"]["asOf"], "2026-12-24")
-
-    def test_cl_triple_signals_always_present_pinned(self):
-        # 三周期置顶：扫全部 20 组高→低三元组，常驻返回
-        p = read_model.scanner_payload(ctx=self._ctx())
-        self.assertIn("clTripleSignals", p)
-        self.assertIn("buy", p["clTripleSignals"])
-        self.assertIn("sell", p["clTripleSignals"])
-        self.assertEqual(len(p["clTripleSignals"]["triples"]), 20)
-
-    def test_cl_triple_signals_hit_without_user_selection(self):
-        high = self._state(xd=None, has_xd=False,
-                           bi={"type": "down", "mmds": [], "bcs": ["pz"],
-                               "end_fx_start_ts": 100},
-                           bis=[])
-        low = self._state(xd=None, has_xd=False, bi=self._line("down"),
-                          bis=[{"end_ts": 200, "mmds": ["1buy"]}])
-        ctx = self.Ctx(["US.HIT"], {
-            "weekly": self._snap("weekly", "2026-12-25", {"US.HIT": high}),
-            "4h": self._snap("4h", "2026-12-24", {"US.HIT": low}),
-            "2h": self._snap("2h", "2026-12-23", {"US.HIT": low}),
-        })
-        p = read_model.scanner_payload(ctx=ctx)
-        self.assertEqual(p["clTripleSignals"]["buy"],
-                         [{"symbol": "US.HIT", "high": "weekly",
-                           "low1": "4h", "low2": "2h"}])
-        self.assertEqual(p["clTripleSignals"]["sell"], [])
-        self.assertEqual(p["clTripleSignals"]["asOf"], "2026-12-23")
-
-    def test_fields_and_local_screens_registered(self):
+    def test_signal_fields_registered(self):
         p = read_model.scanner_payload(ctx=self._ctx())
         for k in ("clSingleBuy", "clSingleSell"):
             self.assertIn(k, p["fields"], k)
             self.assertTrue(p["fields"][k]["available"], k)
             self.assertEqual(p["fields"][k]["source"], "derived")
-        cl_screens = [s for s in p["localScreens"] if s["id"].startswith("clSingle")]
-        self.assertEqual(sorted(s["id"] for s in cl_screens),
-                         ["clSingleBuy", "clSingleSell"])
-        self.assertTrue(all(not s.get("needsLevels") for s in cl_screens))
-
     def test_single_buy_capsule_filters_by_selected_level(self):
         p = read_model.scanner_payload(
             ctx=self._ctx(), expression=self._expr("clSingleBuy"), level="daily")
@@ -874,21 +838,19 @@ class TestScannerChanlun(unittest.TestCase):
         p = read_model.scanner_payload(ctx=ctx, level="daily")
         self.assertTrue(all(r["cl_single_buy"] is None for r in p["rows"]))
         self.assertTrue(all(r["cl_single_sell"] is None for r in p["rows"]))
-        self.assertEqual(p["clTripleSignals"]["buy"], [])
-        self.assertEqual(p["clPairSignals"]["buy"], [])
 
     def test_data_ctx_snapshot_missing_and_corrupt(self):
         import data_ctx
         import chanlun_screen
         with tempfile.TemporaryDirectory() as tmp:
             missing = os.path.join(tmp, "missing.json")
-            with mock.patch.object(chanlun_screen, "chanlun_screen_path",
+            with mock.patch.object(l2_out, "chanlun_screen_path",
                                    return_value=missing):
                 self.assertEqual(data_ctx.RoundContext().chanlun_screen("daily"), {})
             bad = os.path.join(tmp, "bad.json")
             with open(bad, "w", encoding="utf-8") as f:
                 f.write("{not json")
-            with mock.patch.object(chanlun_screen, "chanlun_screen_path",
+            with mock.patch.object(l2_out, "chanlun_screen_path",
                                    return_value=bad):
                 with self.assertRaises(json.JSONDecodeError):
                     data_ctx.RoundContext().chanlun_screen("daily")

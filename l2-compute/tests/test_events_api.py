@@ -77,6 +77,10 @@ class Case(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        patcher = mock.patch.object(executor.paths, "round_lock",
+                                    return_value=os.path.join(self.tmp, "round.lock"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self._old = events.EVENTS_PATH
         events.EVENTS_PATH = os.path.join(self.tmp, "events.jsonl")
         open(events.EVENTS_PATH, "w").close()

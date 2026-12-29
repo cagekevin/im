@@ -14,7 +14,7 @@ import os
 import io
 import contextlib
 import argparse
-from common import validate_lines, save_lines, load_fallback_chain
+from source_records import validate_lines, save_lines, load_fallback_chain
 import tencent
 import yahoo
 import importlib.util
@@ -32,6 +32,7 @@ _opend = importlib.util.module_from_spec(_opend_spec)
 # futu-opend 的 adapter import futu_common，需要把该目录加入 sys.path
 sys.path.insert(0, os.path.abspath(_opend_dir))
 _opend_spec.loader.exec_module(_opend)
+sys.path.remove(os.path.abspath(_opend_dir))
 
 
 def _opend_quote():

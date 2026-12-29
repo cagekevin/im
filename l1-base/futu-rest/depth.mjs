@@ -9,6 +9,7 @@
 // ⚠️ 日内 K 线同一天有多根，**不能按 date 去重**（会collapse掉），必须按 time_key。
 //    翻页时 end 取「本页最早那根的日期」（不减 1 天），避免同日漏根；靠 time_key 去重处理重叠。
 import { historyKline, syncTime } from './lib/futu-client.mjs';
+import { FUTU_KTYPE, PERIODS } from './lib/periods.mjs';
 
 const [symbol = 'US.AAPL', ktypes = '8,9'] = process.argv.slice(2);
 const GAP_MS = 700;
@@ -16,7 +17,7 @@ const MAX_PAGES = 100;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ymdToISO = (d) => `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`;
 
-const KNAME = { 1: '1分', 6: '5分', 7: '15分', 8: '30分', 9: '60分', 14: '120分', 2: '日', 3: '周', 4: '月' };
+const KNAME = Object.fromEntries(Object.entries(FUTU_KTYPE).map(([name, kt]) => [kt, PERIODS[name].label]));
 
 await syncTime();
 console.log(`标的 ${symbol}\n`);

@@ -54,12 +54,9 @@ _L2 = os.path.join(_ROOT, "l2-compute")
 if _L2 not in sys.path:
     sys.path.insert(0, _L2)     # ladder-cross 复用 L2 的梯子公式（不重写）
 import indicators  # noqa: E402  公式 owner = l2-compute/indicators.py，唯一实现
-DATA_DIR = os.path.join(_ROOT, "l1-base", "data", "backtest")
-NAME = "daily-price-us-20261217.json.gz"
-PATH = os.path.join(DATA_DIR, NAME)
-URL = ("https://github.com/xang1234/stock-screener/releases/download/"
-       "daily-price-data/" + NAME)
-SHA256 = "3b7492e5de4cef144b59cc7340e459ba6e5ffb66c558982da751967ca8c07c03"
+import l2_in
+sys.path.insert(0, l2_in.adapter_dir("stock-screener"))
+from frozen_prices import load, fetch, NAME
 SLIP = 0.001   # 单边滑点 0.1%。与 owner price_action.py::PLAN_SLIP_PCT 是同一真实成交口径，
                # 改那边必须同步这里（技术分析师.md §5 写明口径）。
 MIN_PRICE = 1.0
@@ -70,44 +67,6 @@ CLOSE_POS = 0.6        # 收盘位置上限
 # --- cd-triple：连续三次 CD buy 落在 100 根内 + 其间从未站上 EMA50，第三次次日买 ---
 CD_TRIPLE_WINDOW = 100  # 三次 CD buy 第一次→第三次跨度上限（用户："连续在100内k线内出现"）
 CD_WARM = 150           # CD 预热（PLAN-01：CD 需 150 根预热；EMA50 需 50 根）
-
-
-def fetch():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    if os.path.exists(PATH):
-        h = hashlib.sha256()
-        with open(PATH, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        if h.hexdigest() == SHA256:
-            print("[fetch] 已存在且校验通过：%s" % PATH)
-            return 0
-        print("[fetch] 校验不符，重新下载", file=sys.stderr)
-    req = urllib.request.Request(URL, headers={"User-Agent": "im-backtest"})
-    print("[fetch] 下载 %s ..." % URL, flush=True)
-    raw = urllib.request.urlopen(req, timeout=300).read()
-    with open(PATH, "wb") as f:
-        f.write(raw)
-    h = hashlib.sha256(raw).hexdigest()
-    if h != SHA256:
-        print("[fetch] !! sha256 不符：期望 %s 实得 %s" % (SHA256, h), file=sys.stderr)
-        return 1
-    print("[fetch] 下载完成，校验通过：%s" % PATH)
-    return 0
-
-
-def load():
-    if not os.path.exists(PATH):
-        raise RuntimeError("没有数据 %s，先跑 --fetch" % PATH)
-    h = hashlib.sha256()
-    with open(PATH, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    if h.hexdigest() != SHA256:
-        raise RuntimeError("数据校验不符：%s（先跑 --fetch 重下）" % PATH)
-    with gzip.open(PATH, "rb") as f:
-        doc = json.load(f)
-    return doc
 
 
 def build_bars(prices):
@@ -256,11 +215,8 @@ def atr_wilder(bars, n=ATR_N):
                  abs(bars[i]["h"] - bars[i - 1]["c"]),
                  abs(bars[i]["l"] - bars[i - 1]["c"]))
         trs.append(tr)
-    out = [None] * len(bars)
-    out[n] = sum(trs[:n]) / n
-    for i in range(n + 1, len(bars)):
-        out[i] = (out[i - 1] * (n - 1) + trs[i - 1]) / n
-    return out
+    smoothed = indicators.wilder_mean(trs, n)
+    return [None] + smoothed
 
 
 def ema50_retest_signals(doc, x_atr):

@@ -72,15 +72,15 @@ class TestSettings(unittest.TestCase):
                                    changes, path=self.env))
         p1.start(); p2.start(); p3.start()
         self.addCleanup(p1.stop); self.addCleanup(p2.stop); self.addCleanup(p3.stop)
-        decide._INTENT_CACHE.clear()
-        self.addCleanup(decide._INTENT_CACHE.clear)
+        settings._INTENT_CACHE.clear()
+        self.addCleanup(settings._INTENT_CACHE.clear)
 
         self._write_intent(_intent())
 
     def _write_intent(self, doc):
         with open(self.intent, "w", encoding="utf-8") as f:
             json.dump(doc, f)
-        decide._INTENT_CACHE.clear()
+        settings._INTENT_CACHE.clear()
 
     def _write_discord(self, doc):
         changes = {}
@@ -97,62 +97,11 @@ class TestSettings(unittest.TestCase):
 
     # ---- 校验：每一条都要拦住 ----
 
-    def test_rejects_what_would_break_things(self):
-        """时刻写坏了，那一档永远不开。"""
-        cases = [
-            ("时刻不是 HH:MM", _payload(["25:00"])),
-            ("空表", _payload([])),
-            ("推送时刻不是 HH:MM", _payload(notify_at=["9:00"])),
-        ]
-        for name, payload in cases:
-            with self.subTest(name=name):
-                with self.assertRaises(ValueError):
-                    settings.write("schedule", payload)
-
     def test_unknown_section_is_refused(self):
         with self.assertRaises(ValueError):
             settings.write("trading", {})
 
     # ---- 写：能落盘、能读回、说得清改了什么 ----
-
-    def test_write_round_trip(self):
-        """写完读回来一样（配置写坏了没人知道，所以这条要有）。"""
-        settings.write("schedule",
-                       _payload(["09:00", "11:30", "16:00"], ["11:30", "16:30"]))
-        got = settings.read()["schedule"]
-        self.assertEqual(got["slots"], ["09:00", "11:30", "16:00"])
-        self.assertEqual(got["notifyAt"], ["11:30", "16:30"])
-
-    def test_diff_says_what_changed(self):
-        """页面要靠 diff 显示"已保存，改了这些"。"""
-        r = settings.write("schedule", _payload(["10:00", "15:00", "16:00"], ["17:00"]))
-        fields = [d["field"] for d in r["diff"]]
-        self.assertEqual(fields, ["slots", "notifyAt"])
-
-    def test_same_values_produce_empty_diff(self):
-        self.assertEqual(settings.write("schedule", _payload())["diff"], [])
-
-    def test_no_change_does_not_stamp_changed_at(self):
-        """没改就不写 —— 写一遍会把 changedAt 刷成"最后点击保存的时间"，
-        而它要表达的是"最后一次真正改动"。"""
-        settings.write("schedule", _payload(["10:00", "15:00", "16:00"]))
-        with open(self.intent, encoding="utf-8") as f:
-            first = json.load(f)["schedule"]["changedAt"]
-        self.assertTrue(first)
-
-        self.assertEqual(settings.write("schedule",
-                                        _payload(["10:00", "15:00", "16:00"]))["diff"], [])
-        with open(self.intent, encoding="utf-8") as f:
-            second = json.load(f)["schedule"]["changedAt"]
-        self.assertEqual(first, second)
-
-    def test_changed_at_is_stamped_but_version_is_not(self):
-        """留痕用 changedAt，**不给 intent.version 造读者**。"""
-        settings.write("schedule", _payload(["10:00", "14:00", "16:00"]))
-        with open(self.intent, encoding="utf-8") as f:
-            doc = json.load(f)
-        self.assertTrue(doc["schedule"].get("changedAt"))
-        self.assertEqual(doc["version"], "test")
 
     # ---- 通知段：token 只写不读 ----
 

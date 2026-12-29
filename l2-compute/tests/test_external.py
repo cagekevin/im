@@ -30,7 +30,12 @@ def _adapter():
     path = os.path.join(L1, "stock-screener", "adapter.py")
     spec = importlib.util.spec_from_file_location("stock_screener_adapter", path)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    previous_path = sys.path[:]
+    sys.path.insert(0, os.path.dirname(path))
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path[:] = previous_path
     return mod
 
 
@@ -212,7 +217,11 @@ class TestAdapterSelection(unittest.TestCase):
             {"symbol": "BBB", "rs_rating": None},
             {"symbol": "CCC", "rs_rating": 70.0},
         ]
-        out = mod.select_rows(rows, {"US.AAA", "US.BBB"})
+        spec = importlib.util.spec_from_file_location(
+            "rs_projection", os.path.join(L1, "stock-screener", "rs_projection.py"))
+        rs_projection = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rs_projection)
+        out = rs_projection.select_rows(rows, {"US.AAA", "US.BBB"})
         self.assertEqual(set(out), {"US.AAA"})
         got = out["US.AAA"]
         # 顶层 5 字段保持兼容；full 是对方该行全部字段（筛选器用）
