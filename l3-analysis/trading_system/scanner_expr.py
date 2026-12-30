@@ -67,14 +67,14 @@ def kind_of(camel):
     return rec["kind"] if rec else None
 
 
-def _value(row, column):
+def row_value(row, column):
     """从 full 行取值；字段特例对齐对方 filter_expression_evaluator._row_value。"""
     if column == "listing_aware_volume":
         if row.get("scan_mode") == "listing_only":
             return math.inf
         return row.get("volume")
     if column == "listing_search":
-        return ("%s %s" % (row.get("symbol", ""), row.get("company_name", ""))).strip()
+        return ("%s %s" % (row.get("symbol", ""), row.get("company_name") or row.get("name") or "")).strip()
     if column == "price":
         return row.get("price", row.get("current_price"))
     return row.get(column)
@@ -84,7 +84,7 @@ def _match_condition(row, cond):
     """求值一个条件（已映射为真列名）。缺失值策略照搬对方。"""
     kind = cond.get("kind")
     col = cond.get("column")
-    value = _value(row, col)
+    value = row_value(row, col)
     if kind == "range":
         if value is None:
             return False
@@ -277,7 +277,7 @@ def evaluate_with_coverage(row, expression):
         return False if False in values else None if None in values else True
 
     def check(cond):
-        return None if _value(row, cond.get("column")) is None else _match_condition(row, cond)
+        return None if row_value(row, cond.get("column")) is None else _match_condition(row, cond)
 
     required = [check(c) for c in expression_required_conditions(expression)]
     groups = [combine([check(c) for c in g["conditions"]], g["match"])

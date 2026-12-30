@@ -183,7 +183,7 @@ class TestCDStaysRest(unittest.TestCase):
                 self.assertFalse(ctx.window_hits("daily", "US.X")[0],
                                  "window_hits 恒 REST")
                 q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-                self.assertFalse(q.periods["daily"]["cdBuy"],
+                self.assertFalse(q.periods["daily"]["cdBuyRecent"],
                                  "快照不提供 CD，CD 恒 REST")
 
 
@@ -236,7 +236,12 @@ class TestKnownLevels(unittest.TestCase):
 class TestConceptAggregation(unittest.TestCase):
     def test_snapshot_chg_counts_without_daily_row(self):
         ctx = SimpleNamespace(
-            quotes={"US.SNAP": {"chgPct": 5.0}, "US.BOTH": {"chgPct": 1.0}},
+            quotes={"US.SNAP": {"price": 10, "chgPct": 5.0},
+                    "US.BOTH": {"price": 10, "chgPct": 1.0}},
+            rs=None, rs_of=lambda _sym: None,
+            bars=lambda _lv, _sym: ([], None),
+            symbol_name=lambda _lv, sym: sym, concept_of=lambda _sym: [],
+            fact_index_by_symbol=lambda _index: {},
             window_hits=lambda _lv, _sym: (False, False),
             facts=lambda _lv, sym: ([_row(chg=2.0)] if sym == "US.BOTH" else []),
         )

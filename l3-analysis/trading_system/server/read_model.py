@@ -74,11 +74,6 @@ def _source(symbol, level):
     return paths.rel(l2_in.kline_path(symbol, level))
 
 
-def _facts(ctx, level, symbol):
-    """这只票这个周期的事实。**从 ctx 取（恒 REST），不自己读盘。**"""
-    return ctx.facts(level, symbol)
-
-
 def g3_passed():
     """影子运行（G-3）是否已通过。
 
@@ -282,18 +277,21 @@ def _current_facts(ctx, level, symbol):
     return facts
 
 
-def scanner_row(ctx, sym, full, level="daily", derived=None):
+def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
     """筛选器**统一行**：按字段表 source 逐条取值，条件求值/排序/展示共用它。
 
     `scanner_fields.json` 是数据定义的唯一 owner，每条声明 column/source/shape：
       - source=external → 取 `full[column]`（外部 RS 快照）
       - source=local + shape=scalar → 取指定周期或所选周期事实表末根
+      - quoteField → 取 `quote()` 的同口径字段，时间取 quoteTime
       - source=local + shape=series → spark = 近 20 根选中周期收盘数组
       - source=derived → 从 `derived[(level,sym)]` 取 L2 纯函数算好的值（显式传入，不在本函数现算）
-    仅字段表明确声明 fallback 的同口径字段可使用外部值，并附来源和时间。
+    每个字段附来源和时间。
     身份列（symbol/name/concept/rs）不是筛选项，固定附上。
     """
     import scanner_expr as sx
+    view = view or fact_view(ctx, {"fact_index": {}})
+    q = quote(view, sym, include_empty=True)
     fields = sx.fields()
     facts = _current_facts(ctx, level, sym)
     last = facts[-1] if facts else {}
@@ -308,6 +306,10 @@ def scanner_row(ctx, sym, full, level="daily", derived=None):
             row[col] = d.get(_DERIVED_KEY.get(col, col))
             field_sources[col] = {"source": "derived" if row[col] is not None else None,
                                   "asOf": last.get("asOf") if row[col] is not None else None}
+        elif rec.get("quoteField") and rec.get("quoteLevel", level) == level:
+            row[col] = getattr(q, rec["quoteField"])
+            field_sources[col] = {"source": source if row[col] is not None else None,
+                                  "asOf": getattr(q, rec["quoteTime"]) if row[col] is not None else None}
         elif source == "local":
             if rec.get("shape") == "series":
                 row[col] = _scanner_spark(ctx, sym, level) if col == "spark" else None
@@ -333,9 +335,11 @@ def scanner_row(ctx, sym, full, level="daily", derived=None):
             field_sources[col] = {"source": "external" if row[col] is not None else None,
                                   "asOf": external_date if row[col] is not None else None}
     row["symbol"] = sym
-    row["name"] = full.get("company_name")
-    row["concept"] = ctx.concept_of(sym)
-    row["rs"] = None  # 由调用方从 rec 补（bySymbol 的 rs 不在 full 里）
+    row["name"] = q.name
+    row["company_name"] = full.get("company_name")
+    row["scan_mode"] = full.get("scan_mode")
+    row["concept"] = q.concepts
+    row["rs"] = q.rs
     row["fieldSources"] = field_sources
     return row
 
@@ -408,24 +412,9 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         for p in presets if p.get("id")
     }
 
-    # 字段可用性：按 source 分别判定——external 看快照 full 的列，local 看本地事实表末根。
-    # 前端据此显示"无数据"，不填 0（ADR-0000）；无样本时 available=None（未知）。
-    sample_full = next((rec.get("full") for rec in by_symbol.values()
-                        if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
-    sample_sym = next((sym for sym, rec in by_symbol.items()
-                       if isinstance(rec, dict) and isinstance(rec.get("full"), dict)), None)
-    sample_facts = ctx.facts(level, sample_sym) or [] if sample_sym else []
-    have_ext = set(sample_full) if sample_full is not None else None
-    have_loc = set(sample_facts[-1]) if sample_facts else (set() if sample_sym else None)
-    def _available(rec):
-        if rec.get("source") == "derived":
-            return True   # 派生列恒可求值；算不出返回 None，前端按"—"显示（ADR-0000）
-        if rec.get("source") == "local":
-            if rec.get("shape") == "series":
-                return bool(sample_facts) if sample_sym else None
-            return (rec["column"] in have_loc) if have_loc is not None else None
-        return (rec["column"] in have_ext) if have_ext is not None else None
-    fields = {name: dict(rec, available=_available(rec)) for name, rec in fields.items()}
+    view = fact_view(ctx, {"fact_index": {}})
+    available = set()
+    local_as_of = None
 
     use_expression = isinstance(expression, dict)
     preset = None
@@ -448,8 +437,14 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         rec = by_symbol.get(sym) or {}
         full = rec.get("full") or {}
         # 统一行：按字段表 source 取值，求值/排序/展示共用（不再直接吃 full）
-        row = scanner_row(ctx, sym, full, level, derived)
-        row["rs"] = rec.get("rs")       # 缺外部数据仍保留范围成员
+        row = scanner_row(ctx, sym, full, level, derived, view)
+        for rec in fields.values():
+            value = sx.row_value(row, rec["column"])
+            if value is not None and (not isinstance(value, list) or value):
+                available.add(rec["column"])
+        facts = ctx.facts(level, sym) or []
+        if facts and facts[-1].get("asOf"):
+            local_as_of = max(local_as_of or "", facts[-1]["asOf"])
         if use_expression and symbols is not None:
             hit, known = sx.evaluate_with_coverage(row, expression)
         elif use_expression:
@@ -467,10 +462,13 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     sfield = sx.column_of(sfield) or sfield
     desc = (sort_order or (preset or {}).get("sort_order") or "desc") == "desc"
     rows.sort(key=lambda r: sort_key(r.get(sfield), desc))
+    fields = {name: dict(rec, available=(True if rec.get("source") == "derived" else
+                                         rec["column"] in available if members else None))
+              for name, rec in fields.items()}
 
     return {
         "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
-        "localAsOf": (sample_facts[-1].get("asOf") or "")[:10] if sample_facts else None,  # 本地选中周期事实表日期
+        "localAsOf": local_as_of[:10] if local_as_of else None,
         "level": level,                    # 当前选中周期（前端元信息条显示）
         "universe": (doc or {}).get("universe"),
         "labels": labels,                  # 展示文案唯一来源，前端零内嵌
@@ -774,7 +772,7 @@ def _subconcept_stats(ctx, syms, levels):
     have = 0
     chg_sum = 0.0
     chg_n = 0
-    quotes = ctx.quotes
+    view = fact_view(ctx, {"fact_index": {}})
     for sym in syms:
         for lv in levels:
             has_buy, has_sell = ctx.window_hits(lv, sym)
@@ -786,12 +784,10 @@ def _subconcept_stats(ctx, syms, levels):
             if has_sell:
                 cell["sell"] += 1
 
-        rows = _facts(ctx, "daily", sym)
+        rows = ctx.facts("daily", sym) or []
         if rows:
             have += 1
-        last = rows[-1] if rows else {}
-        snap = quotes.get(sym) or {}
-        chg = snap.get("chgPct") if snap.get("chgPct") is not None else last.get("chg")
+        chg = quote(view, sym, include_empty=True).chg
         if chg is not None:
             chg_sum += float(chg)
             chg_n += 1
@@ -882,7 +878,7 @@ def _actions(b):
 
 @dataclass(frozen=True)
 class FactView:
-    """quote 的唯一输入：某时点的事实索引 + 三个取值来源。
+    """quote 的唯一输入：某时点的事实索引与取值来源。
 
     今天和归档都必须构造它；`quote` 不再接受 `(ctx, b)`，
     所以“另写一套行”没有入口。
@@ -893,7 +889,7 @@ class FactView:
     name_of: Any
     concepts_of: Any
     default_level: str
-    quotes: Any = None
+    ctx: Any = None
 
 
 def fact_view(ctx, b):
@@ -907,7 +903,7 @@ def fact_view(ctx, b):
                     by_symbol=ctx.fact_index_by_symbol(b["fact_index"]),
                     window_hits=ctx.window_hits,
                     name_of=ctx.symbol_name, concepts_of=ctx.concept_of,
-                    default_level=settings.default_level(), quotes=ctx.quotes)
+                    default_level=settings.default_level(), ctx=ctx)
 
 
 @dataclass(frozen=True)
@@ -937,6 +933,14 @@ class Quote:
     periods: dict
     priceAsOf: Any = None
     priceSource: Any = None
+    restClose: Any = None
+    restChg: Any = None
+    restAsOf: Any = None
+    rs: Any = None
+    rsAsOf: Any = None
+    rs1m: Any = None
+    rs3m: Any = None
+    rs12m: Any = None
 
     def to_dict(self):
         return asdict(self)
@@ -952,19 +956,7 @@ class Quote:
         return asdict(self).keys()
 
 
-def display_price(snapshot, close, change, as_of, external=None, external_as_of=None):
-    """展示价格与涨跌成对选源。判定和筛选不传盘中快照。"""
-    if snapshot and snapshot.get("price") is not None:
-        return snapshot["price"], snapshot.get("chgPct"), snapshot.get("asOf"), "futu_snapshot"
-    if close is not None:
-        return close, change, as_of, "local"
-    if external and external.get("current_price") is not None:
-        return (external["current_price"], external.get("price_change_1d"),
-                external_as_of, "external")
-    return None, None, None, None
-
-
-def quote(view, sym):
+def quote(view, sym, include_empty=False):
     """标的摘要：**唯一实体**。身份 + 行情 + 位置 + 距离 + 时间 + 多周期 CD。
 
     三个投影（brief 行 / 观察池行 / 概念成员行）都从这里取，不再各自算。
@@ -978,65 +970,76 @@ def quote(view, sym):
     # （收藏票的 15m）永远进不来——它不在 KNOWN 里。
     # 现在从 idx 里取这只票真实有的周期：有才显示，没有就不显示。
     levels = periods.order(view.by_symbol.get(sym, {}))
-    if not levels:
+    if not levels and not include_empty:
         return None
     default = view.default_level
-    main_level = default if default in levels else levels[0]
-    main = idx[(sym, main_level)]
+    main_level = default if default in levels or not levels else levels[0]
+    main = idx.get((sym, main_level))
     facts = {lv: idx[(sym, lv)] for lv in levels}
-    # 实时快照：价格/涨跌/价格时刻直接取；位置与距离**用实时价 + REST 梯沿重算**
-    # （位置是判断、距离是派生算术，归 L3；梯沿是 L2 指标，恒 REST）。
-    # 代价：梯沿本身盘中也会漂移，用收盘梯沿 + 现价判出的位置会有偏差，收盘归位。
-    snap = (view.quotes or {}).get(sym)
+    # 展示价可取快照，梯沿恒取 REST 事实；位置和距离由 L2 投影。
+    ctx = view.ctx
+    daily, _ = ctx.bars("daily", sym) if ctx else ([], None)
+    latest = daily[-1] if daily else {}
+    previous = daily[-2].get("close") if len(daily) > 1 else None
+    rest_close = latest.get("close")
+    import indicators
+    rest_chg = (indicators.return_over_n([previous, rest_close], 1)
+                if rest_close is not None and previous else None)
+    rest_chg = round(rest_chg, 2) if rest_chg is not None else None
+    rest_as_of = latest.get("ts")
+    fallback = idx.get((sym, "daily")) if ctx else main
+    if rest_close is None and fallback is None and ctx:
+        rows = ctx.facts("daily", sym) or []
+        if rows:
+            rest_close, rest_chg, rest_as_of = (rows[-1].get("close"), rows[-1].get("chg"),
+                                               rows[-1].get("asOf"))
+    if rest_close is None and fallback is not None:
+        rest_close, rest_chg, rest_as_of = fallback.close, fallback.chg, fallback.asOf
+    snap = (ctx.quotes or {}).get(sym) if ctx else None
     live_price = snap.get("price") if snap else None
-    main_price, main_chg, price_as_of, price_source = display_price(
-        snap, main.close, main.chg, main.asOf)
-
-    def _pos_dist(f, live):
-        """(位置, 距沿%)。**L3 不算，只搬运。**
-
-        没有快照 → 原样用 REST 事实（L2 已算好，L3 再算一遍没有意义，
-        还会因舍入产生跨层不一致）。
-        有快照 → 交给 L2 的 `scan.project()`：注意 L3 不做比较、不选基准、
-        不算百分比，只把"价"和"事实"递过去、把结果拿回来。
-        """
-        if live is None:
-            return f.position, f.distBlueUpper
-        return scan.project(f, live)
+    if live_price is not None:
+        main_price, main_chg, price_as_of, price_source = live_price, snap.get("chgPct"), snap.get("asOf"), "futu_snapshot"
+    else:
+        main_price, main_chg, price_as_of = rest_close, rest_chg, rest_as_of
+        price_source = "local" if rest_close is not None else None
 
     per = {}
     for lv in levels:
         f = facts[lv]
         has_buy, has_sell = view.window_hits(lv, sym)
-        price = live_price if live_price is not None else f.close
-        pos, dist = _pos_dist(f, live_price)
+        projected = main_price if lv == main_level and main_price != f.close else live_price
+        price = projected if projected is not None else f.close
+        pos, dist = (scan.project(f, projected) if projected is not None
+                     else (f.position, f.distBlueUpper))
         per[lv] = {
             "asOf": f.asOf,
             "close": price,
             "blueUpper": f.blueUpper, "blueLower": f.blueLower,
             "position": pos, "distBlueUpper": dist,
-            # CD 状态只有这一对布尔，不再有 cd 单值（2026-12-08 收口）。
-            # 同周期既有抄底又有卖出时两个都真——各消费方按三态展示，
-            # 不许再压成一个值把 sell 吞掉。
-            # 和 cdBuyLevels/cdSellLevels 同源（ctx.window_hits），但形状不同：
-            # 这里是"这个周期的状态"，那边是"这只票哪些周期命中"。
-            "cdBuy": bool(has_buy), "cdSell": bool(has_sell),
+            # 近五个交易日的状态，与 Fact 上单根 Bar 的事件区分。
+            "cdBuyRecent": bool(has_buy), "cdSellRecent": bool(has_sell),
         }
-    main_pos, main_dist = _pos_dist(main, live_price)
+    main_pos = per[main_level]["position"] if main is not None else None
+    main_dist = per[main_level]["distBlueUpper"] if main is not None else None
+    rs = ctx.rs_of(sym) if ctx else None
+    rs_record = (((ctx.rs or {}).get("bySymbol") or {}).get(sym) or {}) if ctx else {}
     return Quote(
-        symbol=sym, name=view.name_of(main_level, sym),
+        symbol=sym, name=view.name_of("daily" if ctx else main_level, sym) or sym,
         concepts=view.concepts_of(sym), level=main_level,
         close=main_price,
         chg=main_chg,
         chg20=getattr(main, "chg20", None), chg60=getattr(main, "chg60", None),
         distHigh=getattr(main, "distHigh", None), pct250=getattr(main, "pct250", None),
-        blueUpper=main.blueUpper, blueLower=main.blueLower,
+        blueUpper=getattr(main, "blueUpper", None), blueLower=getattr(main, "blueLower", None),
         yellowUpper=getattr(main, "yellowUpper", None),
         yellowLower=getattr(main, "yellowLower", None),
         position=main_pos, distBlueUpper=main_dist,
-        asOf=main.asOf, periods=per,
-        priceAsOf=price_as_of if price_source == "futu_snapshot" else None,
+        asOf=getattr(main, "asOf", None), periods=per,
+        priceAsOf=price_as_of if price_source == "futu_snapshot" or daily else None,
         priceSource=price_source,
+        restClose=rest_close, restChg=rest_chg, restAsOf=rest_as_of,
+        rs=rs, rsAsOf=(ctx.rs or {}).get("date") if rs_record else None,
+        rs1m=rs_record.get("rs1m"), rs3m=rs_record.get("rs3m"), rs12m=rs_record.get("rs12m"),
     )
 
 
@@ -1198,7 +1201,7 @@ def _payload_from_archive(ctx, date):
                     name_of=ctx.symbol_name,
                     concepts_of=ctx.concept_of,
                     default_level="daily",
-                    quotes={})   # 归档页恒 REST，不给实时价
+                    ctx=None)   # 归档页恒 REST，不给实时价或今日数据
 
     # 大盘：成员来自清单里配置的那个概念（名字在 intent.json）
     market = []
@@ -1608,36 +1611,37 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
             as_of = data["asOf"]
     # 抬头卡和列表块共用同一份 build / quote / brief。
     b = ctx.build()
+    if symbol not in ctx.fact_index_by_symbol(b["fact_index"]):
+        index = dict(b["fact_index"])
+        for lv in known_levels(ctx):
+            pairs, _ = ctx.latest_facts(lv, [symbol])
+            if symbol in pairs:
+                index[(symbol, lv)] = pairs[symbol][1]
+        b = dict(b, fact_index=index)
     view = fact_view(ctx, b)
-    quoted = quote(view, symbol)
-    q = asdict(quoted) if quoted else {}
-    display = _terminal_row(ctx, symbol)
-    q.update(close=display["price"], chg=display["change"],
-             priceAsOf=display["asOf"], name=display["name"], rs=display["rs"],
-             rsAsOf=display["rsAsOf"], concepts=ctx.concept_of(symbol))
+    q = quote(view, symbol, include_empty=True).to_dict()
     # 主波段周期推荐：各周期活跃中枢明细（stock() 已随 series 算出，不重算）+ ATR14 绝对值
     import indicators
     daily_facts = _current_facts(ctx, "daily", symbol)
     atr_pct = indicators.price_metric(daily_facts, ("atr_pct", 14))
     atr14 = (daily_facts[-1]["close"] * atr_pct / 100
              if daily_facts and atr_pct is not None else None)
-    rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol)
     zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
     recommended_level = recommend_level(zs_by_lv, atr14)
     facts_card = None
     if with_facts_card:
         # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
-        rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol)
         rs_fact = None
-        if isinstance(rs_rec, dict):
-            rs_fact = {k: rs_rec.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
+        if q.get("rs") is not None or daily_facts:
+            rs_fact = {k: q.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
+            rs_rec = ((ctx.rs or {}).get("bySymbol") or {}).get(symbol) or {}
             full = rs_rec.get("full") or {}
-            rs_fact["week52HighDist"] = indicators.price_metric(daily_facts, ("high_distance", 250))
-            rs_fact["week52LowDist"] = indicators.price_metric(daily_facts, ("low_distance", 250))
+            rs_fact["rsAsOf"] = q.get("rsAsOf")
+            rs_fact["week52HighDist"] = indicators.price_metric(daily_facts, ("high_distance", 252))
+            rs_fact["week52LowDist"] = indicators.price_metric(daily_facts, ("low_distance", 252))
+            rs_fact["week52AsOf"] = daily_facts[-1]["asOf"] if daily_facts else None
             rs_fact["marketCapUsd"] = full.get("market_cap_usd")
             rs_fact["atr14Pct"] = atr_pct
-            if rs_fact.get("rs") is None:
-                rs_fact = None
         facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
                                                config=ctx.chanlun_config)
     page = StockPage(symbol=symbol, levels=levels, series=series,
@@ -1697,31 +1701,21 @@ def terminal_scope(ctx, scope=None, concept=None, sub=None):
     raise ValueError("未知股票范围")
 
 
-def _terminal_row(ctx, symbol):
-    facts = ctx.facts("daily", symbol) or []
-    last = facts[-1] if facts else {}
-    rs = ctx.rs or {}
-    full = (((rs.get("bySymbol") or {}).get(symbol) or {}).get("full") or {})
-    daily, _ = ctx.bars("daily", symbol)
-    latest = daily[-1] if daily else {}
-    close = latest.get("close")
-    previous = daily[-2].get("close") if len(daily) > 1 else None
-    change = (close / previous - 1) * 100 if close is not None and previous else None
-    price, change, as_of, source = display_price(
-        (ctx.quotes or {}).get(symbol), close, change, latest.get("ts"))
-    return {
-        "symbol": symbol, "name": ctx.symbol_name("daily", symbol) or symbol,
-        "price": price, "change": change, "asOf": as_of, "priceSource": source,
-        "rs": ctx.rs_of(symbol), "rsAsOf": rs.get("date"),
-        "spark": [b["close"] for b in daily[-60:] if b.get("close") is not None],
-    }
+def _terminal_row(view, symbol):
+    q = quote(view, symbol, include_empty=True)
+    daily, _ = view.ctx.bars("daily", symbol)
+    return {"symbol": q.symbol, "name": q.name, "price": q.close, "change": q.chg,
+            "asOf": q.priceAsOf or q.restAsOf, "priceSource": q.priceSource,
+            "rs": q.rs, "rsAsOf": q.rsAsOf,
+            "spark": [b["close"] for b in daily[-60:] if b.get("close") is not None]}
 
 
 def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
     """四页的按需读模型。每次请求共享一个显示上下文。"""
     ctx = ctx or _ctx()
+    view_of_quotes = fact_view(ctx, {"fact_index": {}}) if view in ("market", "stocks") else None
     if view == "market":
-        indices = [_terminal_row(ctx, s) for s in ctx.members(settings.intent()["marketConcept"])]
+        indices = [_terminal_row(view_of_quotes, s) for s in ctx.members(settings.intent()["marketConcept"])]
         breadth = ctx.market_breadth
         benchmark = "US.SPY"
         spy = [{"date": f["asOf"][:10], "close": f.get("close")}
@@ -1741,7 +1735,7 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
             for n, subname, syms in ctx.by_subconcept()], "refreshedAt": ctx.observed_at}
     if view == "stocks":
         members = terminal_scope(ctx, scope, concept, sub)
-        rows = [_terminal_row(ctx, s) for s in members]
+        rows = [_terminal_row(view_of_quotes, s) for s in members]
         snaps = {}
         for lv in periods.KNOWN:
             snapshot = ctx.chanlun_screen(lv) or {}

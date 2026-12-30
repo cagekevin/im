@@ -630,20 +630,22 @@ function num(v,n=2) {return fmt(v,n);}
     var p2 = function (v) { return v === null || v === undefined ? "—" : Number(v).toFixed(2); };
     var trunc = function (o) { return o && o.truncated ? "（共 " + o.total + " 条，列最近 " + o.shown + " 条）" : ""; };
     lines.push("== " + meta.symbol + " 缠论事实卡（纯事实，判定请自行给出）==");
-    if (card.rs && card.rs.rs !== null && card.rs.rs !== undefined) {
-      var r = card.rs, rsDoc = null, segs = ["RS 相对强度（全市场百分位）: " + r.rs];
+    if (card.rs) {
+      var r = card.rs, rsDate = r.rsAsOf ? String(r.rsAsOf).slice(0, 10) : "—";
+      var segs = ["RS 相对强度（全市场百分位）: " + (isMissing(r.rs) ? "—" : r.rs)];
       if (r.rs1m !== null && r.rs1m !== undefined) segs.push("1月 " + r.rs1m);
       if (r.rs3m !== null && r.rs3m !== undefined) segs.push("3月 " + r.rs3m);
       if (r.rs12m !== null && r.rs12m !== undefined) segs.push("12月 " + r.rs12m);
-      if (rsDoc && rsDoc.asOf) segs.push("快照 " + String(rsDoc.asOf).slice(0, 10));
-      if (rsDoc && rsDoc.universe) segs.push("全市场 " + rsDoc.universe + " 只");
+      segs.push("快照 " + rsDate);
       lines.push(segs.join(" · "));
       if (!isMissing(r.week52HighDist) || !isMissing(r.week52LowDist)) {
-        var rsDate = (rsDoc && rsDoc.asOf) ? String(rsDoc.asOf).slice(0, 10) : "—";
-        lines.push("  52周位置(RS快照 " + rsDate +
-          "): 距52周高 " + (isMissing(r.week52HighDist) ? "—" : num(r.week52HighDist, 2) + "%") +
-          "（0=在最高，越大离高越远）· 高于52周低 " +
+        var priceDate = r.week52AsOf ? String(r.week52AsOf).slice(0, 10) : "—";
+        lines.push("  52周位置(本地 " + priceDate +
+          "): 距最高收盘 " + (isMissing(r.week52HighDist) ? "—" : num(r.week52HighDist, 2) + "%") +
+          "（0=最高，负值=低于最高）· 高于最低收盘 " +
           (isMissing(r.week52LowDist) ? "—" : num(r.week52LowDist, 2) + "%"));
+      }
+      if (!isMissing(r.marketCapUsd) || !isMissing(r.atr14Pct)) {
         var cap = r.marketCapUsd;
         var capTxt = isMissing(cap) ? "—"
           : (cap >= 1e12 ? num(cap / 1e12, 2) + "万亿美元"

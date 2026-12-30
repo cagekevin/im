@@ -194,28 +194,36 @@
       "kind": "range",
       "group": "rating",
       "source": "external",
-      "shape": "scalar"
+      "shape": "scalar",
+      "quoteField": "rs",
+      "quoteTime": "rsAsOf"
     },
     "rs1m": {
       "column": "rs_rating_1m",
       "kind": "range",
       "group": "technical",
       "source": "external",
-      "shape": "scalar"
+      "shape": "scalar",
+      "quoteField": "rs1m",
+      "quoteTime": "rsAsOf"
     },
     "rs3m": {
       "column": "rs_rating_3m",
       "kind": "range",
       "group": "technical",
       "source": "external",
-      "shape": "scalar"
+      "shape": "scalar",
+      "quoteField": "rs3m",
+      "quoteTime": "rsAsOf"
     },
     "rs12m": {
       "column": "rs_rating_12m",
       "kind": "range",
       "group": "technical",
       "source": "external",
-      "shape": "scalar"
+      "shape": "scalar",
+      "quoteField": "rs12m",
+      "quoteTime": "rsAsOf"
     },
     "price": {
       "column": "current_price",
@@ -223,8 +231,8 @@
       "group": "fundamental",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "localColumn": "close"
+      "quoteField": "restClose",
+      "quoteTime": "restAsOf"
     },
     "adrPercent": {
       "column": "adr_percent",
@@ -337,8 +345,8 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "localColumn": "chg"
+      "quoteField": "restChg",
+      "quoteTime": "restAsOf"
     },
     "perfWeek": {
       "column": "perf_week",
@@ -780,14 +788,20 @@
       "kind": "range",
       "source": "local",
       "group": "fundamental",
-      "shape": "scalar"
+      "shape": "scalar",
+      "quoteField": "restClose",
+      "quoteTime": "restAsOf",
+      "quoteLevel": "daily"
     },
     "localChg": {
       "column": "chg",
       "kind": "range",
       "source": "local",
       "group": "technical",
-      "shape": "scalar"
+      "shape": "scalar",
+      "quoteField": "restChg",
+      "quoteTime": "restAsOf",
+      "quoteLevel": "daily"
     },
     "spark": {
       "column": "spark",

@@ -307,7 +307,23 @@ class TestSpark(unittest.TestCase):
                          "末点取 quote 的 close（99.0），不是事实表最后一行")
 
 
-class _FakeCtx(object):
+class _QuoteContext:
+    quotes = {}
+    rs = None
+    def fact_index_by_symbol(self, index):
+        return _bucket(index)
+
+    def symbol_name(self, level, symbol):
+        return symbol
+
+    def window_hits(self, level, symbol):
+        return False, False
+
+    def rs_of(self, symbol):
+        return (((self.rs or {}).get("bySymbol") or {}).get(symbol) or {}).get("rs")
+
+
+class _FakeCtx(_QuoteContext):
     """只实现 read_model 要的几个入口：facts / quotes / window / name / concept。
 
     窗口口径照 data_ctx 的 5 日窗口实现，免得测试自己造出第二套语义。
@@ -322,6 +338,9 @@ class _FakeCtx(object):
 
     def facts(self, level, symbol):
         return self._rows.get(level, [])
+
+    def bars(self, level, symbol):
+        return [], None
 
     def window(self, level, symbol):
         rows = self.facts(level, symbol)
@@ -404,6 +423,37 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         brief = read_model.brief(self.ctx, self.b, ["US.X"])[0]
         for key, want in expected.items():
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
+
+    def test_latest_daily_price_and_rs_have_one_owner(self):
+        self.ctx.bars = lambda lv, sym: ([{"ts": "2026-12-04", "close": 10},
+                                          {"ts": "2026-12-05", "close": 15}], None)
+        self.ctx.rs = {"date": "2026-12-03", "bySymbol": {"US.X": {"rs": 81}}}
+        view = read_model.fact_view(self.ctx, self.b)
+        summary = read_model.fact_view(self.ctx, {"fact_index": {}})
+        q = read_model.quote(view, "US.X")
+        row = read_model._terminal_row(summary, "US.X")
+        scanner = read_model.scanner_row(self.ctx, "US.X", {}, view=summary)
+        self.assertEqual((q.close, q.chg, q.rs), (row["price"], row["change"], row["rs"]))
+        self.assertEqual((q.restClose, q.restChg, q.rs),
+                         (scanner["current_price"], scanner["price_change_1d"], scanner["rs"]))
+        self.assertEqual(scanner["close"], q.restClose)
+        self.assertEqual(q.priceAsOf, "2026-12-05")
+        self.assertEqual((q.position, q.distBlueUpper), read_model.scan.project(self.fact, 15))
+
+    def test_snapshot_changes_display_without_changing_scanner_price(self):
+        self.ctx.bars = lambda lv, sym: ([{"ts": "2026-12-05", "close": 15}], None)
+        self.ctx.quotes = {"US.X": {"price": 18, "chgPct": 2, "asOf": "live"}}
+        view = read_model.fact_view(self.ctx, self.b)
+        q = read_model.quote(view, "US.X")
+        scanner = read_model.scanner_row(self.ctx, "US.X", {}, view=view)
+        self.assertEqual((q.close, q.priceAsOf), (18, "live"))
+        self.assertEqual(scanner["current_price"], 15)
+
+    def test_recent_cd_is_distinct_from_the_last_bar_event(self):
+        q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
+        self.assertTrue(q.periods["daily"]["cdBuyRecent"])
+        self.assertFalse(self.ctx.facts("daily", "US.X")[-1]["cdBuy"])
+        self.assertNotIn("cdBuy", q.periods["daily"])
 
     def test_concept_member_row_references_brief_instead_of_copying_quote(self):
         """成员行只能带状态 + byLevel；quote 字段不许再逐行内嵌。"""
@@ -523,6 +573,7 @@ def _empty_ctx(rows=None):
     c.has_kline.return_value = True
     c.volumes.return_value = {}
     c.bars.return_value = ([], None)
+    c.latest_facts.return_value = ({}, {})
     c.build.return_value = {
         "today": "2026-12-04", "as_of": "2026-12-04T16:00:00-05:00",
         "observed_at": "2026-12-04T16:00:00-05:00",
@@ -662,6 +713,33 @@ class TestArchiveRowsAlignWithQuote(unittest.TestCase):
 
 
 class TestScannerChanlun(unittest.TestCase):
+    def test_close_extremes_have_signed_distance(self):
+        import indicators
+        facts = [{"close": 10, "high": 30, "low": 5},
+                 {"close": 20, "high": 40, "low": 6},
+                 {"close": 15, "high": 35, "low": 7}]
+        self.assertEqual(indicators.price_metric(facts, ("high_distance", 3)), -25)
+        self.assertEqual(indicators.price_metric(facts, ("low_distance", 3)), 50)
+
+    def test_computed_local_field_is_available_without_a_stored_column(self):
+        ctx = self._ctx()
+        facts = [{"asOf": str(i), "open": 10 + i, "high": 12 + i,
+                  "low": 9 + i, "close": 11 + i} for i in range(1, 8)]
+        ctx.facts = lambda lv, sym: facts if sym == "US.A" else []
+        ctx.bars = lambda lv, sym: ([{"ts": "7", "close": 18}] if sym == "US.A" else [], None)
+        result = read_model.scanner_payload(ctx=ctx)
+        self.assertTrue(result["fields"]["perfWeek"]["available"])
+        self.assertAlmostEqual(next(r for r in result["rows"] if r["symbol"] == "US.A")["perf_week"],
+                               (18 / 13 - 1) * 100)
+
+    def test_listing_fields_use_source_identity_and_mode(self):
+        import scanner_expr as sx
+        ctx = self._ctx()
+        row = read_model.scanner_row(ctx, "US.A", {
+            "company_name": "Example Inc", "scan_mode": "listing_only", "volume": 100})
+        self.assertEqual(sx.row_value(row, "listing_search"), "US.A Example Inc")
+        self.assertEqual(sx.row_value(row, "listing_aware_volume"), float("inf"))
+
     """筛选器接入缠论（PLAN-32）：双/三周期置顶常驻 + 单周期自选胶囊 + 缺快照不编值。"""
 
     def test_buy_points_preserve_level_type_and_missing(self):
@@ -680,11 +758,12 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(by_level("US.B"), {"daily": None, "30m": []})
 
     def test_scanner_uses_local_facts_without_external_fallback(self):
-        class Context:
+        class Context(_QuoteContext):
             rs = {"date": "2026-12-23"}
 
             def bars(self, level, symbol):
-                return ([{"ts": level}] if symbol == "US.A" else [], None)
+                return ([{"ts": level, "close": 10 / 1.01},
+                         {"ts": level, "close": 10}] if symbol == "US.A" else [], None)
 
             def facts(self, level, symbol):
                 if symbol == "US.A":
@@ -708,7 +787,7 @@ class TestScannerChanlun(unittest.TestCase):
                          {"source": None, "asOf": None})
 
     def test_week_return_uses_five_daily_sessions(self):
-        class Context:
+        class Context(_QuoteContext):
             rs = {"date": "2026-12-23"}
 
             def bars(self, level, symbol):
@@ -726,7 +805,7 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertAlmostEqual(row["perf_week"], 50)
         self.assertEqual(row["fieldSources"]["perf_week"]["source"], "local")
 
-    class Ctx(object):
+    class Ctx(_QuoteContext):
         def __init__(self, syms, snaps):
             self.watch_symbols = list(syms)
             self.rs = {"date": "2026-12-26", "universe": "测试",

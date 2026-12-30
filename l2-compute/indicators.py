@@ -252,13 +252,9 @@ def price_metric(facts, metric):
     if kind in ("high_distance", "low_distance"):
         if len(facts) < size:
             return None
-        key = "high" if kind == "high_distance" else "low"
-        values = [f.get(key) for f in facts[-size:]]
-        if any(v is None or v <= 0 for v in values):
-            return None
         if kind == "high_distance":
-            return (1 - closes[-1] / max(values)) * 100
-        return (closes[-1] / min(values) - 1) * 100
+            return distance_from_high(closes, size)
+        return (closes[-1] / min(closes[-size:]) - 1) * 100
     if kind == "gap_pct":
         opening = facts[-1].get("open")
         return ((opening / closes[-2] - 1) * 100
