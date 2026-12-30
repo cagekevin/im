@@ -1,7 +1,7 @@
 "use strict";
 // 板块页：板块比较表、选中板块的走势与成员列表、维护板块弹窗。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bindPlots, clearChart, message, modal } from "./ui.js";
+import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bindPlots, clearChart, message, modal, modalActions } from "./ui.js";
 import { overview, fetchSectorMembers, postConcepts } from "./api.js";
 import { go, openStock } from "./router.js";
 const sectorSplit=window.matchMedia("(min-width: 700px)");
@@ -123,21 +123,49 @@ export async function loadSectorMembers(concept,sub) {
     host.innerHTML=rows.map(r=>'<button data-member-stock="'+esc(r.symbol)+'"><span>'+esc(r.symbol)+' · '+esc(r.name)+'</span><span class="muted">RS '+fmt(r.rs,0)+'</span></button>').join("")||'<div class="empty">暂无成员</div>';
   } catch(e) {if(host.isConnected && request===host._request)host.innerHTML=message(e);}
 }
+let pendingRemoval=null;
 function openManageSectors() {
-  modal("维护板块",'<label>板块名称 <input id="new-sector"></label><button data-action="new-sector">新建</button>'+
-    '<hr><label>板块 <select id="manage-concept">'+(state.sectorData?.rows||[]).map(r=>'<option>'+esc(r.name)+'</option>').join("")+'</select></label>'+
-    '<label>子类 <input id="manage-sub"></label><label>代码 <input id="manage-symbol"></label>'+
-    '<button data-action="add-member">添加成员</button><button data-action="remove-member">移除成员</button><p id="manage-result"></p>');
+  pendingRemoval=null;
+  modal("维护板块",'<div class="dialog-form dialog-section"><h3>创建板块</h3>'+
+      '<div class="dialog-fields"><label for="new-sector">板块名称</label><div class="dialog-actions">'+
+      '<input id="new-sector" placeholder="输入新板块名称" autocomplete="off">'+
+      '<button class="primary" data-action="new-sector">新建</button></div></div></div>'+
+    '<div class="dialog-form dialog-section"><h3>管理成员</h3>'+
+      '<div class="dialog-fields">'+
+      '<label for="manage-concept">板块</label><select id="manage-concept">'+
+        (state.sectorData?.rows||[]).map(r=>'<option>'+esc(r.name)+'</option>').join("")+'</select>'+
+      '<label for="manage-sub">子类</label><input id="manage-sub" placeholder="输入子类" autocomplete="off">'+
+      '<label for="manage-symbol">代码</label><input id="manage-symbol" placeholder="例如 US.AAPL" autocomplete="off"></div>'+
+      '<div class="dialog-actions"><button class="primary" data-action="add-member">添加成员</button>'+
+      '<button data-action="remove-member">移除成员</button></div>'+
+    '<p id="manage-result" role="status" aria-live="polite"></p></div>');
 }
-async function saveSectorMember(action) {
+function requestMemberRemoval() {
+  pendingRemoval={action:"remove",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()};
+  const {concept,sub,symbol}=pendingRemoval;
+  $("manage-result").textContent='确认移除 '+concept+(sub?" / "+sub:"")+" · "+symbol+'？';
+  modalActions('<button data-action="cancel-remove-member">取消</button><button class="danger" data-action="confirm-remove-member">移除</button>');
+}
+function cancelMemberRemoval() {
+  pendingRemoval=null;
+  modalActions();
+  if($("manage-result"))$("manage-result").textContent="";
+}
+function confirmMemberRemoval() {
+  const body=pendingRemoval;
+  cancelMemberRemoval();
+  if(body)return saveSectorMember("remove-member",body);
+}
+async function saveSectorMember(action, removal=null) {
+  const resultNode=$("manage-result");
   try {
-    const body=action==="new-sector"?{action:"addconcept",concept:$("new-sector").value.trim()}:
-      {action:action==="add-member"?"add":"remove",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()};
-    if(action==="remove-member" && !confirm("移除此成员？"))return;
-    await postConcepts(body);$("manage-result").textContent="已保存";
+    if(pendingRemoval)cancelMemberRemoval();
+    const body=removal || (action==="new-sector"?{action:"addconcept",concept:$("new-sector").value.trim()}:
+      {action:"add",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()});
+    await postConcepts(body);resultNode.textContent="已保存";
     const result=await overview("sectors");state.sectorData=result;
     if(state.page==="sectors")renderSectors();
-  } catch(e) {const out=$("manage-result"); if(out)out.textContent=e.message; else throw e;}
+  } catch(e) {if(resultNode)resultNode.textContent=e.message; else throw e;}
 }
 // 事件表：goSector 必须在 selectSector 之前（个股页的概念按钮同时带两个属性，原行为是先去板块页）。
 export const dataActions = {
@@ -156,5 +184,7 @@ export const clickActions = {
   "manage-sectors": () => openManageSectors(),
   "new-sector": () => saveSectorMember("new-sector"),
   "add-member": () => saveSectorMember("add-member"),
-  "remove-member": () => saveSectorMember("remove-member"),
+  "remove-member": () => requestMemberRemoval(),
+  "cancel-remove-member": () => cancelMemberRemoval(),
+  "confirm-remove-member": () => confirmMemberRemoval(),
 };

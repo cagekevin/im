@@ -17,11 +17,16 @@ export function displayTime(value) {
   return s.slice(0,10)+" "+s.slice(11,16)+tz;
 }
 export function message(error) { return '<div class="error" role="alert">'+esc(error.message || error)+'</div>'; }
+export function modalActions(actions="") {
+  const footer=$("dialog-footer");
+  footer.innerHTML=actions;
+  footer.hidden=!actions;
+}
 export function modalContent(title, html, actions="") {
   if (!$("dialog").open || $("dialog-title").textContent!==title) return;
   $("dialog-body").innerHTML='<div class="dialog-content">'+html+'</div>';
   $("dialog-body").scrollTop=0;
-  $("dialog-footer").innerHTML=actions||'<button data-action="close-dialog">关闭</button>';
+  modalActions(actions);
 }
 export function modal(title, html, actions="") {
   $("dialog-title").textContent=title;

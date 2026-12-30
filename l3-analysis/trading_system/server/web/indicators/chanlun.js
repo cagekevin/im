@@ -89,7 +89,7 @@
             kind: "marker", i: bc.points.time, price: bc.points.price,
             shape: "balloon", text: bc.text,
             color: "--cl-bcs", textColor: "--cl-bc-text",
-            fontSize: 12, stage: "over"
+            fontSize: 13, stage: "over"
           });
         }
       }

@@ -28,7 +28,8 @@ async function copyChanlun() {
       const input=document.createElement("textarea");input.value=text;
       input.style.position="fixed";input.style.opacity="0";document.body.appendChild(input);input.select();
       const copied=document.execCommand("copy");input.remove();
-      if(!copied) {modal("缠论数据",'<textarea class="copy-text" readonly>'+esc(text)+'</textarea>');return;}
+      if(!copied) {modal("缠论数据",'<p class="muted">自动复制失败，请选中以下内容手动复制。</p>'+
+        '<textarea class="dialog-workspace dialog-copy" aria-label="缠论数据" readonly>'+esc(text)+'</textarea>');return;}
     }
     button.textContent="已复制";
   } catch(e) {modal("复制缠论数据",message(e));}
@@ -58,7 +59,7 @@ function renderNav() {
   const rows=navMatches();
   host.innerHTML=rows.map(r=>{
     return '<button data-nav-stock="'+esc(r.symbol)+'" title="'+esc(r.symbol+(r.name && r.name!==r.symbol?" "+r.name:""))+'" class="'+(r.symbol===state.symbol?"selected":"")+'">'+
-      '<span>'+esc(r.symbol)+(r.name && r.name!==r.symbol?' <small class="muted">'+esc(r.name)+'</small>':"")+
+      '<span class="stock-nav-identity"><span>'+esc(r.symbol)+'</span>'+(r.name && r.name!==r.symbol?'<small class="muted">'+esc(r.name)+'</small>':"")+
       '</span><span class="'+tone(r.change)+'">'+pct(r.change)+'</span></button>';
   }).join("")||'<div class="empty">没有符合条件的股票</div>';
   const count=$("nav-count");
@@ -103,12 +104,13 @@ export async function loadDetail(id, inline=false) {
     '<input id="nav-query" placeholder="搜索导航股票" value="'+esc(state.navQuery)+'"></div>'+
     (!navHas?'<div class="muted toolbar">当前股票不在导航结果中</div>':"")+
     '<div class="stock-nav" id="nav-list"></div></aside>')+'<div class="detail-main"><section class="panel">'+
-    '<div class="panel-head"><h1 id="detail-title">'+esc(symbol)+
+    '<div class="panel-head stock-detail-head"><div class="stock-detail-identity"><h1 id="detail-title">'+esc(symbol)+
     (displayName && displayName!==symbol?' <small>'+esc(displayName)+'</small>':"")+'</h1>'+
-    '<span id="detail-price"><span class="detail-metric"><small>最新价</small> '+fmt(q.close)+'</span> <span class="detail-metric"><small>涨跌</small> <b class="'+tone(q.chg)+'">'+pct(q.chg)+'</b></span> <span class="detail-metric"><small>RS</small> '+fmt(q.rs,0)+'</span></span></div>'+
-    '<div class="toolbar muted">'+esc(displayTime(q.priceAsOf))+' · RS '+esc(q.rsAsOf||"—")+' · '+
-      (q.concepts||[]).map(c=>'<button data-select-sector="'+esc(c)+'" data-go-sector="'+esc(c)+'">'+esc(c)+'</button>').join("")+
-      '<button id="copy-chanlun">复制缠论数据</button></div>'+
+    ((q.concepts||[]).length?'<div class="stock-detail-sectors" aria-label="所属板块">'+
+      q.concepts.map(c=>'<button data-select-sector="'+esc(c)+'" data-go-sector="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>':"")+'</div>'+
+    '<button id="copy-chanlun">复制缠论数据</button></div>'+
+    '<div class="stock-detail-summary"><div id="detail-price"><span class="detail-metric"><small>最新价</small> '+fmt(q.close)+'</span> <span class="detail-metric"><small>涨跌</small> <b class="'+tone(q.chg)+'">'+pct(q.chg)+'</b></span> <span class="detail-metric"><small>RS</small> '+fmt(q.rs,0)+'</span></div>'+
+    '<div class="stock-detail-times"><span>行情时间 '+esc(displayTime(q.priceAsOf))+'</span><span>RS 日期 '+esc(q.rsAsOf||"—")+'</span></div></div>'+
     '<div class="toolbar chart-tools"><div class="tf-picker">'+levels.map(l=>'<button data-chart-level="'+esc(l)+'" class="'+(l===state.level && !state.chartPreset?"active":"")+'">'+esc(levelLabel(state.levelLabels,l))+'</button>').join("")+'</div>'+
     '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+
     Object.entries({"quadA":chartPresets.quadA,"quadB":chartPresets.quadB,"all":null}).map(([k,ls])=>'<option value="'+k+'" '+(state.chartPreset===k?"selected":"")+'>'+esc(ls?ls.map(l=>levelLabel(state.levelLabels,l)).join(" / "):"全部周期")+'</option>').join("")+'</select>'+

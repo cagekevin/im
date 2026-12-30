@@ -141,7 +141,7 @@ async function openFilters() {
         '<option value="'+esc(p.id)+'" '+(JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(state.expression)?"selected":"")+'>'+esc(meta.labels?.preset?.[p.id]||p.name||p.id)+'</option>').join("")+'</select></label>'+
       '<div id="condition-list"></div>',
       '<button data-action="add-group">添加条件组</button><button data-action="clear-filter">清除</button>'+
-      '<button data-action="close-dialog">取消</button><button class="primary" data-action="apply-filter">应用筛选</button>');
+      '<button class="primary" data-action="apply-filter">应用筛选</button>');
     $("preset-select").onchange=e=>{
       const exp=meta.presetExpressions?.[e.target.value];
       if(exp) {
@@ -204,7 +204,7 @@ async function openColumns() {
     const meta=await getScanner(), labels=meta.labels?.fields||{};
     columnDraft=new Set(state.columns);
     modalContent("列设置",'<input id="column-search" placeholder="搜索字段" aria-label="搜索字段"><div id="column-options"></div>',
-      '<button data-action="close-dialog">取消</button><button class="primary" data-action="apply-columns">应用</button>');
+      '<button class="primary" data-action="apply-columns">应用</button>');
     const fields=meta.columnFields||[];
     const render=()=>{
       const q=$("column-search").value.trim().toLowerCase();

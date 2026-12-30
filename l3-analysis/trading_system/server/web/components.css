@@ -1,0 +1,98 @@
+/* ==========================================================================
+   2. 基础控件：所有按钮 / 输入框 / 下拉共用同一套尺寸与状态
+   ========================================================================== */
+
+button,input,select {
+  font: inherit;
+  color: inherit;
+}
+
+button,input,select {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  min-height: var(--control-h);
+  padding: 4px 10px;
+}
+
+button,select {
+  cursor: pointer;
+}
+
+input::placeholder {
+  color: var(--faint);
+}
+
+button:hover {
+  background: var(--control-hover);
+  border-color: var(--line-strong);
+}
+
+button:active {
+  background: var(--line-soft);
+}
+
+button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+button.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+button.primary:hover {
+  background: var(--blue-strong);
+  border-color: var(--blue-strong);
+  color: #fff;
+}
+
+button.danger {
+  background: var(--down);
+  border-color: var(--down);
+  color: #fff;
+}
+
+button.danger:hover {
+  background: #a92f2c;
+  border-color: #a92f2c;
+  color: #fff;
+}
+
+button.active {
+  background: var(--blue-soft);
+  color: var(--blue-strong);
+  border-color: var(--blue-border);
+}
+
+.text-button,.head-button {
+  border: 0;
+  background: transparent;
+  min-height: var(--control-xs);
+  padding: 2px 4px;
+}
+
+.text-button:hover,.head-button:hover,.text-button:active,.head-button:active {
+  background: transparent;
+  border-color: transparent;
+}
+
+.head-button {
+  font-weight: 550;
+  color: inherit;
+}
+
+.head-button:hover {
+  color: var(--blue-strong);
+}
+
+.text-button.link:hover {
+  color: var(--blue);
+}
