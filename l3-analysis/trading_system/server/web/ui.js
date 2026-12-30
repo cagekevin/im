@@ -28,8 +28,9 @@ export function modal(title, html, actions="") {
   if (!$("dialog").open) $("dialog").showModal();
   modalContent(title,html,actions);
 }
-export function panel(title, content, aside="") {
-  return '<section class="panel"><div class="panel-head"><h2>'+esc(title)+'</h2>'+aside+'</div>'+content+'</section>';
+export function panel(title, content, aside="", cls="") {
+  return '<section class="panel'+(cls?' '+cls:'')+'"><div class="panel-head"><h2>'+esc(title)+'</h2>'+
+    (aside?'<div class="panel-aside">'+aside+'</div>':"")+'</div>'+content+'</section>';
 }
 export function table(headers, rows, cls="") {
   return '<div class="table-wrap"><table class="'+cls+'"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join("")+
@@ -45,7 +46,7 @@ export function spark(values, color="var(--blue)") {
 export function stockLink(r) {
   return '<button class="text-button link" data-open="'+esc(r.symbol)+'">'+esc(r.symbol)+'</button>';
 }
-const plotColors=["#007aff","#16834b","#b17932","#8b63c7"];
+const plotColors=["var(--blue)","var(--up)","var(--amber)","var(--violet)"];
 function plotDates(series) {
   return [...new Set(series.flatMap(s=>(s.points||[]).map(p=>p.date).filter(Boolean)))].sort().slice(-120);
 }
@@ -95,12 +96,12 @@ export function bindPlots(defs) {
       let html="";
       for(let i=0;i<=4;i++) {
         const y=top+i*h/4;
-        html+='<line x1="'+left+'" x2="'+(width-right)+'" y1="'+y+'" y2="'+y+'" stroke="#e5e5ea"/>';
+        html+='<line x1="'+left+'" x2="'+(width-right)+'" y1="'+y+'" y2="'+y+'" stroke="var(--line-soft)"/>';
         scales.slice(0,2).forEach((k,j)=>{
           const b=bounds[j];if(!b || (width<240 && i%2)) return;
           const value=b[1]-(b[1]-b[0])*i/4;
           const digits=(b[1]-b[0])/4<0.1?3:1;
-          html+='<text x="'+(j?width-right+5:left-5)+'" y="'+y+'" dominant-baseline="middle" text-anchor="'+(j?'start':'end')+'" font-size="11" fill="#6e6e73">'+fmt(Math.abs(value)<1e-9?0:value,digits)+'</text>';
+          html+='<text x="'+(j?width-right+5:left-5)+'" y="'+y+'" dominant-baseline="middle" text-anchor="'+(j?'start':'end')+'" font-size="11" fill="var(--muted)">'+fmt(Math.abs(value)<1e-9?0:value,digits)+'</text>';
         });
       }
       series.forEach((s,j)=>{
@@ -114,9 +115,9 @@ export function bindPlots(defs) {
         });
         html+='<path d="'+path+'" fill="none" stroke="'+plotColors[j%plotColors.length]+'" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>';
       });
-      html+='<line class="plot-cursor" x1="-1" x2="-1" y1="'+top+'" y2="'+(height-bottom)+'" stroke="#86868b"/>';
-      html+='<text x="'+left+'" y="'+(height-5)+'" font-size="11" fill="#6e6e73">'+esc(dates[0])+'</text>';
-      if(w>145 && dates.length>1) html+='<text x="'+(width-right)+'" y="'+(height-5)+'" text-anchor="end" font-size="11" fill="#6e6e73">'+esc(dates.at(-1))+'</text>';
+      html+='<line class="plot-cursor" x1="-1" x2="-1" y1="'+top+'" y2="'+(height-bottom)+'" stroke="var(--faint)"/>';
+      html+='<text x="'+left+'" y="'+(height-5)+'" font-size="11" fill="var(--muted)">'+esc(dates[0])+'</text>';
+      if(w>145 && dates.length>1) html+='<text x="'+(width-right)+'" y="'+(height-5)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+esc(dates.at(-1))+'</text>';
       svg.innerHTML=html;
     };
     host._drawPlot();

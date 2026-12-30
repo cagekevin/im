@@ -1,7 +1,7 @@
 "use strict";
 // 个股工作区：详情、多周期图、左侧导航、上下键切股（stepStock 在 stocks.js）、复制缠论动作。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, clearChart, activeCharts } from "./ui.js";
+import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel, clearChart, activeCharts } from "./ui.js";
 import { overview, fetchStock } from "./api.js";
 import { go, loadPage } from "./router.js";
 import { buildChanlunCopyText } from "./chanlun_copy.js";
@@ -37,11 +37,10 @@ async function copyChanlun() {
 function profileSection(p) {
   if(!p)return "";
   const list=(title,items)=>items?.length?'<div><h3>'+title+'</h3><ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':"";
-  return '<section class="panel profile-panel"><div class="panel-head"><h2>公司业务</h2></div>'+
-    '<div class="profile-body"><b>'+esc(p.role||"")+'</b><p>'+esc(p.oneLiner||"")+'</p>'+
+  return panel("公司业务",'<div class="profile-body"><b>'+esc(p.role||"")+'</b><p>'+esc(p.oneLiner||"")+'</p>'+
     '<div class="grid">'+list("催化剂",p.catalysts)+list("风险",p.risks)+'</div>'+
     (p.howToThink?'<p><b>复盘视角</b> · '+esc(p.howToThink)+'</p>':"")+
-    (p.peers?.length?'<div class="toolbar">同业 '+p.peers.map(x=>'<button data-peer="'+esc(x)+'">'+esc(x)+'</button>').join("")+'</div>':"")+'</div></section>';
+    (p.peers?.length?'<div class="toolbar">同业 '+p.peers.map(x=>'<button data-peer="'+esc(x)+'">'+esc(x)+'</button>').join("")+'</div>':"")+'</div>',"","profile-panel");
 }
 const chartPresets={
   quadA:["weekly","daily","2h","30m"],quadB:["weekly","daily","4h","60m"]
