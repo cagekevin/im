@@ -476,8 +476,6 @@ class TestRunBehaviour(BaseCase):
         return [
             mock.patch.object(executor, "fill_facts"),    # 不写真事实表
             mock.patch.object(executor.events, "derive", return_value=state),
-            mock.patch.object(executor.bar_io, "scope_info",
-                              return_value=(["US.INPOOL", "US.OUTPOOL"], [], [])),
             mock.patch.object(data_ctx.RoundContext, "latest_facts",
                               new=fake_latest),
             mock.patch.object(settings, "load_params",

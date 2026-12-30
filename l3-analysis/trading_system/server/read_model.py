@@ -28,11 +28,10 @@ import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 import settings
 
 import decide     # noqa: E402
-import bars as bar_io
 import chanlun    # noqa: E402,F401  L2 缠论适配器（唯一入口，只调用不重算）
 import chanlun_screen  # noqa: E402   L2 缠论多周期选股判据（PLAN-32）
 import executor   # noqa: E402
-import l2_in      # noqa: E402
+import l2_out     # noqa: E402
 import paths_l3 as paths  # noqa: E402
 import periods    # noqa: E402
 import scan       # noqa: E402
@@ -63,15 +62,6 @@ def _ctx(date=None):
 # 快照要列名字的口径和落盘留痕的口径是同一件事，直接引用，不另抄一份。
 
 
-def _source(symbol, level):
-    """这个数字从哪个文件来。验收 8 要的就是这一列。路径从 owner 取，不硬编码。
-
-    统一成正斜杠：路径是**给人看/给前端用**的标识，不是本地文件句柄。
-    Windows 上 os.path.relpath 给反斜杠，页面源码列会变成
-    `l1-base\\data\\kline\\...`，同一份代码在两个平台产出不同的 JSON，
-    前端拼 URL、日志比对、测试断言全得跟着平台变。
-    """
-    return paths.rel(l2_in.kline_path(symbol, level))
 
 
 def g3_passed():
@@ -90,7 +80,7 @@ def g3_passed():
 
 
 def _main_level(level):
-    """默认周期是 **L3 的意图**（intent.json 的 defaultLevel），不写死 "daily"。"""
+    """页面没指定周期时取 `settings.default_level()`（固定 daily，唯一 owner）。"""
     return level or settings.default_level()
 
 
@@ -126,24 +116,24 @@ def known_levels(ctx=None):
     return periods.order(ok)
 
 
+def level_labels(levels):
+    """页面周期中文名的唯一投影：翻译走 periods.cn()（周期语法 owner）。"""
+    return {lv: periods.cn(lv) for lv in levels}
+
+
 def levels_view(ctx=None):
     """给页面看的周期表：**名字合法 + 实际有多少只**。
 
-    可用 = L1 有原始 K 线 **或** L2 事实表有数据。
-    2026-12-05 修正：周线是 L2 从日线聚合的，L1 根本没有周线文件，
-    原来只看 l2_in.kline_levels() 就把它标成 symbols=0 →
-    前端详情页把周线置灰、显示"未接入"，可事实表里明明有 86 只。
-    能看的是事实表，不是原始文件——用事实表判可用才对。
+    可用 = 事实表有数据（唯一判断口径，不读原始 K 线目录）。
 
     2026-12-07：遍历范围从 `KNOWN` 改为 `known_levels()`（含追加周期），
     否则收藏票的 15m 抓了也不会出现在页面上。
     """
     ctx = ctx or _ctx()
-    capable = ctx.capable_levels
     facts = ctx.fact_levels
     out = []
     for key in known_levels(ctx):
-        n = max((capable.get(key) or {}).get("symbols", 0), facts.get(key, 0))
+        n = facts.get(key, 0)
         out.append({"key": key, "cn": periods.cn(key), "symbols": n})
     return out
 
@@ -160,27 +150,34 @@ def symbols_view(ctx=None):
 
 
 def _market_health_payload(raw):
-    """外部大盘健康 → 前端形状。字段名照对方组件（`MarketHealthExposure.jsx`）。
+    """外部大盘健康 → 屏幕可直接渲染的形状。
 
-    **不在这一层重命名/裁剪对方语义**：`breadthDivergence` / `ftdQuality` /
-    `components` 的内部键保持外部原文，前端按原文渲染。`history` 全量下发。
+    原始英文值保留在 `ctx.market_health` / L1 快照；这里是唯一展示投影，
+    直接把 stance/trend/components 翻成中文（词表 owner 是 `config/ui.json`），
+    未收录的 key 原样回显不丢项，前端不再做 label 查表。`history` 全量下发。
     """
     if not raw:
         return None
+    labels = settings.market_health_labels()
+    stance = raw.get("stance")
+    trend = raw.get("trend")
+    components = raw.get("components") or {}
+    comp_labels = labels.get("components") or {}
     return {
         "date": raw.get("date"),
         "benchmarkSymbol": raw.get("benchmark_symbol"),
         "exposureScore": raw.get("exposure_score"),
-        "stance": raw.get("stance"),
+        "stance": (labels.get("stance") or {}).get(stance, stance) or "—",
         "distributionDays": raw.get("distribution_day_count"),
-        "trend": raw.get("trend"),
+        "trend": (labels.get("trend") or {}).get(trend, trend) or "—",
         "cycleState": raw.get("cycle_state"),
         "rallyDay": raw.get("rally_day"),
         "followThroughDate": raw.get("follow_through_date"),
         "vix": raw.get("vix"),
         "breadthDivergence": raw.get("breadth_divergence"),
         "ftdQuality": raw.get("ftd_quality"),
-        "components": raw.get("components") or {},
+        "components": [{"key": k, "label": comp_labels.get(k, k), "value": v}
+                       for k, v in components.items()],
         "history": [
             {
                 "date": p.get("date"),
@@ -246,6 +243,11 @@ def _rs_payload(ctx):
 # 20 根 ≈ 一个月，和截图里的迷你走势长度相当；只做显示，不进任何判定。
 SCANNER_SPARK_BARS = 20
 SCANNER_DEFAULT_SORT = "rs_rating"   # 筛选器默认排序字段唯一 owner
+# 股票列表固定列已经展示同义数据的筛选列：列设置不重复提供（唯一 owner）。
+SCANNER_FIXED_COLUMNS = frozenset({
+    "symbol", "rs", "rs_rating", "current_price", "close", "chg",
+    "cl_single_buy", "cl_second_buy", "cl_three_buy",
+})
 
 
 def _scanner_spark(ctx, symbol, level):
@@ -267,16 +269,6 @@ _DERIVED_KEY = {
 }
 
 
-def _current_facts(ctx, level, symbol):
-    facts = ctx.facts(level, symbol) or []
-    if not facts:
-        return []
-    bars, _ = ctx.bars(level, symbol)
-    if not facts or not bars or facts[-1].get("asOf") != bars[-1]["ts"]:
-        return []
-    return facts
-
-
 def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
     """筛选器**统一行**：按字段表 source 逐条取值，条件求值/排序/展示共用它。
 
@@ -293,7 +285,7 @@ def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
     view = view or fact_view(ctx, {"fact_index": {}})
     q = quote(view, sym, include_empty=True)
     fields = sx.fields()
-    facts = _current_facts(ctx, level, sym)
+    facts = ctx.facts(level, sym) or []
     last = facts[-1] if facts else {}
     d = (derived or {}).get((level, sym)) or {}
     row = {}
@@ -315,7 +307,7 @@ def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
                 row[col] = _scanner_spark(ctx, sym, level) if col == "spark" else None
             else:
                 local_level = rec.get("level") or level
-                local_facts = facts if local_level == level else _current_facts(ctx, local_level, sym)
+                local_facts = facts if local_level == level else (ctx.facts(local_level, sym) or [])
                 local_last = local_facts[-1] if local_facts else {}
                 if rec.get("metric"):
                     import indicators
@@ -346,7 +338,7 @@ def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
 
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                     group_join="any", sort_by=None, sort_order="desc",
-                    expression=None, level="daily", symbols=None):
+                    expression=None, level=None, symbols=None):
     """股票筛选器按指定标的或交易清单读取指标与评级。
 
     数据源 = `ctx.rs`（rs/ 派生物，每票含 `full` 全部字段），不读盘、不碰全市场
@@ -361,6 +353,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     import scanner_expr as sx
 
     ctx = ctx or _ctx()
+    level = level or settings.default_level()
     # 单周期缠论快照（用户选的 level）：一次请求读一次，供单周期胶囊判定
     cl_snap = ctx.chanlun_screen(level)
     cl_syms = (cl_snap.get("symbols") or {}) if isinstance(cl_snap, dict) else {}
@@ -380,7 +373,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     _fade_none = {"hit": None, "gapPct": None, "closePos": None}
     derived = {}
     for sym in members:
-        facts = _current_facts(ctx, level, sym)
+        facts = ctx.facts(level, sym) or []
         d = dict(indicators.ema50_retest(facts)) if facts else dict(_retest_none)
         # 高开低走只筛日线：非日线不调、给 None（用户 2026-12-20 定）
         fade = indicators.gap_fade(facts) if (level == "daily" and facts) else dict(_fade_none)
@@ -390,8 +383,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         d["closePos"] = fade["closePos"]
         # 单周期缠论买卖点（用户选 level）：从该周期快照取本票 state，判不出给 None（ADR-0000）
         st = cl_syms.get(sym)
-        bars, _ = ctx.bars(level, sym)
-        if not bars or not isinstance(st, dict) or st.get("asOf") != bars[-1]["ts"]:
+        if not isinstance(st, dict):
             st = None
         d["cl_single_buy"] = (chanlun_screen.single_hit(st, "buy")
                               if isinstance(st, dict) else None)
@@ -466,6 +458,20 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                                          rec["column"] in available if members else None))
               for name, rec in fields.items()}
 
+    # 展示/筛选字段清单由字段表统一投影，前端不复制 shape / 固定列规则。
+    filter_fields = []
+    column_fields = []
+    seen_columns = set(SCANNER_FIXED_COLUMNS)
+    for name, rec in fields.items():
+        if rec.get("shape") == "series":
+            continue
+        filter_fields.append({"key": name, "column": rec["column"],
+                              "kind": rec.get("kind"), "group": rec.get("group")})
+        col = rec["column"]
+        if col not in seen_columns:
+            seen_columns.add(col)
+            column_fields.append({"key": name, "column": col, "group": rec.get("group")})
+
     return {
         "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
         "localAsOf": local_as_of[:10] if local_as_of else None,
@@ -479,6 +485,8 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         "presetExpressions": preset_expressions,
         "expression": expression if use_expression else None,
         "fields": fields,
+        "filterFields": filter_fields,
+        "columnFields": column_fields,
         "rows": rows,
         "total": len(rows),
         "scanned": len(members),
@@ -537,6 +545,17 @@ def health_payload(ctx=None):
 # ---------------------------------------------------------------------------
 # 由 build() 组装（今天，现算）
 # ---------------------------------------------------------------------------
+
+def _source(symbol, level):
+    """这个数字从哪个文件来。验收 8 要的就是这一列。路径从 owner 取，不硬编码。
+
+    统一成正斜杠：路径是**给人看/给前端用**的标识，不是本地文件句柄。
+    Windows 上 os.path.relpath 给反斜杠，页面源码列会变成
+    `l1-base\\data\\kline\\...`，同一份代码在两个平台产出不同的 JSON，
+    前端拼 URL、日志比对、测试断言全得跟着平台变。
+    """
+    return paths.rel(l2_out.facts_path(level, symbol))
+
 
 def _market(ctx, b):
     """大盘成员：默认日线 + 6 周期可切。
@@ -976,25 +995,21 @@ def quote(view, sym, include_empty=False):
     main_level = default if default in levels or not levels else levels[0]
     main = idx.get((sym, main_level))
     facts = {lv: idx[(sym, lv)] for lv in levels}
-    # 展示价可取快照，梯沿恒取 REST 事实；位置和距离由 L2 投影。
+    # 展示价可取快照，其余一律取 REST 事实表；位置和距离由 L2 投影。
     ctx = view.ctx
-    daily, _ = ctx.bars("daily", sym) if ctx else ([], None)
-    latest = daily[-1] if daily else {}
-    previous = daily[-2].get("close") if len(daily) > 1 else None
-    rest_close = latest.get("close")
-    import indicators
-    rest_chg = (indicators.return_over_n([previous, rest_close], 1)
-                if rest_close is not None and previous else None)
-    rest_chg = round(rest_chg, 2) if rest_chg is not None else None
-    rest_as_of = latest.get("ts")
-    fallback = idx.get((sym, "daily")) if ctx else main
-    if rest_close is None and fallback is None and ctx:
+    daily_fact = idx.get((sym, "daily"))
+    if daily_fact is not None:
+        rest_close, rest_chg, rest_as_of = (daily_fact.close, daily_fact.chg,
+                                           daily_fact.asOf)
+    elif ctx:
         rows = ctx.facts("daily", sym) or []
-        if rows:
-            rest_close, rest_chg, rest_as_of = (rows[-1].get("close"), rows[-1].get("chg"),
-                                               rows[-1].get("asOf"))
-    if rest_close is None and fallback is not None:
-        rest_close, rest_chg, rest_as_of = fallback.close, fallback.chg, fallback.asOf
+        last_row = rows[-1] if rows else {}
+        rest_close, rest_chg, rest_as_of = (last_row.get("close"), last_row.get("chg"),
+                                           last_row.get("asOf"))
+    elif main is not None:
+        rest_close, rest_chg, rest_as_of = main.close, main.chg, main.asOf
+    else:
+        rest_close = rest_chg = rest_as_of = None
     snap = (ctx.quotes or {}).get(sym) if ctx else None
     live_price = snap.get("price") if snap else None
     if live_price is not None:
@@ -1035,7 +1050,7 @@ def quote(view, sym, include_empty=False):
         yellowLower=getattr(main, "yellowLower", None),
         position=main_pos, distBlueUpper=main_dist,
         asOf=getattr(main, "asOf", None), periods=per,
-        priceAsOf=price_as_of if price_source == "futu_snapshot" or daily else None,
+        priceAsOf=price_as_of if price_source else None,
         priceSource=price_source,
         restClose=rest_close, restChg=rest_chg, restAsOf=rest_as_of,
         rs=rs, rsAsOf=(ctx.rs or {}).get("date") if rs_record else None,
@@ -1429,10 +1444,10 @@ def _lag_vs_daily(ctx, symbol, level, as_of):
     """
     if level == "daily":
         return {"lagging": False, "dailyAsOf": as_of}
-    dbars, gap = ctx.bars("daily", symbol)
-    if gap or not dbars:
+    daily_facts = ctx.facts("daily", symbol) or []
+    if not daily_facts:
         return {"lagging": False, "dailyAsOf": None}
-    daily_as_of = dbars[-1]["ts"]
+    daily_as_of = daily_facts[-1].get("asOf")
     a, b = timeutil.parse(as_of), timeutil.parse(daily_as_of)
     return {"lagging": bool(a and b and a < b), "dailyAsOf": daily_as_of}
 
@@ -1467,34 +1482,32 @@ def stock_facts(symbol, level="daily", ctx=None):
 
 
 def stock(symbol, level="daily", ctx=None):
-    """任意标的的序列。现算，不缓存。
+    """任意标的的序列。**唯一数据源是事实表**，不读 K 线、不重算。
 
-    不预置档案：磁盘有 K 线就画，没有就 unknown_symbol。
-    某周期没接 → bars 为空 + reason=not_ingested，**不画假图**。
+    没有这只票任何周期的事实表 → unknown_symbol。
+    某周期没有事实 → bars 为空 + reason=not_ingested，**不画假图**。
     """
     level = _main_level(level)
-    if level not in periods.order(periods.KNOWN):
-        raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(periods.order(periods.KNOWN))))
-
-    # **读 L2 的事实表，不重算。**
-    # 事实表里每根 Bar 的梯子和 CD 都已经算好了（L2 算一次存永久）。
-    # 这里再调 indicators 就是第五个数据源——同一个公式五处实现，必然分叉。
     ctx = ctx or _ctx()
-    raw_bars, gap = ctx.bars(level, symbol)
-    if gap and symbol not in ctx.watch_symbols and not any(
-            ctx.has_kline(symbol, lv) for lv in ctx.capable_levels):
-        raise KeyError(symbol)
-    facts = ctx.facts(level, symbol)
-    if gap or not raw_bars:
+    known = known_levels(ctx)
+    if level not in known:
+        raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(known)))
+
+    facts = ctx.facts(level, symbol) or []
+    if not facts:
+        if symbol not in ctx.watch_symbols and not any(
+                ctx.facts(lv, symbol) for lv in known):
+            raise KeyError(symbol)
         return {"symbol": symbol, "level": level, "bars": [],
-                "reason": "not_ingested" if gap == "no_file" else gap or "no_data",
+                "reason": "not_ingested",
                 "asOf": None, "lastBarAt": None,
                 "lagging": False, "dailyAsOf": None}
 
-    as_of = raw_bars[-1]["ts"]
+    bars = [{"ts": f["asOf"], "o": f.get("open"), "h": f.get("high"),
+             "l": f.get("low"), "c": f.get("close")}
+            for f in facts if f.get("asOf")]
+    as_of = facts[-1]["asOf"]
     lag = _lag_vs_daily(ctx, symbol, level, as_of)
-    vol = ctx.volumes(level, symbol)
-    bars = [dict(b, v=vol.get(b["ts"])) for b in bar_io.chart_bars(raw_bars, time_key="ts")]
     fact_by_time = {f["asOf"]: f for f in facts}
     aligned = [fact_by_time.get(b["ts"], {}) for b in bars]
     # 缠论：L2 算、L3 搬运（PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
@@ -1526,8 +1539,7 @@ def stock(symbol, level="daily", ctx=None):
         "lastBarAt": as_of,
         "lagging": lag["lagging"],
         "dailyAsOf": lag["dailyAsOf"],
-        # 周线若 L1 没给，就是 L2 从日线聚合出来的——来源必须说清，
-        # 否则三个月后没人知道这张图是哪来的。
+        # 数据唯一来源是事实表；来源列如实指向事实表文件。
         "source": _source(symbol, level),
     }
 
@@ -1583,13 +1595,14 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     `?factsCard=1` 走同一套组装算一次。
     """
     levels = list(levels or [])
-    for lv in levels:
-        if lv not in periods.order(periods.KNOWN):
-            raise ValueError("未知级别: %s（合法：%s）" % (lv, ", ".join(periods.order(periods.KNOWN))))
-
     ctx = ctx or _ctx()
-    # 完全没有这个标的 → 404；在清单里只是没数据 → 200 + reason=no_data。
-    if not any(ctx.has_kline(symbol, lv) for lv in levels):
+    known = known_levels(ctx)
+    for lv in levels:
+        if lv not in known:
+            raise ValueError("未知级别: %s（合法：%s）" % (lv, ", ".join(known)))
+
+    # 事实表里完全没有这个标的 → 404；在清单里只是没数据 → 200 + reason=no_data。
+    if not any(ctx.facts(lv, symbol) for lv in levels):
         if symbol not in terminal_scope(ctx):
             raise KeyError(symbol)
         empty = {lv: {"symbol": symbol, "level": lv, "bars": [],
@@ -1622,7 +1635,7 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     q = quote(view, symbol, include_empty=True).to_dict()
     # 主波段周期推荐：各周期活跃中枢明细（stock() 已随 series 算出，不重算）+ ATR14 绝对值
     import indicators
-    daily_facts = _current_facts(ctx, "daily", symbol)
+    daily_facts = ctx.facts("daily", symbol) or []
     atr_pct = indicators.price_metric(daily_facts, ("atr_pct", 14))
     atr14 = (daily_facts[-1]["close"] * atr_pct / 100
              if daily_facts and atr_pct is not None else None)
@@ -1692,10 +1705,12 @@ def overview(date=None, concept=None, sub=None, anomalies=False):
 
 
 def terminal_scope(ctx, scope=None, concept=None, sub=None):
-    """股票列表使用本地已有行情的标的；板块成员从板块配置取。"""
+    """股票列表使用事实表里已有数据的标的；板块成员从板块配置取。"""
     if not scope:
-        return list(dict.fromkeys([*ctx.watch_symbols, *sorted(
-            set().union(*(ctx.kline_symbols(level) for level in periods.KNOWN)))]))
+        with_facts = set()
+        for level in ctx.fact_levels:
+            with_facts.update(ctx.fact_symbols(level))
+        return list(dict.fromkeys([*ctx.watch_symbols, *sorted(with_facts)]))
     if scope == "sector":
         return list(dict.fromkeys(_resolve_concept_members(ctx, concept, sub)))
     raise ValueError("未知股票范围")
@@ -1703,11 +1718,11 @@ def terminal_scope(ctx, scope=None, concept=None, sub=None):
 
 def _terminal_row(view, symbol):
     q = quote(view, symbol, include_empty=True)
-    daily, _ = view.ctx.bars("daily", symbol)
+    daily = view.ctx.facts("daily", symbol) or []
     return {"symbol": q.symbol, "name": q.name, "price": q.close, "change": q.chg,
             "asOf": q.priceAsOf or q.restAsOf, "priceSource": q.priceSource,
             "rs": q.rs, "rsAsOf": q.rsAsOf,
-            "spark": [b["close"] for b in daily[-60:] if b.get("close") is not None]}
+            "spark": [f["close"] for f in daily[-60:] if f.get("close") is not None]}
 
 
 def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
@@ -1732,29 +1747,94 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
         rows = sector_metrics.compare(groups, ctx.rs_history, facts)
         return {"rows": rows, "subgroups": [
             {"concept": n, "sub": subname, "members": syms}
-            for n, subname, syms in ctx.by_subconcept()], "refreshedAt": ctx.observed_at}
+            for n, subname, syms in ctx.by_subconcept()],
+            "levelLabels": level_labels(known_levels(ctx)),
+            "refreshedAt": ctx.observed_at}
     if view == "stocks":
         members = terminal_scope(ctx, scope, concept, sub)
         rows = [_terminal_row(view_of_quotes, s) for s in members]
+        levels = known_levels(ctx)
         snaps = {}
-        for lv in periods.KNOWN:
+        for lv in levels:
             snapshot = ctx.chanlun_screen(lv) or {}
             states = snapshot.get("symbols") or {}
-            current = {}
-            for symbol in members:
-                state = states.get(symbol)
-                if not isinstance(state, dict):
-                    continue
-                bars, _ = ctx.bars(lv, symbol)
-                if bars and state.get("asOf") == bars[-1]["ts"]:
-                    current[symbol] = state
-            snaps[lv] = {"symbols": current}
+            # 缠论快照是 L2 落盘产物，直接用其 symbols（与 scanner 单周期胶囊同一消费方式）；
+            # 不再为校验 asOf 逐只周期读完整 K 线。
+            snaps[lv] = {"symbols": states}
         buy_points = chanlun_screen.buy_points_by_level(snaps, members)
         for row in rows:
             row["clBuyPoints"] = buy_points[row["symbol"]]
         return {"rows": rows,
-                "levels": list(periods.order(periods.KNOWN)), "refreshedAt": ctx.observed_at}
+                "levels": levels,
+                "levelLabels": level_labels(levels),
+                "buyPointLabels": {m: chanlun_screen.mmd_cn(m)
+                                   for m in chanlun_screen.BUY_MMDS},
+                "refreshedAt": ctx.observed_at}
     if view == "ledger":
         return {"positions": [_with_text(p) for p in ctx.state["positions"]],
-                "ledger": [_with_text(p) for p in ctx.state["ledger"]]}
+                "ledger": [_with_text(p) for p in ctx.state["ledger"]],
+                "levelLabels": level_labels(known_levels(ctx))}
     raise ValueError("未知页面")
+
+
+_STOCK_FIXED_SORT_KEYS = ("symbol", "name", "price", "change", "rs")
+
+
+def _stock_sort_display_key(key):
+    """把排序键归一到股票表实际展示列：字段声明 quoteField 且是固定展示列时，表头画在那个固定列。"""
+    if key in _STOCK_FIXED_SORT_KEYS:
+        return key
+    import scanner_expr as sx
+    _name, rec = sx.resolve_field(key)
+    if not rec:
+        return key
+    quote_field = rec.get("quoteField")
+    if quote_field in _STOCK_FIXED_SORT_KEYS:
+        return quote_field
+    return rec["column"]
+
+
+def _stock_list_sort_value(row, key):
+    """股票列表是 terminal 基行 + scanner 附加列的合并行；排序值按展示字段取。"""
+    if key in _STOCK_FIXED_SORT_KEYS:
+        return row.get(key)
+    extra = row.get("extra") or {}
+    return extra.get(key)
+
+
+def stocks_list(level=None, expression=None, sort_by=None, sort_order="desc", ctx=None):
+    """股票列表页唯一读模型：基行 + 筛选器附加行 → 一次 join + 一次排序。
+
+    固定展示列（price/change/rs 等）来自 terminal_page 的 quote 投影，
+    附加列来自 scanner 统一行；筛选和排序都在这里对合并后的行做一次，
+    前端只渲染结果，不再二次排序或复制比较器或维护排序键别名。
+    """
+    ctx = ctx or _ctx()
+    level = level or settings.default_level()
+    base = terminal_page("stocks", ctx=ctx)
+    members = [r["symbol"] for r in base["rows"]]
+    scan = scanner_payload(ctx, expression=expression, level=level,
+                           symbols=members)
+    by = {r["symbol"]: r for r in scan.get("rows") or []}
+    rows = []
+    for r in base["rows"]:
+        extra = by.get(r["symbol"])
+        if expression and extra is None:
+            continue
+        rows.append(dict(r, extra=extra or {}))
+    key = _stock_sort_display_key(sort_by or SCANNER_DEFAULT_SORT)
+    desc = (sort_order or "desc") == "desc"
+    rows.sort(key=lambda r: sort_key(_stock_list_sort_value(r, key), desc))
+    scan = {k: v for k, v in scan.items() if k != "rows"}
+    return {
+        "rows": rows,
+        "allCount": len(base["rows"]),
+        "levels": base.get("levels") or [],
+        "levelLabels": base.get("levelLabels") or {},
+        "buyPointLabels": base.get("buyPointLabels") or {},
+        "scanner": scan,
+        "evaluable": scan.get("evaluable"),
+        "sortBy": key,
+        "sortOrder": "desc" if desc else "asc",
+        "refreshedAt": base.get("refreshedAt"),
+    }

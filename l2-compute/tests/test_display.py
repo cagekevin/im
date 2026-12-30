@@ -149,7 +149,7 @@ class TestQuoteNoSnapshot(unittest.TestCase):
             q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
         self.assertEqual(q.close, 10.0)
         self.assertEqual(q.chg, 1.5)
-        self.assertIsNone(q.priceAsOf)
+        self.assertEqual(q.priceAsOf, "2026-12-04T16:00:00-05:00")
 
     def test_with_quotes_false_returns_rest(self):
         with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
@@ -158,7 +158,7 @@ class TestQuoteNoSnapshot(unittest.TestCase):
             b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
             q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
             self.assertEqual(q.close, 10.0)
-            self.assertIsNone(q.priceAsOf)
+            self.assertEqual(q.priceAsOf, "2026-12-04T16:00:00-05:00")
 
 
 class TestOneSnapshotPerRequest(unittest.TestCase):
@@ -264,11 +264,9 @@ class TestChartsFollowSnapshot(unittest.TestCase):
                 card = read_model._card_by_level(ctx, q)
                 self.assertEqual(card["daily"]["spark"][-1], 99.0,
                                  "迷你图末点跟实时价")
-                bars = [{"ts": r["asOf"], "open": r["close"], "high": r["close"],
-                         "low": r["close"], "close": r["close"]} for r in rows]
-                with mock.patch.object(ctx, "bars", return_value=(bars, None)):
-                    st = read_model.stock("US.X", "daily", ctx)
-                self.assertEqual(st["bars"][-1]["c"], 10.5, "K 线使用本地收盘数据")
+                st = read_model.stock("US.X", "daily", ctx)
+                self.assertEqual(st["bars"][-1]["c"], 10.5, "K 线由 facts 投影")
+                self.assertEqual(st["bars"][-1]["ts"], "2026-12-02T16:00:00-05:00")
 
 
 class TestStarredImpliesOpenD(unittest.TestCase):

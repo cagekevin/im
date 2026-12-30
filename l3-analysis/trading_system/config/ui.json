@@ -13,6 +13,30 @@
     "1": "蓝梯带内",
     "0": "跌破下沿"
   },
+  "marketHealth": {
+    "stance": {
+      "Power Trend": "强势趋势",
+      "Confirmed Uptrend": "确认上升趋势",
+      "Uptrend Under Pressure": "上升趋势承压",
+      "Downtrend/Caution": "下降趋势/谨慎",
+      "Correction — In Cash": "调整—持币"
+    },
+    "trend": {
+      "bullish": "多头排列",
+      "bearish": "空头排列",
+      "neutral": "中性排列"
+    },
+    "components": {
+      "base": "基础分",
+      "below_200dma_cap": "破 200 日线封顶",
+      "dist_from_200dma": "距 200 日均线",
+      "dist_from_50dma": "距 50 日均线",
+      "distribution_drag": "派发扣分",
+      "ma_alignment": "均线排列",
+      "ftd_floor": "FTD 保底",
+      "net4pct_penalty": "4% 净涨扣分"
+    }
+  },
   "changelog": [
     {
       "version": "2026-12-05.1",

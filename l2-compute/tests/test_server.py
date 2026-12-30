@@ -53,8 +53,6 @@ class TestScanScope(unittest.TestCase):
             "positions": [{"tradeId": "T1", "symbol": "US.GONE", "level": "daily"}],
         }
         with mock.patch.object(executor.events, "derive", return_value=state), \
-                mock.patch.object(executor.bar_io, "scope_info",
-                                  return_value=([], ["US.GONE"], [])), \
                 mock.patch.object(data_ctx.RoundContext, "latest_facts",
                                   new=fake_latest), \
                 mock.patch.object(executor.concepts, "all_members",
@@ -93,7 +91,7 @@ class TestReadModelShape(unittest.TestCase):
             self.assertIn(k, d)
         self.assertEqual(len(d["market"]), 4)
         for m in d["market"]:
-            self.assertTrue(m["source"].startswith("l1-base/data/kline/"))
+            self.assertTrue(m["source"].startswith("l2-compute/output/facts/"))
 
     def test_series_arrays_are_aligned(self):
         """四条梯子必须与 bars 等长；指标数据统一挂 indicators 下（PLAN-31 4.3）。"""
@@ -120,18 +118,13 @@ class TestReadModelShape(unittest.TestCase):
     def test_missing_level_is_not_ingested(self):
         """标的在、周期没接 → 200 + not_ingested，不是 404，也不画假图。
 
-        **不绑在磁盘上有没有某只票**（2026-12-05 修）：现在 86 只票五个周期
-        全都有文件，"有日线没 30m"的真实样本根本不存在，原来写死的 US.BOTZ
-        已经不在池里，测试报的是 KeyError——证明的是数据变了，不是代码坏了。
-
-        契约是「事实表空 + 日线在 = not_ingested」。条件自己造，证明的是分支。
+        契约是「事实表空 + 标的在」= not_ingested。
         """
         from unittest import mock
         import data_ctx
         sym = l2_in.kline_symbols("daily")[0]
-        # 打**数据源**：read_model 已经没有读盘能力了，它只能从 ctx 取。
-        with mock.patch.object(data_ctx.RoundContext, "bars", return_value=([], "no_file")), \
-                mock.patch.object(data_ctx.l2_in, "kline_exists", return_value=True):
+        # 打数据源：这份 ctx 没有这个周期的事实表，没有原始 K 线兜底可走。
+        with mock.patch.object(data_ctx.RoundContext, "facts", return_value=[]):
             s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
         self.assertEqual(s["reason"], "not_ingested")
@@ -374,9 +367,9 @@ def _quote_fixture():
         position=1, distBlueUpper=-5.0,
     )
     rows = [
-        {"asOf": "2026-12-02", "close": 11.5, "cdBuy": True, "cdSell": False},
-        {"asOf": "2026-12-03", "close": 12.0, "cdBuy": False, "cdSell": False},
-        {"asOf": "2026-12-04", "close": 12.34, "cdBuy": False, "cdSell": False},
+        {"asOf": "2026-12-02", "close": 11.5, "chg": 0.5, "cdBuy": True, "cdSell": False},
+        {"asOf": "2026-12-03", "close": 12.0, "chg": 0.4, "cdBuy": False, "cdSell": False},
+        {"asOf": "2026-12-04", "close": 12.34, "chg": 1.23, "cdBuy": False, "cdSell": False},
     ]
     ctx = _FakeCtx({"daily": rows})
     b = {
@@ -425,8 +418,6 @@ class TestQuoteIsSingleSource(unittest.TestCase):
             self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
 
     def test_latest_daily_price_and_rs_have_one_owner(self):
-        self.ctx.bars = lambda lv, sym: ([{"ts": "2026-12-04", "close": 10},
-                                          {"ts": "2026-12-05", "close": 15}], None)
         self.ctx.rs = {"date": "2026-12-03", "bySymbol": {"US.X": {"rs": 81}}}
         view = read_model.fact_view(self.ctx, self.b)
         summary = read_model.fact_view(self.ctx, {"fact_index": {}})
@@ -437,17 +428,17 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         self.assertEqual((q.restClose, q.restChg, q.rs),
                          (scanner["current_price"], scanner["price_change_1d"], scanner["rs"]))
         self.assertEqual(scanner["close"], q.restClose)
-        self.assertEqual(q.priceAsOf, "2026-12-05")
-        self.assertEqual((q.position, q.distBlueUpper), read_model.scan.project(self.fact, 15))
+        self.assertEqual(q.priceAsOf, self.fact.asOf)
+        self.assertEqual((q.position, q.distBlueUpper),
+                         (self.fact.position, self.fact.distBlueUpper))
 
     def test_snapshot_changes_display_without_changing_scanner_price(self):
-        self.ctx.bars = lambda lv, sym: ([{"ts": "2026-12-05", "close": 15}], None)
         self.ctx.quotes = {"US.X": {"price": 18, "chgPct": 2, "asOf": "live"}}
         view = read_model.fact_view(self.ctx, self.b)
         q = read_model.quote(view, "US.X")
         scanner = read_model.scanner_row(self.ctx, "US.X", {}, view=view)
         self.assertEqual((q.close, q.priceAsOf), (18, "live"))
-        self.assertEqual(scanner["current_price"], 15)
+        self.assertEqual(scanner["current_price"], 12.34)
 
     def test_recent_cd_is_distinct_from_the_last_bar_event(self):
         q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
@@ -554,13 +545,21 @@ def _empty_ctx(rows=None):
     c.events = []
     c.cd_breadth = []
     c.watch_symbols = []
-    c.capable_levels = {}
     c.fact_levels = {}
     c.quotes = {}
     c.rs = None
     c.market_health = None
     c.chanlun_config = {}
-    c.facts.side_effect = lambda lv, sym: (rows or {}).get((lv, sym), [])
+    default_row = {"asOf": "2026-12-04T16:00:00-05:00", "open": 100.0,
+                   "high": 102.0, "low": 99.0, "close": 101.0, "chg": 1.0}
+    def _facts(lv, sym):
+        got = (rows or {}).get((lv, sym))
+        if got is not None:
+            return got
+        if rows is None and lv == "daily" and sym == "US.SPY":
+            return [default_row]
+        return []
+    c.facts.side_effect = _facts
     c.fact_index_by_symbol.side_effect = lambda index: _bucket(index)
     c.window_hits.return_value = (False, False)
     c.window.return_value = (None, None)
@@ -570,7 +569,7 @@ def _empty_ctx(rows=None):
     c.chanlun_screen.return_value = {}
     c.symbol_name.return_value = "测试"
     c.members.return_value = ["US.SPY"]
-    c.has_kline.return_value = True
+    c.fact_levels = {}
     c.volumes.return_value = {}
     c.bars.return_value = ([], None)
     c.latest_facts.return_value = ({}, {})
@@ -746,6 +745,7 @@ class TestScannerChanlun(unittest.TestCase):
         import chanlun_screen as cl
 
         snaps = {
+            "2h": {"symbols": {}},
             "30m": {"symbols": {
                 "US.A": self._state(bi=self._line("down", ["2buy", "l3buy"])),
                 "US.B": self._state(bi=self._line("down", bcs=["pz"])),
@@ -754,8 +754,8 @@ class TestScannerChanlun(unittest.TestCase):
         }
         points = cl.buy_points_by_level(snaps, ["US.A", "US.B"])
         by_level = lambda sym: {p["level"]: p["types"] for p in points[sym]}
-        self.assertEqual(by_level("US.A"), {"daily": None, "30m": ["2buy", "l3buy"]})
-        self.assertEqual(by_level("US.B"), {"daily": None, "30m": []})
+        self.assertEqual(by_level("US.A"), {"2h": None, "daily": [], "30m": ["2buy", "l3buy"]})
+        self.assertEqual(by_level("US.B"), {"2h": None, "daily": None, "30m": []})
 
     def test_scanner_uses_local_facts_without_external_fallback(self):
         class Context(_QuoteContext):

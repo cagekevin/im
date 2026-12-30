@@ -196,7 +196,7 @@ def api_log(name: str = "tick", lines: int = 200):
 
 
 @app.get("/api/stock/{symbol}")
-def api_stock(symbol: str, levels: str = "daily", factsCard: bool = False):
+def api_stock(symbol: str, levels: str = None, factsCard: bool = False):
     """任意标的都能打开；多周期一次给全（共用 ctx），不再按周期拆分请求。
 
     参数要么全用、要么报错：`levels=daily,30m,4h` 全拿；含未知周期 → 422，
@@ -205,24 +205,26 @@ def api_stock(symbol: str, levels: str = "daily", factsCard: bool = False):
     `factsCard=1` 只在点「复制缠论数据」时带：纯事实卡片要逐根回放 ~3~7 s，
     默认不算，避免拖慢每次打开个股页。
     """
-    raw = (levels or "daily").split(",")
+    raw = (levels or settings.default_level()).split(",")
     lv_list = [x.strip() for x in raw if x.strip()]
+    ctx = data_ctx.RoundContext()
+    known = read_model.known_levels(ctx)
     if not lv_list:
         return _err(422, "bad_levels", "levels 至少给一个周期",
-                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
-    bad = [x for x in lv_list if x not in periods_mod.order(periods_mod.KNOWN)]
+                    {"levels": known})
+    bad = [x for x in lv_list if x not in known]
     if bad:
         return _err(422, "bad_levels", "未知周期：" + ", ".join(bad),
-                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
+                    {"levels": known})
     try:
-        return read_model.stock_page(symbol, lv_list,
+        return read_model.stock_page(symbol, lv_list, ctx=ctx,
                                      with_facts_card=bool(factsCard))
     except KeyError:
         return _err(404, "unknown_symbol", "该标的没有 K 线文件，不在标的池",
                     {"symbol": symbol})
     except ValueError as exc:
         return _err(422, "schema_invalid", str(exc),
-                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
+                    {"levels": known})
 
 
 @app.get("/api/overview")
@@ -244,15 +246,34 @@ def api_overview(date: str = None, concept: str = None, sub: str = None,
 
 @app.get("/api/scanner")
 def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "desc",
-                    level: str = "daily"):
+                    level: str = None):
     """筛选器 GET：预设快速查询（一屏一 ctx）。自定义条件走 POST。level=本地列周期。"""
     try:
         ctx = data_ctx.RoundContext()
         return read_model.scanner_payload(ctx, preset_id=preset,
                                           sort_by=sortBy, sort_order=sortOrder,
-                                          level=level, symbols=read_model.terminal_scope(ctx))
+                                          level=level or settings.default_level(),
+                                          symbols=read_model.terminal_scope(ctx))
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))
+
+
+@app.post("/api/stocks/list")
+async def api_stocks_list(request: Request):
+    """股票列表页唯一入口：合并基行 + 筛选器附加行，筛选/排序都归后端。"""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        return read_model.stocks_list(
+            level=body.get("level") or settings.default_level(),
+            expression=body.get("expression"),
+            sort_by=body.get("sortBy"),
+            sort_order=body.get("sortOrder") or "desc",
+        )
+    except Exception as exc:                       # noqa: BLE001
+        return _err(400, "stocks_list_failed", str(exc))
 
 
 @app.post("/api/scanner")
@@ -280,7 +301,7 @@ async def api_scanner_post(request: Request):
             group_join=body.get("groupJoin") or "any",
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
-            level=body.get("level") or "daily",
+            level=body.get("level") or settings.default_level(),
             symbols=read_model.terminal_scope(ctx),
         )
     except Exception as exc:                       # noqa: BLE001
@@ -400,6 +421,9 @@ def _job_done(jid, status, summary=""):
             j["status"] = status
             j["summary"] = summary
             j["elapsed"] = round(_t.time() - j["started"], 1)
+            p = j["progress"]
+            if status == "done" and p.get("total", 0) > 0:
+                p["done"] = p["total"]
 
 
 def _watchlist_symbols():
@@ -557,37 +581,6 @@ def _external_symbols():
     return syms
 
 
-def _run_local_metrics(jid):
-    """为已有本地 K 线补事实和缠论摘要，沿用整轮写锁。"""
-    import chanlun_screen
-
-    try:
-        with filelock.exclusive(paths.round_lock(), blocking=False):
-            ctx = data_ctx.RoundContext()
-            levels = [lv for lv in periods_mod.order(periods_mod.KNOWN)
-                      if ctx.kline_symbols(lv)]
-            for index, level in enumerate(levels):
-                symbols = sorted(ctx.kline_symbols(level))
-                result = scan.fill(level, symbols)
-                _job_log(jid, "%s · %d 只 · 写入 %d 行 · 缺口 %d" %
-                         (level, len(symbols), result["written"], len(result["gap"])))
-                for symbol, reason in result["gap"].items():
-                    _job_log(jid, "%s %s · %s" % (level, symbol, reason))
-                existing = ctx.chanlun_screen(level) or {}
-                members = sorted(set(symbols) | set(existing.get("symbols") or {}))
-                summary = chanlun_screen.build_level(level, members, ctx.chanlun_config)
-                _job_log(jid, "%s · 缠论摘要 %d 只" % (level, summary["symbols"]))
-                with _JOB_LOCK:
-                    if jid in _RUN_JOBS:
-                        _RUN_JOBS[jid]["progress"] = {"done": index + 1, "total": len(levels)}
-        _job_done(jid, "done", "本地指标补算完成")
-    except filelock.LockBusy:
-        _job_done(jid, "failed", "上一轮写入仍在运行")
-    except Exception as exc:
-        _job_log(jid, "%s: %s" % (type(exc).__name__, exc))
-        _job_done(jid, "failed", "本地指标补算中断")
-
-
 def _run_external(jid, symbols):
     """后台跑三类外部数据：大盘健康/宽度 + RS 原始 + RS 投影。
 
@@ -602,53 +595,37 @@ def _run_external(jid, symbols):
     adapter = os.path.join(l2_in.adapter_dir("stock-screener"), "adapter.py")
     rs_hist = os.path.join(l2_in.adapter_dir("stock-screener"), "download_rs_history.py")
 
-    def run(cmd, progress_total=None):
-        """跑一段子进程：stdout → _job_log；返回退出码。
-
-        进度只有两种形态：adapter 的 "[ x/y]"（chunk），RS 的 "[rs-history]/[rebuild]"
-        按文件计数。两种输出形态不同，不强行套同一个解析（那是调用方重复实现）。
-        """
+    def run(cmd):
+        """跑一段子进程：stdout → _job_log；返回退出码。"""
         proc = subprocess.Popen(
             cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1)
-        done = 0
         for line in proc.stdout:
             line = line.rstrip()
-            if not line:
-                continue
-            _job_log(jid, line)
-            if line.startswith("[") and "/" in line[:12]:        # adapter chunk 进度
-                try:
-                    d = int(line[1:line.index("/")].strip())
-                    tail = line[line.index("/") + 1:]
-                    t = int(tail[:tail.index("]")].strip())
-                    with _JOB_LOCK:
-                        if jid in _RUN_JOBS:
-                            _RUN_JOBS[jid]["progress"] = {"done": d, "total": t}
-                except (ValueError, IndexError):
-                    pass
-            elif progress_total and (line.startswith("[rs-history] ")
-                                     or line.startswith("[rebuild] ")):
-                done += 1
-                with _JOB_LOCK:
-                    if jid in _RUN_JOBS:
-                        _RUN_JOBS[jid]["progress"] = {"done": done,
-                                                       "total": progress_total}
+            if line:
+                _job_log(jid, line)
         proc.wait()
         return proc.returncode
 
     try:
         steps = [
-            ("大盘健康/宽度", [sys.executable, adapter], None),
-            ("RS 原始下载", [sys.executable, rs_hist, "--days", "5"], 5),
-            ("RS 投影", [sys.executable, rs_hist, "--rebuild", "--symbols", ",".join(symbols)], None),
+            ("大盘健康/宽度", [sys.executable, adapter]),
+            ("RS 原始下载", [sys.executable, rs_hist, "--days", "5"]),
+            ("RS 投影", [sys.executable, rs_hist, "--rebuild", "--symbols", ",".join(symbols)]),
         ]
-        for label, cmd, total in steps:
+        total_steps = len(steps)
+        for index, (label, cmd) in enumerate(steps):
+            with _JOB_LOCK:
+                if jid in _RUN_JOBS:
+                    _RUN_JOBS[jid]["progress"] = {"done": index, "total": total_steps}
             _job_log(jid, "=== %s ===" % label)
-            rc = run(cmd, total)
+            rc = run(cmd)
             if rc != 0:
                 _job_done(jid, "failed", "%s 退出码 %d" % (label, rc))
                 return
+            with _JOB_LOCK:
+                if jid in _RUN_JOBS:
+                    _RUN_JOBS[jid]["progress"] = {"done": index + 1, "total": total_steps}
         _job_done(jid, "done", "已同步大盘健康/宽度 + RS（近 5 个交易日）")
     except Exception as exc:                      # noqa: BLE001
         _job_log(jid, "!! 异常：%s" % exc)
@@ -910,11 +887,6 @@ async def api_fetch(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-
-    if body.get("source") == "local_metrics":
-        jid = _new_job("local_metrics")
-        threading.Thread(target=_run_local_metrics, args=(jid,), daemon=True).start()
-        return {"ok": True, "jobId": jid}
 
     # OpenD 盘中：开关语义，不是一次性 job（Plan 第三步）
     if body.get("source") == "opend":

@@ -66,18 +66,17 @@ class Decision:
 # ---------------------------------------------------------------------------
 
 def check_coverage(ctx, want):
-    """**L3 的对账**：我要的周期 vs L1 实际有什么。
+    """**L3 的对账**：我要的周期 vs 事实表实际有什么。
 
     为什么放在 L3： "够不够"是判断，不是事实。
-    L1 只负责说"我有 4 只"，L3 负责说"我要 81 只，差 77 只"。
+    事实表只负责报覆盖，L3 负责说"我要 81 只，差 77 只"。
 
     缺的必须留痕。不留痕的话，页面只会显示"今天没信号"，
     而真相是"这个周期根本没扫"——那是最难查的一类谎。
     """
     import periods
 
-    capable = ctx.capable_levels
-    facts = ctx.fact_levels
+    capable = ctx.fact_levels
     syms = ctx.watch_symbols
 
     out = []
@@ -93,22 +92,14 @@ def check_coverage(ctx, want):
                         "detail": str(exc)})
             continue
 
-        if (capable.get(lv) or {}).get("symbols", 0) == 0:
-            # 对账问的是"该有的有没有"，不是"数据从哪来"。
-            # 事实表有数据就算"有"，报异常就是谎。
-            if facts.get(lv, 0) > 0:
-                continue
-            # L1 没给、事实表也没有 = 真缺口。
-            # 曾经这里对 weekly 特判成 level_derived（"L2 可从日线聚合"），
-            # 但聚合从来没实现过——weekly 一直是 L1 用 ktype:3 直接抓的。
-            # 那个特判把真缺口降级成 info 级"不是故障"，人就不会去补数。
+        if (capable.get(lv) or 0) == 0:
             out.append({
                 "kind": "level_missing", "level": lv,
-                "detail": "L3 要 %s，但 L1 没给、L2 也没有可加工的元数据" % lv})
+                "detail": "L3 要 %s，但事实表没有数据（未抓数或未补表）" % lv})
             continue
 
         if syms:
-            have = ctx.kline_symbols(lv)
+            have = ctx.fact_symbols(lv)
             missing = [s for s in syms if s not in have]
             if missing:
                 out.append({

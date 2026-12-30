@@ -239,10 +239,11 @@ def buy_points_by_level(snaps, symbols):
         for sym in result:
             state = states.get(sym)
             types = None
-            if (isinstance(state, dict) and state.get("has_xd") and state.get("has_bi")
-                    and isinstance(state.get("bi"), dict)):
+            if isinstance(state, dict) and state.get("bars"):
                 types = []
-                if single_hit(state, "buy", allow_bc=False):
+                if (state.get("has_xd") and state.get("has_bi")
+                        and isinstance(state.get("bi"), dict)
+                        and single_hit(state, "buy", allow_bc=False)):
                     marks = (state.get("bi") or {}).get("mmds") or []
                     types = [m for m in BUY_MMDS if m in marks]
             result[sym].append({"level": level, "types": types,
@@ -364,6 +365,11 @@ def _norm_tag(name):
     if name.endswith("sell"):
         return name[:-4].upper() + "S"
     return name.upper()
+
+
+def mmd_cn(name):
+    """买卖点代码 → 中文名：中文表唯一 owner 是 _TAG_CN（经 _norm_tag 归一）。"""
+    return _TAG_CN.get(_norm_tag(name), name)
 
 
 def _translate_tag(text):

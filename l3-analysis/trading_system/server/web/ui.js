@@ -1,0 +1,151 @@
+"use strict";
+// 公共组件与展示格式化：DOM 原语、数字/文案格式、弹窗、面板/表格、走势图、图表宿主清理。只认入参，不读 state、不发请求。
+export const $ = id => document.getElementById(id);
+export const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+export const fmt = (v, digits=2) => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(digits);
+export const pct = v => v == null ? "—" : (Number(v)>0?"+":"")+fmt(v)+"%";
+export const tone = v => v > 0 ? "up" : v < 0 ? "down" : "";
+export const signed = v => v == null ? "—" : (v>0?"+":"")+fmt(v,1);
+// 周期中文名 / 买点中文名不在这里定义：分别由服务端 periods.cn() / chanlun_screen.mmd_cn() 下发。
+export const levelLabel = (labels, l) => labels?.[l] || l;
+export function displayTime(value) {
+  if(!value)return "无行情";
+  const s=String(value);
+  if(s.length<16 || (s[10]!=="T" && s[10]!==" ")) return s;
+  const off=s.length>=22?s.slice(-6):"";
+  const tz=(off.length===6 && (off[0]==="+"||off[0]==="-") && off[5]===":")?" UTC"+off:"";
+  return s.slice(0,10)+" "+s.slice(11,16)+tz;
+}
+export function message(error) { return '<div class="error" role="alert">'+esc(error.message || error)+'</div>'; }
+export function modalContent(title, html, actions="") {
+  if (!$("dialog").open || $("dialog-title").textContent!==title) return;
+  $("dialog-body").innerHTML='<div class="dialog-content">'+html+'</div>';
+  $("dialog-body").scrollTop=0;
+  $("dialog-footer").innerHTML=actions||'<button data-action="close-dialog">关闭</button>';
+}
+export function modal(title, html, actions="") {
+  $("dialog-title").textContent=title;
+  if (!$("dialog").open) $("dialog").showModal();
+  modalContent(title,html,actions);
+}
+export function panel(title, content, aside="") {
+  return '<section class="panel"><div class="panel-head"><h2>'+esc(title)+'</h2>'+aside+'</div>'+content+'</section>';
+}
+export function table(headers, rows, cls="") {
+  return '<div class="table-wrap"><table class="'+cls+'"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join("")+
+    '</tr></thead><tbody>'+ (rows.length?rows.join(""):'<tr><td colspan="'+headers.length+'" class="empty">暂无数据</td></tr>')+'</tbody></table></div>';
+}
+export function spark(values, color="var(--blue)") {
+  const a=(values||[]).filter(v=>v!=null && Number.isFinite(Number(v))).map(Number);
+  if (a.length<2) return '<span class="muted">—</span>';
+  const lo=Math.min(...a), hi=Math.max(...a), span=hi-lo || 1;
+  const points=a.map((v,i)=>(i/(a.length-1)*116+2).toFixed(1)+","+(28-(v-lo)/span*25).toFixed(1)).join(" ");
+  return '<svg class="spark" viewBox="0 0 120 32" aria-hidden="true"><polyline points="'+points+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';
+}
+export function stockLink(r) {
+  return '<button class="text-button link" data-open="'+esc(r.symbol)+'">'+esc(r.symbol)+'</button>';
+}
+const plotColors=["#007aff","#16834b","#b17932","#8b63c7"];
+function plotDates(series) {
+  return [...new Set(series.flatMap(s=>(s.points||[]).map(p=>p.date).filter(Boolean)))].sort().slice(-120);
+}
+function plotScale(s) { return s.scale||s.name; }
+function plotBounds(values) {
+  if (!values.length) return null;
+  const min=Math.min(...values), max=Math.max(...values);
+  const raw=(max-min || Math.max(Math.abs(max)*0.1,1))/4;
+  const power=10**Math.floor(Math.log10(raw));
+  const step=([1,2,2.5,5,10].find(n=>n*power>=raw)||10)*power;
+  let lo=Math.floor(min/step)*step, hi=Math.ceil(max/step)*step;
+  if(lo===hi) {lo-=step;hi+=step;}
+  return [lo,hi];
+}
+export function linePlot(id, series) {
+  if (!plotDates(series).length || !series.some(s=>(s.points||[]).some(p=>p.value!=null&&Number.isFinite(Number(p.value)))))
+    return '<div class="empty">暂无走势数据</div>';
+  const scales=[...new Set(series.map(plotScale))];
+  const legends=series.map((s,j)=>'<span class="plot-key"><i style="background:'+plotColors[j%plotColors.length]+'"></i>'+
+    esc(s.name)+(scales.length>1?' <small>'+ (scales.indexOf(plotScale(s))===0?'左轴':'右轴')+'</small>':'')+'</span>');
+  return '<div class="plot-wrap" data-plot="'+esc(id)+'"><div class="plot-legend">'+legends.join("")+'</div>'+
+    '<svg role="img" aria-label="走势"></svg><div class="plot-readout muted" hidden></div></div>';
+}
+let plotObserver=null;
+export function bindPlots(defs) {
+  if (plotObserver) plotObserver.disconnect();
+  plotObserver=new ResizeObserver(entries=>{
+    for(const entry of entries) entry.target._drawPlot?.();
+  });
+  for (const [id,series] of Object.entries(defs)) {
+    const host=document.querySelector('[data-plot="'+id+'"]'); if (!host) continue;
+    const svg=host.querySelector("svg"), dates=plotDates(series);
+    const maps=series.map(s=>new Map((s.points||[]).map(p=>[p.date,p.value])));
+    const scales=[...new Set(series.map(plotScale))];
+    const bounds=scales.map(k=>plotBounds(series.flatMap((s,j)=>plotScale(s)===k?
+      dates.map(d=>maps[j].get(d)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number):[])));
+    let geom=null, lastWidth=0, lastHeight=0;
+    host._drawPlot=()=>{
+      const width=Math.round(svg.getBoundingClientRect().width), height=Math.round(svg.getBoundingClientRect().height);
+      if(width<100 || height<80 || (width===lastWidth && height===lastHeight)) return;
+      lastWidth=width;lastHeight=height;
+      const left=48,right=scales.length>1?53:12,top=12,bottom=26;
+      const w=width-left-right,h=height-top-bottom;
+      const x=i=>left+(dates.length===1?0.5:i/(dates.length-1))*w;
+      geom={left,w,x};
+      svg.setAttribute("viewBox","0 0 "+width+" "+height);
+      let html="";
+      for(let i=0;i<=4;i++) {
+        const y=top+i*h/4;
+        html+='<line x1="'+left+'" x2="'+(width-right)+'" y1="'+y+'" y2="'+y+'" stroke="#e5e5ea"/>';
+        scales.slice(0,2).forEach((k,j)=>{
+          const b=bounds[j];if(!b || (width<240 && i%2)) return;
+          const value=b[1]-(b[1]-b[0])*i/4;
+          const digits=(b[1]-b[0])/4<0.1?3:1;
+          html+='<text x="'+(j?width-right+5:left-5)+'" y="'+y+'" dominant-baseline="middle" text-anchor="'+(j?'start':'end')+'" font-size="11" fill="#6e6e73">'+fmt(Math.abs(value)<1e-9?0:value,digits)+'</text>';
+        });
+      }
+      series.forEach((s,j)=>{
+        const b=bounds[scales.indexOf(plotScale(s))];if(!b)return;
+        let path="",drawing=false;
+        dates.forEach((date,i)=>{
+          const v=maps[j].get(date);
+          if(v==null || !Number.isFinite(Number(v))) {drawing=false;return;}
+          const y=top+(b[1]-Number(v))/(b[1]-b[0])*h;
+          path+=(drawing?" L":" M")+x(i).toFixed(2)+" "+y.toFixed(2);drawing=true;
+        });
+        html+='<path d="'+path+'" fill="none" stroke="'+plotColors[j%plotColors.length]+'" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>';
+      });
+      html+='<line class="plot-cursor" x1="-1" x2="-1" y1="'+top+'" y2="'+(height-bottom)+'" stroke="#86868b"/>';
+      html+='<text x="'+left+'" y="'+(height-5)+'" font-size="11" fill="#6e6e73">'+esc(dates[0])+'</text>';
+      if(w>145 && dates.length>1) html+='<text x="'+(width-right)+'" y="'+(height-5)+'" text-anchor="end" font-size="11" fill="#6e6e73">'+esc(dates.at(-1))+'</text>';
+      svg.innerHTML=html;
+    };
+    host._drawPlot();
+    plotObserver.observe(svg);
+    svg.addEventListener("pointermove",e=>{
+      if(!geom)return;
+      const r=svg.getBoundingClientRect(), raw=e.clientX-r.left;
+      const i=Math.max(0,Math.min(dates.length-1,Math.round((raw-geom.left)/geom.w*(dates.length-1))));
+      const cursor=svg.querySelector(".plot-cursor"), x=geom.x(i);
+      if(cursor){cursor.setAttribute("x1",x);cursor.setAttribute("x2",x);}
+      const readout=host.querySelector(".plot-readout");
+      readout.textContent=dates[i]+" · "+series.map(s=>{
+        const p=(s.points||[]).find(p=>p.date===dates[i]);
+        return s.name+" "+fmt(p?.value,s.digits||2)+(p?.n==null || (s.total!=null && p.n===s.total)?"":"（样本 "+p.n+"）");
+      }).join(" · ");
+      readout.hidden=false;
+    });
+    svg.addEventListener("pointerleave",()=>{
+      host.querySelector(".plot-readout").hidden=true;
+      const cursor=svg.querySelector(".plot-cursor");
+      if(cursor){cursor.setAttribute("x1",-1);cursor.setAttribute("x2",-1);}
+    });
+  }
+}
+// 图表宿主实例生命周期唯一 owner：当前图表句柄与走势图观察者都在这里清理。
+export let activeCharts=[];
+export function clearChart() {
+  if (plotObserver) { plotObserver.disconnect(); plotObserver=null; }
+  document.querySelectorAll(".chart-host").forEach(host=>host._ladderCleanup?.());
+  activeCharts=[];
+  window.LadderChart?.resetTip();
+}

@@ -166,6 +166,7 @@ cd l2-compute && python -m unittest discover -s tests
 | 怎么写代码 | `docs/CONVENTIONS.md` |
 | 改交易规则 | `l3-analysis/docs/蓝黄梯子-PRD.md` |
 | 数据格式 / 数据源怎么接 | `rules/数据规范.md`（按关键词查） |
+| **网页/读模型/筛选器要行情、K 线、指标数据** | 只认 facts（`ctx.facts()`）；`data_ctx` 不暴露原始 K 线读取口，网页与 L3 禁止直接读原始 K 线；独立 agents 脚本读原始 K 线只能在自己小圈子内。详见 `docs/CONVENTIONS.md` §3.1「原始 K 线边界」 |
 | 踩过什么坑 / 历史错误 | `rules/教训.md`（按关键词查） |
 | **拉取（git 最新）** | `git pull`（拉取=git；同步=数据，别混，见下行） |
 | **同步数据（抓 K 线 / 外部数据 / 补表判定）** | `agents/数据层守护者.md`「抓数幂等」章：所有抓数命令自带"抓过跳过"，重复跑不重抓、禁手动内联命令 |

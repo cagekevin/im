@@ -34,7 +34,6 @@ import settings
 import json                # noqa: E402
 import os                  # noqa: E402
 
-import bars as bar_io      # noqa: E402
 import concepts            # noqa: E402
 import decide              # noqa: E402
 import events              # noqa: E402
@@ -75,13 +74,10 @@ class RoundContext(object):
         self._build = None
 
         self._facts = {}        # {(level, symbol): [row, ...]}
-        self._bars = {}         # {(level, symbol): (bars, gap)}
-        self._volumes = {}      # {(level, symbol): {ts: volume}}
+        self._fact_syms = {}    # {level: [symbol, ...]} 事实表目录
         self._names = {}        # {(level, symbol): 名称}
         self._hits = {}         # {(level, symbol): (has_buy, has_sell)}
         self._fact_levels = None
-        self._capable = None
-        self._kline_syms = {}
         self._index = None
         self._by_symbol_index = None     # (id(fact_index), {sym: {lv: Fact}})
         self._by_concept = None
@@ -262,30 +258,8 @@ class RoundContext(object):
         return self._rs_map.get(symbol)
 
     # ------------------------------------------------------------------
-    # 周期能力 / 事实表
+    # 事实表
     # ------------------------------------------------------------------
-
-    @property
-    def capable_levels(self):
-        """L1 实际有哪些周期（探测事实，不是配置）。"""
-        if self._capable is None:
-            self._capable = l2_in.kline_levels()
-        return self._capable
-
-    def has_kline(self, symbol, level):
-        """L1 有没有这只票这个周期。"""
-        return l2_in.kline_exists(symbol, level)
-
-    def kline_symbols(self, level):
-        """L1 在这个周期磁盘上有哪些标的（集合）。**一次目录扫描，不是逐只探测。**
-
-        对账要对 80+ 只票逐只问 `kline_exists`，那是 80+ 次 stat；
-        目录里本来就有名单，扫一次就够。
-        """
-        key = level
-        if key not in self._kline_syms:
-            self._kline_syms[key] = set(l2_in.kline_symbols(level))
-        return self._kline_syms[key]
 
     @property
     def fact_levels(self):
@@ -293,6 +267,12 @@ class RoundContext(object):
         if self._fact_levels is None:
             self._fact_levels = l2_out.fact_levels()
         return self._fact_levels
+
+    def fact_symbols(self, level):
+        """事实表里有数据的标的名单（只读目录，不读内容）。"""
+        if level not in self._fact_syms:
+            self._fact_syms[level] = set(l2_out.fact_symbols(level))
+        return self._fact_syms[level]
 
     # ---- 显示配额：实时快照只从这里进，判定/账本结构上够不到 ----
 
@@ -303,23 +283,6 @@ class RoundContext(object):
         只有 `quote()` 消费它做价格/涨跌的显示投影；判定/账本/窗口都不看。
         """
         return self._quote_snap
-
-    def volumes(self, level, symbol):
-        """{asOf: volume}：L1 原始 K 线的成交量，仅给「复制截图」叠成交量柱用。
-
-        经 `l2_in.kline_doc` 读 L1、用与 facts 同一个 `bar_as_of` 对齐时间戳；
-        判定/账本/窗口都不读它。缺数据返回 {}，不填 0、不猜。
-        """
-        key = (level, symbol)
-        if key not in self._volumes:
-            doc = l2_in.kline_doc(symbol, level)
-            out = {}
-            for b in (doc or {}).get("bars") or []:
-                ts = bar_io.bar_as_of(b, level)
-                if ts is not None and b.get("volume") is not None:
-                    out[ts] = b["volume"]
-            self._volumes[key] = out
-        return self._volumes[key]
 
     def facts(self, level, symbol):
         """某只票某个周期的**纯 REST**事实，按 asOf 升序。
@@ -437,23 +400,17 @@ class RoundContext(object):
         return pairs, gaps
 
     # ------------------------------------------------------------------
-    # K 线
+    # 身份（不读 K 线）
     # ------------------------------------------------------------------
 
     def symbol_name(self, level, symbol):
-        """标的名（K 线文件里的元数据）。同一只票只读一次。"""
+        """标的名：外部 RS 身份（company_name）→ 空。不读 K 线文件。"""
         key = (level, symbol)
         if key not in self._names:
-            self._names[key] = bar_io.symbol_name(symbol, level)
+            rec = ((self.rs or {}).get("bySymbol") or {}).get(symbol) or {}
+            full = rec.get("full") if isinstance(rec, dict) else {}
+            self._names[key] = (full or {}).get("company_name") or ""
         return self._names[key]
-
-    def bars(self, level, symbol):
-        """(bars, gap_reason)。**只读 L1 的 K 线文件，不做派生。**"""
-        key = (level, symbol)
-        if key in self._bars:
-            return self._bars[key]
-        self._bars[key] = bar_io.load_bars(symbol, level)
-        return self._bars[key]
 
     # ------------------------------------------------------------------
     # 一轮判定（结果也只算一次）

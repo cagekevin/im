@@ -10,23 +10,6 @@
     "Cyclicals and consumer": "周期与消费"
   },
   "_concepts": {
-    "stance": {
-      "Power Trend": "强势趋势",
-      "Confirmed Uptrend": "确认上升趋势",
-      "Uptrend Under Pressure": "上升趋势承压",
-      "Downtrend/Caution": "下降趋势/谨慎",
-      "Correction — In Cash": "调整—持币"
-    },
-    "cycle_state": {
-      "uptrend": "上升周期",
-      "correction": "调整周期",
-      "rally": "反弹周期"
-    },
-    "trend": {
-      "bullish": "多头排列",
-      "bearish": "空头排列",
-      "neutral": "中性排列"
-    },
     "origin": {
       "live": "实盘",
       "artifact": "历史产物",

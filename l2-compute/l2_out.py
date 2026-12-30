@@ -187,6 +187,15 @@ def fact_levels():
     return out
 
 
+def fact_symbols(level):
+    """事实表里有数据的标的名单（只读目录，不读内容）。"""
+    base = os.path.join(_HERE, "output", "facts", level)
+    if not os.path.isdir(base):
+        return []
+    return sorted(f[:-6] for f in os.listdir(base)
+                  if f.endswith(".jsonl") and not f.startswith("_"))
+
+
 def last_asof(level, symbol):
     rows = read_fact_rows(level, symbol)
     return rows[-1].get("asOf") if rows else None

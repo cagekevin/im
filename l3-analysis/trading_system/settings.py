@@ -31,7 +31,7 @@ _INTENT_CACHE = {}
 
 
 def intent():
-    """L3 的意图：默认展示周期与概念名称。
+    """L3 的意图：概念名称（默认展示周期固定日线，已移出配置）。
 
     **周期集合不在这里。** 六个周期一视同仁，全都要算（2026-12-06 用户定）。
     留一个 `wantLevels` 白名单，等于允许"某些周期的信号天生不存在"——
@@ -49,13 +49,6 @@ def intent():
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
 
-    default = doc.get("defaultLevel")
-    if default is None:
-        raise ValueError("%s 缺 defaultLevel" % path)
-    if default not in periods.KNOWN:
-        raise ValueError("%s 的 defaultLevel=%r 不是合法周期（可选 %s）"
-                         % (path, default, " / ".join(periods.KNOWN)))
-
     # 大盘是清单里的一个普通概念，名字是意图。
     # 缺了它不许兜一个默认值：兜了就是"破位判定找不到成员却照样算出 0/4"，
     # 额度按最坏情况缩到 0，看起来像"市场全破"，实际是配置没配。
@@ -64,8 +57,7 @@ def intent():
         raise ValueError("%s 缺 marketConcept（大盘在清单里的概念名，"
                          "破位判定按它找成员）" % path)
 
-    out = {"defaultLevel": default, "version": doc.get("version"),
-           "marketConcept": market}
+    out = {"version": doc.get("version"), "marketConcept": market}
     _INTENT_CACHE[path] = (mtime, out)
     return out
 
@@ -80,8 +72,8 @@ def want_levels():
 
 
 def default_level():
-    """页面没指定周期时用哪个（意图）。"""
-    return intent()["defaultLevel"]
+    """页面没指定周期时固定展示日线（唯一 owner，不再走 intent.json 配置）。"""
+    return "daily"
 
 
 def _config_json(name, what):
@@ -104,6 +96,12 @@ def ui_text():
     doc = _config_json("ui.json", "展示词")
     return {"decisionAction": doc.get("decisionAction") or {},
             "position": doc.get("position") or {}}
+
+
+def market_health_labels():
+    """大盘健康外部枚举的中文展示名；原值仍保留，未收录的 key 原样显示。"""
+    doc = _config_json("ui.json", "展示词")
+    return doc.get("marketHealth") or {}
 
 
 

@@ -4,7 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>美股复盘终端</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23007aff'/%3E%3Cpath d='M7 21l6-6 4 4 8-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="modulepreload" href="/static/state.js">
+<link rel="modulepreload" href="/static/ui.js">
+<link rel="modulepreload" href="/static/api.js">
+<link rel="modulepreload" href="/static/router.js">
+<link rel="modulepreload" href="/static/market.js">
+<link rel="modulepreload" href="/static/sectors.js">
+<link rel="modulepreload" href="/static/stocks.js">
+<link rel="modulepreload" href="/static/stock.js">
+<link rel="modulepreload" href="/static/chanlun_copy.js">
+<link rel="modulepreload" href="/static/tools.js">
 </head>
 <body>
 <header class="topbar">
@@ -31,6 +42,6 @@
 <script src="/static/chart.js" defer></script>
 <script src="/static/indicators/ladder.js" defer></script>
 <script src="/static/indicators/chanlun.js" defer></script>
-<script src="/static/app.js" defer></script>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

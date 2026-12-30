@@ -24,7 +24,6 @@ import concepts
 import decide as decide_mod
 import money
 import events
-import bars as bar_io
 import l2_out
 import periods
 import scan
@@ -74,13 +73,13 @@ def _lag_min(signal_at, observed_at):
 
 
 def closed_range(ctx, symbol, level, since_date):
-    """持有期最高/最低，用于 close 事件冻结统计。"""
-    bars, gap = ctx.bars(level, symbol)
-    if gap:
-        return None, None
-    highs = [b["high"] for b in bars if b["ts"][:10] >= since_date]
-    lows = [b["low"] for b in bars if b["ts"][:10] >= since_date]
-    if not highs:
+    """持有期最高/最低，用于 close 事件冻结统计。**只读事实表。**"""
+    rows = ctx.facts(level, symbol) or []
+    highs = [r["high"] for r in rows
+             if (r.get("asOf") or "")[:10] >= since_date and r.get("high") is not None]
+    lows = [r["low"] for r in rows
+            if (r.get("asOf") or "")[:10] >= since_date and r.get("low") is not None]
+    if not highs or not lows:
         return None, None
     return max(highs), min(lows)
 
@@ -193,7 +192,7 @@ def collect_anomalies(facts, state, params, latest,
             "kind": "missing_data", "symbol": None, "level": "daily",
             # 结构化缺票清单，供「补拉异常数据」精确抓数（detail 文案只列前 3 只）。
             "symbols": sorted(missing_files),
-            "detail": "清单里 %d 只没有 K 线文件（%s）"
+            "detail": "清单里 %d 只没有事实表（%s）"
                       % (len(missing_files), "、".join(sorted(missing_files)[:3])),
         })
 
@@ -385,10 +384,10 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
     # 扫描范围 = 清单 ∪ 持仓 ∪ 观察池。
     # 只按清单扫的话，清单调整后持仓票会拿不到 Fact → 平仓循环 skip → 永远平不掉，
     # 而且不会报错（"缺口不留痕"）。持仓必须在扫描范围内，这是硬约束。
-    # 清单是 L3 的意图，由 L3 自己读；L2 的 scan 只做"你点的这些磁盘上有没有"。
+    # 清单是 L3 的意图，由 L3 自己读；L3 不探测原始 K 线磁盘，缺表由 latest_facts 的 gaps 暴露。
     # 扫描范围 = 清单。大盘是清单里的一个概念，成员照样在里面，没有特殊通道。
     want_codes = ctx.watch_symbols
-    symbols, _unused, missing_files = bar_io.scope_info(level, want_codes)
+    symbols = list(want_codes)
     scope_source = "watchlist" if want_codes else "empty_watchlist"
     held = {p["symbol"] for p in state["positions"] if p["level"] == level}
     watched = {w["symbol"] for w in state["watchlist"] if w["level"] == level}
@@ -404,6 +403,7 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
     # 之前，两边显示的是两个数（2026-12-05 修）。
     # 现在"算"只有一条路：`scan.fill()` 补表（`run()` 里做），判定只读表。
     pairs, gaps = ctx.latest_facts(level, scan_list)
+    missing_files = [s for s in want_codes if gaps.get(s) == "no_fact"]
     facts, signals = [], []
     for sym in scan_list:
         pair = pairs.get(sym)
@@ -469,12 +469,11 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
         "fact_index": {(f.symbol, f.level): f for f in facts},
         "as_of": latest, "latest": latest,
         "runId": run_id, "scope": scope_source,
-        # L3 的对账结果也要进异常清单：L1 没有这个周期 / 只覆盖了一部分。
+        # L3 的对账结果也要进异常清单：事实表没有这个周期 / 只覆盖了一部分。
         # 不合并的话，"30m 只有 4 只"这件事在系统里没有任何一个地方知道。
         #
         # 多周期构建时由 build_levels() 在合并之后统一跑一次：它逐周期跑的结果
-        # 会被整体丢掉（level_* 三条都被过滤），那是纯白算——3 个周期 × 81 只
-        # 的 kline_exists 探测，一次都不留。
+        # 会被整体丢掉（level_* 三条都被过滤），那是纯白算。
         "anomalies": collect_anomalies(facts, state, params, latest,
                                        missing_files, level=level)
                      + (decide_mod.check_coverage(ctx, settings.want_levels())
@@ -543,7 +542,7 @@ def build_levels(levels=None, date=None, ctx=None):
                 seen_anomaly.add(key)
                 anomalies.append(a)
 
-    # 全局只有一份的那几块（state / params / 展示用默认值）取 defaultLevel 那份，
+    # 全局只有一份的那几块（state / params / 展示用默认值）取默认周期那份，
     # 不能让每个周期各报一个。
     main = per_level.get(settings.default_level()) or per_level[levels[0]]
     latest_all = max((b["as_of"] for b in per_level.values() if b["as_of"]),
@@ -680,20 +679,14 @@ def fill_facts(ctx, symbols=None):
     有没有缺 core 字段（schema 升级）。同一 asOf 会重算最后一根覆盖
     （周期未收完时源 Bar 会变）；加了新字段的老表自动整表重建，不用写专属补丁。
 
-    **扫哪些周期 = L1 实际有数据的全部周期。**
+    **扫哪些周期 = `settings.want_levels()` 全部周期。**
     2026-12-05 教训：用一份"要判定的周期"当回填范围，
     结果 4h/2h/60m 有 K 线却永远不进事实表，详情页切过去是空的。
-    加工是事实层的活——L1 有什么就加工什么。
+    L1 没抓到的周期由 scan.fill 记缺口，不读原始 K 线目录判断范围。
 
     2026-12-06 起两侧对齐了：判定也是全部周期，不再有白名单。
     """
-    # L1 实际有 K 线的周期（事实），不是意图。
-    capable = ctx.capable_levels
-    want = [lv for lv in periods.order(periods.KNOWN)
-            if (capable.get(lv) or {}).get("symbols", 0) > 0]
-    for lv in settings.want_levels():
-        if lv not in want:
-            want.append(lv)
+    want = settings.want_levels()
     written = 0
     syms = list(symbols) if symbols is not None else ctx.watch_symbols
     # 清单全部成员（跨概念去重）——和抓数据用同一批；单票补齐时只处理指定几只。

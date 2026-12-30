@@ -13,7 +13,7 @@ import scanner_expr
 
 
 class TerminalMetricsTest(unittest.TestCase):
-    def test_comparison_detects_changed_universe_with_equal_counts(self):
+    def test_missing_rs_snapshot_keeps_curve_coverage(self):
         days = ["2026-12-%02d" % n for n in range(1, 7)]
         snapshots = [{"date": day, "bySymbol": {"A": {"rs": 80}, "B": {"rs": 70}}}
                      for day in days]
@@ -21,8 +21,6 @@ class TerminalMetricsTest(unittest.TestCase):
         facts = {"A": [{"asOf": day, "close": 10 + i, "chg": 1}
                        for i, day in enumerate(days)]}
         row = sector_metrics.compare({"group": ["A"]}, snapshots, facts)[0]
-        self.assertEqual(row["comparisons"]["5"]["universe"], [2, 2])
-        self.assertTrue(row["comparisons"]["5"]["coverageChanged"])
         self.assertEqual(row["curveN"], 1)
         self.assertEqual(row["curve"][-1]["n"], 1)
 

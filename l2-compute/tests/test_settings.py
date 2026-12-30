@@ -43,7 +43,6 @@ def _payload(slots=None, notify_at=None):
 def _intent(slots=None, window=15, delay=3):
     return {
         "version": "test",
-        "defaultLevel": "daily",
         "marketConcept": "大盘",
         "schedule": {
             "slots": list(slots if slots is not None else _SLOTS),

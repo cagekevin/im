@@ -28,9 +28,6 @@ def compare(groups, snapshots, facts):
         by_date = {doc.get("date"): doc for doc in snapshots}
         snapshots = [by_date.get(day) or {"date": day} for day in days]
     series = {name: _rs_group(set(symbols), snapshots) for name, symbols in groups.items()}
-    universes = [{s for s, v in (doc.get("bySymbol") or {}).items()
-                  if isinstance(v, dict) and isinstance(v.get("rs"), (int, float))}
-                 for doc in snapshots]
     ranks = []
     for i in range(len(snapshots)):
         ordered = sorted(((name, points[i]["value"]) for name, points in series.items()
@@ -54,20 +51,6 @@ def compare(groups, snapshots, facts):
             old = points[-n-1].get("value") if len(points) > n else None
             new = current.get("value")
             changes[str(n)] = new - old if old is not None and new is not None else None
-        comparisons = {}
-        for n in (5, 20):
-            if len(points) <= n:
-                continue
-            old, new = points[-n-1], points[-1]
-            old_rank, new_rank = ranks[-n-1], ranks[-1]
-            comparisons[str(n)] = {
-                "dates": [old["date"], new["date"]],
-                "members": [old["n"], new["n"]],
-                "universe": [len(universes[-n-1]), len(universes[-1])],
-                "ranked": [len(old_rank), len(new_rank)],
-                "coverageChanged": universes[-n-1] != universes[-1] or
-                    set(old_rank) != set(new_rank),
-            }
         rank = ranks[-1].get(name) if ranks else None
         old_rank = ranks[-21].get(name) if len(ranks) > 20 else None
         valid = [facts[s] for s in symbols if facts.get(s) and
@@ -88,7 +71,7 @@ def compare(groups, snapshots, facts):
                      for d in common]
         result.append({"name": name, "members": symbols, "total": len(symbols),
                        "rs": current.get("value"), "rsN": current.get("n"),
-                       "rsDate": current.get("date"), "changes": changes, "comparisons": comparisons,
+                       "rsDate": current.get("date"), "changes": changes,
                        "curveN": len(maps), "curveReason": None if len(curve) >= 2 else
                            ("缺少当日日线" if not maps else "成员共同交易日不足"),
                        "rankChange": old_rank - rank if old_rank is not None and rank is not None else None,

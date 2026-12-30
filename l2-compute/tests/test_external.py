@@ -239,7 +239,6 @@ class TestHomePayloadDoesNotMixRS(unittest.TestCase):
         c.events = []
         c.cd_breadth = []
         c.watch_symbols = []
-        c.capable_levels = {}
         c.fact_levels = {}
         c.quotes = {}
         c.rs = None

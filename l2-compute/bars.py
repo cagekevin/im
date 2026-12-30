@@ -52,38 +52,6 @@ def bar_as_of(bar, level):
 # 读取
 # ---------------------------------------------------------------------------
 
-def _disk_symbols(level):
-    """磁盘上有 K 线文件的标的。由 L1 的探测回答（`l2_in.kline_symbols`）。"""
-    return l2_in.kline_symbols(level)
-
-
-def scope_info(level, codes):
-    """对账：**L3 给的清单** vs 磁盘上实际有的文件。
-
-    为什么清单必须由调用方传（2026-12-05 改）：
-    这个函数以前自己读 `symbols.json`——那是 L3 的意图。L2 一旦读它，
-    就拥有了"该算谁"的判断权：清单里加一只票，L2 的扫描范围就变了。
-    而 L2 只该回答"给我这根 Bar，我算出多少"。
-
-    所以这里不读任何配置，只做两件事：磁盘上有什么（事实）、清单要什么（入参），
-    然后报差异。要扫谁由 L3 决定，L2 只负责"你点的这些，我这边有没有"。
-
-    返回 (在范围内的标的, 清单外文件, 清单内缺文件)。
-
-    **每个周期都只看磁盘。** L1 抓到哪个周期就有哪个周期，
-    没抓就是缺文件，由 L2 报缺口、L3 显示"未接入"——不替 L1 派生。
-    """
-    disk = _disk_symbols(level)
-    disk_set = set(disk)
-
-    in_scope = [c for c in codes if c in disk_set]
-    missing_file = [c for c in codes if c not in disk_set]
-
-    code_set = set(codes)
-    out_of_scope = [s for s in disk if s not in code_set]
-    return in_scope, out_of_scope, missing_file
-
-
 def load_bars(symbol, level, drop_unclosed=True):
     """读该标的该周期的 bars。
 
@@ -149,13 +117,6 @@ def clamp_week(weekly, last_closed_day):
 # ---------------------------------------------------------------------------
 # 计算（纯函数）
 # ---------------------------------------------------------------------------
-
-def symbol_name(symbol, level):
-    """标的名称（K 线文件里的元数据）。读不到返回空串——页面显示空白，不编。"""
-    doc = l2_in.kline_doc(symbol, level)
-    return (doc or {}).get("name") or ""
-
-
 
 def normalize_bars(raw_bars, level):
     """源行映射为计算 Bar，时间口径与磁盘读取一致。"""

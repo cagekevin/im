@@ -289,7 +289,6 @@ class TestIntentMatchesExecution(unittest.TestCase):
 
         class FakeCtx:
             state = {"watchlist": [], "positions": [], "ledger": []}
-            capable_levels = {}
             fact_levels = {}
             watch_symbols = []
             observed_at = "2026-12-04T16:00:00-05:00"
@@ -458,13 +457,11 @@ class TestDataComesFromOnePlace(unittest.TestCase):
     # 模块 → 方法。出现了就是"一次读盘"。
     READERS = {
         "store": ("read_facts",),
-        "l2_in": ("kline_doc", "kline_levels", "kline_symbols", "kline_exists",
-                  "market_health_doc", "rs_doc"),
+        "l2_in": ("market_health_doc", "rs_doc"),
         "concepts": ("load_raw", "members", "members_by_concept",
                      "by_subconcept", "symbol_index", "all_members"),
         "events": ("load_events", "derive"),
-        "l2_out": ("fact_levels", "last_asof"),
-        "bar_io": ("load_bars",),
+        "l2_out": ("fact_levels", "fact_symbols", "last_asof"),
     }
 
     def scan(self):
