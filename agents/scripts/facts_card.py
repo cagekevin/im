@@ -299,18 +299,14 @@ def main(argv=None):
     l2_in, chanlun, chanlun_screen, cfg = imp
     rs_idx, rs_asof = _rs_map()
 
-    out = ["# 完整缠论事实卡（chanlun-pro-replica）", "",
+    import data_ctx
+    import read_model
+    ctx = data_ctx.RoundContext()
+    prompt = read_model.facts_prompt_text(ctx, syms)
+
+    out = [prompt, "", "# 完整缠论事实卡（chanlun-pro-replica）", "",
            "> 标的：%s · 数据日 %s · 周期 %s · 由 L2 唯一 owner `chanlun_screen.facts_card` 生成，纯事实、不下买卖结论。" % (
-               " / ".join(syms), rs_asof, "/".join(levels)), "",
-           "【指标原理、数据边界与体检】以上缠论标注由逐根前缀实时计算，会随新 K 线重绘、事后补标或消失，"
-           "不是固定历史事实，也不能当成确定买卖信号。未完成笔/未锁死边界仅作动态参考，"
-           "已标「ZG已锁死/ZD已锁死」的区间视为静态主边界。",
-           "机器分解只是「结合律/多义性」下的一种合法划分，并非唯一答案；美股大缺口可等价视为一段极强推动，"
-           "且易造成包含关系吞掉真实极值——有附图时须以真实 K 线核验并简述一次常见引擎异常（自引用中枢框、"
-           "跨断崖关联旧框、MACD 红绿柱极性异常、吞极值），不展开刷屏。",
-           "数据边界（严禁脑补）：事实卡已在背驰力度证据中下发 MACD 黄白线（DIF/DEA）末端与区间数值，"
-           "可据此判断黄白线相对零轴的位置；未下发均线数值及 1m/5m K 线，"
-           "若缺失 RS/ATR14/成交量/半日市标记/net4% 或附图，仅注明假设口径，不反复免责。", ""]
+               " / ".join(syms), rs_asof, "/".join(levels)), ""]
 
     gaps = []
     for code in syms:

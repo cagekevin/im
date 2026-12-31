@@ -103,6 +103,8 @@ class RoundContext(object):
         self._intent_loaded = False
         self._starred_doc = None
         self._company_profiles = None
+        self._facts_card_prompt = None
+        self._winner_pool = None
         self._g3 = False
         self._g3_loaded = False
 
@@ -228,6 +230,29 @@ class RoundContext(object):
                 raise ValueError("starred.json 格式错误（应为数组）：%s" % path)
             self._starred_doc = doc
         return self._starred_doc
+
+    @property
+    def facts_card_prompt(self):
+        """事实卡分析提示词模板（config/facts_card_prompt.txt）：同请求读一次。"""
+        if self._facts_card_prompt is None:
+            with open(paths.facts_card_prompt_path(), encoding="utf-8") as f:
+                self._facts_card_prompt = f.read()
+        return self._facts_card_prompt
+
+    @property
+    def winner_pool(self):
+        """上游粗筛包的结构化候选池：同请求读一次；缺文件 = 空对象。"""
+        if self._winner_pool is None:
+            path = paths.winner_pool_path()
+            try:
+                with open(path, encoding="utf-8") as f:
+                    doc = json.load(f)
+            except FileNotFoundError:
+                doc = {}
+            if not isinstance(doc, dict):
+                raise ValueError("winner_pool.json 格式错误（应为对象）：%s" % path)
+            self._winner_pool = doc
+        return self._winner_pool
 
     def company_profile(self, symbol):
         """标的业务简介（静态知识）：company_profiles.json 同请求读一次。

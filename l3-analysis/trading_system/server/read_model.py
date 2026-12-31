@@ -189,6 +189,153 @@ def _market_health_payload(raw, ctx):
     }
 
 
+def _ctx_dict(v):
+    return v if isinstance(v, dict) else {}
+
+
+def _ctx_num(v, suffix="", digits=1):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return "—"
+    return (("%." + str(digits) + "f") % float(v)) + suffix
+
+
+def _prompt_market_switch(mh, br):
+    """与 daily_watch 同一套阈值：由大盘健康/广度的客观数字给出开关档位。"""
+    if not mh or not br:
+        return "N/A（缺大盘数据）"
+    above = br.get("above_sma200_pct")
+    dist = mh.get("distribution_day_count")
+    vix = mh.get("vix")
+    basis = ">MA200%% %s | 派发日 %s | VIX %s" % (
+        "—" if above is None else "%.1f%%" % float(above),
+        "—" if dist is None else dist,
+        "—" if vix is None else "%.1f" % float(vix))
+    if (above is not None and above < 30) or (dist is not None and dist >= 8) or (vix is not None and vix > 30):
+        return "休眠档（%s）" % basis
+    if (above is not None and above >= 55) and (dist is not None and dist <= 3) and (vix is not None and vix < 20):
+        return "主副全开（%s）" % basis
+    return "仅开主门（%s）" % basis
+
+
+def facts_prompt_text(ctx, syms):
+    """事实卡分析提示词（5 步模板 + 实时前置上下文）。
+
+    **唯一实现**：网页「复制缠论数据」（stock_page → factsPrompt）与离线
+    agents/scripts/facts_card.py 都调用这里；模板来自 ctx.facts_card_prompt，
+    大盘/指数/候选池身份全部来自 ctx，不另读盘、不编数。
+    """
+    prompt = getattr(ctx, "facts_card_prompt", "")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return ""
+    mh = _ctx_dict(getattr(ctx, "market_health", None))
+    br_doc = _ctx_dict(getattr(ctx, "market_breadth", None))
+    br = _ctx_dict(br_doc.get("current"))
+    labels = _ctx_dict(getattr(ctx, "market_health_labels", None))
+    stance = (labels.get("stance") or {}).get(mh.get("stance"), mh.get("stance"))
+    trend = (labels.get("trend") or {}).get(mh.get("trend"), mh.get("trend"))
+
+    pool = _ctx_dict(getattr(ctx, "winner_pool", None))
+    pool_by_sym = {}
+    for row in (pool.get("stocks") if isinstance(pool.get("stocks"), list) else []):
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("symbol") or "")
+        if code:
+            pool_by_sym[code if "." in code else "US." + code] = row
+    try:
+        intent = _ctx_dict(ctx.intent)
+        market_concept = intent.get("marketConcept")
+        members = ctx.members(market_concept) if market_concept else []
+        broad_etfs = set(members) if isinstance(members, (list, tuple, set)) else set()
+    except Exception:
+        broad_etfs = set()
+
+    id_parts = []
+    for code in syms:
+        row = pool_by_sym.get(code)
+        if row:
+            tracks = row.get("track") if isinstance(row.get("track"), list) else []
+            identity = "留存" if "留存" in tracks else ("轨道 " + "+".join(str(x) for x in tracks) if tracks else "N/A")
+        else:
+            identity = "池外"
+        if code in broad_etfs:
+            concept = "宽基ETF"
+        elif row and "B" in (row.get("track") if isinstance(row.get("track"), list) else []):
+            concept = "真概念共振"
+        else:
+            concept = "N/A"
+        if len(syms) == 1:
+            id_parts.append("%s · 概念状态：%s" % (identity, concept))
+        else:
+            id_parts.append("%s %s/%s" % (code, identity, concept))
+
+    mh_date = mh.get("date") if isinstance(mh.get("date"), str) else "—"
+    mh_segs = []
+    if mh:
+        if mh.get("exposure_score") is not None:
+            mh_segs.append("exposure %s" % _ctx_num(mh.get("exposure_score"), "", 1))
+        if stance:
+            mh_segs.append("立场 %s" % stance)
+        if trend:
+            mh_segs.append("趋势 %s" % trend)
+        if br.get("above_sma200_pct") is not None:
+            mh_segs.append("广度>MA200 %s" % _ctx_num(br.get("above_sma200_pct"), "%", 1))
+        if mh.get("distribution_day_count") is not None:
+            mh_segs.append("派发日 %s" % mh.get("distribution_day_count"))
+        if mh.get("vix") is not None:
+            mh_segs.append("VIX %s" % _ctx_num(mh.get("vix"), "", 1))
+        if isinstance(mh.get("follow_through_date"), str) and mh.get("follow_through_date"):
+            ftd = "FTD %s" % mh.get("follow_through_date")[:10]
+            q = _ctx_dict(mh.get("ftd_quality"))
+            if q.get("near_high_share") is not None:
+                ftd += "（成色 %s）" % _ctx_num(
+                    float(q.get("near_high_share")) * 100 if isinstance(q.get("near_high_share"), (int, float)) else None,
+                    "%", 0)
+            mh_segs.append(ftd)
+        if br.get("stocks_up_4pct") is not None or br.get("stocks_down_4pct") is not None:
+            mh_segs.append("涨4%% %s/跌4%% %s" % (
+                br.get("stocks_up_4pct") if br.get("stocks_up_4pct") is not None else "—",
+                br.get("stocks_down_4pct") if br.get("stocks_down_4pct") is not None else "—"))
+    elif br.get("above_sma200_pct") is not None:
+        mh_segs.append("广度>MA200 %s" % _ctx_num(br.get("above_sma200_pct"), "%", 1))
+
+    idx_segs = []
+    idx_date = "—"
+    for sym in ("SPY", "QQQ", "IWM"):
+        rows = ctx.facts("daily", "US." + sym)
+        last = rows[-1] if isinstance(rows, list) and rows and isinstance(rows[-1], dict) else {}
+        if not last:
+            idx_segs.append("%s N/A" % sym)
+            continue
+        if idx_date == "—" and isinstance(last.get("asOf"), str):
+            idx_date = last.get("asOf")[:10]
+        chg = last.get("chg")
+        idx_segs.append("%s %s(%s)" % (
+            sym, _ctx_num(last.get("close"), "", 2),
+            ("—" if not isinstance(chg, (int, float)) or isinstance(chg, bool) else "%+.2f%%" % float(chg))))
+
+    snap_parts = []
+    if mh_segs:
+        snap_parts.append("健康 %s：%s" % (mh_date, "、".join(mh_segs)))
+    if idx_segs:
+        snap_parts.append("指数 %s：%s" % (idx_date, "、".join(idx_segs)))
+    snapshot = "；".join(snap_parts) if snap_parts else "N/A（无本地大盘数据）"
+
+    ctx_lines = [
+        "【前置上下文（由上游粗筛包/简报带入，缺项写 N/A）】",
+        "- 大盘开关：%s" % _prompt_market_switch(mh, br),
+        "- 标的身份：%s" % "；".join(id_parts),
+        "- 大盘快照：%s" % snapshot,
+    ]
+    old = "\n".join([
+        "【前置上下文（由上游粗筛包/简报带入，缺项写 N/A）】",
+        "- 大盘开关：{休眠档 / 仅开主门 / 主副全开}",
+        "- 标的身份：{候选池轨道 A/B/C/D/留存/池外} · 概念状态：{真概念共振 / 孤狼独涨 / 概念走弱 / 宽基ETF}",
+    ])
+    new = "\n".join(ctx_lines)
+    return prompt.replace(old, new, 1) if old in prompt else (new + "\n\n" + prompt)
+
+
 def _rs_groups(ctx):
     """每张概念/子类卡的 RS：本卡有 RS 成员的平均，缺的成员不计入。
 
@@ -1582,6 +1729,7 @@ class StockPage:
     reason: object
     factsCard: object
     recommendLevel: object = None
+    factsPrompt: object = None
 
 
 def recommend_level(zs_by_lv, atr14):
@@ -1657,6 +1805,7 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
         zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
         recommended_level = recommend_level(zs_by_lv, atr14)
     facts_card = None
+    facts_prompt = None
     if with_facts_card:
         # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
         rs_fact = None
@@ -1672,11 +1821,12 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
             rs_fact["atr14Pct"] = atr_pct
         facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
                                                config=ctx.chanlun_config)
+        facts_prompt = facts_prompt_text(ctx, [symbol])
     page = StockPage(symbol=symbol, levels=levels, series=series,
                      quote=q,
                      profile=ctx.company_profile(symbol), asOf=as_of,
                      reason=None, factsCard=facts_card,
-                     recommendLevel=recommended_level)
+                     recommendLevel=recommended_level, factsPrompt=facts_prompt)
     return asdict(page)
 
 

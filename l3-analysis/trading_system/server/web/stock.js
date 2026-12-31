@@ -95,7 +95,8 @@ async function copyChanlun() {
     const d=await fetchStock(symbol, levels, true, false, {signal});
     if(!active())return;
     if(!d.factsCard)throw new Error("没有可复制的缠论事实卡");
-    const text=buildChanlunCopyText(d.factsCard, detailContext?.levelLabels || {});
+    const cardText=buildChanlunCopyText(d.factsCard, detailContext?.levelLabels || {});
+    const text=(d.factsPrompt ? d.factsPrompt + "\n\n" : "") + cardText;
     try {
       if(!active())return;
       await navigator.clipboard.writeText(text);
