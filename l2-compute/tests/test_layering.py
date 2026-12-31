@@ -502,6 +502,39 @@ class TestDataComesFromOnePlace(unittest.TestCase):
             "这些地方在自己读盘。数据要从 RoundContext 取：\n  "
             + "\n  ".join(bad))
 
+    def test_assembly_layer_cannot_open_or_read_config_or_indicators(self):
+        """组装层（读模型 / 执行编排）禁止 open()、配置直读、indicators 现算。
+
+        配置快照由 `RoundContext` 一次读好；逐 Bar 指标已归位 Fact。
+        """
+        base = os.path.join(L3, "trading_system")
+        banned_settings = {"config_json", "_config_json", "load_params",
+                           "intent", "ui_text", "discipline_items",
+                           "market_health_labels"}
+        banned_sx = {"fields", "load_fields"}
+        bad = []
+        for rel in ("server/read_model.py", "executor.py"):
+            full = os.path.join(base, rel)
+            with open(full, encoding="utf-8") as f:
+                tree = ast.parse(f.read(), filename=full)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                fn = node.func
+                if (rel == "server/read_model.py"
+                        and isinstance(fn, ast.Name) and fn.id == "open"):
+                    bad.append("%s:%d open()" % (rel, node.lineno))
+                if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name):
+                    mod, attr = fn.value.id, fn.attr
+                    if mod == "settings" and attr in banned_settings:
+                        bad.append("%s:%d settings.%s" % (rel, node.lineno, attr))
+                    if mod == "scanner_expr" and attr in banned_sx:
+                        bad.append("%s:%d scanner_expr.%s" % (rel, node.lineno, attr))
+                    if mod == "indicators":
+                        bad.append("%s:%d indicators.%s" % (rel, node.lineno, attr))
+        self.assertEqual(bad, [],
+                         "组装层绕过 RoundContext 读配置/现算指标：\n  " + "\n  ".join(bad))
+
 
 class TestNoMarkdownAsData(unittest.TestCase):
     """**代码不许把 Markdown 当数据库读。**

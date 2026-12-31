@@ -120,11 +120,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "atr_pct",
-        14
-      ]
+      "level": "daily"
     },
     "seAtr14PctTrend": {
       "column": "se_atr14_pct_trend",
@@ -354,11 +350,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "return",
-        5
-      ]
+      "level": "daily"
     },
     "perfMonth": {
       "column": "perf_month",
@@ -366,11 +358,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "return",
-        21
-      ]
+      "level": "daily"
     },
     "perf3m": {
       "column": "perf_3m",
@@ -378,11 +366,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "return",
-        63
-      ]
+      "level": "daily"
     },
     "perf6m": {
       "column": "perf_6m",
@@ -390,11 +374,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "return",
-        126
-      ]
+      "level": "daily"
     },
     "ema10Distance": {
       "column": "ema_10_distance",
@@ -402,11 +382,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "ema_distance",
-        10
-      ]
+      "level": "daily"
     },
     "ema20Distance": {
       "column": "ema_20_distance",
@@ -414,11 +390,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "ema_distance",
-        20
-      ]
+      "level": "daily"
     },
     "ema50Distance": {
       "column": "ema_50_distance",
@@ -426,59 +398,55 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "ema_distance",
-        50
-      ]
+      "level": "daily"
     },
     "ema50Retest": {
       "column": "ema50_retest",
       "kind": "boolean",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "ema50Trigger": {
       "column": "ema50_trigger",
       "kind": "range",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "ema50PullbackAtr": {
       "column": "ema50_pullback_atr",
       "kind": "range",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "ema50SwingHigh": {
       "column": "ema50_swing_high",
       "kind": "range",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "gapFade": {
       "column": "gap_fade",
       "kind": "boolean",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "gapFadeGapPct": {
       "column": "gap_fade_gap_pct",
       "kind": "range",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "gapFadeClosePos": {
       "column": "gap_fade_close_pos",
       "kind": "range",
       "group": "technical",
-      "source": "derived",
+      "source": "local",
       "shape": "scalar"
     },
     "week52HighDistance": {
@@ -487,11 +455,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "high_distance",
-        252
-      ]
+      "level": "daily"
     },
     "week52LowDistance": {
       "column": "week_52_low_distance",
@@ -499,11 +463,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "low_distance",
-        252
-      ]
+      "level": "daily"
     },
     "ipoDate": {
       "column": "ipo_date",
@@ -553,11 +513,7 @@
       "group": "technical",
       "source": "local",
       "shape": "scalar",
-      "level": "daily",
-      "metric": [
-        "gap_pct",
-        1
-      ]
+      "level": "daily"
     },
     "volumeSurge": {
       "column": "volume_surge",

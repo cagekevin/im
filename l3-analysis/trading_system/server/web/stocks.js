@@ -1,78 +1,132 @@
 "use strict";
 // 股票页：列表/排序/行内选中、买点标记、筛选器与列设置弹窗；上下键切股的导航逻辑。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, levelLabel, displayTime, modal, modalContent, message, table, stockLink, spark, clearChart } from "./ui.js";
-import { overview, fetchStocksList, fetchScanner, postConcepts } from "./api.js";
-import { go, loadPage } from "./router.js";
-import { loadDetail } from "./stock.js";
+import { $, esc, fmt, pct, tone, levelLabel, displayTime, modal, modalContent, dialogToken, message, table, stockLink, spark } from "./ui.js";
+import { fetchStocksList, fetchScanner, postConcepts, isAbortError } from "./api.js";
+import { go, currentRequest, isCurrentRequest, isCurrentRefresh, refreshPage } from "./router.js";
+import { loadDetail, cancelDetail, stockNavRows } from "./stock.js";
+import { applySplitWidths } from "./splitter.js";
+let filterLevel="daily", expression=null, columns=[], stockSort=null, stockDesc=true;
+let rows=[], allCount=0, levels=[], levelLabels={}, buyPointLabels={}, scanner=null;
+let filterMeta=null, draft=null, columnDraft=new Set(), pageSignal=null;
+// concept 不是展示列，但右键“移出概念清单”需要；由前端显式随列表请求，服务端不做暗留。
+function requestedColumns() { return [...new Set([...columns,"concept"])]; }
 function fieldLabel(column) {
-  const labels=state.scanner?.labels?.fields||{};
-  const found=Object.entries(state.scanner?.fields||{}).find(([,f])=>f.column===column);
+  const labels=scanner?.labels?.fields||{};
+  const found=Object.entries(scanner?.fields||{}).find(([,f])=>f.column===column);
   return labels[column]||(found?labels[found[0]]||found[0]:column);
 }
-export async function loadStocks(id) {
+export async function loadStocks(id, {signal}={}) {
+  pageSignal=signal;
   const d=await fetchStocksList({
-    level:state.filterLevel,
-    expression:state.expression||{required:{conditions:[]}},
-    sortBy:state.stockSort||undefined,
-    sortOrder:state.stockSort?(state.stockDesc?"desc":"asc"):undefined
-  });
-  if(id!==state.request)return;
-  clearChart();
-  state.allCount=d.allCount; state.levels=d.levels;
-  state.levelLabels=d.levelLabels||{}; state.buyPointLabels=d.buyPointLabels||{};
-  state.scanner=d.scanner;
-  state.stockSort=d.sortBy||null; state.stockDesc=d.sortOrder!=="asc";
-  state.rows=d.rows;
+    level:filterLevel,
+    expression:expression||{required:{conditions:[]}},
+    sortBy:stockSort||undefined,
+    sortOrder:stockSort?(stockDesc?"desc":"asc"):undefined,
+    columns:requestedColumns()
+  },{signal});
+  if(!isCurrentRequest(id))return;
+  allCount=d.allCount; levels=d.levels||[];
+  levelLabels=d.levelLabels||{}; buyPointLabels=d.buyPointLabels||{};
+  scanner=d.scanner;
+  stockSort=d.sortBy||null; stockDesc=d.sortOrder!=="asc";
+  rows=d.rows;
   renderStocks();
 }
-function renderStocks() {
-  const meta=state.scanner;
+export async function refreshStocks(id, {signal}={}) {
+  const d=await fetchStocksList({
+    level:filterLevel,
+    expression:expression||{required:{conditions:[]}},
+    sortBy:stockSort||undefined,
+    sortOrder:stockSort?(stockDesc?"desc":"asc"):undefined,
+    columns:requestedColumns()
+  },{signal});
+  if(!isCurrentRefresh(id) || state.page!=="stocks")return;
+  const prevSymbol=state.symbol;
+  allCount=d.allCount; levels=d.levels||[];
+  levelLabels=d.levelLabels||{}; buyPointLabels=d.buyPointLabels||{};
+  scanner=d.scanner;
+  stockSort=d.sortBy||null; stockDesc=d.sortOrder!=="asc";
+  rows=d.rows;
+  if(!$("stock-toolbar") || !$("stock-table") || !$("inline-detail")) { renderStocks(); return; }
+  refreshStocksToolbar();
+  const selected=rows.find(r=>r.symbol===prevSymbol)||rows[0];
+  state.symbol=selected?.symbol||null;
+  renderStockTable({preserveScroll:true});
+  if(!selected) {
+    cancelDetail();
+    window.LadderChart?.destroyAll();
+    $("inline-detail").innerHTML='<div class="empty">没有匹配股票</div>';
+    return;
+  }
+  const scrollY=window.scrollY;
+  await loadDetail(currentRequest(), true, {
+    symbol:selected.symbol, rows, levels, levelLabels, buyPointLabels, level:null
+  }, [pageSignal, signal], {refresh:selected.symbol===prevSymbol});
+  if(window.scrollY!==scrollY)window.scrollTo(0,scrollY);
+}
+function toolbarHtml() {
+  const meta=scanner;
   const presets=meta?.presets||[];
-  const active=presets.find(p=>JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(state.expression));
+  const active=presets.find(p=>JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(expression));
   const presetName=p=>meta.labels?.preset?.[p.id]||p.name||p.id;
-  $("view").innerHTML='<section class="panel stock-toolbar"><div class="toolbar">'+
-    '<button data-action="filters">筛选'+(state.expression?" · 已应用":"")+'</button>'+
-    (state.expression?'<button data-action="clear-filter">清除筛选</button>':"")+
+  return '<div class="toolbar">'+
+    '<button data-action="filters">筛选'+(expression?" · 已应用":"")+'</button>'+
+    (expression?'<button data-action="clear-filter">清除筛选</button>':"")+
     '<button data-action="columns">列设置</button><span class="muted" id="stock-count"></span></div>'+
     (presets.length?'<div class="stock-presets"><span class="muted">快速筛选</span><div class="preset-strip">'+
-      '<button data-preset="" class="'+(!state.expression?"active":"")+'">全部</button>'+
+      '<button data-preset="" class="'+(!expression?"active":"")+'">全部</button>'+
       presets.map(p=>'<button data-preset="'+esc(p.id)+'" class="'+(active?.id===p.id?"active":"")+'">'+esc(presetName(p))+'</button>').join("")+
       '</div></div>':"")+
-    (state.expression?'<div class="filter-summary muted">'+esc(describeExpression(state.expression))+'</div>':"")+
-    '</section><div class="stock-workspace"><section class="panel stock-results"><div id="stock-table"></div></section>'+
+    (expression?'<div class="filter-summary muted">'+esc(describeExpression(expression))+'</div>':"");
+}
+function bindToolbar() {
+  const meta=scanner;
+  document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
+    expression=b.dataset.preset?structuredClone(meta.presetExpressions[b.dataset.preset]):null;
+    refreshPage();
+  });
+}
+function refreshStocksToolbar() {
+  const host=$("stock-toolbar");
+  if(!host)return;
+  const strip=host.querySelector(".preset-strip");
+  const scrollLeft=strip?.scrollLeft||0;
+  host.innerHTML=toolbarHtml();
+  bindToolbar();
+  const nextStrip=host.querySelector(".preset-strip");
+  if(nextStrip)nextStrip.scrollLeft=scrollLeft;
+}
+function renderStocks() {
+  $("view").innerHTML='<section class="panel stock-toolbar" id="stock-toolbar">'+toolbarHtml()+'</section>'+
+    '<div class="stock-workspace split"><section class="panel stock-results"><div id="stock-table"></div></section>'+
     '<div class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="拖动调整列表宽度" data-splitter="stocks"></div>'+
     '<div id="inline-detail" class="detail-main"></div></div>';
-  const applyPreset=id=>{
-    state.expression=id?structuredClone(meta.presetExpressions[id]):null;
-    loadPage(true);
-  };
-  document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>applyPreset(b.dataset.preset));
+  applySplitWidths($("view"));
+  bindToolbar();
   const strip=document.querySelector(".preset-strip"), chosen=strip?.querySelector(".active");
   if(chosen)strip.scrollLeft=Math.max(0,chosen.offsetLeft-strip.offsetLeft-strip.clientWidth/2+chosen.clientWidth/2);
   renderStockTable();
   selectInlineStock(state.symbol);
 }
 export function selectInlineStock(symbol, level="") {
-  const rows=state.rows;
   const selected=rows.find(r=>r.symbol===symbol)||rows[0];
   state.symbol=selected?.symbol||null;
-  state.navRows=rows;
-  if(level){state.level=level;state.chartPreset=null;}
   document.querySelectorAll("[data-stock-row]").forEach(row=>row.classList.toggle("selected",row.dataset.stockRow===state.symbol));
-  if(!selected){++state.detailRequest;clearChart();$("inline-detail").innerHTML='<div class="empty">没有匹配股票</div>';return;}
-  loadDetail(state.request,true);
+  if(!selected){cancelDetail();window.LadderChart?.destroyAll();$("inline-detail").innerHTML='<div class="empty">没有匹配股票</div>';return;}
+  loadDetail(currentRequest(),true,{
+    symbol:selected.symbol,rows,levels,levelLabels,buyPointLabels,level:level||null
+  },pageSignal,{refresh:false});
 }
 function buyPointCell(points,symbol) {
   if(!Array.isArray(points) || !points.length)return '<span class="muted">无数据</span>';
   const hits=points.filter(p=>p.types?.length);
   if(!hits.length)return '<span class="muted">'+(points.some(p=>p.types==null)?"数据不全":"无买点")+'</span>';
   return hits.flatMap(p=>p.types.map(t=>'<button class="buy-point" data-buy-open="'+esc(t)+'" data-buy-level="'+esc(p.level)+'" data-buy-symbol="'+esc(symbol)+'" title="'+esc(p.asOf?displayTime(p.asOf):"时间未知")+'">'+
-    esc(levelLabel(state.levelLabels,p.level))+' '+esc(state.buyPointLabels?.[t]||t)+'</button>')).join(" ");
+    esc(levelLabel(levelLabels,p.level))+' '+esc(buyPointLabels?.[t]||t)+'</button>')).join(" ");
 }
-function renderStockTable() {
-  const rows=state.rows;
-  const sort=(label,k)=>'<button class="head-button" data-stock-sort="'+esc(k)+'">'+esc(label)+(state.stockSort===k?(state.stockDesc?" ↓":" ↑"):"")+'</button>';
+function renderStockTable(options={}) {
+  const sort=(label,k)=>'<button class="head-button" data-stock-sort="'+esc(k)+'">'+esc(label)+(stockSort===k?(stockDesc?" ↓":" ↑"):"")+'</button>';
   const fieldValue=(k,v)=>{
     if(v==null)return "—";
     if(typeof v==="number")return v.toLocaleString("en-US",{maximumFractionDigits:2});
@@ -86,49 +140,54 @@ function renderStockTable() {
         '</td>'+
       '<td class="'+tone(r.change)+'">'+pct(r.change)+'</td><td class="stock-spark" title="近 60 日收盘走势">'+spark(r.spark, r.change>0?"var(--up)":r.change<0?"var(--down)":"var(--blue)")+'</td><td>'+fmt(r.rs,0)+'</td>'+
       '<td class="buy-points">'+buyPointCell(r.clBuyPoints,r.symbol)+'</td>'+
-      state.columns.map(k=>{
+      columns.map(k=>{
         const src=r.extra?.fieldSources?.[k];
         return '<td'+(src?' title="'+esc(src.asOf?displayTime(src.asOf):"时间未知")+'">':"")+'>'+
           esc(fieldValue(k,r.extra?.[k]))+'</td>';
       }).join("")+
       '</tr>';
   });
-  $("stock-count").textContent="显示 "+rows.length+" / "+state.allCount;
+  const oldWrap=options.preserveScroll?document.querySelector(".stock-results .table-wrap"):null;
+  const scrollTop=oldWrap?oldWrap.scrollTop:0, scrollLeft=oldWrap?oldWrap.scrollLeft:0;
+  $("stock-count").textContent="显示 "+rows.length+" / "+allCount;
   $("stock-table").innerHTML=table([sort("代码","symbol"),sort("最新价","price"),sort("日涨跌","change"),
     '<span title="近 60 日收盘走势">走势</span>',sort("RS","rs"),
     '<span title="各周期最新笔的买点，悬停查看数据时间">缠购买点</span>',
-    ...state.columns.map(k=>sort(fieldLabel(k),k))],body,"stock-table");
+    ...columns.map(k=>sort(fieldLabel(k),k))],body,"stock-table");
+  if(options.preserveScroll) {
+    const wrap=document.querySelector(".stock-results .table-wrap");
+    if(wrap){wrap.scrollTop=scrollTop;wrap.scrollLeft=scrollLeft;}
+  }
 }
 function describeExpression(expr) {
   const label=fieldLabel;
   const required=(expr?.required?.conditions||[]).map(c=>label(c.field)+
-    (c.level?"（"+levelLabel(state.levelLabels,c.level)+"）":"")+" "+
+    (c.level?"（"+levelLabel(levelLabels,c.level)+"）":"")+" "+
     (c.kind==="range"?[c.min==null?"":("≥"+c.min),c.max==null?"":("≤"+c.max)].filter(Boolean).join(" "):
       c.kind==="boolean"?(c.value?"是":"否"):c.pattern|| (c.values||[]).join(","))).join(" · ");
   return [required,(expr?.groups||[]).length?expr.groups.length+" 个条件组":""].filter(Boolean).join(" · ")||"未设置条件";
 }
-let draft=null, filterMeta=null;
 async function getScanner() {
-  if(!filterMeta) filterMeta=await fetchScanner(state.filterLevel,{required:{conditions:[]}});
-  state.scanner=filterMeta;
+  if(!filterMeta) filterMeta=await fetchScanner(filterLevel,{required:{conditions:[]}},true,{signal:pageSignal});
   return filterMeta;
 }
 async function openFilters() {
-  modal("筛选器",'<div class="empty">正在读取筛选字段…</div>',"","dialog-filter");
+  const token=modal("筛选器",'<div class="empty">正在读取筛选字段…</div>',"","dialog-filter");
   try {
     const meta=await getScanner();
-    draft=structuredClone(state.expression||{required:{conditions:[]},groups:[],group_join:"any"});
+    if(token!==dialogToken() || !$("dialog").open)return;
+    draft=structuredClone(expression||{required:{conditions:[]},groups:[],group_join:"any"});
     draft.required ||= {conditions:[]}; draft.required.conditions ||= []; draft.groups ||= [];
     const presets=meta.presets||[];
     modalContent("筛选器",
       '<div class="filter-bar">'+
         '<label class="filter-inline"><span>预设</span><select id="preset-select"><option value="">自定义</option>'+presets.map(p=>
-          '<option value="'+esc(p.id)+'" '+(JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(state.expression)?"selected":"")+'>'+esc(meta.labels?.preset?.[p.id]||p.name||p.id)+'</option>').join("")+'</select></label>'+
+          '<option value="'+esc(p.id)+'" '+(JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(expression)?"selected":"")+'>'+esc(meta.labels?.preset?.[p.id]||p.name||p.id)+'</option>').join("")+'</select></label>'+
       '</div>'+
       '<div id="condition-list" class="filter-list"></div>',
       '<button data-action="clear-filter">清除全部</button>'+
       '<button data-action="add-group">＋ 添加条件组</button>'+
-      '<button class="primary" data-action="apply-filter">应用筛选</button>');
+      '<button class="primary" data-action="apply-filter">应用筛选</button>',token);
     $("preset-select").onchange=e=>{
       const exp=meta.presetExpressions?.[e.target.value];
       if(exp) {
@@ -137,7 +196,10 @@ async function openFilters() {
       }
     };
     renderConditions();
-  } catch(e){modalContent("筛选器",message(e));}
+  } catch(e){
+    if(isAbortError(e) || token!==dialogToken())return;
+    modalContent("筛选器",message(e),"",token);
+  }
 }
 function conditionArray(section) {
   return section==="r"?draft.required.conditions:draft.groups[Number(section.slice(1))].conditions;
@@ -149,9 +211,9 @@ function renderConditions() {
     const choice=fields.find(([,f])=>f.column===c.field)||fields[0]; if(!choice)return "";
     const [k,f]=choice; if(!c.field){c.field=f.column;c.kind=f.kind;if(f.kind==="boolean")c.value=true;}
     const key=id+":"+i;
-    const level=c.level||state.filterLevel;
+    const level=c.level||filterLevel;
     const levelSelect=f.leveled?'<select class="condition-level" data-cond-level="'+key+'" aria-label="缠论周期">'+
-      state.levels.map(l=>'<option value="'+esc(l)+'" '+(l===level?"selected":"")+'>'+esc(levelLabel(state.levelLabels,l))+'</option>').join("")+'</select>':"";
+      levels.map(l=>'<option value="'+esc(l)+'" '+(l===level?"selected":"")+'>'+esc(levelLabel(levelLabels,l))+'</option>').join("")+'</select>':"";
     const value=c.kind==="range"
       ? '<div class="condition-value"><input type="number" step="any" data-bound="min" data-condition="'+key+'" placeholder="最小" value="'+esc(c.min??"")+'"><span class="condition-sep">至</span><input type="number" step="any" data-bound="max" data-condition="'+key+'" placeholder="最大" value="'+esc(c.max??"")+'"></div>'
       : c.kind==="boolean"
@@ -185,7 +247,7 @@ function renderConditions() {
     if(d.fieldKey) {
       const f=fields.find(([,v])=>v.column===t.value)?.[1];
       if(f)arr[i]={field:f.column,kind:f.kind,...(f.kind==="boolean"?{value:true}:{}),
-        ...(f.leveled?{level:arr[i]?.level||state.filterLevel}:{})};
+        ...(f.leveled?{level:arr[i]?.level||filterLevel}:{})};
       renderConditions();return;
     }
     const c=arr[i],bound=d.bound;
@@ -195,14 +257,15 @@ function renderConditions() {
     else c[bound]=t.value;
   };
 }
-let columnDraft=new Set();
 async function openColumns() {
-  modal("列设置",'<div class="empty">正在读取字段…</div>');
+  const token=modal("列设置",'<div class="empty">正在读取字段…</div>');
   try {
-    const meta=await getScanner(), labels=meta.labels?.fields||{};
-    columnDraft=new Set(state.columns);
+    const meta=await getScanner();
+    if(token!==dialogToken() || !$("dialog").open)return;
+    const labels=meta.labels?.fields||{};
+    columnDraft=new Set(columns);
     modalContent("列设置",'<input id="column-search" placeholder="搜索字段" aria-label="搜索字段"><div id="column-options"></div>',
-      '<button class="primary" data-action="apply-columns">应用</button>');
+      '<button class="primary" data-action="apply-columns">应用</button>',token);
     const fields=meta.columnFields||[];
     const render=()=>{
       const q=$("column-search").value.trim().toLowerCase();
@@ -224,11 +287,14 @@ async function openColumns() {
       if(e.target.checked)columnDraft.add(c);else columnDraft.delete(c);
     };
     render();
-  } catch(e){modalContent("列设置",message(e));}
+  } catch(e){
+    if(isAbortError(e) || token!==dialogToken())return;
+    modalContent("列设置",message(e),"",token);
+  }
 }
 function setStockSort(k) {
-  state.stockDesc=state.stockSort===k?!state.stockDesc:true;
-  state.stockSort=k;loadPage(true);
+  stockDesc=stockSort===k?!stockDesc:true;
+  stockSort=k;refreshPage();
 }
 function addGroup() {draft.groups.push({match:"all",enabled:true,conditions:[]});renderConditions();}
 function addCondition(section) {conditionArray(section).push({});renderConditions();}
@@ -238,16 +304,16 @@ function removeCondition(key) {
 function removeGroup(index) {draft.groups.splice(Number(index),1);renderConditions();}
 function applyFilter() {
   draft.groups=draft.groups.filter(g=>(g.conditions||[]).length);
-  state.expression=draft.required.conditions.length||draft.groups.length?draft:null;
-  $("dialog").close();loadPage(true);
+  expression=draft.required.conditions.length||draft.groups.length?draft:null;
+  $("dialog").close();refreshPage();
 }
 function clearFilter() {
-  state.expression=null;if($("dialog").open)$("dialog").close();loadPage(true);
+  expression=null;if($("dialog").open)$("dialog").close();refreshPage();
 }
-function applyColumns() {state.columns=[...columnDraft];$("dialog").close();loadPage();}
+function applyColumns() {columns=[...columnDraft];$("dialog").close();refreshPage();}
 export function stepStock(dir) {
-  const rows=state.navRows||[];
-  const i=rows.findIndex(r=>r.symbol===state.symbol),next=rows[i+dir];
+  const nav=state.page==="stocks"?rows:stockNavRows();
+  const i=nav.findIndex(r=>r.symbol===state.symbol),next=nav[i+dir];
   if(i>=0 && next) {
     if(state.page==="stocks") {
       selectInlineStock(next.symbol);
@@ -271,7 +337,7 @@ async function removeStockMembership(symbol, concept) {
     await postConcepts({action:"remove",symbol,...(concept?{concept}:{})});
     document.dispatchEvent(new Event("watchlist-changed"));
     if($("dialog").open)$("dialog").close();
-    if(state.page==="stocks")await loadPage(true);
+    if(state.page==="stocks")await refreshPage();
   } catch(e) {modal("移除失败",message(e));}
 }
 document.addEventListener("contextmenu",e=>{
@@ -280,7 +346,7 @@ document.addEventListener("contextmenu",e=>{
   if(state.page!=="stocks" || !row)return;
   e.preventDefault();
   const symbol=row.dataset.stockRow;
-  const concepts=state.rows.find(r=>r.symbol===symbol)?.extra?.concept||[];
+  const concepts=rows.find(r=>r.symbol===symbol)?.extra?.concept||[];
   const menu=document.createElement("div");
   menu.className="popover stock-context-menu";menu.setAttribute("role","menu");
   menu.innerHTML='<button role="menuitem" '+(!concepts.length?"disabled":"")+'>移出概念清单</button>'+

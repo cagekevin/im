@@ -26,13 +26,13 @@ h1 {
 }
 
 h2 {
-  font-size: 15px;
+  font-size: var(--font-size-lg);
   line-height: 1.35;
   font-weight: 600;
 }
 
 h3 {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1.4;
   font-weight: 600;
 }

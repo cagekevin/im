@@ -13,6 +13,7 @@
     TRADING_STATE_DIR=/tmp/trading-test python3 l3-analysis/trading_system/server/app.py
     这样 events.jsonl 落在临时目录，真账本保持 0 字节。
 """
+import asyncio
 import os
 import sys
 import threading
@@ -269,11 +270,13 @@ async def api_stocks_list(request: Request):
     except Exception:
         body = {}
     try:
-        return read_model.stocks_list(
+        return await asyncio.to_thread(
+            read_model.stocks_list,
             level=body.get("level") or settings.default_level(),
             expression=body.get("expression"),
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
+            columns=body.get("columns"),
         )
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "stocks_list_failed", str(exc))
@@ -285,15 +288,16 @@ async def api_scanner_post(request: Request):
 
     body: {"presetId": "vcp"|null, "expression": {...},
            "filters": {...}, "groups": [...], "groupJoin": "any"|"all",
-           "sortBy": ..., "sortOrder": ...}
+           "sortBy": ..., "sortOrder": ..., "metaOnly": false}
     expression 是前端 canonical expression（对方 shape），给了就整份替换
     presetId/filters/groups 的筛选语义；filters/groups 为旧入口兼容。
+    metaOnly=true 时只返回弹窗元数据（不含 rows），供筛选器/列设置使用。
     """
     try:
         body = await request.json()
     except Exception:
         body = {}
-    try:
+    def _scan():
         ctx = data_ctx.RoundContext()
         return read_model.scanner_payload(
             ctx,
@@ -306,7 +310,10 @@ async def api_scanner_post(request: Request):
             sort_order=body.get("sortOrder") or "desc",
             level=body.get("level") or settings.default_level(),
             symbols=read_model.terminal_scope(ctx),
+            meta_only=bool(body.get("metaOnly")),
         )
+    try:
+        return await asyncio.to_thread(_scan)
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "scanner_failed", str(exc))
 
@@ -338,7 +345,6 @@ async def api_run(request: Request):
     **幂等由 writer 保证**：同一个 CD 跑两次不会写两条 watch_add。
     所以按几次按钮都不会造出假交易。
     """
-    import asyncio
     import io
     import contextlib
     import time
@@ -542,9 +548,13 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
             # 一只新票该有的下游一次补齐：只补这批票的事实表 + 按当前清单重投影 RS。
             # 事实表支持单票（executor.fill_facts 的 symbols）；RS 投影走唯一入口
             # download_rs_history.py --rebuild（零流量、按清单全量，不按票拆）。
-            import data_ctx
-            _job_log(jid, "=== 补事实表（%d 只） ===" % len(syms))
-            executor.fill_facts(data_ctx.RoundContext(), symbols=syms)
+            #
+            # round_lock 只是任务闸（避免和 /api/run 同时补表/扫描），不承担数据
+            # 正确性：事实表是平铺单文件原子替换，无代发布/CAS。
+            with filelock.exclusive(paths.round_lock(), blocking=False):
+                import data_ctx
+                _job_log(jid, "=== 补事实表（%d 只） ===" % len(syms))
+                executor.fill_facts(data_ctx.RoundContext(), symbols=syms)
             _job_log(jid, "=== RS 投影（--rebuild） ===")
             rs_hist = os.path.join(l2_in.adapter_dir("stock-screener"), "download_rs_history.py")
             proc = subprocess.Popen(
@@ -1098,8 +1108,9 @@ async def api_starred(request: Request):
 
     # **读原始文档再改，不能用 starred_symbols() 写回**：
     # 那会把 `{"code":..., "extraPeriods":[...]}` 压成纯字符串，追加周期就丢了。
-    doc = read_model.starred_doc()
-    have = symbol in read_model.starred_symbols()
+    ctx = data_ctx.RoundContext()
+    doc = read_model.starred_doc(ctx)
+    have = symbol in read_model.starred_symbols(ctx)
     if starred and not have:
         # `useOpenD` 是 PLAN-13 的盘中 K 线抓取范围（`starred_opend()` 读它）；
         # PLAN-20 当前不消费它，但保留写入——不然告警接回时不知道抓哪些票。
@@ -1115,7 +1126,7 @@ async def api_starred(request: Request):
     # 返回改动本身 + 全量星标顺序：前端据此局部重排卡片，不再整屏重取。
     # 星标只影响页面排序，不进判定——顺序是这次写操作的直接结果，不是新真相。
     return {"ok": True, "symbol": symbol, "starred": starred,
-            "starredSymbols": read_model.starred_symbols()}
+            "starredSymbols": read_model.starred_symbols(ctx)}
 
 
 @app.post("/api/events")

@@ -71,15 +71,12 @@ class TestSettings(unittest.TestCase):
                                    changes, path=self.env))
         p1.start(); p2.start(); p3.start()
         self.addCleanup(p1.stop); self.addCleanup(p2.stop); self.addCleanup(p3.stop)
-        settings._INTENT_CACHE.clear()
-        self.addCleanup(settings._INTENT_CACHE.clear)
 
         self._write_intent(_intent())
 
     def _write_intent(self, doc):
         with open(self.intent, "w", encoding="utf-8") as f:
             json.dump(doc, f)
-        settings._INTENT_CACHE.clear()
 
     def _write_discord(self, doc):
         changes = {}

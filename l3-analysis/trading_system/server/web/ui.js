@@ -1,5 +1,5 @@
 "use strict";
-// 公共组件与展示格式化：DOM 原语、数字/文案格式、弹窗、面板/表格、走势图、图表宿主清理。只认入参，不读 state、不发请求。
+// 公共组件与展示格式化：DOM 原语、数字/文案格式、弹窗、面板/表格、走势图。只认入参，不读 state、不发请求。
 export const $ = id => document.getElementById(id);
 export const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const fmt = (v, digits=2) => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(digits);
@@ -22,17 +22,22 @@ export function modalActions(actions="") {
   footer.innerHTML=actions;
   footer.hidden=!actions;
 }
-export function modalContent(title, html, actions="") {
+let dialogSession=0;
+export function dialogToken() { return dialogSession; }
+export function modalContent(title, html, actions="", token) {
   if (!$("dialog").open || $("dialog-title").textContent!==title) return;
+  if (token !== undefined && token !== dialogSession) return;
   $("dialog-body").innerHTML='<div class="dialog-content">'+html+'</div>';
   $("dialog-body").scrollTop=0;
   modalActions(actions);
 }
 export function modal(title, html, actions="", cls="") {
+  dialogSession++;
   $("dialog").className=cls;
   $("dialog-title").textContent=title;
   if (!$("dialog").open) $("dialog").showModal();
-  modalContent(title,html,actions);
+  modalContent(title,html,actions,dialogSession);
+  return dialogSession;
 }
 export function panel(title, content, aside="", cls="") {
   return '<section class="panel'+(cls?' '+cls:'')+'"><div class="panel-head"><h2>'+esc(title)+'</h2>'+
@@ -77,8 +82,11 @@ export function linePlot(id, series) {
     '<svg role="img" aria-label="走势"></svg><div class="plot-readout muted" hidden></div></div>';
 }
 let plotObserver=null;
+export function resetPlots() {
+  if (plotObserver) { plotObserver.disconnect(); plotObserver=null; }
+}
 export function bindPlots(defs) {
-  if (plotObserver) plotObserver.disconnect();
+  resetPlots();
   plotObserver=new ResizeObserver(entries=>{
     for(const entry of entries) entry.target._drawPlot?.();
   });
@@ -147,11 +155,4 @@ export function bindPlots(defs) {
       if(cursor){cursor.setAttribute("x1",-1);cursor.setAttribute("x2",-1);}
     });
   }
-}
-// 图表宿主实例生命周期唯一 owner：当前图表句柄与走势图观察者都在这里清理。
-export let activeCharts=[];
-export function clearChart() {
-  if (plotObserver) { plotObserver.disconnect(); plotObserver=null; }
-  document.querySelectorAll(".chart-host").forEach(host=>host._ladderCleanup?.());
-  activeCharts=[];
 }

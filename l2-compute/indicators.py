@@ -262,27 +262,190 @@ def price_metric(facts, metric):
     raise ValueError("未知价格指标 %s" % (kind,))
 
 
+# ---------------------------------------------------------------------------
+# 逐 Bar 指标列（PLAN-40 I3）
+#
+# 输入都是按时间升序的「事实序列」（从事实表第一行起，而不是任取尾部 250 根）。
+# 返回与输入等长、逐 Bar 因果的值：第 i 项只依赖 0..i。
+# 每个公开函数只实现一次公式；旧「取最后一根」的函数是它的薄包装。
+# ---------------------------------------------------------------------------
+
+def return_series(closes, n):
+    """N 根涨跌 % 的逐 Bar 列；不足 n+1 根的位置为 None。"""
+    out = [None] * len(closes)
+    for i in range(n, len(closes)):
+        prev = closes[i - n]
+        out[i] = (closes[i] / prev - 1) * 100 if prev else None
+    return out
+
+
+def ema_distance_series(closes, n):
+    """距 EMA(n) % 的逐 Bar 列；先按整段序列算一次 EMA。"""
+    out = [None] * len(closes)
+    if len(closes) < n:
+        return out
+    e = ema(closes, n)
+    for i in range(n - 1, len(closes)):
+        out[i] = (closes[i] / e[i] - 1) * 100 if e[i] else None
+    return out
+
+
+def atr_pct_series(highs, lows, closes, n=14):
+    """ATR(n) / close × 100 的逐 Bar 列；ATR 只算一次。"""
+    out = [None] * len(closes)
+    values = atr(highs, lows, closes, n)
+    if values is None:
+        return out
+    for i in range(n - 1, len(closes)):
+        a, c = values[i], closes[i]
+        out[i] = a / c * 100 if a is not None and c else None
+    return out
+
+
+def high_low_distance_series(closes, n):
+    """距最近 n 根最高/最低收盘的 % 列（负数=低于高点，正数=高于低点）。
+
+    与旧 `price_metric` 同口径：至少 n 根才出值，窗口取含当根的最近 n 根。
+    用单调队列，O(n) 算完整列。
+    """
+    from collections import deque
+    high = [None] * len(closes)
+    low = [None] * len(closes)
+    if len(closes) < n:
+        return high, low
+    dq_max, dq_min = deque(), deque()
+    for i, c in enumerate(closes):
+        while dq_max and closes[dq_max[-1]] <= c:
+            dq_max.pop()
+        dq_max.append(i)
+        if dq_max[0] <= i - n:
+            dq_max.popleft()
+        while dq_min and closes[dq_min[-1]] >= c:
+            dq_min.pop()
+        dq_min.append(i)
+        if dq_min[0] <= i - n:
+            dq_min.popleft()
+        if i >= n - 1:
+            hi, lo = closes[dq_max[0]], closes[dq_min[0]]
+            high[i] = (c / hi - 1) * 100 if hi else None
+            low[i] = (c / lo - 1) * 100 if lo else None
+    return high, low
+
+
+def gap_pct_series(opens, closes):
+    """今开相对昨收的跳空 % 逐 Bar 列；第一根或 open 缺失为 None。"""
+    out = [None] * len(closes)
+    for i in range(1, len(closes)):
+        o, pc = opens[i], closes[i - 1]
+        out[i] = (o / pc - 1) * 100 if o is not None and pc else None
+    return out
+
+
+def distance_from_high_series(closes, n=250):
+    """距最近 n 根最高收盘 % 的逐 Bar 列；第 1 根起可用（窗口不足 n 用现有根）。"""
+    from collections import deque
+    out = [None] * len(closes)
+    dq = deque()
+    for i, c in enumerate(closes):
+        while dq and closes[dq[-1]] <= c:
+            dq.pop()
+        dq.append(i)
+        if dq[0] <= i - n:
+            dq.popleft()
+        if i >= 1:
+            hi = closes[dq[0]]
+            out[i] = (c / hi - 1) * 100 if hi else None
+    return out
+
+
+def price_percentile_series(closes, n=250):
+    """自身 n 根价格分位（0-100）的逐 Bar 列；不足 n 根为 None。"""
+    import bisect
+    out = [None] * len(closes)
+    window = []
+    for i, c in enumerate(closes):
+        bisect.insort(window, c)
+        if len(window) > n:
+            old = closes[i - n]
+            window.pop(bisect.bisect_left(window, old))
+        if len(window) == n:
+            out[i] = bisect.bisect_left(window, c) / n * 100
+    return out
+
+
+def ema50_retest_series(highs, lows, closes, x_atr=1.0, pullback_atr=1.0,
+                        ema_n=50, atr_n=14, window=20):
+    """摆动高点回踩形态的逐 Bar 列；EMA/ATR 各只算一次（O(n)）。
+
+    条件与旧 `ema50_retest()` 完全一致：
+      趋势背景 close > EMA50；最近 window 根最高 high 为摆动高点；
+      涨够 runup >= x_atr；回踩 pullback >= pullback_atr；
+      命中时给出 hit/trigger/pullbackAtr/swingHigh/runupAtr，否则该位置全 None。
+    """
+    from collections import deque
+    n = len(closes)
+    out = {k: [None] * n for k in
+           ("hit", "trigger", "pullbackAtr", "swingHigh", "runupAtr")}
+    need = ema_n + atr_n + 2
+    if n < need:
+        return out
+    e = ema(closes, ema_n)
+    a = atr(highs, lows, closes, atr_n)
+    if a is None:
+        return out
+    dq = deque()
+    for i in range(n):
+        while dq and highs[dq[-1]] <= highs[i]:
+            dq.pop()
+        dq.append(i)
+        if dq[0] < i - window + 1:
+            dq.popleft()
+        if i < need - 1:
+            continue
+        e2, a2, cur = e[i], a[i], closes[i]
+        if e2 is None or e2 <= 0 or a2 is None or a2 <= 0 or cur <= e2:
+            continue
+        swing = highs[dq[0]]
+        runup = (swing - e2) / a2
+        if runup < x_atr:
+            continue
+        pullback = (swing - cur) / a2
+        if pullback < pullback_atr:
+            continue
+        out["hit"][i] = True
+        out["trigger"][i] = highs[i]
+        out["pullbackAtr"][i] = pullback
+        out["swingHigh"][i] = swing
+        out["runupAtr"][i] = runup
+    return out
+
+
+def gap_fade_series(opens, highs, lows, closes, close_pos=0.4):
+    """高开低走形态的逐 Bar 列；条件与旧 `gap_fade()` 完全一致。
+
+    仅用于日线；非日线由 scan 层不调用（字段不存在 = 不适用）。
+    """
+    n = len(closes)
+    out = {k: [None] * n for k in ("hit", "gapPct", "closePos")}
+    for i in range(1, n):
+        o, h, l, c, pc = opens[i], highs[i], lows[i], closes[i], closes[i - 1]
+        if None in (o, h, l, c, pc) or h <= l or pc <= 0 or o <= pc:
+            continue
+        pos = (c - l) / (h - l)
+        if pos >= close_pos:
+            continue
+        out["hit"][i] = True
+        out["gapPct"][i] = (o / pc - 1) * 100
+        out["closePos"][i] = pos
+    return out
+
+
 def ema50_retest(facts, x_atr=1.0, pullback_atr=1.0, ema_n=50, atr_n=14,
                  window=20):
-    """摆动高点回踩形态（筛选器派生列）：趋势健康 → 涨够 → 从高点回落 → 待突破。
-
-    不使用"上穿 EMA50"事件（一次性、牛市集中爆发后长期失效）。EMA50 只做
-    **趋势背景**：现价在 EMA50 上方 = 趋势没坏；回踩从摆动高点量，与 EMA50 距离无关。
-
-    输入 facts = 一段按时间升序的 Fact dict（含 high/low/close）。
-    输出 dict：{hit, trigger, pullbackAtr, swingHigh, runupAtr}；算不出返回全 None。
-    判定（全在最新一根上，无窗口歧义）：
-    - 趋势背景：现价 close[-1] > EMA50[-1]
-    - 摆动高点 = 最近 window 根的最高 high
-    - 涨够：摆动高点距 EMA50 ≥ x_atr×ATR（证明涨上去过，不是横盘）
-    - 回踩：现价从摆动高点回落 ≥ pullback_atr×ATR
-    - trigger = 最新根 high（突破它即买点）
-    纯函数，不读盘、不下买卖结论。公式只用本文件的 ema()/atr()。
-    """
+    """单点兼容入口：对 facts 的最后一根求 `ema50_retest_series`。"""
     none = {"hit": None, "trigger": None, "pullbackAtr": None,
             "swingHigh": None, "runupAtr": None}
-    need = ema_n + atr_n + 2
-    if not facts or len(facts) < need:
+    if not facts:
         return none
     try:
         highs = [float(f["high"]) for f in facts]
@@ -290,37 +453,13 @@ def ema50_retest(facts, x_atr=1.0, pullback_atr=1.0, ema_n=50, atr_n=14,
         closes = [float(f["close"]) for f in facts]
     except (KeyError, TypeError, ValueError):
         return none
-    e = ema(closes, ema_n)
-    a = atr(highs, lows, closes, atr_n)
-    if a is None:
-        return none
-    d2 = len(facts) - 1
-    e2, a2 = e[d2], a[d2]
-    if e2 is None or e2 <= 0 or a2 is None or a2 <= 0:
-        return none
-    cur = closes[d2]
-    if cur <= e2:                              # 趋势背景：现价在 EMA50 上方
-        return none
-    swing = max(highs[max(0, d2 - window + 1):d2 + 1])   # 最近 window 根摆动高点
-    runup = (swing - e2) / a2
-    if runup < x_atr:                          # 涨够，排除横盘
-        return none
-    pullback = (swing - cur) / a2
-    if pullback < pullback_atr:                # 回踩够
-        return none
-    return {"hit": True, "trigger": highs[d2], "pullbackAtr": pullback,
-            "swingHigh": swing, "runupAtr": runup}
+    cols = ema50_retest_series(highs, lows, closes, x_atr, pullback_atr,
+                               ema_n, atr_n, window)
+    return {k: v[-1] for k, v in cols.items()}
 
 
 def gap_fade(facts, close_pos=0.4):
-    """高开低走形态（筛选器派生列，仅日线）：今日高开 + 收盘落在当日区间下部。
-
-    输入 facts = 一段按时间升序的 Fact dict（含 open/high/low/close）。
-    输出 dict：{hit, gapPct, closePos}；算不出返回全 None。
-    - 高开：今日 open > 昨日 close
-    - 收盘位置：(close-low)/(high-low) < close_pos（默认 0.4 = 贴当日低点收，用户 C 档）
-    比 backtest.py 的 CLOSE_POS=0.6 更严；本函数只出事实，不下结论。
-    """
+    """单点兼容入口：对 facts 的最后一根求 `gap_fade_series`。"""
     none = {"hit": None, "gapPct": None, "closePos": None}
     if not facts or len(facts) < 2:
         return none
@@ -332,14 +471,9 @@ def gap_fade(facts, close_pos=0.4):
         pc = float(facts[-2]["close"])
     except (KeyError, TypeError, ValueError):
         return none
-    if h <= l or pc <= 0:
-        return none
-    if o <= pc:                              # 必须高开
-        return none
-    pos = (c - l) / (h - l)
-    if pos >= close_pos:                     # 收盘位置不够低
-        return none
-    return {"hit": True, "gapPct": (o / pc - 1) * 100, "closePos": pos}
+    # 序列函数只看当根 OHLC 与昨收，前一根的 open/high/low 不参与判定。
+    cols = gap_fade_series([0, o], [0, h], [0, l], [pc, c], close_pos)
+    return {k: v[-1] for k, v in cols.items()}
 
 
 def swing_pivots(highs, lows, closes, n=14, mult=5):

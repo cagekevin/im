@@ -10,6 +10,7 @@
 | `appendlog.py` | 只追加日志的原语：锁 + fsync + 一次写多行 |
 | `timeutil.py` | 时间原语：当前时刻（美东）、ISO8601 解析（唯一入口，Z→+00:00、拒 naive）、自然日差 |
 | `atomic_json.py` | 配置原子写/读唯一入口：锁 + tmp + fsync + replace + 回读 |
+| `snapshot_store.py` | 通用本地文件快照发布深模块（`SnapshotStore.current()/publish(changes)` + `Snapshot` 只读句柄）；给未来实时行情落盘数据用，当前无业务调用方，不接事实表/OpenD |
 
 ## 为什么单独一层
 

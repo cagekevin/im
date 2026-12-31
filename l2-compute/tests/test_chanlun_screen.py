@@ -29,8 +29,7 @@ def _cfg():
 
 
 def _spy_bars(level="daily"):
-    path = os.path.join(_L2, "output", "facts", level, "US.SPY.jsonl")
-    rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
+    rows = l2_out.read_fact_rows(level, "US.SPY")
     return [{"ts": r["asOf"], "o": r["open"], "h": r["high"],
              "l": r["low"], "c": r["close"]} for r in rows]
 

@@ -10,14 +10,14 @@ import l2_out
 # ---------------------------------------------------------------------------
 # 读事实表（L3 的读取层）
 #
-# L2 只写不读（l2_out 只提供 append_facts + facts_path）。
+# L2 `l2_out` 是事实表唯一读写 owner：平铺事实表，读写都经它。
 # 读是读者的事——L3 需要什么形状，就在这里组装。
 #
 # 事实表是"一根 Bar 一行"的 jsonl，按 asOf 升序。
 # 这里不重算任何东西，只读文件、排序、切片。
 # ---------------------------------------------------------------------------
 
-# 事实表读取缓存：{(level, symbol): (stamp, rows)}
+# 事实表读取缓存：{(path, level, symbol): (stamp, rows)}
 #
 # 为什么必须有（2026-12-05）：
 # 一次页面加载要调 read_facts 约 600 次（86 只 × 6 周期 + 窗口查询），
@@ -56,20 +56,18 @@ def warm_cache(levels):
 def read_facts(level, symbol):
     """读某只票某个周期的全部事实，按 asOf 升序。
 
-    文件不存在返回 []（"还没算"由调用方判断，不是这里编一个空）。
+    文件不存在 = 真的还没有数据 → []；
+    读盘失败 / 坏 JSON 行 = 出错 → 向上抛，不降级成空（PLAN-40 I5）。
 
     **返回的是缓存里的列表本身，调用方不许原地改它。** 只读才是对的：
     事实是已经发生过的东西，谁都不该在读取时改。
     """
     path = l2_out.facts_path(level, symbol)
-    if not os.path.exists(path):
-        return []
-
     try:
         st = os.stat(path)
-        stamp = (st.st_mtime_ns, st.st_size)
-    except OSError:
+    except FileNotFoundError:
         return []
+    stamp = (st.st_mtime_ns, st.st_size)
 
     key = (level, symbol)
     with _FACTS_CACHE_LOCK:
@@ -104,7 +102,7 @@ CD_BREADTH_MIN_N = 20           # 当天有数据的股票少于此数，比例�
 
 
 def cd_breadth_symbols(level="daily"):
-    """事实表里某周期实际有哪些标的（扫目录，路径从 l2_out 拼，不硬编码）。"""
+    """某周期实际有哪些标的（只读目录，路径从 l2_out 拼，不硬编码）。"""
     base = os.path.dirname(l2_out.facts_path(level, "_"))
     if not os.path.isdir(base):
         return []

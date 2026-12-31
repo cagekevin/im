@@ -41,7 +41,7 @@ def indices(ctx):
 
     成员是清单的一部分，从 ctx 拿（清单一次请求只读一次）。
     """
-    return ctx.members(settings.intent()["marketConcept"])
+    return ctx.members(ctx.intent["marketConcept"])
 
 # 只有"候选被放弃"才写 skipped（PRD 5.4）。
 # not_in_pool / already_open / lifecycle_used 都是"本来就没资格"，不是排序后被放弃；
@@ -674,9 +674,10 @@ def fill_facts(ctx, symbols=None):
     /api/overview 的 daily 里 watchlist / brief / recentDates 全依赖事实表 → 页面一片空。
     用户在页面上点了按钮，就该在页面上看到结果——不该再让他去命令行补一步。
 
-    scan.fill() 自己判断全量/重建/增量/末根重算：看事实表有没有历史、
-    有没有缺 core 字段（schema 升级）。同一 asOf 会重算最后一根覆盖
-    （周期未收完时源 Bar 会变）；加了新字段的老表自动整表重建，不用写专属补丁。
+    scan.fill() 自己判断全量/增量/跳过/报缺：看事实表有没有历史、
+    缺不缺字段、最新一行是否落后。只补已收盘 Bar 中 latest 之后的新行，
+    同 asOf 跳过；缺字段/短历史残表/周线表超前源都进 gap 显式暴露，
+    不自动重建、不覆盖旧行。
 
     **扫哪些周期 = `settings.want_levels()` 全部周期。**
     2026-12-05 教训：用一份"要判定的周期"当回填范围，
@@ -691,39 +692,50 @@ def fill_facts(ctx, symbols=None):
     # 把标的加入 Watchlist，也不会让后续默认扫描自动跟踪它。
     syms = list(symbols) if symbols is not None else ctx.watch_symbols
     # 清单全部成员（跨概念去重）——和抓数据用同一批；单票补齐时只处理指定几只。
+    results = {}
     for lv in want:
         if not syms:
             continue
         r = scan.fill(lv, syms)
+        results[lv] = r
         written += r["written"]
-        changed = bool(r["full"] or r["rebuild"] or r["incr"])
+        changed = bool(r["full"] or r["incr"])
         if changed:
-            print("[事实表] %s 全量 %d / 重建 %d / 增量 %d · 写入 %d 行"
-                  % (lv, len(r["full"]), len(r["rebuild"]),
-                     len(r["incr"]), r["written"]))
-        # 新加入的票可能已有最新 Fact，补表会 skip。快照仍需跟随 Watchlist
-        # 成员变化重建；单票补表也必须传全清单，避免覆盖其他成员。
+            print("[事实表] %s 全量 %d / 增量 %d · 写入 %d 行"
+                  % (lv, len(r["full"]), len(r["incr"]), r["written"]))
+        if r["gap"]:
+            items = list(r["gap"].items())
+            sample = "，".join("%s=%s" % (sym, why) for sym, why in items[:5])
+            print("[事实表] %s 缺口 %d 只：%s%s"
+                  % (lv, len(items), sample, " …" if len(items) > 5 else ""))
+    # 全部周期的 scan.fill 都写完后，再逐周期建缠论快照。
+    for lv, r in results.items():
+        changed = bool(r["full"] or r["incr"])
         snapshot = ctx.chanlun_screen(lv) or {}
-        if changed or set(snapshot.get("symbols") or {}) != set(ctx.watch_symbols):
+        if (changed
+                or set(snapshot.get("symbols") or {}) != set(ctx.watch_symbols)):
             _refresh_chanlun_screen(lv, ctx.watch_symbols, ctx)
     return written
 
 
 def _refresh_chanlun_screen(level, symbols, ctx):
-    """事实表有写入后重建该周期缠论选股快照（PLAN-32）。
+    """事实更新后重建该周期缠论快照（PLAN-32）。
 
-    快照是 L2 产物（chanlun_screen.build_level 自己读同周期 facts 并原子写），
-    这里只是编排挂点；失败只打日志、不阻塞事实写入与后续扫描。
+    快照是 facts 的派生缓存；重建失败必须显式抛给调用方，并清掉该周期旧快照，
+    避免旧命中被页面当成新事实。
     """
     import chanlun_screen
     try:
         out = chanlun_screen.build_level(level, symbols, ctx.chanlun_config)
-        print("[缠论快照] %s %d 只 · asOf %s"
-              % (level, out["symbols"], out["asOf"]))
-        return out
-    except Exception as exc:                      # noqa: BLE001
-        print("[缠论快照] %s 重建失败（不阻塞主流程）：%s" % (level, exc))
-        return None
+    except Exception:
+        try:
+            os.remove(l2_out.chanlun_screen_path(level))
+        except FileNotFoundError:
+            pass
+        raise
+    print("[缠论快照] %s %d 只 · asOf %s"
+          % (level, out["symbols"], out["asOf"]))
+    return out
 
 
 def _kline_script():
@@ -735,7 +747,7 @@ def fetch(symbols, levels):
     """调 L1 的脚本抓 K 线。返回 {ok, periods, failed}。
 
     成败**不看退出码的细节、不解析日志文本**——只看进程是否报错，
-    有没有新数据交给 `scan.fill` 去判断（它按 asOf 决定补哪几根或重算末根，这是正常，不是失败）。
+    有没有新数据交给 `scan.fill` 去判断（它按 asOf 决定补哪几根或跳过，这是正常，不是失败）。
     """
     if not symbols or not levels:
         return {"ok": True, "periods": [], "failed": []}
@@ -777,7 +789,8 @@ def prepare_round(ctx, level="all"):
 
 
 def run(level="daily", write=False, date=None, limit=40):
-    """非阻塞地执行一轮，避免并发读判写。"""
+    """非阻塞地执行一轮。round_lock 只当任务闸（防两次 run 同时跑），
+    不承担事实表数据正确性（平铺单文件原子替换，无代发布/CAS）。"""
     with filelock.exclusive(paths.round_lock(), blocking=False):
         return _run(level, write, date, limit)
 

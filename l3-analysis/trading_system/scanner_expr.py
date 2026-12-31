@@ -23,23 +23,23 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _FIELDS_PATH = os.path.join(_HERE, "config", "scanner_fields.json")
 
 
-_fields_cache = None
+def load_fields():
+    """从 config/scanner_fields.json 读一份字段表。**不做进程缓存**；
+    请求路径由 `RoundContext.scanner_config` 一次读取并传入 `fields_doc`。"""
+    with open(_FIELDS_PATH, encoding="utf-8") as f:
+        return json.load(f)["fields"]
 
 
 def fields():
-    """字段表（camelCase → 字段记录）。字段定义唯一访问入口；返回的是缓存字典，别原地改。"""
-    global _fields_cache
-    if _fields_cache is None:
-        with open(_FIELDS_PATH, encoding="utf-8") as f:
-            _fields_cache = json.load(f)["fields"]
-    return _fields_cache
+    """直接调用的字段表入口（读一次、无缓存）。请求路径应传 `fields_doc` 快照。"""
+    return load_fields()
 
 
-def resolve_field(name):
+def resolve_field(name, fields_doc=None):
     """字段名（camelCase 或 snake 真列名）→ (camelCase 字段名, 字段记录)；未知返回 (None, None)。"""
     if not isinstance(name, str):
         return None, None
-    all_fields = fields()
+    all_fields = fields_doc if fields_doc is not None else load_fields()
     rec = all_fields.get(name)
     if rec is not None:
         return name, rec
@@ -49,21 +49,21 @@ def resolve_field(name):
     return None, None
 
 
-def resolve_column(name):
+def resolve_column(name, fields_doc=None):
     """字段名（camelCase 或 snake 真列名）→ full 里的真实列名。未知返回 None（不猜）。"""
-    _camel, rec = resolve_field(name)
+    _camel, rec = resolve_field(name, fields_doc)
     return rec["column"] if rec else None
 
 
-def column_of(camel):
+def column_of(camel, fields_doc=None):
     """camelCase 字段名 → full 里的真实列名。未知字段返回 None（不猜）。"""
-    rec = fields().get(camel)
+    rec = (fields_doc if fields_doc is not None else load_fields()).get(camel)
     return rec["column"] if rec else None
 
 
-def kind_of(camel):
+def kind_of(camel, fields_doc=None):
     """字段类型 range/categorical/boolean/text。未知返回 None。"""
-    rec = fields().get(camel)
+    rec = (fields_doc if fields_doc is not None else load_fields()).get(camel)
     return rec["kind"] if rec else None
 
 
@@ -126,17 +126,17 @@ def _match_condition(row, cond):
     return False
 
 
-def normalize_condition(camel_field, kind_hint, raw):
+def normalize_condition(camel_field, kind_hint, raw, fields_doc=None):
     """把一个扁平/表达式条件转成规范条件 {kind, column, ...}。
 
     camel_field: 对方字段名（camelCase）
     kind_hint:   'range'/'boolean'/'categorical'/'text'，None 时按字段表推断
     raw:         range={"min":..,"max":..} / bool=True/False / categorical=[..] / text=str
     """
-    col = column_of(camel_field)
+    col = column_of(camel_field, fields_doc)
     if col is None:
         return None                      # 未知字段：不猜，忽略
-    kind = kind_hint or kind_of(camel_field)
+    kind = kind_hint or kind_of(camel_field, fields_doc)
     if kind == "range":
         if not isinstance(raw, dict):
             if camel_field == "minVolume":
@@ -163,7 +163,7 @@ def normalize_condition(camel_field, kind_hint, raw):
     return None
 
 
-def legacy_to_conditions(filters):
+def legacy_to_conditions(filters, fields_doc=None):
     """扁平 filters（预设的 filters，或用户自定义扁平条件）→ 条件列表。
 
     按字段类型表推断每个 key 的条件类型：
@@ -176,8 +176,8 @@ def legacy_to_conditions(filters):
     for key, raw in (filters or {}).items():
         if raw is None:
             continue
-        kind = kind_of(key)
-        cond = normalize_condition(key, kind, raw)
+        kind = kind_of(key, fields_doc)
+        cond = normalize_condition(key, kind, raw, fields_doc)
         if cond is not None:
             out.append(cond)
     return out
@@ -205,16 +205,16 @@ def evaluate_expression(row, required, groups=None, group_join="any"):
     return all(results) if group_join == "all" else any(results)
 
 
-def evaluate_flat(row, filters):
+def evaluate_flat(row, filters, fields_doc=None):
     """便捷入口：扁平 filters 直接求值（预设用）。"""
-    return evaluate_expression(row, legacy_to_conditions(filters))
+    return evaluate_expression(row, legacy_to_conditions(filters, fields_doc))
 
 
 # --- canonical expression（对方 shape：required group + group_join + groups） ---
 # 前端只传 canonical expression；这里负责转成内部 {kind,column,...} 条件。
 # 字段表只有一份（scanner_fields.json），不因两种 shape 复制第二份。
 
-def condition_from_frontend(raw):
+def condition_from_frontend(raw, fields_doc=None):
     """前端 canonical condition（field=snake 真列名）→ 内部 {kind,column,...}。
 
     未知字段返回 None（不猜、忽略），缺值策略与 normalize_condition 一致。
@@ -227,7 +227,7 @@ def condition_from_frontend(raw):
     if not isinstance(field, str):
         return None
     # camelCase 与 snake 真列名都走 resolve_field；未知字段返回 None（不猜、不静默放行）。
-    camel, rec = resolve_field(field)
+    camel, rec = resolve_field(field, fields_doc)
     if rec is None:
         return None
     col = rec["column"]
@@ -251,7 +251,7 @@ def condition_from_frontend(raw):
     return out
 
 
-def expression_required_conditions(expression):
+def expression_required_conditions(expression, fields_doc=None):
     """从 canonical expression 取 required 条件（已归一为内部 shape）。"""
     if not isinstance(expression, dict):
         return []
@@ -259,13 +259,13 @@ def expression_required_conditions(expression):
     conds = (req or {}).get("conditions") if isinstance(req, dict) else None
     out = []
     for raw in (conds or []):
-        c = condition_from_frontend(raw)
+        c = condition_from_frontend(raw, fields_doc)
         if c is not None:
             out.append(c)
     return out
 
 
-def expression_groups(expression):
+def expression_groups(expression, fields_doc=None):
     """从 canonical expression 取 groups（已归一为内部 shape）。"""
     if not isinstance(expression, dict):
         return []
@@ -275,7 +275,7 @@ def expression_groups(expression):
             continue
         conds = []
         for raw in (g.get("conditions") or []):
-            c = condition_from_frontend(raw)
+            c = condition_from_frontend(raw, fields_doc)
             if c is not None:
                 conds.append(c)
         out.append({"match": g.get("match", "all"),
@@ -285,7 +285,7 @@ def expression_groups(expression):
 
 
 
-def evaluate_with_coverage(row, expression):
+def evaluate_with_coverage(row, expression, fields_doc=None):
     """返回 (命中, 可判定)。缺字段时保留未知，组合条件按逻辑短路。"""
     def combine(values, mode):
         if mode == "any":
@@ -295,18 +295,18 @@ def evaluate_with_coverage(row, expression):
     def check(cond):
         return None if _condition_value(row, cond) is None else _match_condition(row, cond)
 
-    required = [check(c) for c in expression_required_conditions(expression)]
+    required = [check(c) for c in expression_required_conditions(expression, fields_doc)]
     groups = [combine([check(c) for c in g["conditions"]], g["match"])
-              for g in expression_groups(expression) if g["enabled"]]
+              for g in expression_groups(expression, fields_doc) if g["enabled"]]
     value = combine(required, "all")
     if groups:
         value = combine([value, combine(groups, (expression or {}).get("group_join", "any"))], "all")
     return value is True, value is not None
 
-def evaluate_from_expression(row, expression):
+def evaluate_from_expression(row, expression, fields_doc=None):
     """对一行数据求值 canonical expression（required + groups + group_join）。"""
-    required = expression_required_conditions(expression)
-    groups = expression_groups(expression)
+    required = expression_required_conditions(expression, fields_doc)
+    groups = expression_groups(expression, fields_doc)
     join = (expression or {}).get("group_join", "any") if isinstance(expression, dict) else "any"
     return evaluate_expression(row, required, groups, join)
 
@@ -320,13 +320,13 @@ def _condition_to_frontend(cond):
     return out
 
 
-def filters_to_expression(filters):
+def filters_to_expression(filters, fields_doc=None):
     """预设扁平 filters（camelCase）→ canonical expression（对方 shape，field=真列名）。
 
     用 legacy_to_conditions 走字段表映射得到内部条件，再翻成前端 shape。
     required.enabled 恒 True；groups 空、group_join=any（预设只用 required）。
     """
-    conds = [_condition_to_frontend(c) for c in legacy_to_conditions(filters)]
+    conds = [_condition_to_frontend(c) for c in legacy_to_conditions(filters, fields_doc)]
     return {
         "expression_version": 1,
         "required": {"id": "required", "name": "Always require", "match": "all",

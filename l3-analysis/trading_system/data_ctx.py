@@ -41,6 +41,7 @@ import l2_in               # noqa: E402
 import l2_out              # noqa: E402
 import paths_l3 as paths   # noqa: E402
 import periods             # noqa: E402
+import scanner_expr        # noqa: E402
 import store               # noqa: E402
 import timeutil            # noqa: E402
 
@@ -92,6 +93,18 @@ class RoundContext(object):
         self._market_breadth = None
         self._chanlun_config = None
         self._chanlun_screen = {}
+
+        # 配置 / 静态文档快照（PLAN-40 I4）：同请求各读一次，彼此同版；
+        # 不编数据版本。
+        self._scanner_config = None
+        self._ui_config = None
+        self._discipline_items = None
+        self._intent = None
+        self._intent_loaded = False
+        self._starred_doc = None
+        self._company_profiles = None
+        self._g3 = False
+        self._g3_loaded = False
 
     # ------------------------------------------------------------------
     # 事件流 / 账户状态
@@ -152,6 +165,103 @@ class RoundContext(object):
             with open(paths.chanlun_config_path(), encoding="utf-8") as f:
                 self._chanlun_config = json.load(f)
         return self._chanlun_config
+
+    @property
+    def scanner_config(self):
+        """筛选器配置快照：fields / presets / labels 同请求一次读出、三者同版。"""
+        if self._scanner_config is None:
+            self._scanner_config = {
+                "fields": scanner_expr.load_fields(),
+                "presets": settings.config_json(
+                    "scanner_presets.json", "筛选器预设").get("presets") or [],
+                "labels": settings.config_json(
+                    "scanner_labels.json", "筛选器展示文案"),
+            }
+        return self._scanner_config
+
+    @property
+    def ui_config(self):
+        """展示词 / 大盘健康词表，ui.json 同请求只读一次。"""
+        if self._ui_config is None:
+            doc = settings.config_json("ui.json", "展示词")
+            self._ui_config = {
+                "text": settings.ui_text(doc),
+                "marketHealth": settings.market_health_labels(doc),
+            }
+        return self._ui_config
+
+    @property
+    def ui_text(self):
+        return self.ui_config["text"]
+
+    @property
+    def market_health_labels(self):
+        return self.ui_config["marketHealth"]
+
+    @property
+    def discipline_items(self):
+        if self._discipline_items is None:
+            doc = settings.config_json("discipline.json", "纪律总表")
+            self._discipline_items = settings.discipline_items(doc)
+        return self._discipline_items
+
+    @property
+    def intent(self):
+        """L3 意图（intent.json）：同请求读一次。"""
+        if not self._intent_loaded:
+            self._intent = settings.intent()
+            self._intent_loaded = True
+        return self._intent
+
+    @property
+    def starred_doc(self):
+        """收藏原始文档（config/starred.json）：同请求读一次。缺文件 = 未收藏 []；
+        读失败 / 坏 JSON / 非数组 → 原样抛错，不降级为空。"""
+        if self._starred_doc is None:
+            path = paths.starred_path()
+            try:
+                with open(path, encoding="utf-8") as f:
+                    doc = json.load(f)
+            except FileNotFoundError:
+                doc = []
+            if not isinstance(doc, list):
+                raise ValueError("starred.json 格式错误（应为数组）：%s" % path)
+            self._starred_doc = doc
+        return self._starred_doc
+
+    def company_profile(self, symbol):
+        """标的业务简介（静态知识）：company_profiles.json 同请求读一次。
+        缺文件 = 没有简介 None；读失败 / 坏 JSON 原样抛错。"""
+        if self._company_profiles is None:
+            path = paths.company_profiles_path()
+            try:
+                with open(path, encoding="utf-8") as f:
+                    doc = json.load(f)
+            except FileNotFoundError:
+                doc = {}
+            if not isinstance(doc, dict):
+                raise ValueError("company_profiles.json 格式错误（应为对象）：%s" % path)
+            self._company_profiles = doc
+        return self._company_profiles.get(symbol)
+
+    @property
+    def g3_passed(self):
+        """影子运行 G-3 是否通过：shadow.json 同请求读一次。
+        文件缺失 = 未通过 False；读失败 / 坏 JSON 原样抛错。"""
+        if not self._g3_loaded:
+            path = os.path.join(paths.trading_state_dir(), "shadow.json")
+            try:
+                with open(path, encoding="utf-8") as f:
+                    doc = json.load(f)
+            except FileNotFoundError:
+                value = False
+            else:
+                if not isinstance(doc, dict):
+                    raise ValueError("shadow.json 格式错误（应为对象）：%s" % path)
+                value = bool(doc.get("g3Passed"))
+            self._g3 = value
+            self._g3_loaded = True
+        return self._g3
 
     def chanlun_screen(self, level):
         """某周期的缠论选股快照（PLAN-32，L2 产物）。一屏只读一次。
@@ -269,7 +379,7 @@ class RoundContext(object):
         return self._fact_levels
 
     def fact_symbols(self, level):
-        """事实表里有数据的标的名单（只读目录，不读内容）。"""
+        """某周期事实表里有数据的标的名单（只读目录，不读内容）。"""
         if level not in self._fact_syms:
             self._fact_syms[level] = set(l2_out.fact_symbols(level))
         return self._fact_syms[level]
@@ -391,7 +501,7 @@ class RoundContext(object):
             cur_row = rows[-1]
             lack = need.difference(cur_row)
             if lack:
-                # 老 schema：缺 core 字段。补表要整表重建，这里如实报缺，不猜默认值。
+                # 老 schema：缺 core 字段。补表不自动重建，这里如实报缺，不猜默认值。
                 gaps[sym] = "schema_old:%s" % ",".join(sorted(lack)[:3])
                 continue
             cur = self.as_fact(level, sym, cur_row)

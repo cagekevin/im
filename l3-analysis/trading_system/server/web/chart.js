@@ -1,11 +1,14 @@
 /* K 线底层由 TradingView Lightweight Charts 渲染。
- * 指标模块只输出图元；本文件负责将图元接入图表、周期联动与生命周期。
+ * 指标模块只输出图元；本文件是图表子系统的唯一 owner：图元接入、周期联动、
+ * 实例注册表与 mount/update/destroy 生命周期都只在这里。
  */
 (function () {
   "use strict";
   const indicators = [];
   const colors = new Map();
   const missingColors = new Set();
+  // 图表实例唯一注册表：box 元素 → handle。页面只经 mount/update/destroy 操作实例。
+  const mounts = new Map();
   function color(name) {
     if (!name) return "";
     if (!colors.has(name)) {
@@ -72,9 +75,9 @@
 
   // 系列扩展只绘制指标图元。蜡烛、价格轴、时间轴和交互由图表库负责。
   class Overlay {
-    constructor(stage, bars, getLayers) {
+    constructor(stage, getBars, getLayers) {
       this.stage = stage;
-      this.bars = bars;
+      this.getBars = getBars;
       this.getLayers = getLayers;
       const renderer = { draw: target => this.draw(target) };
       this.views = [{ zOrder: () => stage === "under" ? "bottom" : "top", renderer: () => renderer }];
@@ -91,6 +94,7 @@
       const scale = this.chart.timeScale();
       const range = scale.getVisibleLogicalRange();
       if (!range) return;
+      const bars = this.getBars();
       const x = i => scale.logicalToCoordinate(i);
       const y = p => p == null ? null : this.series.priceToCoordinate(p);
       target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -137,7 +141,7 @@
             ctx.restore();
           } else if ((layer.kind === "marker" || layer.kind === "tag") &&
                      layer.i >= Math.floor(range.from) && layer.i <= Math.ceil(range.to)) {
-            const bar = this.bars[layer.i], px = x(layer.i);
+            const bar = bars[layer.i], px = x(layer.i);
             if (!bar || px == null) continue;
             const py = y(layer.price ?? (layer.anchor === "above" ? bar.h : bar.l));
             if (py == null) continue;
@@ -206,172 +210,265 @@
     }
   }
 
-  function render(box, opts) {
-    box._ladderCleanup?.();
+  function renderEmpty(box) {
+    const empty = document.createElement("div");
+    empty.className = "chart-empty";
+    empty.textContent = "未接入（该周期没有数据）";
+    box.appendChild(empty);
+  }
+
+  function mount(box, opts) {
+    if (mounts.has(box)) destroy(box);
     box.textContent = "";
-    const bars = opts.bars || [];
-    if (!bars.length) {
-      const empty = document.createElement("div");
-      empty.className = "chart-empty";
-      empty.textContent = "未接入（该周期没有数据）";
-      box.appendChild(empty);
-      return;
+    const initialBars = opts.bars || [];
+    if (!initialBars.length) {
+      renderEmpty(box);
+      return null;
     }
-    const times = bars.map(b => Date.parse(b.ts) / 1000);
+    let bars = initialBars;
+    let times = bars.map(b => Date.parse(b.ts) / 1000);
     if (times.some((t, i) => !Number.isFinite(t) || (i && t <= times[i - 1]))) {
       throw new Error("K 线时间无效或未严格递增");
     }
-    const byTime = new Map(times.map((t, i) => [t, bars[i]]));
-    const level = opts.level || "daily";
-    const intraday = !["daily", "weekly", "monthly"].includes(level);
-    const label = t => {
-      const ts = byTime.get(t)?.ts;
-      return ts ? ts.slice(0, 10) + (intraday ? " " + ts.slice(11, 16) : "") : "";
-    };
-    const tickTypes = LightweightCharts.TickMarkType;
-    const tickLabel = (t, type) => {
-      const ts = byTime.get(t)?.ts;
-      if (!ts) return null;
-      if (type === tickTypes.Year) return ts.slice(0, 4);
-      if (type === tickTypes.Month) return ts.slice(0, 7);
-      if (type === tickTypes.DayOfMonth) return ts.slice(5, 10);
-      if (type === tickTypes.Time) return ts.slice(11, 16);
-      if (type === tickTypes.TimeWithSeconds) return ts.slice(11, 19);
-      return label(t) || null;
-    };
-    const host = document.createElement("div");
-    box.appendChild(host);
-    const chart = LightweightCharts.createChart(host, {
-      layout: { background: { type: "solid", color: color("--surface") },
-        textColor: color("--muted"), fontSize: 12, attributionLogo: false },
-      grid: { vertLines: { color: color("--line-soft") }, horzLines: { color: color("--line-soft") } },
-      rightPriceScale: { borderColor: color("--line"), scaleMargins: { top: 0.12, bottom: 0.12 } },
-      timeScale: { borderColor: color("--line"), timeVisible: intraday, secondsVisible: false,
-        rightOffset: 4, tickMarkFormatter: (t, type) => tickLabel(t, type) },
-      localization: { timeFormatter: t => label(t) || "" },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-      handleScroll: true, handleScale: true
-    });
-    const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
-      upColor: color("--up"), downColor: color("--down"),
-      wickUpColor: color("--up"), wickDownColor: color("--down"),
-      borderVisible: false
-    });
-    series.setData(bars.map((b, i) => ({ time: times[i], open: b.o, high: b.h, low: b.l, close: b.c })));
-    const readout = document.createElement("div");
-    readout.className = "chart-hover-info";
-    readout.hidden = true;
-    host.appendChild(readout);
-    host.className = "chart-engine";
-    const fmtPrice = v => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(2);
-    function showBar(bar) {
-      readout.hidden = !bar;
-      if (!bar) return;
-      readout.textContent = bar.ts.slice(0, 16).replace("T", " ") +
-        "  开 " + fmtPrice(bar.o) + "  高 " + fmtPrice(bar.h) +
-        "  低 " + fmtPrice(bar.l) + "  收 " + fmtPrice(bar.c);
-    }
-    let layers = opts.layers || [];
-    const under = new Overlay("under", bars, () => layers);
-    const over = new Overlay("over", bars, () => layers);
-    series.attachPrimitive(under);
-    series.attachPrimitive(over);
-    const scale = chart.timeScale();
-    const link = opts.link || createLink();
-    // 程序性改范围（接收联动、初值、resize）打标记：LWC 在下一帧 rAF 落地并同步回调
-    // rangeChanged；同一帧里 resize 与设范围可能各触发一条通知，所以标记不被通知消费，
-    // 由挂在 LWC 之后的那一帧兜底 rAF 统一清除（范围没变不回调时也会走到）。
-    let remote = false, remoteFrame = 0;
-    function program(fn) {
-      remote = true;
-      fn();
-      if (remoteFrame) cancelAnimationFrame(remoteFrame);
-      remoteFrame = requestAnimationFrame(() => { remoteFrame = 0; remote = false; });
-    }
-    function receive(kind, value) {
-      if (kind === "range" && value) {
-        const last = times.length - 1;
-        const from = Math.max(0, Math.min(last, indexAt(times, value.from)));
-        const to = Math.max(from + 1, Math.min(last + 4, indexAt(times, value.to)));
-        program(() => scale.setVisibleLogicalRange({ from, to }));
-      } else if (kind === "cross") {
-        if (value == null) { chart.clearCrosshairPosition(); showBar(null); }
-        else {
-          const i = Math.max(0, Math.min(times.length - 1, Math.round(indexAt(times, value.time))));
-          chart.setCrosshairPosition(value.price ?? bars[i].c, times[i], series);
-          showBar(bars[i]);
+    let byTime = new Map(times.map((t, i) => [t, bars[i]]));
+    let chart = null;
+    try {
+      if (typeof LightweightCharts === "undefined") throw new Error("图表引擎未加载");
+      const level = opts.level || "daily";
+      const intraday = !["daily", "weekly", "monthly"].includes(level);
+      const label = t => {
+        const ts = byTime.get(t)?.ts;
+        return ts ? ts.slice(0, 10) + (intraday ? " " + ts.slice(11, 16) : "") : "";
+      };
+      const tickTypes = LightweightCharts.TickMarkType;
+      const tickLabel = (t, type) => {
+        const ts = byTime.get(t)?.ts;
+        if (!ts) return null;
+        if (type === tickTypes.Year) return ts.slice(0, 4);
+        if (type === tickTypes.Month) return ts.slice(0, 7);
+        if (type === tickTypes.DayOfMonth) return ts.slice(5, 10);
+        if (type === tickTypes.Time) return ts.slice(11, 16);
+        if (type === tickTypes.TimeWithSeconds) return ts.slice(11, 19);
+        return label(t) || null;
+      };
+      const host = document.createElement("div");
+      box.appendChild(host);
+      chart = LightweightCharts.createChart(host, {
+        layout: { background: { type: "solid", color: color("--surface") },
+          textColor: color("--muted"), fontSize: 12, attributionLogo: false },
+        grid: { vertLines: { color: color("--line-soft") }, horzLines: { color: color("--line-soft") } },
+        rightPriceScale: { borderColor: color("--line"), scaleMargins: { top: 0.12, bottom: 0.12 } },
+        timeScale: { borderColor: color("--line"), timeVisible: intraday, secondsVisible: false,
+          rightOffset: 4, tickMarkFormatter: (t, type) => tickLabel(t, type) },
+        localization: { timeFormatter: t => label(t) || "" },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        handleScroll: true, handleScale: true
+      });
+      const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
+        upColor: color("--up"), downColor: color("--down"),
+        wickUpColor: color("--up"), wickDownColor: color("--down"),
+        borderVisible: false
+      });
+      series.setData(bars.map((b, i) => ({ time: times[i], open: b.o, high: b.h, low: b.l, close: b.c })));
+      const readout = document.createElement("div");
+      readout.className = "chart-hover-info";
+      readout.hidden = true;
+      host.appendChild(readout);
+      host.className = "chart-engine";
+      const fmtPrice = v => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(2);
+      function showBar(bar) {
+        readout.hidden = !bar;
+        if (!bar) return;
+        readout.textContent = bar.ts.slice(0, 16).replace("T", " ") +
+          "  开 " + fmtPrice(bar.o) + "  高 " + fmtPrice(bar.h) +
+          "  低 " + fmtPrice(bar.l) + "  收 " + fmtPrice(bar.c);
+      }
+      let layers = opts.layers || [];
+      const under = new Overlay("under", () => bars, () => layers);
+      const over = new Overlay("over", () => bars, () => layers);
+      series.attachPrimitive(under);
+      series.attachPrimitive(over);
+      const scale = chart.timeScale();
+      const link = opts.link || createLink();
+      // 程序性改范围（接收联动、初值、resize、setData 复位）打标记：LWC 在下一帧 rAF 落地并同步回调
+      // rangeChanged；同一帧里 resize 与设范围可能各触发一条通知，所以标记不被通知消费，
+      // 由挂在 LWC 之后的那一帧兜底 rAF 统一清除（范围没变不回调时也会走到）。
+      let remote = false, remoteFrame = 0;
+      function program(fn) {
+        remote = true;
+        fn();
+        if (remoteFrame) cancelAnimationFrame(remoteFrame);
+        remoteFrame = requestAnimationFrame(() => { remoteFrame = 0; remote = false; });
+      }
+      function receive(kind, value) {
+        if (kind === "range" && value) {
+          if (!times.length) return;
+          const last = times.length - 1;
+          const from = Math.max(0, Math.min(last, indexAt(times, value.from)));
+          const to = Math.max(from + 1, Math.min(last + 4, indexAt(times, value.to)));
+          program(() => scale.setVisibleLogicalRange({ from, to }));
+        } else if (kind === "cross") {
+          if (value == null || !times.length) { chart.clearCrosshairPosition(); showBar(null); }
+          else {
+            const i = Math.max(0, Math.min(times.length - 1, Math.round(indexAt(times, value.time))));
+            chart.setCrosshairPosition(value.price ?? bars[i].c, times[i], series);
+            showBar(bars[i]);
+          }
         }
       }
-    }
-    const unsubscribe = link.subscribe(receive);
-    if (link.range) receive("range", link.range);
-    else {
-      const initial = { from: Math.max(0, times.length - 120), to: times.length + 3 };
-      program(() => scale.setVisibleLogicalRange(initial));
-      link.range = { from: timeAt(times, initial.from), to: timeAt(times, initial.to) };
-    }
-    function rangeChanged(range) {
-      if (!range || remote) return;
-      link.publish("range", { from: timeAt(times, range.from), to: timeAt(times, range.to) }, receive);
-    }
-    let lastBar = null, lastCrossTime, lastCrossPrice;
-    function crossMoved(param) {
-      if (!param.point) return;
-      const bar = byTime.get(param.time) || null;
-      if (bar !== lastBar) { lastBar = bar; showBar(bar); }
-      const time = typeof param.time === "number" ? param.time : null;
-      const price = series.coordinateToPrice(param.point.y);
-      if (time === lastCrossTime && price === lastCrossPrice) return;
-      lastCrossTime = time; lastCrossPrice = price;
-      link.publish("cross", time == null ? null : { time, price }, receive);
-    }
-    function leave() {
-      lastBar = null; lastCrossTime = lastCrossPrice = undefined;
-      showBar(null);
-      link.publish("cross", null, receive);
-    }
-    scale.subscribeVisibleLogicalRangeChange(rangeChanged);
-    chart.subscribeCrosshairMove(crossMoved);
-    host.addEventListener("pointerleave", leave);
-    let multi = !!opts.multi;
-    let width = 0, height = 0;
-    function resize() {
-      const spec = layouts[multi ? "multi" : "single"];
-      const nextWidth = Math.max(1, box.clientWidth);
-      const desired = spec.fitViewport
-        ? window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24
-        : Math.round(nextWidth * spec.heightRatio);
-      const nextHeight = Math.max(spec.minHeight, Math.min(spec.maxHeight, desired));
-      if (nextWidth === width && nextHeight === height) return;
-      width = nextWidth; height = nextHeight;
-      host.style.height = height + "px";
-      program(() => chart.resize(width, height));
-    }
-    const observer = new ResizeObserver(resize);
-    observer.observe(box);
-    window.addEventListener("resize", resize);
-    resize();
-    box._ladderCleanup = () => {
-      unsubscribe();
-      observer.disconnect();
-      window.removeEventListener("resize", resize);
-      host.removeEventListener("pointerleave", leave);
-      if (remoteFrame) cancelAnimationFrame(remoteFrame);
-      chart.remove();
-      box._ladderCleanup = null;
-    };
-    return {
-      setLayout(next) { multi = !!next; resize(); },
-      setLayers(next) {
-        layers = Array.isArray(next) ? next : [];
+      const unsubscribe = link.subscribe(receive);
+      if (link.range) receive("range", link.range);
+      else {
+        const initial = { from: Math.max(0, times.length - 120), to: times.length + 3 };
+        program(() => scale.setVisibleLogicalRange(initial));
+        link.range = { from: timeAt(times, initial.from), to: timeAt(times, initial.to) };
+      }
+      function rangeChanged(range) {
+        if (!range || remote || !times.length) return;
+        link.publish("range", { from: timeAt(times, range.from), to: timeAt(times, range.to) }, receive);
+      }
+      let lastBar = null, lastCrossTime, lastCrossPrice;
+      function crossMoved(param) {
+        if (!param.point || !times.length) return;
+        const bar = byTime.get(param.time) || null;
+        if (bar !== lastBar) { lastBar = bar; showBar(bar); }
+        const time = typeof param.time === "number" ? param.time : null;
+        const price = series.coordinateToPrice(param.point.y);
+        if (time === lastCrossTime && price === lastCrossPrice) return;
+        lastCrossTime = time; lastCrossPrice = price;
+        link.publish("cross", time == null ? null : { time, price }, receive);
+      }
+      function leave() {
+        lastBar = null; lastCrossTime = lastCrossPrice = undefined;
+        showBar(null);
+        link.publish("cross", null, receive);
+      }
+      scale.subscribeVisibleLogicalRangeChange(rangeChanged);
+      chart.subscribeCrosshairMove(crossMoved);
+      host.addEventListener("pointerleave", leave);
+      let multi = !!opts.multi;
+      let width = 0, height = 0;
+      function resize() {
+        const spec = layouts[multi ? "multi" : "single"];
+        const nextWidth = Math.max(1, box.clientWidth);
+        const desired = spec.fitViewport
+          ? window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24
+          : Math.round(nextWidth * spec.heightRatio);
+        const nextHeight = Math.max(spec.minHeight, Math.min(spec.maxHeight, desired));
+        if (nextWidth === width && nextHeight === height) return;
+        width = nextWidth; height = nextHeight;
+        host.style.height = height + "px";
+        program(() => chart.resize(width, height));
+      }
+      const observer = new ResizeObserver(resize);
+      observer.observe(box);
+      window.addEventListener("resize", resize);
+      resize();
+      let destroyed = false;
+      function destroyInstance() {
+        if (destroyed) return;
+        destroyed = true;
+        unsubscribe();
+        observer.disconnect();
+        window.removeEventListener("resize", resize);
+        host.removeEventListener("pointerleave", leave);
+        if (remoteFrame) cancelAnimationFrame(remoteFrame);
+        chart.remove();
+        mounts.delete(box);
+        if (box.firstChild === host) box.textContent = "";
+      }
+      function setData(nextBars) {
+        if (destroyed) return;
+        const next = nextBars || [];
+        if (!next.length) {
+          bars = [];
+          times = [];
+          byTime = new Map();
+          series.setData([]);
+          lastBar = null; lastCrossTime = lastCrossPrice = undefined;
+          showBar(null);
+          chart.clearCrosshairPosition();
+          under.update?.();
+          over.update?.();
+          return;
+        }
+        const nextTimes = next.map(b => Date.parse(b.ts) / 1000);
+        if (nextTimes.some((t, i) => !Number.isFinite(t) || (i && t <= nextTimes[i - 1]))) {
+          throw new Error("K 线时间无效或未严格递增");
+        }
+        const prevVisible = times.length ? scale.getVisibleLogicalRange() : null;
+        bars = next;
+        times = nextTimes;
+        byTime = new Map(times.map((t, i) => [t, bars[i]]));
+        series.setData(bars.map((b, i) => ({ time: times[i], open: b.o, high: b.h, low: b.l, close: b.c })));
+        lastBar = null; lastCrossTime = lastCrossPrice = undefined;
+        showBar(null);
+        if (prevVisible) {
+          const last = times.length - 1;
+          const from = Math.max(0, Math.min(last, prevVisible.from));
+          const to = Math.max(from + 1, Math.min(last + 4, prevVisible.to));
+          program(() => scale.setVisibleLogicalRange({ from, to }));
+        } else if (link.range) {
+          receive("range", link.range);
+        } else {
+          const initial = { from: Math.max(0, times.length - 120), to: times.length + 3 };
+          program(() => scale.setVisibleLogicalRange(initial));
+          link.range = { from: timeAt(times, initial.from), to: timeAt(times, initial.to) };
+        }
         under.update?.();
         over.update?.();
+        if (link.cross) receive("cross", link.cross);
+        else chart.clearCrosshairPosition();
       }
-    };
+      const handle = {
+        setData,
+        setLayout(next) { multi = !!next; resize(); },
+        setLayers(next) {
+          layers = Array.isArray(next) ? next : [];
+          under.update?.();
+          over.update?.();
+        },
+        destroy: destroyInstance
+      };
+      mounts.set(box, handle);
+      return handle;
+    } catch (error) {
+      if (chart) {
+        try { chart.remove(); } catch (_) { /* 初始化失败时清理半成品 */ }
+      }
+      box.textContent = "";
+      throw error;
+    }
+  }
+
+  function destroy(box) {
+    const handle = mounts.get(box);
+    if (handle) handle.destroy();
+  }
+
+  function destroyAll() {
+    for (const handle of [...mounts.values()]) handle.destroy();
+  }
+
+  // 数据刷新入口：已有实例只换数据/图层/布局，保留 link 的缩放范围与十字光标。
+  function update(box, opts) {
+    const existing = mounts.get(box);
+    const nextBars = opts.bars || [];
+    if (!existing) return mount(box, opts);
+    if (!nextBars.length) {
+      destroy(box);
+      box.textContent = "";
+      renderEmpty(box);
+      return null;
+    }
+    existing.setData(nextBars);
+    existing.setLayers(opts.layers || []);
+    existing.setLayout(!!opts.multi);
+    return existing;
   }
 
   window.LadderChart = {
-    render, createLink, registerIndicator,
+    mount, update, destroy, destroyAll, createLink, registerIndicator,
     listIndicators: () => indicators.slice()
   };
 })();

@@ -27,9 +27,6 @@ def load_params(path=None):
     return doc["params"], doc.get("version", "unknown")
 
 
-_INTENT_CACHE = {}
-
-
 def intent():
     """L3 的意图：概念名称（默认展示周期固定日线，已移出配置）。
 
@@ -39,13 +36,9 @@ def intent():
 
     **只有 L3 能读这个。** L1/L2 不许 import 本函数——
     "我要什么"是判断，不是事实；下面两层只接收它转成的参数。
+    不做跨请求缓存：同请求内由 `RoundContext.intent` 读一次并复用。
     """
     path = paths.intent_path()
-    mtime = os.path.getmtime(path)
-    hit = _INTENT_CACHE.get(path)
-    if hit and hit[0] == mtime:
-        return hit[1]
-
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
 
@@ -57,9 +50,7 @@ def intent():
         raise ValueError("%s 缺 marketConcept（大盘在清单里的概念名，"
                          "破位判定按它找成员）" % path)
 
-    out = {"version": doc.get("version"), "marketConcept": market}
-    _INTENT_CACHE[path] = (mtime, out)
-    return out
+    return {"version": doc.get("version"), "marketConcept": market}
 
 
 def want_levels():
@@ -76,8 +67,11 @@ def default_level():
     return "daily"
 
 
-def _config_json(name, what):
-    """读 L3 自己的配置。只有 L3 能调——下面两层不许碰。"""
+def config_json(name, what):
+    """读 L3 自己的配置。只有 L3 能调——下面两层不许碰。
+
+    不做进程缓存；请求级由 `RoundContext` 一次读取成快照。
+    """
     path = os.path.join(paths.config_dir(), name)
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
@@ -86,21 +80,19 @@ def _config_json(name, what):
     return doc
 
 
-def discipline_items():
+def discipline_items(doc):
     """六条纪律的文案。规则本身在执行手册里，这里只提供"给页面显示的那一份"。"""
-    return _config_json("discipline.json", "纪律总表").get("items") or []
+    return doc.get("items") or []
 
 
-def ui_text():
+def ui_text(doc):
     """展示词：action / position 的中文名。只翻字，不做判断。"""
-    doc = _config_json("ui.json", "展示词")
     return {"decisionAction": doc.get("decisionAction") or {},
             "position": doc.get("position") or {}}
 
 
-def market_health_labels():
+def market_health_labels(doc):
     """大盘健康外部枚举的中文展示名；原值仍保留，未收录的 key 原样显示。"""
-    doc = _config_json("ui.json", "展示词")
     return doc.get("marketHealth") or {}
 
 

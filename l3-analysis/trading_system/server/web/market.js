@@ -1,11 +1,18 @@
 "use strict";
 // 大盘页：主要指数、市场健康、外部市场广度、本地样本广度。
-import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, panel, table, spark, stockLink, displayTime, linePlot, bindPlots, clearChart } from "./ui.js";
+import { $, esc, fmt, pct, tone, panel, table, spark, stockLink, displayTime, linePlot, bindPlots } from "./ui.js";
 import { overview } from "./api.js";
-export async function loadMarket(id) {
-  const d=await overview("market"); if(id!==state.request)return;
-  clearChart(); renderMarket(d);
+import { isCurrentRequest, isCurrentRefresh } from "./router.js";
+export async function loadMarket(id, {signal}={}) {
+  const d=await overview("market", {}, {signal}); if(!isCurrentRequest(id))return;
+  renderMarket(d);
+}
+export async function refreshMarket(id, {signal}={}) {
+  const scrollY=window.scrollY;
+  const d=await overview("market", {}, {signal});
+  if(!isCurrentRefresh(id))return;
+  renderMarket(d);
+  if(window.scrollY!==scrollY)window.scrollTo(0,scrollY);
 }
 export function renderMarket(d) {
   const health=d.health, hist=(health?.history||[]).map(x=>({date:x.date,value:x.exposureScore}));

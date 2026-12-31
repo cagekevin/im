@@ -31,6 +31,24 @@ import writer      # noqa: E402
 
 PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2}
 
+_TEST_SCANNER_CONFIG = None
+
+
+def _scanner_cfg():
+    """测试用筛选器配置快照（只读真实配置文件一次，不落盘）。"""
+    global _TEST_SCANNER_CONFIG
+    if _TEST_SCANNER_CONFIG is None:
+        import scanner_expr
+        import settings
+        _TEST_SCANNER_CONFIG = {
+            "fields": scanner_expr.load_fields(),
+            "presets": settings.config_json(
+                "scanner_presets.json", "筛选器预设").get("presets") or [],
+            "labels": settings.config_json(
+                "scanner_labels.json", "筛选器展示文案"),
+        }
+    return _TEST_SCANNER_CONFIG
+
 
 class TestScanScope(unittest.TestCase):
     """Watchlist 是页面与扫描标的的唯一来源。"""
@@ -47,7 +65,7 @@ class TestScanScope(unittest.TestCase):
         ctx = mock.Mock()
         ctx.watch_symbols = ["US.A", "US.B"]
         ctx.chanlun_screen.return_value = {"symbols": {"US.A": {}}}
-        skipped = {"full": [], "rebuild": [], "incr": [], "written": 0}
+        skipped = {"full": [], "incr": [], "skip": [], "gap": {}, "written": 0}
         with mock.patch.object(executor.settings, "want_levels", return_value=["daily"]), \
                 mock.patch.object(executor.scan, "fill", return_value=skipped), \
                 mock.patch.object(executor, "_refresh_chanlun_screen") as refresh:
@@ -111,7 +129,9 @@ class TestReadModelShape(unittest.TestCase):
             self.assertIn(k, d)
         self.assertEqual(len(d["market"]), 4)
         for m in d["market"]:
-            self.assertTrue(m["source"].startswith("l2-compute/output/facts/"))
+            self.assertTrue(
+                m["source"].startswith("l2-compute/output/facts/"),
+                m["source"])
 
     def test_series_arrays_are_aligned(self):
         """四条梯子必须与 bars 等长；指标数据统一挂 indicators 下（PLAN-31 4.3）。"""
@@ -322,6 +342,11 @@ class TestSpark(unittest.TestCase):
 class _QuoteContext:
     quotes = {}
     rs = None
+
+    @property
+    def scanner_config(self):
+        return _scanner_cfg()
+
     def fact_index_by_symbol(self, index):
         return _bucket(index)
 
@@ -569,6 +594,7 @@ def _empty_ctx(rows=None):
     c.rs = None
     c.market_health = None
     c.chanlun_config = {}
+    c.scanner_config = _scanner_cfg()
     default_row = {"asOf": "2026-12-04T16:00:00-05:00", "open": 100.0,
                    "high": 102.0, "low": 99.0, "close": 101.0, "chg": 1.0}
     def _facts(lv, sym):
@@ -758,16 +784,19 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(indicators.price_metric(facts, ("high_distance", 3)), -25)
         self.assertEqual(indicators.price_metric(facts, ("low_distance", 3)), 50)
 
-    def test_computed_local_field_is_available_without_a_stored_column(self):
+    def test_local_metric_reads_stored_fact_field(self):
+        """逐 Bar 指标归位 Fact：读模型只取存储字段，不再用收盘价现算。"""
         ctx = self._ctx()
         facts = [{"asOf": str(i), "open": 10 + i, "high": 12 + i,
-                  "low": 9 + i, "close": 11 + i} for i in range(1, 8)]
+                  "low": 9 + i, "close": 11 + i, "perf_week": 33.3}
+                 for i in range(1, 8)]
         ctx.facts = lambda lv, sym: facts if sym == "US.A" else []
         ctx.bars = lambda lv, sym: ([{"ts": "7", "close": 18}] if sym == "US.A" else [], None)
         result = read_model.scanner_payload(ctx=ctx)
         self.assertTrue(result["fields"]["perfWeek"]["available"])
-        self.assertAlmostEqual(next(r for r in result["rows"] if r["symbol"] == "US.A")["perf_week"],
-                               (18 / 13 - 1) * 100)
+        row = next(r for r in result["rows"] if r["symbol"] == "US.A")
+        self.assertAlmostEqual(row["perf_week"], 33.3)
+        self.assertEqual(row["fieldSources"]["perf_week"]["source"], "local")
 
     def test_listing_fields_use_source_identity_and_mode(self):
         import scanner_expr as sx
@@ -824,7 +853,7 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(external["fieldSources"]["price_change_1d"],
                          {"source": None, "asOf": None})
 
-    def test_week_return_uses_five_daily_sessions(self):
+    def test_week_return_uses_daily_fact_field(self):
         class Context(_QuoteContext):
             rs = {"date": "2026-12-23"}
 
@@ -833,14 +862,14 @@ class TestScannerChanlun(unittest.TestCase):
 
             def facts(self, level, symbol):
                 if symbol == "US.A" and level == "daily":
-                    return [{"close": v, "asOf": str(v)} for v in range(10, 16)]
+                    return [{"close": 15, "asOf": "15", "perf_week": 55}]
                 return []
 
             def concept_of(self, symbol):
                 return []
 
         row = read_model.scanner_row(Context(), "US.A", {"perf_week": 7}, level="30m")
-        self.assertAlmostEqual(row["perf_week"], 50)
+        self.assertAlmostEqual(row["perf_week"], 55)
         self.assertEqual(row["fieldSources"]["perf_week"]["source"], "local")
 
     class Ctx(_QuoteContext):
@@ -956,6 +985,42 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertTrue(all(r["cl_single_buy"] is None for r in p["rows"]))
         self.assertTrue(all(r["cl_single_sell"] is None for r in p["rows"]))
 
+    def test_scanner_meta_only_omits_rows_and_available(self):
+        p = read_model.scanner_payload(ctx=self._ctx(), meta_only=True)
+        for key in ("rows", "total", "evaluable", "localAsOf"):
+            self.assertNotIn(key, p)
+        self.assertNotIn("available", p["fields"]["clSingleBuy"])
+        for key in ("labels", "presets", "presetExpressions", "fields",
+                    "filterFields", "columnFields"):
+            self.assertIn(key, p)
+
+    def test_stocks_list_projects_extra_by_display_columns(self):
+        base = {"rows": [{"symbol": "US.A", "name": "A", "price": 1}],
+                "levels": ["daily"], "levelLabels": {}, "buyPointLabels": {},
+                "refreshedAt": "2026-12-31"}
+        scan = {
+            "rows": [{"symbol": "US.A", "concept": ["AI"],
+                      "perf_week": 5, "perf_month": 7,
+                      "fieldSources": {
+                          "perf_week": {"source": "local", "asOf": "2026-12-30"},
+                          "perf_month": {"source": "local", "asOf": "2026-12-30"}}}],
+            "fields": {}, "filterFields": [], "columnFields": [], "evaluable": 1,
+        }
+        kctx = SimpleNamespace(scanner_config=_scanner_cfg())
+        with mock.patch.object(read_model, "terminal_page", return_value=base), \
+                mock.patch.object(read_model, "scanner_payload", return_value=scan):
+            out = read_model.stocks_list(columns=["perf_week"], ctx=kctx)
+            empty = read_model.stocks_list(ctx=kctx)
+            with_concept = read_model.stocks_list(columns=["concept"], ctx=kctx)
+        self.assertEqual(out["rows"][0]["extra"], {
+            "perf_week": 5,
+            "fieldSources": {"perf_week": {"source": "local", "asOf": "2026-12-30"}},
+        })
+        self.assertEqual(empty["rows"][0]["extra"], {})
+        self.assertEqual(with_concept["rows"][0]["extra"], {"concept": ["AI"]})
+        self.assertNotIn("filterFields", out["scanner"])
+        self.assertNotIn("columnFields", out["scanner"])
+
     def test_data_ctx_snapshot_missing_and_corrupt(self):
         import data_ctx
         import chanlun_screen
@@ -971,6 +1036,90 @@ class TestScannerChanlun(unittest.TestCase):
                                    return_value=bad):
                 with self.assertRaises(json.JSONDecodeError):
                     data_ctx.RoundContext().chanlun_screen("daily")
+
+    def test_stale_chanlun_snapshot_tag_is_treated_as_missing(self):
+        """旧需求已撤销：缠论快照不再绑 facts 代；保留用例只确认快照可读。"""
+        import data_ctx
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = os.path.join(tmp, "daily.json")
+            with open(snap, "w", encoding="utf-8") as f:
+                json.dump({"level": "daily",
+                           "symbols": {"US.SPY": {"has_bi": True}}}, f)
+            with mock.patch.object(l2_out, "chanlun_screen_path",
+                                   return_value=snap):
+                ctx = data_ctx.RoundContext()
+                self.assertIn("US.SPY", ctx.chanlun_screen("daily")["symbols"])
+
+
+class TestConfigSnapshot(unittest.TestCase):
+    """PLAN-40 I4：同请求配置/静态文档各读一次、同版；读失败不降级为空。"""
+
+    def test_scanner_config_snapshot_reads_fields_presets_labels_once(self):
+        import data_ctx
+        import scanner_expr
+        import settings
+        ctx = data_ctx.RoundContext()
+        with mock.patch.object(settings, "config_json",
+                               wraps=settings.config_json) as cfg, \
+                mock.patch.object(scanner_expr, "load_fields",
+                                  wraps=scanner_expr.load_fields) as lf:
+            first = ctx.scanner_config
+            second = ctx.scanner_config
+            # 字段多处消费都必须用同一份快照，不重新读盘
+            self.assertIs(first, second)
+            self.assertIn("rsRating", first["fields"])
+            self.assertEqual(lf.call_count, 1)
+            self.assertEqual(cfg.call_count, 2, "presets + labels 各一次")
+
+    def test_static_docs_snapshot_and_failures_do_not_degrade(self):
+        import data_ctx
+        import paths_l3 as paths_l3
+        with tempfile.TemporaryDirectory() as tmp:
+            star = os.path.join(tmp, "starred.json")
+            prof = os.path.join(tmp, "company_profiles.json")
+            shad = os.path.join(tmp, "shadow.json")
+            with open(star, "w", encoding="utf-8") as f:
+                json.dump(["US.A"], f)
+            with open(prof, "w", encoding="utf-8") as f:
+                json.dump({"US.A": {"name": "A"}}, f)
+            with open(shad, "w", encoding="utf-8") as f:
+                json.dump({"g3Passed": True}, f)
+            with mock.patch.object(paths_l3, "starred_path", return_value=star), \
+                    mock.patch.object(paths_l3, "company_profiles_path", return_value=prof), \
+                    mock.patch.object(paths_l3, "trading_state_dir", return_value=tmp):
+                ctx = data_ctx.RoundContext()
+                self.assertEqual(ctx.starred_doc, ["US.A"])
+                self.assertIs(ctx.starred_doc, ctx.starred_doc)
+                self.assertEqual(ctx.company_profile("US.A"), {"name": "A"})
+                self.assertIs(ctx.company_profile("US.A"), ctx.company_profile("US.A"))
+                self.assertTrue(ctx.g3_passed)
+                # 即使文件在请求中途被改，本请求快照不变
+                with open(star, "w", encoding="utf-8") as f:
+                    json.dump(["US.B"], f)
+                self.assertEqual(ctx.starred_doc, ["US.A"])
+
+                # 坏配置 / 读失败必须抛错，不当成"没有收藏/没有简介/未通过"。
+                for path, val in ((star, "{bad"), (prof, "{bad"), (shad, "{bad")):
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(val)
+                with mock.patch.object(paths_l3, "starred_path", return_value=star):
+                    with self.assertRaises(json.JSONDecodeError):
+                        data_ctx.RoundContext().starred_doc
+                with mock.patch.object(paths_l3, "company_profiles_path", return_value=prof):
+                    with self.assertRaises(json.JSONDecodeError):
+                        data_ctx.RoundContext().company_profile("US.A")
+                with mock.patch.object(paths_l3, "trading_state_dir", return_value=tmp):
+                    with self.assertRaises(json.JSONDecodeError):
+                        data_ctx.RoundContext().g3_passed
+                # 缺文件 = 确实没有（未收藏 [] / 无简介 None / 未通过 False）
+                missing = os.path.join(tmp, "missing")
+                with mock.patch.object(paths_l3, "starred_path", return_value=missing), \
+                        mock.patch.object(paths_l3, "company_profiles_path", return_value=missing), \
+                        mock.patch.object(paths_l3, "trading_state_dir", return_value=missing):
+                    ctx2 = data_ctx.RoundContext()
+                    self.assertEqual(ctx2.starred_doc, [])
+                    self.assertIsNone(ctx2.company_profile("US.A"))
+                    self.assertFalse(ctx2.g3_passed)
 
 
 class TestFactReadCache(unittest.TestCase):
@@ -1003,6 +1152,41 @@ class TestFactReadCache(unittest.TestCase):
                     self.assertEqual(parse.call_count, 5)
             finally:
                 store.clear_cache()
+
+
+    def test_bad_json_propagates_instead_of_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "US.BAD.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('{"asOf":"1"}\n{not json\n')
+            store.clear_cache()
+            try:
+                with mock.patch.object(l2_out, "facts_path", return_value=path):
+                    with self.assertRaises(json.JSONDecodeError):
+                        store.read_facts("daily", "US.BAD")
+            finally:
+                store.clear_cache()
+
+    def test_stat_oserror_propagates_instead_of_empty(self):
+        store.clear_cache()
+        try:
+            with mock.patch.object(l2_out, "facts_path",
+                                   return_value="X:/missing/US.X.jsonl"), \
+                 mock.patch.object(store.os, "stat",
+                                   side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionError):
+                    store.read_facts("daily", "US.X")
+        finally:
+            store.clear_cache()
+
+    def test_missing_file_is_genuinely_empty(self):
+        store.clear_cache()
+        try:
+            with mock.patch.object(l2_out, "facts_path",
+                                   return_value="X:/missing/US.NONE.jsonl"):
+                self.assertEqual(store.read_facts("daily", "US.NONE"), [])
+        finally:
+            store.clear_cache()
 
 
 if __name__ == "__main__":

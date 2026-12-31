@@ -58,7 +58,10 @@ def messages_path():
 
 
 def round_lock():
-    """手动扫描与命令行共用的整轮锁。"""
+    """手动扫描 / 命令行 / 补表任务的整轮任务闸。
+
+    只防止 L3 两个重任务同时跑（UI 报 busy）；facts 是每日一次平铺写入，不靠它保数据正确性。
+    """
     return os.path.join(trading_state_dir(), "round.lock")
 
 

@@ -22,20 +22,29 @@ import l2_out  # noqa: E402
 import scan  # noqa: E402
 
 
+def _open_fact_write(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return open(path, "w", encoding="utf-8", newline="")
+
+
+def _read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 class TestScanFill(unittest.TestCase):
     """scan_fill 的三种状态：全量 / 增量 / 已最新。"""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self._old = l2_out.facts_path
-        l2_out.facts_path = lambda lv, sym: os.path.join(
-            self.tmp, "%s-%s.jsonl" % (lv, sym))
-        self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
 
     def _write(self, level, symbol, asofs):
         """写完整 schema 的行。CORE_FIELDS 从 Fact 派生，加字段后测试自动跟着变。"""
         path = l2_out.facts_path(level, symbol)
-        with open(path, "w", encoding="utf-8", newline="") as f:
+        with _open_fact_write(path) as f:
             for a in asofs:
                 row = {k: None for k in l2_out.CORE_FIELDS}
                 row["asOf"] = a
@@ -104,25 +113,20 @@ class TestScanFill(unittest.TestCase):
         self.assertEqual(len(asofs), 10, "缺口里每一根都要在表里")
         self.assertEqual(asofs, [b["ts"] for b in bars[90:]])
 
-    def test_same_asof_recomputes_last_bar(self):
-        """asOf 相同 → 重算最后一根覆盖，不再 skip。
-
-        周线的 asOf 固定在周一，OHLC 随日线走；skip 会把周中旧快照当最终事实。
-        判据只有 asOf，不比内容——拉最新的就一定对。
-        """
+    def test_same_asof_is_skip_without_rewrite(self):
+        """asOf 相同 → 幂等跳过，不再重算覆盖（PLAN-40 I2）。"""
         bars = self._bars(100)
         self._write("daily", "US.X", [bars[-1]["ts"]])
         with mock.patch.object(scan.bar_io, "load_bars",
                                return_value=(bars, None)), \
              mock.patch.object(scan, "scan_history") as full:
             facts, mode, gap = scan.scan_fill("US.X", "daily")
-        self.assertEqual(mode, "incr")
-        self.assertEqual(len(facts), 1, "只重算最后一根，不动历史")
-        self.assertEqual(facts[0].asOf, bars[-1]["ts"])
+        self.assertEqual(mode, "skip")
+        self.assertEqual(facts, [])
         full.assert_not_called()
 
     def test_newer_fact_table_is_skip(self):
-        """事实表比 K 线还新（K 线回退）→ skip，不许把表写回去。"""
+        """日线事实表比 K 线还新（K 线回退）→ skip，不许把表写回去。"""
         bars = self._bars(100)
         self._write("daily", "US.X", ["2027-01-01T16:00:00-05:00"])
         with mock.patch.object(scan.bar_io, "load_bars",
@@ -135,58 +139,96 @@ class TestScanFill(unittest.TestCase):
         one.assert_not_called()
         full.assert_not_called()
 
-    def test_same_asof_overwrites_old_row_only(self):
-        """同 asOf 覆盖那一行，历史行原样保留，行数不变。"""
+    def test_same_or_older_asof_write_is_conflict(self):
+        """事实表只追加：重复/旧 asOf 写入是冲突，文件内容原样不动。"""
         old_ts = "2026-11-30T16:00:00-05:00"
         ts = "2026-12-07T16:00:00-05:00"
         path = l2_out.facts_path("weekly", "US.X")
-        with open(path, "w", encoding="utf-8", newline="") as f:
+        with _open_fact_write(path) as f:
             for a, close in ((old_ts, 35.21), (ts, 37.61)):
                 row = {k: None for k in l2_out.CORE_FIELDS}
                 row.update(asOf=a, close=close)
                 f.write(json.dumps(row) + "\n")
+        before = _read_text(path)
 
+        for bad_ts in (ts, old_ts):
+            kw = {k: 0 for k in l2_out.CORE_FIELDS}
+            kw.update(symbol="US.X", level="weekly", asOf=bad_ts, close=99.0)
+            with self.subTest(asOf=bad_ts), self.assertRaises(l2_out.FactWriteConflict):
+                l2_out.append_facts([l2_out.Fact(**kw)])
+        self.assertEqual(_read_text(path), before,
+                         "冲突不能写半截文件")
+
+    def test_strictly_newer_asof_appends(self):
+        ts = "2026-12-07T16:00:00-05:00"
+        newer = "2026-12-14T16:00:00-05:00"
+        path = l2_out.facts_path("weekly", "US.X")
         kw = {k: 0 for k in l2_out.CORE_FIELDS}
-        kw.update(symbol="US.X", level="weekly", asOf=ts, close=37.98)
+        kw.update(symbol="US.X", level="weekly", asOf=ts, close=37.61)
+        l2_out.append_facts([l2_out.Fact(**kw)])
+        kw.update(asOf=newer, close=38.0)
         self.assertEqual(l2_out.append_facts([l2_out.Fact(**kw)]), 1)
-
         rows = l2_out.read_fact_rows("weekly", "US.X")
-        self.assertEqual(len(rows), 2, "同一根 Bar 仍然只有一行")
-        by_asof = {r["asOf"]: r for r in rows}
-        self.assertEqual(by_asof[ts]["close"], 37.98)
-        self.assertEqual(by_asof[old_ts]["close"], 35.21, "历史行不许被改")
+        self.assertEqual([r["asOf"] for r in rows], [ts, newer])
+        self.assertEqual(rows[-1]["close"], 38.0)
 
 
-class TestSchemaAutoRebuild(unittest.TestCase):
-    """老事实表缺 core 字段 → 自动重建，不认具体字段名。
-
-    2026-12-05：chg 是后加的 core 字段，老表全是 None。
-    当时的临时做法是写 patch_missing_chg()——以后每加一个字段就得再写一遍补丁，
-    而且忘了写就静默显示空值。这里钉住通用机制：**任何** core 字段缺了
-    都走同一条路，加字段不需要改这段代码。
-    """
+class TestSingleWriteEntry(unittest.TestCase):
+    """事实表只有一个公开写入口：只收 Fact 批次，没有行表写入和 replace 开关。"""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self._old = l2_out.facts_path
-        l2_out.facts_path = lambda lv, sym: os.path.join(
-            self.tmp, "%s-%s.jsonl" % (lv, sym))
-        self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
+
+    def test_only_fact_append_is_public_writer(self):
+        import inspect
+        self.assertFalse(hasattr(l2_out, "write_facts"))
+        self.assertFalse(hasattr(l2_out, "merge_fact_rows"))
+        self.assertEqual(list(inspect.signature(l2_out.append_facts).parameters),
+                         ["facts"])
+
+    def _fact(self, sym, asof, close=1.0):
+        kw = {k: 0 for k in l2_out.CORE_FIELDS}
+        kw.update(symbol=sym, level="daily", asOf=asof, close=close)
+        return l2_out.Fact(**kw)
+
+    def test_conflict_rejects_whole_batch_before_any_write(self):
+        ts0 = "2026-12-04T16:00:00-05:00"
+        ts1 = "2026-12-05T16:00:00-05:00"
+        paths = {}
+        for sym, ts in (("US.A", ts0), ("US.B", ts1)):
+            path = l2_out.facts_path("daily", sym)
+            row = {k: None for k in l2_out.CORE_FIELDS}
+            row.update(asOf=ts, close=1.0)
+            with _open_fact_write(path) as f:
+                f.write(json.dumps(row) + "\n")
+            paths[sym] = (path, _read_text(path))
+        batch = [self._fact("US.A", ts1), self._fact("US.B", ts1)]
+        with self.assertRaises(l2_out.FactWriteConflict):
+            l2_out.append_facts(batch)
+        for sym, (path, before) in paths.items():
+            with self.subTest(sym=sym):
+                self.assertEqual(_read_text(path), before)
+
+
+class TestSchemaMismatchIsGap(unittest.TestCase):
+    """老事实表缺 core 字段 → 报缺，不自动重建、不改写。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
 
     def _write_old(self, asof, drop=()):
         row = {k: None for k in l2_out.CORE_FIELDS}
         row["asOf"] = asof
         for k in drop:
             row.pop(k, None)
-        with open(l2_out.facts_path("daily", "US.X"), "w",
-                  encoding="utf-8", newline="") as f:
+        with _open_fact_write(l2_out.facts_path("daily", "US.X")) as f:
             f.write(json.dumps(row) + "\n")
-
-    def _fact(self, asof, chg):
-        kw = {k: 0 for k in l2_out.CORE_FIELDS}
-        kw.update(symbol="US.X", level="daily", asOf=asof,
-                  chg=chg, blueOverYellow=True)
-        return l2_out.Fact(**kw)
 
     def test_every_core_field_is_checked(self):
         """CORE_FIELDS 里少哪个都能查出来——以后加字段不用改测试。"""
@@ -197,53 +239,89 @@ class TestSchemaAutoRebuild(unittest.TestCase):
                 self._write_old("2026-12-04T16:00:00-05:00", drop=(field,))
                 self.assertIn(field, l2_out.facts_state("daily", "US.X")[1])
 
-    def test_old_schema_forces_rebuild_even_if_asof_is_latest(self):
-        """asOf 已最新但 schema 旧 → 仍要重建，否则新字段永远补不上。"""
+    def test_old_schema_is_gap_even_if_asof_is_latest(self):
+        """asOf 已最新但 schema 旧 → 报 schema_old 缺口，不重算、不改写。"""
         self._write_old("2026-12-05T16:00:00-05:00", drop=("chg",))
+        path = l2_out.facts_path("daily", "US.X")
+        before = _read_text(path)
         with mock.patch.object(scan.bar_io, "load_bars",
-                               return_value=([{"ts": "2026-12-05T16:00:00-05:00"}]
-                                             * 200, None)), \
-             mock.patch.object(scan, "scan_history",
-                               return_value=([1, 2, 3], None)) as full, \
+                               return_value=([{"ts": "2026-12-05T16:00:00-05:00"}],
+                                             None)), \
+             mock.patch.object(scan, "scan_history") as full, \
              mock.patch.object(scan, "scan_one") as one:
             facts, mode, gap = scan.scan_fill("US.X", "daily")
-        self.assertEqual(mode, "rebuild")
-        self.assertEqual(facts, [1, 2, 3])
-        full.assert_called_once()
+        self.assertEqual(mode, "none")
+        self.assertEqual(facts, [])
+        self.assertTrue(gap.startswith("schema_old:"))
+        self.assertIn("chg", gap)
+        full.assert_not_called()
         one.assert_not_called()
+        self.assertEqual(_read_text(path), before,
+                         "缺 schema 不能写文件")
 
-    def test_rebuild_replaces_whole_file(self):
-        """重建 = 整表替换：老行被换掉，新行带全部 core 字段，按 asOf 有序。"""
+    def test_fill_reports_schema_gap_and_leaves_file_unchanged(self):
+        """scan.fill 把 schema_old 放进 gap，不写入、不重建。"""
         self._write_old("2026-12-04T16:00:00-05:00", drop=("chg",))
-        facts = [self._fact("2026-12-05T16:00:00-05:00", 2.5),
-                 self._fact("2026-12-04T16:00:00-05:00", 1.5)]
-        with mock.patch.object(scan, "scan_fill",
-                               return_value=(facts, "rebuild", None)):
+        path = l2_out.facts_path("daily", "US.X")
+        before = _read_text(path)
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=([{"ts": "2026-12-05T16:00:00-05:00"}],
+                                             None)), \
+             mock.patch.object(scan, "scan_history") as full:
             r = scan.fill("daily", ["US.X"])
 
-        self.assertEqual(r["rebuild"], ["US.X"])
-        self.assertEqual(r["written"], 2)
-        rows = l2_out.read_fact_rows("daily", "US.X")
-        self.assertEqual(len(rows), 2, "整表替换，不能留下旧行")
-        self.assertEqual([x["asOf"] for x in rows],
-                         ["2026-12-04T16:00:00-05:00",
-                          "2026-12-05T16:00:00-05:00"])
-        self.assertEqual([x["chg"] for x in rows], [1.5, 2.5])
-        self.assertEqual(l2_out.facts_state("daily", "US.X")[1], frozenset())
+        self.assertTrue(r["gap"]["US.X"].startswith("schema_old:"))
+        self.assertEqual(r["written"], 0)
+        self.assertEqual(r["full"], [])
+        self.assertEqual(r["incr"], [])
+        full.assert_not_called()
+        self.assertEqual(_read_text(path), before)
 
     def test_latest_schema_is_not_rebuilt(self):
-        """完整 schema + 已是最新 → 只重算最后一根，不重建整张表。"""
+        """完整 schema + 已是最新 → 幂等跳过，不改写整张表。"""
         ts = "2026-12-05T16:00:00-05:00"
-        self._write_old(ts)
+        row = {k: 0 for k in l2_out.CORE_FIELDS}
+        row.update(asOf=ts, bars=200)
+        for name in __import__("metrics").ENABLED:
+            row[name] = 1
+        with _open_fact_write(l2_out.facts_path("daily", "US.X")) as f:
+            f.write(json.dumps(row) + "\n")
         bars = [{"ts": ts, "open": 1.0, "high": 2.0,
                  "low": 0.5, "close": 1.5, "volume": 1000}] * 200
         with mock.patch.object(scan.bar_io, "load_bars",
                                return_value=(bars, None)), \
              mock.patch.object(scan, "scan_history") as full:
             facts, mode, gap = scan.scan_fill("US.X", "daily")
-        self.assertEqual(mode, "incr")
-        self.assertEqual(len(facts), 1)
-        full.assert_not_called(), "不能重建整张表"
+        self.assertEqual(mode, "skip")
+        self.assertEqual(facts, [])
+        full.assert_not_called()
+
+    def test_missing_enabled_optional_metric_is_gap(self):
+        """旧表有 core 但缺启用中的逐 Bar 指标 → 报缺口，不当成无信号、不重建。"""
+        ts = "2026-12-05T16:00:00-05:00"
+        row = {k: 0 for k in l2_out.CORE_FIELDS}
+        row.update(asOf=ts, bars=300)
+        # 除 perf_week 外的无条件指标都写全；条件形态零命中可以不存在
+        import metrics as metrics_mod
+        for name in metrics_mod.ENABLED:
+            if name not in metrics_mod.CONDITIONAL and name != "perf_week":
+                row[name] = 1
+        with _open_fact_write(l2_out.facts_path("daily", "US.X")) as f:
+            f.write(json.dumps(row) + "\n")
+        latest, missing, _count = l2_out.facts_state("daily", "US.X")
+        self.assertEqual(latest, ts)
+        self.assertIn("perf_week", missing)
+        bars = [{"ts": ts, "open": 1.0, "high": 2.0,
+                 "low": 0.5, "close": 1.5}] * 300
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(bars, None)), \
+             mock.patch.object(scan, "scan_history") as full:
+            facts, mode, gap = scan.scan_fill("US.X", "daily")
+        self.assertEqual(mode, "none")
+        self.assertEqual(facts, [])
+        self.assertTrue(gap.startswith("schema_old:"))
+        self.assertIn("perf_week", gap)
+        full.assert_not_called()
 
 
 class TestLastAsofTakesMax(unittest.TestCase):
@@ -257,13 +335,13 @@ class TestLastAsofTakesMax(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self._old = l2_out.facts_path
-        l2_out.facts_path = lambda lv, sym: os.path.join(self.tmp, "x.jsonl")
-        self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
 
     def test_max_not_last_line(self):
         path = l2_out.facts_path("daily", "US.X")
-        with open(path, "w", encoding="utf-8", newline="") as f:
+        with _open_fact_write(path) as f:
             # 故意乱序：最大值在中间
             f.write('{"asOf": "2026-12-01T16:00:00-05:00"}\n')
             f.write('{"asOf": "2026-12-04T16:00:00-05:00"}\n')
@@ -297,17 +375,98 @@ class TestHistoryMatchesOneBar(unittest.TestCase):
         self.assertEqual(facts[-1], one,
                          "历史回填的最后一根必须等于只算这一根的结果")
 
-    def test_optional_metrics_only_look_at_tail(self):
-        """可选指标只看尾部窗口，所以传尾 250 根和传全历史必须一致。"""
-        import bars as bar_io
-        bars, gap = bar_io.load_bars("US.SPY", "daily")
-        if gap or len(bars) < 300:
-            self.skipTest("本机没有足够的日线数据")
-        i = len(bars) - 1
-        tail = [b["close"] for b in bars][-250:]
-        full = [b["close"] for b in bars]
-        self.assertEqual(scan.optional_metrics(tail, full[-1], 1.0),
-                         scan.optional_metrics(full, full[-1], 1.0))
+    def test_scan_history_rows_pass_facts_state_schema(self):
+        """可选指标按完整源 Bar 序号判断 min_bars，生成结果必须通过 facts_state。"""
+        bars = [{"ts": "t%03d" % i,
+                 "open": 100.0 + i * 0.1,
+                 "high": 101.0 + i * 0.1,
+                 "low": 99.0 + i * 0.1,
+                 "close": 100.5 + i * 0.1}
+                for i in range(300)]
+        facts, gap = scan.scan_history("US.X", "daily", bars=bars)
+        self.assertIsNone(gap)
+        rows = [l2_out._row(f) for f in facts]
+        self.assertEqual(rows[0]["bars"], scan.MIN_BARS)
+        self.assertEqual(rows[-1]["bars"], 300)
+        _latest, missing, count = l2_out.facts_state("daily", "US.X", rows=rows)
+        self.assertEqual(count, 300 - scan.MIN_BARS + 1)
+        self.assertEqual(missing, frozenset(),
+                         "第 252 根起就该有 52 周字段，不能被预热切片拖后 89 根")
+
+    def _metric_fixture(self):
+        """260 根：上涨 → 回踩 → 再上涨，最后一根高开低走（同时命中两种形态）。"""
+        bars, prev = [], 100.0
+        for i in range(260):
+            ts = "2025-%s" % i  # 只需递增且互不相同；指标不解析 ts
+            if i < 150:
+                c, o = 100.0 + i * 0.8, prev
+                h, l = c + 1.0, c - 1.0
+            elif i < 168:
+                c, o = 219.2 - (i - 149) * 1.3, prev
+                h, l = c + 1.2, c - 1.2
+            else:
+                c, o = 194.6 + (i - 168) * 0.9, prev
+                h, l = c + 1.0, c - 1.0
+            if i == 259:
+                o = prev * 1.03
+                h, l = o + 1.0, o - 4.0
+                c = l + 0.6
+            bars.append({"ts": ts, "open": o, "high": h, "low": l, "close": c})
+            prev = c
+        return bars
+
+    def test_metric_series_matches_legacy_formula_and_is_causal(self):
+        """逐 Bar 列与旧指标函数同公式；前缀计算不得偷看后面的 Bar。"""
+        import indicators
+        bars = self._metric_fixture()
+        row = scan.optional_metrics("daily", bars)[-1]
+        closes = [b["close"] for b in bars]
+        facts = [dict(b) for b in bars]
+        self.assertAlmostEqual(row["perf_week"], indicators.return_over_n(closes, 5))
+        self.assertAlmostEqual(row["perf_month"], indicators.return_over_n(closes, 21))
+        self.assertAlmostEqual(row["perf_3m"], indicators.return_over_n(closes, 63))
+        self.assertAlmostEqual(row["perf_6m"], indicators.return_over_n(closes, 126))
+        self.assertAlmostEqual(row["ema_10_distance"],
+                               indicators.price_metric(facts, ("ema_distance", 10)))
+        self.assertAlmostEqual(row["ema_20_distance"],
+                               indicators.price_metric(facts, ("ema_distance", 20)))
+        self.assertAlmostEqual(row["ema_50_distance"],
+                               indicators.price_metric(facts, ("ema_distance", 50)))
+        self.assertAlmostEqual(row["se_atr14_pct"],
+                               indicators.price_metric(facts, ("atr_pct", 14)))
+        self.assertAlmostEqual(row["week_52_high_distance"],
+                               indicators.price_metric(facts, ("high_distance", 252)))
+        self.assertAlmostEqual(row["week_52_low_distance"],
+                               indicators.price_metric(facts, ("low_distance", 252)))
+        self.assertAlmostEqual(row["gap_percent"],
+                               indicators.price_metric(facts, ("gap_pct", 1)))
+        self.assertAlmostEqual(row["chg20"], round(indicators.return_over_n(closes, 20), 2))
+        self.assertAlmostEqual(row["distHigh"],
+                               round(indicators.distance_from_high(closes, 250), 2))
+        self.assertAlmostEqual(row["pct250"],
+                               round(indicators.price_percentile(closes, 250), 1))
+        retest = indicators.ema50_retest(facts)
+        self.assertTrue(retest["hit"])
+        for field, key in (("ema50_retest", "hit"),
+                           ("ema50_trigger", "trigger"),
+                           ("ema50_pullback_atr", "pullbackAtr"),
+                           ("ema50_swing_high", "swingHigh"),
+                           ("ema50_runup_atr", "runupAtr")):
+            self.assertEqual(row.get(field), retest[key], field)
+        fade = indicators.gap_fade(facts)
+        self.assertTrue(fade["hit"])
+        for field, key in (("gap_fade", "hit"),
+                           ("gap_fade_gap_pct", "gapPct"),
+                           ("gap_fade_close_pos", "closePos")):
+            self.assertEqual(row.get(field), fade[key], field)
+
+        # 因果：用前 200 根算出来的第 200 行 == 整列第 200 行
+        full_cols = scan.optional_metrics("daily", bars)
+        prefix_cols = scan.optional_metrics("daily", bars[:200])
+        self.assertEqual(prefix_cols[-1], full_cols[199])
+        # 非日线不算高开低走（字段不存在 = 不适用）
+        weekly_last = scan.optional_metrics("weekly", bars)[-1]
+        self.assertNotIn("gap_fade", weekly_last)
 
 
 class TestDistanceBaseByPosition(unittest.TestCase):
@@ -320,8 +479,7 @@ class TestDistanceBaseByPosition(unittest.TestCase):
     UPPER, LOWER = 11.0, 9.0
 
     def _dist(self, close, position):
-        return scan.optional_metrics([close] * 30, close, self.UPPER,
-                                      self.LOWER, position)["distBlueUpper"]
+        return scan.dist_blue_upper(close, self.UPPER, self.LOWER, position)
 
     def test_above_uses_upper(self):
         close = 12.0                       # > upper → 站上
@@ -350,34 +508,94 @@ class TestFactLevels(unittest.TestCase):
             self.assertGreater(n, 0, "%s 计到 0 只就不该出现在结果里" % lv)
 
 
-class TestWeekClamp(unittest.TestCase):
-    """周线的 asOf 不许是未来时刻。
+class TestWeeklyCloseAdmission(unittest.TestCase):
+    """周线只在本周五 16:00 ET 之后才进最终事实表（PLAN-40 I2）。
 
-    富途的周线 time_key 是"这一周的标记"，进行中的周会被标到本周还没到的那天，
-    再统一设成 16:00 就成了未来时刻——它会提前占住 5 日窗口和 CD。
-    不用去实测富途，用日线（当天确定收盘的那根）做上限。
+    保守规则不查交易日历：假日周最多晚一天入库，不会把进行中的周线写进过去 asOf。
     """
 
-    def _week(self, ts, close=1.5):
-        return [{"ts": ts, "open": 1.0, "high": 2.0, "low": 0.5, "close": close}]
+    def _raw_bar(self, day, close=1.5):
+        import datetime
+        import timeutil
+        d = datetime.datetime(day.year, day.month, day.day,
+                              tzinfo=timeutil.et_tz())
+        ms = int(d.timestamp() * 1000)
+        return {"time_key": ms, "open": 1.0, "high": 2.0, "low": 0.5,
+                "close": close}
 
-    def test_in_progress_week_is_clamped(self):
+    def _load(self, fetched_at, raw_bars, now=None):
         import bars as bar_io
-        out = bar_io.clamp_week(self._week("2026-12-04T16:00:00-05:00"),
-                                "2026-12-02T16:00:00-05:00")
-        self.assertEqual(out[-1]["ts"], "2026-12-02T16:00:00-05:00")
-        self.assertEqual(out[-1]["close"], 1.5, "OHLC 是真实走势，只改 asOf")
+        doc = {"fetched_at": fetched_at, "bars": raw_bars}
+        with mock.patch.object(bar_io.l2_in, "kline_doc", return_value=doc) as rd, \
+             mock.patch.object(bar_io.timeutil, "now_iso", return_value=now or fetched_at):
+            out, gap = bar_io.load_bars("US.X", "weekly")
+        return out, gap, rd
 
-    def test_finished_week_untouched(self):
+    def test_weekly_close_is_friday_16_et(self):
         import bars as bar_io
-        out = bar_io.clamp_week(self._week("2026-12-04T16:00:00-05:00"),
-                                "2026-12-04T16:00:00-05:00")
-        self.assertEqual(out[0]["ts"], "2026-12-04T16:00:00-05:00")
+        import timeutil
+        monday = timeutil.parse("2026-12-28T16:00:00-05:00")
+        self.assertEqual(bar_io.weekly_close(monday).isoformat(),
+                         "2027-01-01T16:00:00-05:00")
 
-    def test_no_daily_keeps_week(self):
-        import bars as bar_io
-        w = self._week("2026-12-04T16:00:00-05:00")
-        self.assertEqual(bar_io.clamp_week(w, None), w)
+    def test_in_progress_week_is_dropped_before_friday_close(self):
+        import datetime
+        raw = [self._raw_bar(datetime.date(2026, 12, 21), 1.1),
+               self._raw_bar(datetime.date(2026, 12, 28), 1.5)]
+        # 周三收盘后抓的：本周五 16:00 还没到，本周那根不算收完
+        out, gap, rd = self._load("2026-12-31T04:07:10.241Z", raw)
+        self.assertIsNone(gap)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["ts"], "2026-12-21T16:00:00-05:00")
+        rd.assert_called_once_with("US.X", "weekly")
+
+    def test_finished_week_is_admitted(self):
+        import datetime
+        raw = [self._raw_bar(datetime.date(2026, 12, 21), 1.1),
+               self._raw_bar(datetime.date(2026, 12, 28), 1.5)]
+        # 周五收盘后抓的：两根都收完
+        out, gap, _ = self._load("2027-01-02T01:00:00Z", raw)
+        self.assertIsNone(gap)
+        self.assertEqual([b["ts"] for b in out],
+                         ["2026-12-21T16:00:00-05:00",
+                          "2026-12-28T16:00:00-05:00"])
+
+    def test_all_in_progress_returns_no_closed_bar(self):
+        import datetime
+        raw = [self._raw_bar(datetime.date(2026, 12, 28), 1.5)]
+        out, gap, _ = self._load("2026-12-31T04:07:10.241Z", raw)
+        self.assertEqual(out, [])
+        self.assertEqual(gap, "no_closed_bar")
+
+
+class TestWeeklyFactAheadIsGap(unittest.TestCase):
+    """旧规则留下的进行中周线行（asOf 比已收盘源还新）→ 报缺，不重写旧行。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
+
+    def test_weekly_fact_ahead_of_source_is_gap_without_rewrite(self):
+        ts = "2026-12-28T16:00:00-05:00"      # 旧规则写进去的“本周”行
+        row = {k: 0 for k in l2_out.CORE_FIELDS}
+        row.update(asOf=ts, bars=1, distBlueUpper=1.0)
+        path = l2_out.facts_path("weekly", "US.X")
+        with _open_fact_write(path) as f:
+            f.write(json.dumps(row) + "\n")
+        before = _read_text(path)
+        closed = [{"ts": "2026-12-21T16:00:00-05:00", "open": 1.0,
+                   "high": 2.0, "low": 0.5, "close": 1.5}]
+        with mock.patch.object(scan.bar_io, "load_bars",
+                               return_value=(closed, None)), \
+             mock.patch.object(scan, "scan_history") as full:
+            facts, mode, gap = scan.scan_fill("US.X", "weekly")
+        self.assertEqual(mode, "none")
+        self.assertEqual(facts, [])
+        self.assertEqual(gap, "weekly_fact_ahead_of_source")
+        full.assert_not_called()
+        self.assertEqual(_read_text(path), before)
 
 
 class TestEtTimezone(unittest.TestCase):
@@ -434,15 +652,14 @@ class TestShortHistoryStillProducesFacts(unittest.TestCase):
         self.assertEqual(fact.asOf, bars[-1]["ts"])
 
 
-class TestShortHistoryBackfillsOldTable(unittest.TestCase):
-    """旧规则留下的"只有末尾一根"的短历史表，增量时会自动补齐，不用删表重建。"""
+class TestShortHistoryIncompleteIsGap(unittest.TestCase):
+    """旧规则留下的"只有末尾一根"的短历史残表 → 报缺，不自动重建。"""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self._old = l2_out.facts_path
-        l2_out.facts_path = lambda lv, sym: os.path.join(
-            self.tmp, "%s-%s.jsonl" % (lv, sym))
-        self.addCleanup(lambda: setattr(l2_out, "facts_path", self._old))
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
 
     def _bars(self, n):
         import datetime
@@ -454,23 +671,42 @@ class TestShortHistoryBackfillsOldTable(unittest.TestCase):
                         "low": 99.0 + k, "close": 100.5 + k})
         return out
 
-    def test_incremental_fill_repairs_one_row_table(self):
+    def test_incremental_fill_reports_gap_and_leaves_short_table(self):
         bars = self._bars(scan.MIN_BARS - 13)
         path = l2_out.facts_path("daily", "US.X")
         row = {k: None for k in l2_out.CORE_FIELDS}
         row["asOf"] = bars[-1]["ts"]
-        with open(path, "w", encoding="utf-8") as f:
+        with _open_fact_write(path) as f:
             f.write(json.dumps(row) + "\n")
+        before = _read_text(path)
 
         with mock.patch.object(scan.bar_io, "load_bars",
-                               return_value=(bars, None)):
+                               return_value=(bars, None)), \
+             mock.patch.object(scan, "scan_history") as full:
             r = scan.fill("daily", ["US.X"])
 
-        with open(path, encoding="utf-8") as f:
-            written = [json.loads(line) for line in f if line.strip()]
-        self.assertEqual(len(written), len(bars),
-                         "增量要把缺的前面几根补回来，而不是永远只留 1 根")
-        self.assertIn("US.X", r["incr"])
+        self.assertEqual(r["gap"]["US.X"], "short_history_incomplete")
+        self.assertEqual(r["written"], 0)
+        self.assertEqual(r["full"], [])
+        self.assertEqual(r["incr"], [])
+        full.assert_not_called()
+        self.assertEqual(_read_text(path), before)
+
+
+class TestFactReadErrors(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old_root = l2_out.FACTS_ROOT
+        l2_out.FACTS_ROOT = self.tmp
+        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
+
+    def test_read_fact_rows_bad_json_raises(self):
+        """坏 JSON 行不能静默跳过、不能当成没数据。"""
+        path = l2_out.facts_path("daily", "US.BAD")
+        with _open_fact_write(path) as f:
+            f.write('{"asOf":"2026-12-04T16:00:00-05:00"}\n{not json\n')
+        with self.assertRaises(json.JSONDecodeError):
+            l2_out.read_fact_rows("daily", "US.BAD")
 
 
 if __name__ == "__main__":

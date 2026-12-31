@@ -1,15 +1,15 @@
-"""L2 总输出口：**只写，不读。**
+"""L2 总输出口：事实表的唯一读写/发布 owner。
 
-L2 只做一件事：**把 Bar 算成事实，存下来。**
+L2 只做一件事：**把已收盘 Bar 算成事实，存下来。**
 
 ## 事实是什么
 
 已经发生过的东西。2026-12-01 那根日线，它的梯子在哪、有没有 CD，
 **那天就定死了**，今天算、明天算、十年后算都是同一个答案。
 
-所以：算一次，存永久，永不修改，只追加。
+所以：只收已收盘 Bar，算一次，存永久；常规只追加，不改写。
 
-## 一张表
+## 一张表（平铺事实表）
 
 **一根 Bar 的全部计算结果 = 一行。**
 
@@ -27,8 +27,18 @@ L2 只做一件事：**把 Bar 算成事实，存下来。**
 ```
 
 **以后加任何指标，就往这一行加字段。** 不建新表、不改结构。
-字段定义只有一处：`Fact`；`CORE_FIELDS` 从它派生。老表缺字段会被
-`scan.fill()` 自动全量重建——不需要为新字段写补丁，也不会静默显示空值。
+字段定义只有一处：`Fact`；`CORE_FIELDS` 从它派生。无条件可选指标登记在
+`metrics.ALL`。老表缺字段或启用中的无条件可选指标时，`scan.fill()` 报缺
+（`schema_old`），不在运行时重建或改写历史；schema 升级如需处理，离开运行时
+作为一次性离线治理单独决定。
+
+生产节奏是每天一次批处理：K 线、RS 更新完 → 扫描一次 facts → 其余时间只读。
+所以事实表就是平铺文件，不建代目录、指针、发布锁、请求钉代。单个文件用
+临时文件 + `os.replace` 原子替换；批量扫描中途失败则本次任务报错，下次按
+asOf 补齐，不承诺跨文件原子。
+
+规则只有一条：只追加比表内最新 asOf 更大的已收盘 Bar。运行时没有 replace /
+rebuild / 整表覆盖入口。
 
 ## 为什么按 symbol 分文件
 
@@ -36,16 +46,17 @@ L2 只做一件事：**把 Bar 算成事实，存下来。**
 
 按 level 存一个大文件 → 查一只票要扫全表。
 
-## 为什么 L2 不提供数据查询
+## 读写入口
 
-**L2 只计算并写入。** 谁要用数据，自己读文件——L2 不提供 `load_*`
-替上层决定"该怎么查"，因为那取决于上层要什么，L2 不知道。
+- 写：唯一写入口 `append_facts(facts)`（只收 `Fact` 批次；从盘上读旧表，所有校验
+  通过才逐文件写；只追加更大 asOf，重复/旧位置拒绝）。
+- 读：`read_fact_rows(level, symbol)` / `facts_path(level, symbol)` /
+  `fact_levels` / `fact_symbols`；缺文件才是空，坏行/读失败抛错。
 
-写入本身包含读：`append_facts()` 读老表按 asOf 覆盖，`facts_state()` 判断老表缺不缺字段。它们答的是"这张表该怎么写"，是写入的一部分，不是给上层的数据查询。
+## 没有数据版本字段
 
-## 没有版本号
-
-公式就那一套，没有"新算法"。所以没有 `rev`、没有 `calcRev`。
+公式就那一套，没有"新算法"。所以没有 `rev`、没有 `calcRev`、没有
+`computedAt`、没有 dataVersion。
 """
 import json
 import os
@@ -60,6 +71,9 @@ ROOT = os.path.abspath(os.path.join(_HERE, ".."))
 
 # 路径显示口径的唯一实现是 paths.rel（跨盘退回绝对路径 + 分隔符统一 "/"）。
 from paths import rel  # noqa: E402,F401
+
+# 事实表根目录（平铺布局：output/facts/{level}/{symbol}.jsonl）。
+FACTS_ROOT = os.path.join(_HERE, "output", "facts")
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +116,27 @@ class Fact:
     distHigh: float = None        # 距 250 日高点 %
     pct250: float = None          # 自身 250 日价格分位 0-100
     distBlueUpper: float = None   # 距参考沿 %（站上=上沿，其余=下沿；正=在沿上方）
+    # 逐 Bar 筛选/个股字段（PLAN-40 I3）：公式在 indicators，登记在 metrics.ALL。
+    # 字段名与 scanner_fields.json 的 column 对齐，读模型直接取，不再请求内现算。
+    perf_week: float = None
+    perf_month: float = None
+    perf_3m: float = None
+    perf_6m: float = None
+    ema_10_distance: float = None
+    ema_20_distance: float = None
+    ema_50_distance: float = None
+    se_atr14_pct: float = None
+    week_52_high_distance: float = None
+    week_52_low_distance: float = None
+    gap_percent: float = None
+    ema50_retest: bool = None
+    ema50_trigger: float = None
+    ema50_pullback_atr: float = None
+    ema50_swing_high: float = None
+    ema50_runup_atr: float = None
+    gap_fade: bool = None
+    gap_fade_gap_pct: float = None
+    gap_fade_close_pos: float = None
 
 
 # 不写进每一行的字段：symbol/level 在文件名里；可选指标由 metrics 开关决定。
@@ -111,14 +146,13 @@ _NOT_IN_ROW = frozenset(("symbol", "level")) | frozenset(metrics.ALL)
 CORE_FIELDS = tuple(f.name for f in fields(Fact) if f.name not in _NOT_IN_ROW)
 
 
+class FactWriteConflict(RuntimeError):
+    """事实表只追加：重复/旧 asOf 的写入是冲突，本次写入失败，不覆盖。"""
+
+
 # ---------------------------------------------------------------------------
 # 路径
 # ---------------------------------------------------------------------------
-
-def facts_path(level, symbol):
-    """某只票某个周期的事实表。一根 Bar 一行，历史累积。"""
-    return os.path.join(_HERE, "output", "facts", level, symbol + ".jsonl")
-
 
 # ---------------------------------------------------------------------------
 # 写
@@ -163,21 +197,18 @@ def row_of(fact, enabled=None):
     return _row(fact, enabled)
 
 
+def facts_path(level, symbol):
+    """某只票某周期的事实表平铺路径。"""
+    return os.path.join(FACTS_ROOT, level, symbol + ".jsonl")
+
+
 def fact_levels():
-    """事实表里有数据的周期。**只读目录，不读内容。**
-
-    为什么归 L2：这是"我算过哪些周期"的事实，和"我要算哪些周期"（L3 意图）不同。
-    共振要数"几个周期在说同一件事"——事实表里有几个周期就该数几个，
-    意图管的是"哪些周期要做开平仓判定"，两件事。
-
-    返回 {level: 标的数}，按周期从长到短由调用方排（L2 不认识周期顺序的语义）。
-    """
-    base = os.path.join(_HERE, "output", "facts")
+    """事实表里有数据的周期。**只读目录，不读内容。**"""
     out = {}
-    if not os.path.isdir(base):
+    if not os.path.isdir(FACTS_ROOT):
         return out
-    for name in sorted(os.listdir(base)):
-        d = os.path.join(base, name)
+    for name in sorted(os.listdir(FACTS_ROOT)):
+        d = os.path.join(FACTS_ROOT, name)
         if not os.path.isdir(d):
             continue
         n = sum(1 for f in os.listdir(d)
@@ -189,7 +220,7 @@ def fact_levels():
 
 def fact_symbols(level):
     """事实表里有数据的标的名单（只读目录，不读内容）。"""
-    base = os.path.join(_HERE, "output", "facts", level)
+    base = os.path.join(FACTS_ROOT, level)
     if not os.path.isdir(base):
         return []
     return sorted(f[:-6] for f in os.listdir(base)
@@ -202,34 +233,48 @@ def last_asof(level, symbol):
 
 
 def read_fact_rows(level, symbol):
-    """读事实表全部行（坏行跳过）。路径只从 facts_path 取——测试会 mock 它。"""
+    """读事实表全部行。
+
+    - 文件不存在 → []（确实还没算这只票）；
+    - 读盘失败 / 坏 JSON 行 → 原样抛错（不跳过、不降级成空）。
+    """
     path = facts_path(level, symbol)
-    if not os.path.exists(path):
+    try:
+        f = open(path, encoding="utf-8")
+    except FileNotFoundError:
         return []
     rows = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
+    with f:
+        for lineno, line in enumerate(f, 1):
             line = line.strip()
             if not line:
                 continue
             try:
                 rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
+            except json.JSONDecodeError as exc:
+                raise json.JSONDecodeError(
+                    "事实表坏 JSON 行 %s:%d: %s" % (path, lineno, exc.msg),
+                    exc.doc, exc.pos) from exc
     return sorted(rows, key=lambda r: r.get("asOf") or "")
 
 
 def facts_state(level, symbol, rows=None):
-    """一次读文件，同时给出 (最新 asOf, 缺失的 core 字段, 已有行数)。
+    """一次读文件，同时给出 (最新 asOf, 缺失的 schema 字段, 已有行数)。
 
-    为什么合在一起：scan.fill 要同时问"数据到哪了""schema 是不是旧的"
-    "短历史表是不是已经补全"。分几次读同一份文件既浪费，
-    又可能在两次之间被写入，得出互相矛盾的结论。
-
-    **不认字段名，只认 CORE_FIELDS。** 以后加任何 core 字段，这里自动认出老表，
-    不需要为新字段写补丁函数。可选指标不算缺——没写 = 指标关着，不是数据坏。
+    缺失 = CORE_FIELDS 缺字段，或**启用中的无条件可选指标**在前提已满足
+    （bars >= min_bars）的行上缺字段。条件形态（命中才写）不算缺——零命中
+    不等于 schema 旧。不认具体字段名，以后加无条件指标自动被检测为缺口
+    （`scan.fill` 报 `schema_old`，不重建）。
     """
     expected = frozenset(CORE_FIELDS)
+    on = metrics.enabled()
+    check = []
+    for name in on:
+        if name in metrics.CONDITIONAL:
+            continue
+        mb = metrics.min_bars(name)
+        if mb is not None:
+            check.append((name, mb))
     latest, missing, count = None, frozenset(), 0
     for row in (read_fact_rows(level, symbol) if rows is None else rows):
         count += 1
@@ -237,55 +282,73 @@ def facts_state(level, symbol, rows=None):
         if v and (latest is None or v > latest):
             latest = v
         missing |= expected.difference(row)
+        bars = row.get("bars") or 0
+        for name, mb in check:
+            if bars >= mb and name not in row:
+                missing |= {name}
     return latest, missing, count
 
 
 def _write_rows(path, rows):
-    """原子替换整张事实表。只在 schema 重建时用；日常写入走 append_facts。"""
+    """原子替换单只票单周期的整张事实表。"""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
 
 
-def append_facts(facts, replace=False, existing=None):
-    """把一批 Fact 写进事实表。返回**本次传入**的行数。
+def _merge_append_rows(level, symbol, group):
+    """读盘上旧表，把一批严格更新的 Fact 合并成完整行表（私有，不写盘）。
 
-    同一 asOf 以这次算出来的为准：老行被覆盖，新行按 asOf 排序追加。
-    同一根 Bar 仍然只有一行，幂等性没丢——变的是"又算了一次"时以新值为准：
-    周期未收完时源 Bar 本来就会变（周线 asOf 固定在周一，OHLC 随日线走），
-    不覆盖就会把周中的旧快照当成最终事实。
-
-    `replace=True` 是**整表重建**：传进来的 facts 就是全部内容，老表里多出来的行删掉。
-    只有 schema 升级走这条路。两种模式都走 `_write_rows` 原子替换，
-    不会写到一半留下两行同 asOf。
-
-    按 (level, symbol) 分组，一组一个文件，一次写完。
+    旧表始终从盘上读取，不接受调用方传入基表；同批/旧 asOf 拒绝整批。
     """
+    asofs = [f.asOf for f in group]
+    if len(set(asofs)) != len(asofs):
+        raise FactWriteConflict("同一批事实里 asOf 重复: %s %s" % (level, symbol))
+    old = read_fact_rows(level, symbol)
+    latest = max((r.get("asOf") or "" for r in old), default="")
+    stale = [a for a in asofs if a <= latest]
+    if stale:
+        raise FactWriteConflict(
+            "事实表只追加，拒绝旧位置写入: %s %s asOf=%s latest=%s"
+            % (level, symbol, min(stale), latest or "-"))
+    rows = {r["asOf"]: r for r in old if r.get("asOf")}
+    for f in group:
+        rows[f.asOf] = _row(f)
+    return [rows[k] for k in sorted(rows)]
+
+
+def append_facts(facts):
+    """事实表唯一写入口：只接收 Fact 批次，只追加比盘上最新 asOf 更大的行。
+
+    先全部校验（缺 asOf、批内重复、旧位置）再逐文件原子写；不接受行表、
+    不接受调用方提供基表，没有 replace/rebuild 开关。
+    """
+    facts = list(facts)
     if not facts:
         return 0
-
     by_key = {}
-    for f in facts:
+    for idx, f in enumerate(facts):
+        if not f.asOf:
+            raise FactWriteConflict("事实缺少 asOf: %s %s #%d"
+                                    % (f.level, f.symbol, idx))
         by_key.setdefault((f.level, f.symbol), []).append(f)
-
-    n = 0
+    updates = {}
     for (level, symbol), group in by_key.items():
-        path = facts_path(level, symbol)
-        if replace:
-            rows = {}
-        else:
-            old = existing if existing is not None else read_fact_rows(level, symbol)
-            rows = {r["asOf"]: r for r in old if r.get("asOf")}
-        for f in group:
-            rows[f.asOf] = _row(f)
-        _write_rows(path, [rows[k] for k in sorted(rows)])
-        n += len(group)
-    return n
+        updates[(level, symbol)] = _merge_append_rows(level, symbol, group)
+    for (level, symbol), rows in updates.items():
+        _write_rows(facts_path(level, symbol), rows)
+    return len(facts)
 
 
 

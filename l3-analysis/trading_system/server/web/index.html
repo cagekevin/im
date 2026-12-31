@@ -20,21 +20,23 @@
 </head>
 <body>
 <header class="topbar">
-  <strong class="brand">复盘终端</strong>
-  <nav aria-label="页面导航" id="navigation">
-    <a href="#/market" data-page="market">大盘</a>
-    <a href="#/sectors" data-page="sectors">板块</a>
-    <a href="#/stocks" data-page="stocks">股票</a>
-    <a href="#/stock" data-page="stock">个股 <span id="current-symbol"></span></a>
-  </nav>
-  <div class="top-actions">
-    <div class="search-wrap"><input id="global-search" placeholder="搜索股票代码" autocomplete="off" aria-label="搜索股票代码"><div id="search-results" class="popover" hidden></div></div>
-    <button id="ledger-button">账本</button><button id="settings-button">设置</button><button id="tools-button">数据工具</button>
-    <button id="task-status" class="task-status" hidden></button>
-    <label class="switch"><input type="checkbox" id="opend-switch"> OpenD 盘中</label>
+  <div class="page-frame topbar-inner">
+    <strong class="brand">复盘终端</strong>
+    <nav aria-label="页面导航" id="navigation">
+      <a href="#/market" data-page="market">大盘</a>
+      <a href="#/sectors" data-page="sectors">板块</a>
+      <a href="#/stocks" data-page="stocks">股票</a>
+      <a href="#/stock" data-page="stock">个股 <span id="current-symbol"></span></a>
+    </nav>
+    <div class="top-actions">
+      <div class="search-wrap"><input id="global-search" placeholder="搜索股票代码" autocomplete="off" aria-label="搜索股票代码"><div id="search-results" class="popover" hidden></div></div>
+      <button id="ledger-button">账本</button><button id="settings-button">设置</button><button id="tools-button">数据工具</button>
+      <button id="task-status" class="task-status" hidden></button>
+      <label class="switch"><input type="checkbox" id="opend-switch"> OpenD 盘中</label>
+    </div>
   </div>
 </header>
-<main id="view" aria-live="polite"></main>
+<main id="view" class="page-frame" aria-live="polite"></main>
 <dialog id="dialog" aria-labelledby="dialog-title">
   <header class="dialog-header"><h2 id="dialog-title"></h2><button type="button" data-action="close-dialog" aria-label="关闭" class="dialog-close">×</button></header>
   <div id="dialog-body" class="dialog-body"></div>

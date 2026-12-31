@@ -1,93 +1,115 @@
 "use strict";
 // 板块页：板块比较表、选中板块的走势与成员列表、维护板块弹窗。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bindPlots, clearChart, message, modal, modalActions } from "./ui.js";
-import { overview, fetchSectorMembers, postConcepts } from "./api.js";
-import { go, openStock } from "./router.js";
-const sectorSplit=window.matchMedia("(min-width: 700px)");
-const sortLabels={rs:"RS",d5:"5 日 RS 变化",d20:"20 日 RS 变化",rankChange:"排名变化",r20:"20 日收益",r60:"60 日收益",up:"涨",down:"跌"};
+import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bindPlots, message, modal, modalActions } from "./ui.js";
+import { overview, fetchSectorMembers, postConcepts, isAbortError } from "./api.js";
+import { go, openStock, isCurrentRequest, isCurrentRefresh } from "./router.js";
+const sectorSplit=window.matchMedia("(min-width: 900px)");
+const sortLabels={rs:"RS",d5:"5 日 RS 变化",d20:"20 日 RS 变化",rankChange:"排名变化",r20:"20 日超额",r60:"60 日超额",daily:"当日"};
 let tableScroll={top:0,left:0};
-function sampleTitle(n,total,label) {
-  if(n==null || n>=total || !total)return "";
-  return ' title="'+esc(label+'有 '+n+' 只有效数据，板块共 '+total+' 只')+'"';
+let sectorData=null, sectorLevelLabels={};
+let sectorView={name:null,sub:null,sort:"rs",desc:true};
+let pageSignal=null;
+let memberAbort=null;
+// 板块成员按 RS 降序、缺 RS 排末尾。列表、跳转和个股页组内名次共用这一个比较器。
+export function sortedSectorMembers(rows) {
+  return rows.slice().sort((a,b)=>a.rs==null?(b.rs==null?0:1):b.rs==null?-1:b.rs-a.rs);
 }
-export async function loadSectors(id) {
-  const d=await overview("sectors"); if(id!==state.request)return;
-  clearChart();state.sectorData=d;state.levelLabels=d.levelLabels||{}; renderSectors();
+export async function loadSectors(id, {signal}={}) {
+  pageSignal=signal;
+  const d=await overview("sectors", {}, {signal}); if(!isCurrentRequest(id))return;
+  sectorData=d;sectorLevelLabels=d.levelLabels||{}; renderSectors();
 }
-export function renderSectors() {
-  const d=state.sectorData; if(!d)return;
+export async function refreshSectors(id, {signal}={}) {
+  const scrollY=window.scrollY;
+  const d=await overview("sectors", {}, {signal});
+  if(!isCurrentRefresh(id))return;
+  sectorData=d;sectorLevelLabels=d.levelLabels||{};
+  if(state.page!=="sectors")return;
+  renderSectors({preserveMemberScroll:true, signal});
+  if(window.scrollY!==scrollY)window.scrollTo(0,scrollY);
+}
+export function renderSectors(options={}) {
+  const d=sectorData; if(!d)return;
   const oldWrap=document.querySelector(".sector-workspace .table-wrap");
   if(oldWrap)tableScroll={top:oldWrap.scrollTop,left:oldWrap.scrollLeft};
-  const key=state.sectorSort;
-  const get=(r,k)=>k==="d5"?r.changes?.["5"]:k==="d20"?r.changes?.["20"]:k==="r20"?r.returns?.["20"]?.value:k==="r60"?r.returns?.["60"]?.value:
-    (k==="up"||k==="down")&&!r.dailyN?null:r[k];
+  const oldMember=document.querySelector(".sector-member-list");
+  const memberScroll=options.preserveMemberScroll && oldMember ? oldMember.scrollTop : 0;
+  const key=sectorView.sort;
+  const get=(r,k)=>k==="d5"?r.changes?.["5"]:k==="d20"?r.changes?.["20"]:
+    k==="r20"?r.returns?.["20"]?.excess:k==="r60"?r.returns?.["60"]?.excess:k==="daily"?r.dailyAvg:r[k];
   const rows=d.rows.slice().sort((a,b)=>{
     const x=get(a,key),y=get(b,key);if(x==null)return y==null?0:1;if(y==null)return -1;
-    return (x-y)*(state.sectorDesc?-1:1);
+    return (x-y)*(sectorView.desc?-1:1);
   });
-  const sort=(label,k)=>'<button class="head-button" data-sector-sort="'+k+'">'+label+(key===k?(state.sectorDesc?" ↓":" ↑"):"")+'</button>';
+  const sort=(label,k)=>'<button class="head-button" data-sector-sort="'+k+'">'+label+(key===k?(sectorView.desc?" ↓":" ↑"):"")+'</button>';
   const sortControl='<label class="sector-sort-control">排序 <select id="sector-sort">'+
     Object.entries(sortLabels).map(([k,v])=>
       '<option value="'+k+'" '+(k===key?"selected":"")+'>'+v+'</option>').join("")+
-    '</select></label><button class="sector-sort-control" data-action="reverse-sector-sort" aria-label="切换排序方向">'+(state.sectorDesc?"↓":"↑")+'</button>';
+    '</select></label><button class="sector-sort-control" data-action="reverse-sector-sort" aria-label="切换排序方向">'+(sectorView.desc?"↓":"↑")+'</button>';
   let plots={};
-  if(sectorSplit.matches && !rows.some(r=>r.name===state.sector))state.sector=rows[0]?.name||null;
-  const selected=rows.find(r=>r.name===state.sector);
+  if(sectorSplit.matches && !rows.some(r=>r.name===sectorView.name))sectorView.name=rows[0]?.name||null;
+  const selected=rows.find(r=>r.name===sectorView.name);
   let detail="";
   if(selected) {
     const rs=[{name:"RS 均值",points:selected.rsHistory,total:selected.total,connectGaps:true}];
-    const curve=[{name:"成员等权走势（起点 1）",points:selected.curve,total:selected.total,digits:3}];
+    const curve=[{name:"成员等权走势",scale:"curve",points:selected.curve,total:selected.total,digits:3}];
+    if(selected.curveBenchmark?.length)curve.push({name:"SPY",scale:"curve",points:selected.curveBenchmark,digits:3});
     plots={sectorRs:rs,sectorCurve:curve};
     const subs=d.subgroups.filter(x=>x.concept===selected.name && x.sub);
+    const overlaps=(selected.overlaps||[]).map(o=>esc(o.name)+' '+o.shared+'/'+selected.total+'（'+o.members.map(esc).join("·")+'）').join("；");
     detail='<div class="sector-detail-inner">'+
       '<div class="sector-detail-title"><strong>'+esc(selected.name)+'</strong>'+
-      '<span class="muted">'+selected.total+' 只成员 · RS '+esc(selected.rsDate||"—")+' · '+esc(levelLabel(state.levelLabels,"daily"))+' '+esc(selected.dailyDate||"—")+'</span></div>'+
+      '<span class="muted">'+selected.total+' 只成员 · RS '+esc(selected.rsDate||"—")+' · '+esc(levelLabel(sectorLevelLabels,"daily"))+' '+esc(selected.dailyDate||"—")+'</span></div>'+
+      (overlaps?'<div class="sector-note muted">重叠：'+overlaps+'</div>':"")+
       '<div class="sector-figures">'+
-        '<span>5 日 RS <b class="'+tone(selected.changes?.["5"])+'">'+signed(selected.changes?.["5"])+'</b></span>'+
-        '<span>20 日 RS <b class="'+tone(selected.changes?.["20"])+'">'+signed(selected.changes?.["20"])+'</b></span>'+
-        '<span>排名变化 <b class="'+tone(selected.rankChange)+'">'+(selected.rankChange==null?"—":(selected.rankChange>0?"+":"")+selected.rankChange)+'</b></span>'+
-        ["20","60"].map(n=>'<span>'+n+' 日收益 <b class="'+tone(selected.returns?.[n]?.value)+'">'+pct(selected.returns?.[n]?.value)+'</b></span>').join("")+
+        '<span>'+sortLabels.d5+' <b class="'+tone(selected.changes?.["5"])+'">'+signed(selected.changes?.["5"])+'</b></span>'+
+        '<span>'+sortLabels.d20+' <b class="'+tone(selected.changes?.["20"])+'">'+signed(selected.changes?.["20"])+'</b></span>'+
+        '<span>'+sortLabels.rankChange+' <b class="'+tone(selected.rankChange)+'">'+(selected.rankChange==null?"—":(selected.rankChange>0?"+":"")+selected.rankChange)+'</b></span>'+
+        ["20","60"].map(n=>{const ret=selected.returns?.[n]||{};
+          return '<span title="'+esc("成员等权收益 "+pct(ret.value))+'">'+sortLabels["r"+n]+' <b class="'+tone(ret.excess)+'">'+pct(ret.excess)+'</b></span>';}).join("")+
       '</div>'+
       '<div class="grid plot-grid">'+linePlot("sectorRs",rs)+linePlot("sectorCurve",curve)+'</div>'+
       (selected.curveReason?'<div class="toolbar muted">'+esc(selected.curveReason)+'</div>':"")+
-      '<div class="sector-members"><div class="toolbar"><b>成员</b>'+
+      '<div class="sector-members"><div class="toolbar"><b>成员</b><span id="sector-extremes" class="muted"></span>'+
       (subs.length?'<select id="sector-member-sub" aria-label="成员子类"><option value="">全部成员</option>'+
-        subs.map(x=>'<option value="'+esc(x.sub)+'" '+(state.sectorSub===x.sub?'selected':'')+'>'+esc(x.sub)+'</option>').join("")+'</select>':"")+
+        subs.map(x=>'<option value="'+esc(x.sub)+'" '+(sectorView.sub===x.sub?'selected':'')+'>'+esc(x.sub)+'</option>').join("")+'</select>':"")+
       '</div><div class="sector-member-list"><div class="empty">正在读取成员…</div></div></div></div>';
   }
-  const body=rows.map(r=>'<tr data-sector="'+esc(r.name)+'" class="'+(r.name===state.sector?'selected':'')+'"><td><button class="text-button link" data-open-sector="'+esc(r.name)+'" aria-expanded="'+(r.name===state.sector)+'">'+esc(r.name)+'</button></td>'+
-    '<td'+sampleTitle(r.rsN,r.total,"RS")+'>'+fmt(r.rs,1)+'</td>'+
+  const body=rows.map(r=>'<tr data-sector="'+esc(r.name)+'" class="'+(r.name===sectorView.name?'selected':'')+'"><td><button class="text-button link" data-open-sector="'+esc(r.name)+'" aria-expanded="'+(r.name===sectorView.name)+'">'+esc(r.name)+'</button> <small class="muted">'+r.total+' 只</small></td>'+
+    '<td>'+fmt(r.rs,1)+'</td>'+
     ["5","20"].map(n=>'<td class="'+tone(r.changes?.[n])+'">'+signed(r.changes?.[n])+'</td>').join("")+
-    '<td class="'+tone(r.rankChange)+'">'+(r.rankChange==null?"—":(r.rankChange>0?"+":"")+r.rankChange)+
-      '</td>'+
-    ["20","60"].map(n=>'<td class="'+tone(r.returns?.[n]?.value)+'"'+sampleTitle(r.returns?.[n]?.n,r.total,n+" 日收益")+'>'+pct(r.returns?.[n]?.value)+'</td>').join("")+
-    '<td'+sampleTitle(r.dailyN,r.total,"当日涨跌")+'><span class="up">'+(r.dailyN?r.up:"—")+'</span> / <span class="down">'+(r.dailyN?r.down:"—")+'</span></td></tr>'+
-    (!sectorSplit.matches && r.name===state.sector?'<tr class="sector-detail"><td colspan="8">'+detail+'</td></tr>':""));
-  $("view").innerHTML='<div class="sector-workspace '+(sectorSplit.matches?'sector-split':'')+'">'+
-    panel("板块比较",table(["板块",sort(sortLabels.rs,"rs"),sort(sortLabels.d5,"d5"),sort(sortLabels.d20,"d20"),sort(sortLabels.rankChange,"rankChange"),sort(sortLabels.r20,"r20"),sort(sortLabels.r60,"r60"),sort(sortLabels.up,"up")+" / "+sort(sortLabels.down,"down")],body),'<div class="inline"><button data-action="manage-sectors">维护板块</button>'+sortControl+'</div>')+
-    (sectorSplit.matches?'<section class="panel sector-inspector">'+(detail||'<div class="empty">暂无板块</div>')+'</section>':"")+'</div>';
+    '<td class="'+tone(r.rankChange)+'">'+(r.rankChange==null?"—":(r.rankChange>0?"+":"")+r.rankChange)+'</td>'+
+    ["20","60"].map(n=>{const ret=r.returns?.[n]||{};
+      return '<td class="'+tone(ret.excess)+'"'+(ret.value!=null?' title="'+esc("成员等权收益 "+pct(ret.value))+'">':"")+'>'+pct(ret.excess)+'</td>';}).join("")+
+    '<td class="'+tone(r.dailyAvg)+'">'+(r.dailyN?pct(r.dailyAvg)+' · <span class="up">'+r.up+'↑</span> <span class="down">'+r.down+'↓</span>':"—")+'</td></tr>'+
+    (!sectorSplit.matches && r.name===sectorView.name?'<tr class="sector-detail"><td colspan="8">'+detail+'</td></tr>':""));
+  const bench=d.benchmark||{};
+  const benchNote=bench.date?'<div class="sector-benchmark muted">基准 '+esc(bench.symbol||"")+'：20 日 '+pct(bench.returns?.["20"])+' · 60 日 '+pct(bench.returns?.["60"])+'（'+esc(bench.date)+'）</div>':"";
+  $("view").innerHTML='<div class="sector-workspace '+(sectorSplit.matches?'sector-split split':'')+'">'+
+    panel("板块比较",table(["板块",sort(sortLabels.rs,"rs"),sort(sortLabels.d5,"d5"),sort(sortLabels.d20,"d20"),sort(sortLabels.rankChange,"rankChange"),sort(sortLabels.r20,"r20"),sort(sortLabels.r60,"r60"),sort(sortLabels.daily,"daily")],body)+benchNote,'<div class="inline"><button data-action="manage-sectors">维护板块</button>'+sortControl+'</div>')+
+    (sectorSplit.matches?'<div class="splitter splitter-static" aria-hidden="true"></div><section class="panel sector-inspector">'+(detail||'<div class="empty">暂无板块</div>')+'</section>':"")+'</div>';
   bindPlots(plots);
   if(selected) {
     if($("sector-member-sub"))$("sector-member-sub").onchange=e=>{
-      state.sectorSub=e.target.value;loadSectorMembers(selected.name,state.sectorSub);
+      sectorView.sub=e.target.value;loadSectorMembers(selected.name,sectorView.sub);
     };
-    loadSectorMembers(selected.name,state.sectorSub||null);
+    loadSectorMembers(selected.name,sectorView.sub||null,{scrollTop:memberScroll,signal:options.signal||null});
   }
   const wrap=document.querySelector(".sector-workspace .table-wrap");
   if(wrap){
     wrap.addEventListener("scroll",()=>{tableScroll={top:wrap.scrollTop,left:wrap.scrollLeft};},{passive:true});
     wrap.scrollTop=tableScroll.top;wrap.scrollLeft=tableScroll.left;
   }
-  $("sector-sort").onchange=e=>{state.sectorSort=e.target.value;state.sectorDesc=true;renderSectors();};
+  $("sector-sort").onchange=e=>{sectorView.sort=e.target.value;sectorView.desc=true;renderSectors();};
 }
 export function selectSector(name) {
-  if(state.sector===name)return;
+  if(sectorView.name===name)return;
   const row=[...document.querySelectorAll("[data-sector]")].find(el=>el.dataset.sector===name);
   if(!row)return;
   const top=row.getBoundingClientRect().top, wrap=row.closest(".table-wrap");
   const left=wrap.scrollLeft, scroll=wrap.scrollTop;
-  state.sector=name;state.sectorSub=null;renderSectors();
+  sectorView.name=name;sectorView.sub=null;renderSectors();
   const next=[...document.querySelectorAll("[data-sector]")].find(el=>el.dataset.sector===name);
   if(!next)return;
   next.closest(".table-wrap").scrollLeft=left;
@@ -102,26 +124,54 @@ export function selectSector(name) {
     if(y>window.innerHeight-room)window.scrollBy(0,y-(window.innerHeight-room));
   }
 }
-sectorSplit.addEventListener("change",()=>{if(state.page==="sectors" && state.sectorData)renderSectors();});
+sectorSplit.addEventListener("change",()=>{if(state.page==="sectors" && sectorData)renderSectors();});
 function setSectorSort(k) {
-  state.sectorDesc=state.sectorSort===k?!state.sectorDesc:true;
-  state.sectorSort=k;renderSectors();
+  sectorView.desc=sectorView.sort===k?!sectorView.desc:true;
+  sectorView.sort=k;renderSectors();
 }
 function reverseSectorSort() {
-  state.sectorDesc=!state.sectorDesc;renderSectors();
+  sectorView.desc=!sectorView.desc;renderSectors();
 }
-export async function loadSectorMembers(concept,sub) {
+export async function loadSectorMembers(concept,sub,options={}) {
   const host=document.querySelector(".sector-member-list");if(!host)return;
+  const scrollTop=options.scrollTop||0;
+  const extraSignal=options.signal||null;
   const request=host._request=(host._request||0)+1;
+  memberAbort?.abort();
+  const controller=new AbortController();
+  memberAbort=controller;
+  const links=[];
+  for(const source of [pageSignal, extraSignal]) {
+    if(!source)continue;
+    if(source.aborted)controller.abort();
+    else {
+      const onAbort=()=>controller.abort();
+      source.addEventListener("abort",onAbort,{once:true});
+      links.push([source,onAbort]);
+    }
+  }
   host.innerHTML='<div class="empty">正在读取成员…</div>';
   try {
-    const d=await fetchSectorMembers(concept,sub);
+    const d=await fetchSectorMembers(concept,sub,{signal:controller.signal});
     if(!host.isConnected || request!==host._request)return;
-    const rows=d.rows.slice().sort((a,b)=>a.rs==null?(b.rs==null?0:1):b.rs==null?-1:b.rs-a.rs);
-    host._rows=rows;state.levels=d.levels||state.levels;
-    state.levelLabels=d.levelLabels||state.levelLabels;state.buyPointLabels=d.buyPointLabels||state.buyPointLabels;
-    host.innerHTML=rows.map(r=>'<button data-member-stock="'+esc(r.symbol)+'"><span>'+esc(r.symbol)+' · '+esc(r.name)+'</span><span class="muted">RS '+fmt(r.rs,0)+'</span></button>').join("")||'<div class="empty">暂无成员</div>';
-  } catch(e) {if(host.isConnected && request===host._request)host.innerHTML=message(e);}
+    const rows=sortedSectorMembers(d.rows);
+    host._rows=rows;
+    host._meta={levels:d.levels||[],levelLabels:d.levelLabels||{},buyPointLabels:d.buyPointLabels||{}};
+    const scored=rows.filter(r=>r.rs!=null);
+    const extremes=$("sector-extremes");
+    if(extremes && scored.length)extremes.textContent="RS 最高 "+scored[0].symbol+" "+fmt(scored[0].rs,0)+" · 最低 "+scored[scored.length-1].symbol+" "+fmt(scored[scored.length-1].rs,0);
+    host.innerHTML=rows.map(r=>{
+      const k=r.rs!=null?scored.indexOf(r)+1:null;
+      return '<button data-member-stock="'+esc(r.symbol)+'"><span>'+(k!=null?'<small class="muted">#'+k+'</small> ':"")+esc(r.symbol)+' · '+esc(r.name)+'</span>'+
+        '<span class="muted">RS '+fmt(r.rs,0)+' · 20 日涨跌 <b class="'+tone(r.chg20)+'">'+pct(r.chg20)+'</b> · 日涨跌 <b class="'+tone(r.change)+'">'+pct(r.change)+'</b></span></button>';
+    }).join("")||'<div class="empty">暂无成员</div>';
+    if(scrollTop)host.scrollTop=scrollTop;
+  } catch(e) {
+    if(isAbortError(e))return;
+    if(host.isConnected && request===host._request)host.innerHTML=message(e);
+  } finally {
+    for(const [source,onAbort] of links)source.removeEventListener("abort",onAbort);
+  }
 }
 let pendingRemoval=null;
 function openManageSectors() {
@@ -133,7 +183,7 @@ function openManageSectors() {
     '<div class="dialog-form dialog-section"><h3>管理成员</h3>'+
       '<div class="dialog-fields">'+
       '<label for="manage-concept">板块</label><select id="manage-concept">'+
-        (state.sectorData?.rows||[]).map(r=>'<option>'+esc(r.name)+'</option>').join("")+'</select>'+
+        (sectorData?.rows||[]).map(r=>'<option>'+esc(r.name)+'</option>').join("")+'</select>'+
       '<label for="manage-sub">子类</label><input id="manage-sub" placeholder="输入子类" autocomplete="off">'+
       '<label for="manage-symbol">代码</label><input id="manage-symbol" placeholder="例如 US.AAPL" autocomplete="off"></div>'+
       '<div class="dialog-actions"><button class="primary" data-action="add-member">添加成员</button>'+
@@ -164,30 +214,38 @@ async function saveSectorMember(action, removal=null) {
       {action:"add",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()});
     await postConcepts(body);
     document.dispatchEvent(new Event("watchlist-changed"));
-    resultNode.textContent="已保存";
-    const sectors=await overview("sectors");state.sectorData=sectors;
-    if(state.page==="sectors")renderSectors();
+    const sectors=await overview("sectors");
+    sectorData=sectors;sectorLevelLabels=sectors.levelLabels||{};
+    if(resultNode)resultNode.textContent="已保存";
+    if(state.page==="sectors") {
+      const scrollY=window.scrollY;
+      renderSectors({preserveMemberScroll:true});
+      if(window.scrollY!==scrollY)window.scrollTo(0,scrollY);
+    }
   } catch(e) {if(resultNode)resultNode.textContent=e.message; else throw e;}
 }
-// 事件表：goSector 必须在 selectSector 之前（个股页的概念按钮同时带两个属性，原行为是先去板块页）。
+// 每个元素只携带一个动作属性；动作分发不再依赖模块注册顺序。
 export const dataActions = {
   openSector: async d => {
     const concept=d.openSector;
-    const sub=state.sector===concept?state.sectorSub:null;
+    const sub=sectorView.name===concept?sectorView.sub:null;
     try {
-      const members=await fetchSectorMembers(concept,sub);
-      const rows=members.rows.slice().sort((a,b)=>a.rs==null?(b.rs==null?0:1):b.rs==null?-1:b.rs-a.rs);
-      if(rows[0])openStock(rows[0].symbol,rows);
-    } catch(e) {modal("读取成员失败",message(e));}
+      const members=await fetchSectorMembers(concept,sub,{signal:pageSignal});
+      const rows=sortedSectorMembers(members.rows);
+      if(rows[0])openStock(rows[0].symbol,{rows,levels:members.levels||[],levelLabels:members.levelLabels||{},buyPointLabels:members.buyPointLabels||{}});
+    } catch(e) {
+      if(!isAbortError(e))modal("读取成员失败",message(e));
+    }
   },
-  goSector: d => { state.sector=d.goSector; state.sectorSub=null; go("sectors"); },
+  goSector: d => { sectorView.name=d.goSector; sectorView.sub=null; go("sectors"); },
   selectSector: d => selectSector(d.selectSector),
   sectorSort: d => setSectorSort(d.sectorSort),
   memberStock: (d, el) => {
     const wrap=document.querySelector(".sector-workspace .table-wrap");
     if(wrap)tableScroll={top:wrap.scrollTop,left:wrap.scrollLeft};
-    const rows=el.closest(".sector-member-list")?._rows;
-    if(rows)openStock(d.memberStock,rows);
+    const list=el.closest(".sector-member-list");
+    const rows=list?._rows;
+    if(rows)openStock(d.memberStock,{rows,...(list._meta||{})});
   },
 };
 export const clickActions = {

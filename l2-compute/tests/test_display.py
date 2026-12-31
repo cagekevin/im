@@ -283,9 +283,9 @@ class TestStarredImpliesOpenD(unittest.TestCase):
         old_doc = read_model.starred_doc
         old_syms = read_model.starred_symbols
         server_app._save_watchlist = fake_save
-        read_model.starred_doc = lambda: ["US.OLD", {"code": "US.KEEP",
-                                                     "extraPeriods": ["15m"]}]
-        read_model.starred_symbols = lambda: ["US.OLD", "US.KEEP"]
+        read_model.starred_doc = lambda *a: ["US.OLD", {"code": "US.KEEP",
+                                                        "extraPeriods": ["15m"]}]
+        read_model.starred_symbols = lambda *a: ["US.OLD", "US.KEEP"]
 
         import asyncio
 

@@ -8,8 +8,8 @@
 
 只删两处，路径分别由 owner 提供，不在这里拼目录：
 
-  l1-base/data/kline/{level}/US.XXX.json        ← l1_out.kline_path
-  l2-compute/output/facts/{level}/US.XXX.jsonl  ← l2_out.facts_path
+  l1-base/data/kline/{level}/US.XXX.json          ← l1_out.kline_path（直接删）
+  L2 事实表                                         ← l2_out.facts_path（直接删平铺文件）
 
 不动：清单成员、事件账本、持仓、快照。删完下次「抓数据 + 执行扫描」会重新生成。
 """
@@ -32,16 +32,15 @@ def _levels(detector):
 
 
 def targets(symbol):
-    """这只票所有要删的文件（L1 K 线 + L2 事实表）。"""
+    """L1 K 线文件 + 事实表里该票的平铺文件（只用于展示/干跑）。"""
     out = []
     for level in _levels(l1_out.levels):
         path = l1_out.kline_path(symbol, level)
         if os.path.exists(path):
             out.append(path)
     for level in _levels(l2_out.fact_levels):
-        path = l2_out.facts_path(level, symbol)
-        if os.path.exists(path):
-            out.append(path)
+        if symbol in l2_out.fact_symbols(level):
+            out.append(l2_out.facts_path(level, symbol))
     return out
 
 
@@ -69,18 +68,32 @@ def main(argv):
 
     removed = 0
     for symbol in symbols:
-        paths = targets(symbol)
-        if not paths:
+        l1_paths = []
+        for level in _levels(l1_out.levels):
+            path = l1_out.kline_path(symbol, level)
+            if os.path.exists(path):
+                l1_paths.append(path)
+        if not l1_paths and symbol not in {
+                s for lv in l2_out.fact_levels()
+                for s in l2_out.fact_symbols(lv)}:
             print("%s: 没有可删的文件" % symbol)
             continue
-        for path in paths:
+        for path in l1_paths:
+            print(("would remove " if dry_run else "remove ") + path)
+            if not dry_run:
+                os.remove(path)
+                removed += 1
+        fact_paths = [l2_out.facts_path(level, symbol)
+                      for level in l2_out.fact_levels()
+                      if symbol in l2_out.fact_symbols(level)]
+        for path in fact_paths:
             print(("would remove " if dry_run else "remove ") + path)
             if not dry_run:
                 os.remove(path)
                 removed += 1
 
     if not dry_run:
-        print("已删除 %d 个文件" % removed)
+        print("已删除 %d 个文件（K 线 + 事实表）" % removed)
     return 0
 
 

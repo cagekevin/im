@@ -1,38 +1,45 @@
 "use strict";
 // 分栏拖拽：左右两栏之间的分隔条可拖动调宽，双击复位；宽度只落 localStorage，不改其它模块状态。
+// 统一只写所在分栏容器的 --pane-left；默认值由各分栏类的 CSS 给出。
 const SPLITTERS = {
-  detail: { grid: ".detail-layout", varName: "--detail-nav-w", min: 140, minRight: 360 },
-  stocks: { grid: ".stock-workspace", varName: "--stocks-list-w", min: 200, minRight: 360 },
+  detail: { grid: ".detail-layout", min: 140, minRight: 360, maxFrac: 0.45 },
+  stocks: { grid: ".stock-workspace", min: 200, minRight: 360, maxFrac: 0.6 },
 };
 const STORAGE_KEY = "split-width:";
+function cfgOf(splitter) {
+  const key = splitter?.dataset.splitter;
+  return key && SPLITTERS[key] ? { ...SPLITTERS[key], key } : null;
+}
 
 function clampWidth(cfg, grid, width) {
-  const max = Math.max(cfg.min, grid.getBoundingClientRect().width - cfg.minRight);
+  const total = grid.getBoundingClientRect().width;
+  const max = Math.max(cfg.min, Math.min(total - cfg.minRight, total * cfg.maxFrac));
   return Math.round(Math.min(Math.max(width, cfg.min), max));
 }
 
-function applyWidth(cfg, width) {
-  document.documentElement.style.setProperty(cfg.varName, width + "px");
-  try { localStorage.setItem(STORAGE_KEY + cfg.varName, String(width)); } catch {}
+function applyWidth(cfg, grid, width) {
+  grid.style.setProperty("--pane-left", width + "px");
+  try { localStorage.setItem(STORAGE_KEY + cfg.key, String(width)); } catch {}
 }
 
-function resetWidth(cfg) {
-  document.documentElement.style.removeProperty(cfg.varName);
-  try { localStorage.removeItem(STORAGE_KEY + cfg.varName); } catch {}
+function resetWidth(cfg, grid) {
+  grid.style.removeProperty("--pane-left");
+  try { localStorage.removeItem(STORAGE_KEY + cfg.key); } catch {}
 }
 
-function loadWidths() {
-  for (const cfg of Object.values(SPLITTERS)) {
+// 页面渲染出分栏容器后调用：把该容器上次拖拽保存的宽度写回 --pane-left。
+export function applySplitWidths(root = document) {
+  for (const [key, cfg] of Object.entries(SPLITTERS)) {
+    const grid = root.querySelector(cfg.grid);
+    if (!grid) continue;
     try {
-      const saved = Number(localStorage.getItem(STORAGE_KEY + cfg.varName));
-      if (Number.isFinite(saved) && saved >= cfg.min) document.documentElement.style.setProperty(cfg.varName, saved + "px");
+      const saved = Number(localStorage.getItem(STORAGE_KEY + key));
+      if (Number.isFinite(saved) && saved >= cfg.min) grid.style.setProperty("--pane-left", clampWidth(cfg, grid, saved) + "px");
     } catch {}
   }
 }
 
-function startDrag(e, splitter) {
-  const cfg = SPLITTERS[splitter.dataset.splitter];
-  if (!cfg) return;
+function startDrag(e, splitter, cfg) {
   const grid = splitter.closest(cfg.grid), left = splitter.previousElementSibling;
   if (!grid || !left) return;
   e.preventDefault();
@@ -40,7 +47,7 @@ function startDrag(e, splitter) {
   splitter.classList.add("dragging");
   document.body.classList.add("split-dragging");
   splitter.setPointerCapture?.(e.pointerId);
-  const move = ev => applyWidth(cfg, clampWidth(cfg, grid, startWidth + ev.clientX - startX));
+  const move = ev => applyWidth(cfg, grid, clampWidth(cfg, grid, startWidth + ev.clientX - startX));
   const end = () => {
     splitter.classList.remove("dragging");
     document.body.classList.remove("split-dragging");
@@ -53,28 +60,30 @@ function startDrag(e, splitter) {
   splitter.addEventListener("pointercancel", end);
 }
 
-function keyResize(e, splitter) {
+function keyResize(e, splitter, cfg) {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  const cfg = SPLITTERS[splitter.dataset.splitter];
-  if (!cfg) return;
   const grid = splitter.closest(cfg.grid), left = splitter.previousElementSibling;
   if (!grid || !left) return;
   e.preventDefault();
-  applyWidth(cfg, clampWidth(cfg, grid, left.getBoundingClientRect().width + (e.key === "ArrowLeft" ? -16 : 16)));
+  applyWidth(cfg, grid, clampWidth(cfg, grid, left.getBoundingClientRect().width + (e.key === "ArrowLeft" ? -16 : 16)));
 }
 
 export function bindSplitters() {
-  loadWidths();
   document.addEventListener("pointerdown", e => {
     const splitter = e.target.closest?.("[data-splitter]");
-    if (splitter) startDrag(e, splitter);
+    const cfg = cfgOf(splitter);
+    if (cfg) startDrag(e, splitter, cfg);
   });
   document.addEventListener("dblclick", e => {
     const splitter = e.target.closest?.("[data-splitter]");
-    if (splitter && SPLITTERS[splitter.dataset.splitter]) resetWidth(SPLITTERS[splitter.dataset.splitter]);
+    const cfg = cfgOf(splitter);
+    if (!cfg) return;
+    const grid = splitter.closest(cfg.grid);
+    if (grid) resetWidth(cfg, grid);
   });
   document.addEventListener("keydown", e => {
     const splitter = e.target.closest?.("[data-splitter]");
-    if (splitter) keyResize(e, splitter);
+    const cfg = cfgOf(splitter);
+    if (cfg) keyResize(e, splitter, cfg);
   });
 }

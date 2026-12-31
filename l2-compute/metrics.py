@@ -46,6 +46,7 @@ import os
 #   price_percentile(n) 要 n 根
 #   distance_from_high 数据不足时用现有全部算（公式口径），至少 2 根
 #   distBlueUpper 就地算，1 根即可
+#   条件形态（ema50_retest / gap_fade）：前提根数够后，命中才写字段，未命中字段不存在
 # 每一项都必须在 scan.optional_metrics() 里有对应实现。
 ALL = {
     "chg20":         ("20 日涨跌 %", 21),
@@ -53,7 +54,35 @@ ALL = {
     "distHigh":      ("距 250 日高点 %", 2),
     "pct250":        ("自身 250 日价格分位 0-100", 250),
     "distBlueUpper": ("距参考沿 %（站上=上沿，其余=下沿；正=在沿上方）", 1),
+    # 筛选器原先在请求里现算的逐 Bar 字段（PLAN-40 I3），字段名与 scanner_fields.column 对齐
+    "perf_week":             ("5 日涨跌 %", 6),
+    "perf_month":            ("21 日涨跌 %", 22),
+    "perf_3m":               ("63 日涨跌 %", 64),
+    "perf_6m":               ("126 日涨跌 %", 127),
+    "ema_10_distance":       ("距 EMA10 %", 10),
+    "ema_20_distance":       ("距 EMA20 %", 20),
+    "ema_50_distance":       ("距 EMA50 %", 50),
+    "se_atr14_pct":          ("ATR14 / close %", 14),
+    "week_52_high_distance": ("距 52 周高点 %", 252),
+    "week_52_low_distance":  ("距 52 周低点 %", 252),
+    "gap_percent":           ("今开较昨收跳空 %", 2),
+    "ema50_retest":          ("EMA50 回踩形态命中", 66),
+    "ema50_trigger":         ("EMA50 回踩触发价", 66),
+    "ema50_pullback_atr":    ("EMA50 回踩幅度（ATR 倍数）", 66),
+    "ema50_swing_high":      ("EMA50 回踩摆动高点", 66),
+    "ema50_runup_atr":       ("摆动高点距 EMA50（ATR 倍数）", 66),
+    "gap_fade":              ("高开低走形态命中（仅日线）", 2),
+    "gap_fade_gap_pct":      ("高开低走跳空 %", 2),
+    "gap_fade_close_pos":    ("高开低走收盘位置", 2),
 }
+
+# 条件形态：前提满足也只在该根命中时写字段，未命中字段不存在。
+# 因此"旧表缺字段"检测不能按每根必填来要求它们（否则零命中历史永远被判缺）。
+CONDITIONAL = frozenset({
+    "ema50_retest", "ema50_trigger", "ema50_pullback_atr",
+    "ema50_swing_high", "ema50_runup_atr",
+    "gap_fade", "gap_fade_gap_pct", "gap_fade_close_pos",
+})
 
 
 def min_bars(name):
@@ -61,9 +90,8 @@ def min_bars(name):
     rec = ALL.get(name)
     return rec[1] if rec else None
 
-# 默认开启。
-# 2026-12-05：全开——这 5 个是交易线当前都在用的，成本也低。
-ENABLED = {"chg20", "chg60", "distHigh", "pct250", "distBlueUpper"}
+# 默认开启：交易线/筛选器/个股页当前都读这些字段。
+ENABLED = set(ALL)
 
 
 def enabled():

@@ -26,13 +26,14 @@ L2 = os.path.join(_HERE, "l2-compute")
 L1 = os.path.join(_HERE, "l1-base")
 sys.path.insert(0, L2)
 import _boot_l2
+import bars as bar_io
 import l1_out
 import l2_out
 import metrics
 import periods
 import scan
 
-FACTS = os.path.dirname(os.path.dirname(l2_out.facts_path("daily", "_")))
+FACTS = l2_out.FACTS_ROOT
 KLINE = os.path.dirname(l1_out.kline_dir("daily"))
 MIN_BARS = scan.MIN_BARS
 ALL_PERIODS = periods.KNOWN
@@ -87,16 +88,13 @@ def symbols_in(path, ext):
 
 
 def load_bars_count(symbol, level):
-    """L1 原始文档里的 bars 根数。读不到返回 None。"""
-    p = l1_out.kline_path(symbol, level)
-    if not os.path.exists(p):
-        return None
+    """L1 已收盘 bars 根数（与 scan_history 同一收盘准入）。读不到返回 None。"""
     try:
-        with open(p, encoding="utf-8") as f:
-            doc = json.load(f)
+        bars, gap = bar_io.load_bars(symbol, level)
     except (OSError, json.JSONDecodeError):
         return None
-    bars = doc.get("bars") or []
+    if gap == "no_file":
+        return None
     return len(bars)
 
 

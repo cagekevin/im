@@ -1,39 +1,129 @@
 "use strict";
 // 个股工作区：详情、多周期图、左侧导航、上下键切股（stepStock 在 stocks.js）、复制缠论动作。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel, clearChart, activeCharts } from "./ui.js";
-import { overview, fetchStock } from "./api.js";
-import { go } from "./router.js";
+import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel } from "./ui.js";
+import { overview, fetchStock, fetchSectorMembers, isAbortError } from "./api.js";
+import { go, currentRequest, isCurrentRequest, isCurrentRefresh } from "./router.js";
 import { buildChanlunCopyText } from "./chanlun_copy.js";
-export async function loadStockPage(id) {
-  if (!state.symbol) {
-    const d=await overview("stocks"); if(id!==state.request)return;
-    state.navRows=d.rows; state.levels=d.levels||[]; state.levelLabels=d.levelLabels||{}; state.buyPointLabels=d.buyPointLabels||{};
-    if (!d.rows.length) { $("view").innerHTML='<div class="empty">暂无本地股票数据</div>';return; }
-    go("stock",d.rows[0].symbol);return;
+import { sortedSectorMembers } from "./sectors.js";
+import { applySplitWidths } from "./splitter.js";
+let stockNavCtx={rows:[],levels:[],levelLabels:{},buyPointLabels:{}};
+let detailContext=null;
+let stockActiveLevel="daily";
+let stockChartPreset=null;
+let stockLayers=["ladder"];
+let detailRequest=0;
+let detailAbort=null;
+let copyRequest=0, copyAbort=null;
+let pageSignal=null;
+// 面板元数据（level / DOM / 当前 series）；实例创建、数据更新、销毁统一经 LadderChart.mount/update/destroy。
+const chartEntries=new Map();
+let chartSeries={}, chartLink=null, chartSymbol=null, chartSwitchRequest=0, chartSwitchAbort=null;
+function linkSignals(controller, signals) {
+  const list=Array.isArray(signals)?signals:[signals];
+  for(const source of list) {
+    if(!source)continue;
+    if(source.aborted)controller.abort();
+    else source.addEventListener("abort",()=>controller.abort(),{once:true});
   }
-  await loadDetail(id);
+}
+export function stockNavRows() { return stockNavCtx.rows; }
+export function cancelDetail() {
+  ++detailRequest;
+  detailAbort?.abort();
+  ++copyRequest;
+  copyAbort?.abort();
+  ++chartSwitchRequest;
+  chartSwitchAbort?.abort();
+}
+export async function loadStockPage(id, {signal, context}={}) {
+  pageSignal=signal;
+  if(context && context.rows?.length) {
+    stockNavCtx={rows:context.rows.slice(),levels:(context.levels||[]).slice(),
+      levelLabels:context.levelLabels||{},buyPointLabels:context.buyPointLabels||{}};
+  }
+  const needsNav=context===null || !stockNavCtx.rows.length ||
+    (state.symbol && !stockNavCtx.rows.some(r=>r.symbol===state.symbol));
+  if(needsNav) {
+    const d=await overview("stocks", {}, {signal});
+    if(!isCurrentRequest(id))return;
+    stockNavCtx={rows:d.rows||[],levels:d.levels||[],levelLabels:d.levelLabels||{},buyPointLabels:d.buyPointLabels||{}};
+  } else if(!stockNavCtx.levels.length) {
+    try {
+      const d=await overview("stocks", {}, {signal});
+      if(!isCurrentRequest(id))return;
+      stockNavCtx.levels=d.levels||[];
+      stockNavCtx.levelLabels=d.levelLabels||{};
+      stockNavCtx.buyPointLabels=d.buyPointLabels||{};
+    } catch(error) {
+      if(isAbortError(error) || !isCurrentRequest(id))return;
+    }
+  }
+  if (!state.symbol) {
+    if (!stockNavCtx.rows.length) { $("view").innerHTML='<div class="empty">暂无本地股票数据</div>';return; }
+    go("stock",stockNavCtx.rows[0].symbol);return;
+  }
+  const detailCtx=Object.assign({},stockNavCtx,{symbol:state.symbol,level:context?.level||null});
+  await loadDetail(id, false, detailCtx, signal, {refresh:false});
+}
+export async function refreshStockPage(id, {signal}={}) {
+  if(!isCurrentRefresh(id) || state.page!=="stock" || !state.symbol)return;
+  const detailCtx=Object.assign({},stockNavCtx,{symbol:state.symbol});
+  await loadDetail(currentRequest(), false, detailCtx, [pageSignal, signal], {refresh:true});
+}
+function cancelCopy() {
+  ++copyRequest;
+  copyAbort?.abort();
+  copyAbort=null;
+  const button=$("copy-chanlun");
+  if(button){button.disabled=false;button.textContent="复制缠论数据";}
 }
 async function copyChanlun() {
   const button=$("copy-chanlun"), symbol=state.symbol;
   if(!button)return;
+  const request=++copyRequest;
+  copyAbort?.abort();
+  const controller=new AbortController();
+  copyAbort=controller;
+  const signal=controller.signal;
+  const levels=displayedChartLevels();
+  const selection=chartSelectionKey();
+  const active=()=>request===copyRequest && copyAbort===controller &&
+    symbol===state.symbol && button.isConnected && selection===chartSelectionKey();
   button.disabled=true;button.textContent="生成中…";
   try {
-    const levels=state.levels.length?state.levels:[state.level];
-    const d=await fetchStock(symbol, levels, true);
+    const d=await fetchStock(symbol, levels, true, false, {signal});
+    if(!active())return;
     if(!d.factsCard)throw new Error("没有可复制的缠论事实卡");
-    const text=buildChanlunCopyText(d.factsCard, state.levelLabels);
-    try {await navigator.clipboard.writeText(text);}
+    const text=buildChanlunCopyText(d.factsCard, detailContext?.levelLabels || {});
+    try {
+      if(!active())return;
+      await navigator.clipboard.writeText(text);
+    }
     catch(err) {
+      if(!active())return;
       const input=document.createElement("textarea");input.value=text;
       input.style.position="fixed";input.style.opacity="0";document.body.appendChild(input);input.select();
       const copied=document.execCommand("copy");input.remove();
-      if(!copied) {modal("缠论数据",'<p class="muted">自动复制失败，请选中以下内容手动复制。</p>'+
-        '<textarea class="dialog-workspace dialog-copy" aria-label="缠论数据" readonly>'+esc(text)+'</textarea>');return;}
+      if(!copied) {
+        if(!active())return;
+        modal("缠论数据",'<p class="muted">自动复制失败，请选中以下内容手动复制。</p>'+
+          '<textarea class="dialog-workspace dialog-copy" aria-label="缠论数据" readonly>'+esc(text)+'</textarea>');return;
+      }
     }
+    if(!active())return;
     button.textContent="已复制";
-  } catch(e) {modal("复制缠论数据",message(e));}
-  finally {button.disabled=false;setTimeout(()=>{if(button.isConnected)button.textContent="复制缠论数据";},1600);}
+  } catch(e) {
+    if(isAbortError(e))return;
+    if(active())modal("复制缠论数据",message(e));
+  }
+  finally {
+    if(copyAbort===controller)copyAbort=null;
+    if(request===copyRequest && symbol===state.symbol && button.isConnected) {
+      button.disabled=false;
+      setTimeout(()=>{if(button.isConnected && request===copyRequest)button.textContent="复制缠论数据";},1600);
+    }
+  }
 }
 function profileSection(p) {
   if(!p)return "";
@@ -46,14 +136,27 @@ function profileSection(p) {
 const chartPresets={
   quadA:["weekly","daily","2h","30m"],quadB:["weekly","daily","4h","60m"]
 };
-let chartSeries={}, chartLink=null, chartSymbol=null, chartSwitchRequest=0;
-function chartLevels() {
-  if(state.chartPreset==="all")return state.levels;
-  return chartPresets[state.chartPreset]||[state.level];
+function stockLevels() {
+  const levels=detailContext?.levels || stockNavCtx.levels;
+  return levels?.length ? levels : [stockActiveLevel];
 }
-function renderNav() {
+function chartLevels() {
+  if(stockChartPreset==="all")return stockLevels();
+  return chartPresets[stockChartPreset]||[stockActiveLevel];
+}
+function displayedChartLevels() {
+  const levels=stockLevels();
+  const selected=chartLevels().filter(l=>levels.includes(l));
+  return selected.length?selected:[stockActiveLevel];
+}
+function chartSelectionKey() {
+  return [...displayedChartLevels()].sort().join(",");
+}
+function renderNav(options={}) {
   const host=$("nav-list");if(!host)return;
-  const rows=state.navRows||[];
+  const ensureSelected=options.ensureSelected!==false;
+  const scrollTop=host.scrollTop;
+  const rows=stockNavCtx.rows||[];
   host.innerHTML=rows.map(r=>{
     return '<button data-nav-stock="'+esc(r.symbol)+'" title="'+esc(r.symbol+(r.name && r.name!==r.symbol?" "+r.name:""))+'" class="'+(r.symbol===state.symbol?"selected":"")+'">'+
       '<span class="stock-nav-identity"><span>'+esc(r.symbol)+'</span>'+(r.name && r.name!==r.symbol?'<small class="muted">'+esc(r.name)+'</small>':"")+
@@ -61,6 +164,10 @@ function renderNav() {
   }).join("")||'<div class="empty">没有符合条件的股票</div>';
   const count=$("nav-count");
   if(count)count.textContent=rows.length+" 只";
+  if(!ensureSelected) {
+    host.scrollTop=scrollTop;
+    return;
+  }
   const selected=host.querySelector(".selected");
   if(selected) {
     const rect=selected.getBoundingClientRect(),box=host.getBoundingClientRect();
@@ -68,171 +175,273 @@ function renderNav() {
     else if(rect.bottom>box.bottom)host.scrollTop+=rect.bottom-box.bottom;
   }
 }
-export async function loadDetail(id, inline=false) {
-  ++chartSwitchRequest;
-  const detailRequest=++state.detailRequest;
+function identityHtml(symbol, displayName, concepts) {
+  return '<h1 id="detail-title">'+esc(symbol)+
+    (displayName && displayName!==symbol?' <small>'+esc(displayName)+'</small>':"")+'</h1>'+
+    ((concepts||[]).length?'<div class="stock-detail-sectors" aria-label="所属板块">'+
+      concepts.map(c=>'<button data-go-sector="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>':"");
+}
+function priceContentHtml(q) {
+  return '<span class="detail-metric"><small>最新价</small> '+fmt(q.close)+'</span> '+
+    '<span class="detail-metric"><small>涨跌</small> <b class="'+tone(q.chg)+'">'+pct(q.chg)+'</b></span> '+
+    '<span class="detail-metric"><small>RS</small> '+fmt(q.rs,0)+'</span>';
+}
+function timesHtml(q) {
+  return '<span>行情时间 '+esc(displayTime(q.priceAsOf))+'</span><span>RS 日期 '+esc(q.rsAsOf||"—")+'</span>';
+}
+function tfPickerHtml(levels, labels) {
+  return levels.map(l=>'<button data-chart-level="'+esc(l)+'" class="'+(l===stockActiveLevel && !stockChartPreset?"active":"")+'">'+esc(levelLabel(labels,l))+'</button>').join("");
+}
+function presetOptionsHtml(labels) {
+  return Object.entries({"quadA":chartPresets.quadA,"quadB":chartPresets.quadB,"all":null}).map(([k,ls])=>
+    '<option value="'+k+'" '+(stockChartPreset===k?"selected":"")+'>'+esc(ls?ls.map(l=>levelLabel(labels,l)).join(" / "):"全部周期")+'</option>').join("");
+}
+function bindDetailControls() {
+  const preset=$("chart-preset");
+  if(preset)preset.onchange=e=>{stockChartPreset=e.target.value||null;cancelCopy();switchCharts();};
+  const copy=$("copy-chanlun");
+  if(copy)copy.onclick=copyChanlun;
+  document.querySelectorAll("[data-layer]").forEach(el=>el.onchange=()=>{
+    const set=new Set(stockLayers);el.checked?set.add(el.dataset.layer):set.delete(el.dataset.layer);
+    stockLayers=[...set];
+    for(const entry of chartEntries.values()) {
+      if(!entry.host?.isConnected)continue;
+      updateChartEntry(entry, chartSeries[entry.level]||entry.series||{}, !!entry.multi);
+    }
+    if(el.dataset.layer==="chanlun")switchCharts();
+  });
+}
+export async function loadDetail(id, inline=false, context=null, signals=null, options={}) {
+  const refresh=!!options.refresh;
+  const requestId=++detailRequest;
+  detailAbort?.abort();
+  cancelCopy();
+  ++chartSwitchRequest;chartSwitchAbort?.abort();
+  const controller=new AbortController();
+  detailAbort=controller;
+  linkSignals(controller, signals);
+  const ctx=context || stockNavCtx;
+  detailContext=ctx;
+  if(context?.level){stockActiveLevel=context.level;stockChartPreset=null;}
   const host=inline?$("inline-detail"):$("view");
   if(!host)return;
   const existingLayout=host.querySelector(".detail-layout");
-  if(!existingLayout && inline)host.innerHTML='<div class="empty">正在加载 K 线…</div>';
+  const symbol=ctx.symbol || state.symbol;
+  const preserve=refresh && !!existingLayout && host.isConnected && chartSymbol===symbol;
+  if(!preserve && !existingLayout && inline)host.innerHTML='<div class="empty">正在加载 K 线…</div>';
   if(existingLayout)existingLayout.querySelector(".detail-main")?.setAttribute("aria-busy","true");
-  if(!state.navRows) {
-    const d=await overview("stocks");if(id!==state.request)return;
-    state.navRows=d.rows;state.levels=d.levels;
-    state.levelLabels=d.levelLabels||{};state.buyPointLabels=d.buyPointLabels||{};
-  }
-  const symbol=state.symbol;
-  const matches=state.navRows||[];
-
-  const levels=state.levels.length?state.levels:[state.level];
+  const matches=ctx.rows||[];
+  const levels=ctx.levels?.length?ctx.levels:[stockActiveLevel];
   const selected=chartLevels().filter(l=>levels.includes(l));
+  const wanted=selected.length?selected:[stockActiveLevel];
   let d;
   try {
-    d=await fetchStock(symbol, selected.length?selected:[state.level], false, state.layers.includes("chanlun"));
+    d=await fetchStock(symbol, wanted, false, stockLayers.includes("chanlun"), {signal:controller.signal});
   } catch(error) {
-    if(id===state.request && detailRequest===state.detailRequest && host.isConnected) {
+    if(isAbortError(error))return;
+    if(isCurrentRequest(id) && requestId===detailRequest && host.isConnected) {
       existingLayout?.querySelector(".detail-main")?.removeAttribute("aria-busy");
       if(existingLayout)existingLayout.querySelector(".detail-main").insertAdjacentHTML("afterbegin",message(error));
       else host.innerHTML=message(error);
     }
     return;
   }
-  if(id!==state.request || detailRequest!==state.detailRequest || !host.isConnected)return;
-  clearChart();
-  chartSeries=d.series||{};
-  chartLink=window.LadderChart.createLink();
-  chartSymbol=symbol;
-  const q=d.quote||{}, series=d.series?.[state.level]||{};
+  if(!isCurrentRequest(id) || requestId!==detailRequest || !host.isConnected)return;
+  existingLayout?.querySelector(".detail-main")?.removeAttribute("aria-busy");
+  if(!preserve) {
+    window.LadderChart?.destroyAll();
+    chartEntries.clear();
+    chartLink=window.LadderChart?.createLink?.() || null;
+    chartSeries=d.series||{};
+    chartSymbol=symbol;
+  } else {
+    chartSeries=Object.assign({},chartSeries,d.series||{});
+  }
+  const q=d.quote||{}, series=chartSeries[stockActiveLevel]||{};
   const navHas=matches.some(r=>r.symbol===symbol);
   const last=series.bars?.at(-1);
   const displayName=q.name||d.profile?.name||"";
-  const markup=(inline?'<div class="detail-layout inline-chart">':'<div class="detail-layout"><aside class="panel"><div class="panel-head"><h2>股票导航</h2><span class="muted"><span id="nav-count">'+matches.length+' 只</span> · ↑ ↓ 切换</span></div>'+
-    (!navHas?'<div class="muted toolbar">当前股票不在导航结果中</div>':"")+
-    '<div class="stock-nav" id="nav-list"></div></aside>'+
-    '<div class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="拖动调整导航栏宽度" data-splitter="detail"></div>')+'<div class="detail-main"><section class="panel">'+
-    '<div class="panel-head stock-detail-head"><div class="stock-detail-identity"><h1 id="detail-title">'+esc(symbol)+
-    (displayName && displayName!==symbol?' <small>'+esc(displayName)+'</small>':"")+'</h1>'+
-    ((q.concepts||[]).length?'<div class="stock-detail-sectors" aria-label="所属板块">'+
-      q.concepts.map(c=>'<button data-select-sector="'+esc(c)+'" data-go-sector="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>':"")+'</div>'+
-    '<button id="copy-chanlun">复制缠论数据</button></div>'+
-    '<div class="stock-detail-summary"><div id="detail-price"><span class="detail-metric"><small>最新价</small> '+fmt(q.close)+'</span> <span class="detail-metric"><small>涨跌</small> <b class="'+tone(q.chg)+'">'+pct(q.chg)+'</b></span> <span class="detail-metric"><small>RS</small> '+fmt(q.rs,0)+'</span></div>'+
-    '<div class="stock-detail-times"><span>行情时间 '+esc(displayTime(q.priceAsOf))+'</span><span>RS 日期 '+esc(q.rsAsOf||"—")+'</span></div></div>'+
-    '<div class="toolbar chart-tools"><div class="tf-picker">'+levels.map(l=>'<button data-chart-level="'+esc(l)+'" class="'+(l===state.level && !state.chartPreset?"active":"")+'">'+esc(levelLabel(state.levelLabels,l))+'</button>').join("")+'</div>'+
-    '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+
-    Object.entries({"quadA":chartPresets.quadA,"quadB":chartPresets.quadB,"all":null}).map(([k,ls])=>'<option value="'+k+'" '+(state.chartPreset===k?"selected":"")+'>'+esc(ls?ls.map(l=>levelLabel(state.levelLabels,l)).join(" / "):"全部周期")+'</option>').join("")+'</select>'+
-    ["ladder","chanlun"].map((l,i)=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(state.layers.includes(l)?"checked":"")+'>'+["蓝黄梯 / CD","缠论"][i]+'</label>').join("")+
-    '<span id="chart-switch-status" role="status" hidden></span></div>'+
-    '<div class="stats chart-facts" '+(state.chartPreset||!last?'hidden':'')+'>'+barFacts(last)+'</div>'+
-    '<div class="chart-grid '+(state.chartPreset?"multi":"")+'">'+(selected.length?selected:[state.level]).map(l=>{
-      const sd=d.series?.[l]||{};
-      return '<section class="chart-panel"><div class="chart-caption"><b>'+esc(levelLabel(state.levelLabels,l))+'</b><span class="muted">'+esc(sd.asOf?displayTime(sd.asOf):"无数据")+'</span></div>'+
-        '<div class="chart-host" data-chart-host="'+esc(l)+'"></div></section>';
-    }).join("")+'</div></section>'+profileSection(d.profile)+'</div></div>';
-  const keepNav=!inline && existingLayout?.querySelector(":scope > aside");
+  const labels=ctx.levelLabels||{};
   const scrollY=window.scrollY;
-  if(keepNav) {
-    const template=document.createElement("template");
-    template.innerHTML=markup;
-    existingLayout.querySelector(".detail-main").replaceWith(template.content.querySelector(".detail-main"));
-  } else host.innerHTML=markup;
-  $("chart-preset").onchange=e=>{state.chartPreset=e.target.value||null;switchCharts();};
-  if($("copy-chanlun"))$("copy-chanlun").onclick=copyChanlun;
-  document.querySelectorAll("[data-layer]").forEach(el=>el.onchange=()=>{
-    const set=new Set(state.layers);el.checked?set.add(el.dataset.layer):set.delete(el.dataset.layer);
-    state.layers=[...set];activeCharts.forEach(({handle,series})=>handle?.setLayers(chartLayers(series)));
-    if(el.dataset.layer==="chanlun")switchCharts();
-  });
-  if(keepNav) {
-    document.querySelectorAll("#nav-list [data-nav-stock]").forEach(button=>{
-      button.classList.toggle("selected",button.dataset.navStock===symbol);
-    });
-  } else renderNav();
-  document.querySelectorAll("[data-chart-host]").forEach(host=>{
-    mountChart(host,host.dataset.chartHost,!!state.chartPreset);
-  });
+  if(!preserve) {
+    const markup=(inline?'<div class="detail-layout inline-chart">':'<div class="detail-layout split"><aside class="panel"><div class="panel-head"><h2>股票导航</h2><span class="muted"><span id="nav-count">'+matches.length+' 只</span> · ↑ ↓ 切换</span></div>'+
+      (!navHas?'<div class="muted toolbar">当前股票不在导航结果中</div>':"")+
+      '<div class="stock-nav" id="nav-list"></div></aside>'+
+      '<div class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="拖动调整导航栏宽度" data-splitter="detail"></div>')+'<div class="detail-main"><section class="panel">'+
+      '<div class="panel-head stock-detail-head"><div class="stock-detail-identity">'+identityHtml(symbol,displayName,q.concepts||[])+'</div>'+
+      '<button id="copy-chanlun">复制缠论数据</button></div>'+
+      '<div class="stock-detail-summary"><div id="detail-price">'+priceContentHtml(q)+'</div>'+
+      '<div class="stock-detail-times">'+timesHtml(q)+'</div></div>'+
+      '<div class="toolbar chart-tools"><div class="tf-picker">'+tfPickerHtml(levels,labels)+'</div>'+
+      '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+presetOptionsHtml(labels)+'</select>'+
+      ["ladder","chanlun"].map((l,i)=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+["蓝黄梯 / CD","缠论"][i]+'</label>').join("")+
+      '<span id="chart-switch-status" role="status" hidden></span></div>'+
+      '<div class="stats chart-facts" '+(stockChartPreset||!last?'hidden':'')+'>'+barFacts(last)+'</div>'+
+      '<div class="chart-grid '+(stockChartPreset?"multi":"")+'"></div></section>'+
+      '<div id="profile-slot">'+profileSection(d.profile)+'</div></div></div>';
+    const keepNav=!inline && existingLayout?.querySelector(":scope > aside");
+    if(keepNav) {
+      const template=document.createElement("template");
+      template.innerHTML=markup;
+      existingLayout.querySelector(".detail-main").replaceWith(template.content.querySelector(".detail-main"));
+    } else host.innerHTML=markup;
+    applySplitWidths(host);
+    bindDetailControls();
+    if(keepNav) {
+      document.querySelectorAll("#nav-list [data-nav-stock]").forEach(button=>{
+        button.classList.toggle("selected",button.dataset.navStock===symbol);
+      });
+    } else renderNav();
+  } else {
+    const identity=existingLayout.querySelector(".stock-detail-identity");
+    if(identity)identity.innerHTML=identityHtml(symbol,displayName,q.concepts||[]);
+    const price=existingLayout.querySelector("#detail-price");
+    if(price)price.innerHTML=priceContentHtml(q);
+    const times=existingLayout.querySelector(".stock-detail-times");
+    if(times)times.innerHTML=timesHtml(q);
+    const profileSlot=existingLayout.querySelector("#profile-slot");
+    if(profileSlot)profileSlot.innerHTML=profileSection(d.profile);
+    const picker=existingLayout.querySelector(".tf-picker");
+    if(picker)picker.innerHTML=tfPickerHtml(levels,labels);
+    const presetSel=existingLayout.querySelector("#chart-preset");
+    if(presetSel)presetSel.innerHTML='<option value="">多周期</option>'+presetOptionsHtml(labels);
+    bindDetailControls();
+    const navHost=$("nav-list");
+    const navScroll=navHost?.scrollTop||0;
+    if(navHost)renderNav({ensureSelected:false});
+    if(navHost)navHost.scrollTop=navScroll;
+  }
+  syncChartPanels(ctx, wanted, !!stockChartPreset, preserve);
   if(!inline && window.scrollY!==scrollY)window.scrollTo(0,scrollY);
+  attachSectorContext(q.concepts||[], symbol, requestId, controller.signal);
+}
+function ensureChartEntry(level) {
+  let entry=chartEntries.get(level);
+  if(entry && entry.host?.isConnected)return entry;
+  if(entry) {
+    window.LadderChart?.destroy(entry.host);
+    entry.panel?.remove();
+    chartEntries.delete(level);
+  }
+  const panel=document.createElement("section");
+  panel.className="chart-panel";
+  panel.innerHTML='<div class="chart-caption"><b></b><span class="muted"></span></div><div class="chart-host"></div>';
+  const host=panel.querySelector(".chart-host");
+  host.dataset.chartHost=level;
+  entry={level,host,panel,series:null,multi:null,rendered:false};
+  chartEntries.set(level,entry);
+  return entry;
+}
+function updateChartEntry(entry, sd, multi) {
+  try {
+    window.LadderChart.update(entry.host,{bars:sd.bars||[],level:entry.level,link:chartLink,layers:chartLayers(sd),multi});
+    entry.series=sd;
+    entry.multi=multi;
+    entry.rendered=true;
+    entry.host.removeAttribute("aria-busy");
+  } catch(error) {
+    window.LadderChart?.destroy(entry.host);
+    entry.host.innerHTML=message(error);
+    entry.series=sd;
+    entry.multi=multi;
+    entry.rendered=false;
+  }
+}
+function syncChartPanels(ctx, wanted, multi, forceData=false) {
+  const grid=document.querySelector(".detail-main .chart-grid");
+  if(!grid)return;
+  grid.classList.toggle("multi",multi);
+  for(const [level,entry] of [...chartEntries]) {
+    if(wanted.includes(level))continue;
+    window.LadderChart?.destroy(entry.host);
+    entry.panel?.remove();
+    chartEntries.delete(level);
+  }
+  for(const level of wanted) {
+    const entry=ensureChartEntry(level);
+    const sd=chartSeries[level]||{};
+    const caption=entry.panel.querySelector(".chart-caption");
+    const title=caption?.querySelector("b"), stamp=caption?.querySelector(".muted");
+    if(title)title.textContent=levelLabel(ctx.levelLabels||{},level);
+    if(stamp)stamp.textContent=sd.asOf?displayTime(sd.asOf):"无数据";
+    grid.appendChild(entry.panel);
+    const changed=entry.series!==sd;
+    if(changed || entry.multi!==multi || forceData || !entry.rendered) {
+      updateChartEntry(entry, sd, multi);
+    }
+  }
+  const facts=document.querySelector(".detail-main .chart-facts");
+  const last=chartSeries[stockActiveLevel]?.bars?.at(-1);
+  if(facts){facts.hidden=multi||!last;facts.innerHTML=barFacts(last);}
+  document.querySelectorAll(".tf-picker [data-chart-level]").forEach(el=>{
+    el.classList.toggle("active",!multi && el.dataset.chartLevel===stockActiveLevel);
+  });
+  const presetSel=$("chart-preset");
+  if(presetSel)presetSel.value=stockChartPreset||"";
+}
+// 个股页所属板块上下文：板块名次取自同一份 overview("sectors")，组内名次按成员行已给的 RS 枚举位置。
+async function attachSectorContext(concepts, symbol, requestId, signal) {
+  const buttons=[...document.querySelectorAll(".stock-detail-sectors button")];
+  if(!buttons.length)return;
+  let sectors;
+  try {sectors=await overview("sectors", {}, {signal});} catch(e) {return;}
+  if(requestId!==detailRequest || signal.aborted)return;
+  const rows=sectors.rows||[];
+  for(const btn of buttons) {
+    const name=btn.dataset.goSector;
+    const row=rows.find(r=>r.name===name);
+    if(!row || row.rank==null)continue;
+    btn.textContent=name+" #"+row.rank+"/"+rows.length;
+    let members;
+    try {members=await fetchSectorMembers(name,undefined,{signal});} catch(e) {
+      if(isAbortError(e)||signal.aborted)return;
+      continue;
+    }
+    if(requestId!==detailRequest || signal.aborted)return;
+    const scored=sortedSectorMembers(members.rows||[]).filter(r=>r.rs!=null);
+    const idx=scored.findIndex(r=>r.symbol===symbol);
+    if(idx<0)continue;
+    btn.textContent=name+" #"+row.rank+"/"+rows.length+" · 组内 "+(idx+1)+"/"+scored.length;
+  }
 }
 function barFacts(last) {
   return last?'<span>开 '+fmt(last.o)+'</span><span>高 '+fmt(last.h)+'</span><span>低 '+fmt(last.l)+'</span><span>收 '+fmt(last.c)+'</span>':"";
 }
-function mountChart(host,level,multi) {
-  const sd=chartSeries[level]||{};
-  try {
-    const handle=window.LadderChart.render(host,{bars:sd.bars||[],level,link:chartLink,layers:chartLayers(sd),multi});
-    activeCharts.push({handle,series:sd,level,host,multi});
-  } catch(error) {
-    host.innerHTML=message(error);
-    activeCharts.push({handle:null,series:sd,level,host,multi});
-  }
-}
 async function switchCharts() {
   const grid=document.querySelector(".detail-main .chart-grid"), status=$("chart-switch-status");
   if(!grid || !status || chartSymbol!==state.symbol)return;
+  chartSwitchAbort?.abort();
+  const controller=new AbortController();
+  chartSwitchAbort=controller;
+  linkSignals(controller, [pageSignal]);
   const request=++chartSwitchRequest;
-  const levels=state.levels.length?state.levels:[state.level];
-  const selected=chartLevels().filter(l=>levels.includes(l));
-  const wanted=selected.length?selected:[state.level];
-  const withChanlun=state.layers.includes("chanlun");
+  const ctx=detailContext||stockNavCtx;
+  const wanted=displayedChartLevels();
+  const withChanlun=stockLayers.includes("chanlun");
   const missing=wanted.filter(l=>!Object.hasOwn(chartSeries,l) ||
     (withChanlun && chartSeries[l].bars?.length && !Object.hasOwn(chartSeries[l].indicators||{},"chanlun")));
   status.hidden=!missing.length;
   status.textContent=missing.length?"正在加载周期…":"";
   try {
     if(missing.length) {
-      const d=await fetchStock(chartSymbol,missing,false,withChanlun);
+      const d=await fetchStock(chartSymbol,missing,false,withChanlun,{signal:controller.signal});
       if(request!==chartSwitchRequest || !grid.isConnected)return;
-      Object.assign(chartSeries,d.series||{});
+      chartSeries=Object.assign({},chartSeries,d.series||{});
     }
     if(request!==chartSwitchRequest || !grid.isConnected)return;
-    const multi=!!state.chartPreset;
-    grid.classList.toggle("multi",multi);
-    for(let i=activeCharts.length-1;i>=0;i--) {
-      const item=activeCharts[i];
-      if(wanted.includes(item.level))continue;
-      item.host._ladderCleanup?.();
-      item.host.closest(".chart-panel")?.remove();
-      activeCharts.splice(i,1);
-    }
-    for(const level of wanted) {
-      let item=activeCharts.find(c=>c.level===level);
-      if(item) {
-        if(item.series!==chartSeries[level]) {
-          item.series=chartSeries[level];
-          item.handle?.setLayers(chartLayers(item.series));
-        }
-        grid.appendChild(item.host.closest(".chart-panel"));
-        if(item.multi!==multi){item.handle?.setLayout(multi);item.multi=multi;}
-      } else {
-        const panel=document.createElement("section");
-        panel.className="chart-panel";
-        const sd=chartSeries[level]||{};
-        panel.innerHTML='<div class="chart-caption"><b>'+esc(levelLabel(state.levelLabels,level))+
-          '</b><span class="muted">'+esc(sd.asOf?displayTime(sd.asOf):"无数据")+
-          '</span></div><div class="chart-host"></div>';
-        const host=panel.querySelector(".chart-host");
-        host.dataset.chartHost=level;
-        grid.appendChild(panel);
-        mountChart(host,level,multi);
-      }
-    }
-    const facts=document.querySelector(".detail-main .chart-facts");
-    const last=chartSeries[state.level]?.bars?.at(-1);
-    if(facts){facts.hidden=multi||!last;facts.innerHTML=barFacts(last);}
-    document.querySelectorAll(".tf-picker [data-chart-level]").forEach(el=>{
-      el.classList.toggle("active",!multi && el.dataset.chartLevel===state.level);
-    });
-    $("chart-preset").value=state.chartPreset||"";
+    syncChartPanels(ctx, wanted, !!stockChartPreset, false);
     status.hidden=true;
   } catch(error) {
+    if(isAbortError(error))return;
     if(request===chartSwitchRequest && status.isConnected) {
       status.textContent=error.message;status.hidden=false;
     }
   }
 }
 function chartLayers(series) {
-  return (window.LadderChart?.listIndicators()||[]).filter(x=>state.layers.includes(x.id)).flatMap(x=>x.build(series));
+  return (window.LadderChart?.listIndicators()||[]).filter(x=>stockLayers.includes(x.id)).flatMap(x=>x.build(series));
 }
 export const dataActions = {
   navStock: d => go("stock", d.navStock),
-  chartLevel: d => { state.level=d.chartLevel; state.chartPreset=null; switchCharts(); },
+  chartLevel: d => { stockActiveLevel=d.chartLevel; stockChartPreset=null; cancelCopy(); switchCharts(); },
 };

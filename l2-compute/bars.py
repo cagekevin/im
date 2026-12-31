@@ -55,7 +55,10 @@ def bar_as_of(bar, level):
 def load_bars(symbol, level, drop_unclosed=True):
     """读该标的该周期的 bars。
 
-    drop_unclosed: 丢掉最后一根未收盘的（PRD 6.3.1 盘中插针不算）。
+    drop_unclosed: 丢掉还没收完的 Bar（盘中插针不算，PLAN-40 I2）。
+      · 日线/分钟线：收盘时刻晚于抓取时刻或当前时刻 → 未收盘；
+      · 周线：按保守规则「本周五 16:00 ET 收完」，未到之前整根不进最终事实表。
+        不引入交易所日历：假日周最多晚一天入库，不会把进行中的周线写成过去事实。
     返回 (bars, gap_reason)：bars 为空时 gap_reason 说明原因，不许静默返回空。
     """
     # 一律经 l2_in 读 L1。L2 不拼 L1 的路径——那是 L1 自己的事（l1_out）。
@@ -70,48 +73,36 @@ def load_bars(symbol, level, drop_unclosed=True):
 
     # 统一成只有我们需要的小字段，避免把 pe_ratio 之类的噪音带进 L2
     now = timeutil.now_iso()
-    # 抓取时刻。判断"这根 Bar 抓的时候收没收盘"必须用它，不能用当前时刻——
-    # 见下面 drop_unclosed 的注释。
+    # 抓取时刻。判断"这根 Bar 抓的时候收没收盘"必须用它，不能用当前时刻。
     fetched_at = timeutil.parse(raw.get("fetched_at"))
     now_dt = timeutil.parse(now)
+    cutoff = min((d for d in (fetched_at, now_dt) if d is not None), default=None)
     out = []
     for b in normalize_bars(bars, level):
         ts_dt = timeutil.parse(b["ts"])
-        if drop_unclosed and fetched_at and ts_dt and ts_dt > fetched_at:
-            continue
-        if drop_unclosed and ts_dt and now_dt and ts_dt > now_dt:
-            continue
+        if drop_unclosed:
+            if fetched_at and ts_dt and ts_dt > fetched_at:
+                continue
+            if ts_dt and now_dt and ts_dt > now_dt:
+                continue
+            # 周线 time_key 是本周的日期标记（周一），收盘时刻按该周周五 16:00 ET。
+            if level == "weekly" and ts_dt and cutoff and weekly_close(ts_dt) > cutoff:
+                continue
         out.append(b)
 
     if not out:
         return [], "no_closed_bar"
 
-    if level == "weekly":
-        # 周线的 asOf 用日线兜底（见 clamp_week）。只有周线多读一次日线。
-        daily, dgap = load_bars(symbol, "daily", drop_unclosed)
-        if not dgap and daily:
-            out = clamp_week(out, daily[-1]["ts"])
-
     return out, None
 
 
-def clamp_week(weekly, last_closed_day):
-    """周线的 `asOf` 不许超过"最后一根已收盘日线"。
-
-    富途的周线 `time_key` 是"这一周的标记"，进行中的周会被标到本周还没到的那天；
-    `bar_as_of` 又统一把它设成 16:00 —— 那是一个**未来时刻**，
-    会在 5 日窗口和 CD 里提前占位（快照生成未来日期踩过一次同类坑）。
-
-    不猜富途：日线是当天已经抓到的、确定收盘的那根，用它做上限。
-    夹到同一天时保留周线的 OHLC（那是本周截至目前的真实走势），只改 `asOf`。
-    """
-    if not last_closed_day or not weekly:
-        return weekly
-    merged = {}
-    for b in weekly:
-        ts = b["ts"] if b["ts"] <= last_closed_day else last_closed_day
-        merged[ts] = dict(b, ts=ts)
-    return [merged[k] for k in sorted(merged)]
+def weekly_close(ts_dt):
+    """某根周线 Bar 所在周的收盘时刻：该周周五 16:00 ET（保守规则，无交易日历）。"""
+    import datetime
+    et = ts_dt.astimezone(timeutil.et_tz())
+    monday = et - datetime.timedelta(days=et.weekday())
+    friday = monday + datetime.timedelta(days=4)
+    return friday.replace(hour=16, minute=0, second=0, microsecond=0)
 
 
 # ---------------------------------------------------------------------------

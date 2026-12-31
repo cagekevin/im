@@ -60,16 +60,20 @@ class Signal:
 # 时间
 # ---------------------------------------------------------------------------
 
+def _fact_start(n_bars):
+    """事实序列的起点下标：前 MIN_BARS-1 根是预热，短历史从 0 起。"""
+    return MIN_BARS - 1 if n_bars >= MIN_BARS else 0
+
+
 def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
-                 i=None, closes=None):
+                 i=None, closes=None, metrics_row=None, on=None):
     """Bar 序列 → Fact。只算数。
 
     lad / cd: 已经算好的梯子和 CD。scan_one 传进来，避免同一只票的 746 根被算两遍。
               传 None 时自己算（只有单测会这样）。
     i / closes: **只算第 i 根**（默认最后一根），closes 是预先取好的收盘序列。
-              历史回填用这两个参数：梯子和 CD 是**因果序列**（第 i 项只依赖
-              第 i 根及之前），所以 `lad[k][i]` 就是"截至第 i 根算出来的值"，
-              不需要为每一根重新切片——那是 O(n²)（2026-12-05 修）。
+    metrics_row: 预先一次算好的第 i 根可选指标（`optional_metrics` 的一行）；
+                传 None 时按截至 i 的事实前缀现算（单测/散调用）。
     """
     if observed_at is None:
         observed_at = timeutil.now_iso()
@@ -77,6 +81,8 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
         closes = [b["close"] for b in bars]
     if i is None:
         i = len(bars) - 1
+    if on is None:
+        on = metrics.enabled()
     last = bars[i]
 
     if lad is None or cd is None:
@@ -85,18 +91,23 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
     blue_lower = lad["blue_lower"][i]
     yellow_upper = lad["yellow_upper"][i]
     yellow_lower = lad["yellow_lower"][i]
-    # 中心线：上下沿的中值（与"蜡烛和两梯 6 种排列"的判定口径一致）
-    # 中值由 indicators.ladder 一并给出，这里不再自己算（唯一 owner）
     blue_mid = lad["blue_mid"][i]
     yellow_mid = lad["yellow_mid"][i]
-
-    # 可选指标只看尾部窗口（N ≤ 250），所以只喂最后 250 根，
-    # 不把整段前缀复制一遍——那正是历史回填 O(n²) 的来源。
-    tail = closes[max(0, i + 1 - 250):i + 1]
 
     close = last["close"]
     position = ladder_position(close, blue_upper, blue_lower)
 
+    if metrics_row is None:
+        prefix = bars[:i + 1]
+        metrics_row = optional_metrics(level, prefix, on)[-1]
+    extra = dict(metrics_row)
+    if "distBlueUpper" in on:
+        extra["distBlueUpper"] = _value(
+            "distBlueUpper",
+            dist_blue_upper(close, blue_upper, blue_lower, position), i + 1,
+            metrics.min_bars("distBlueUpper"), 2)
+
+    tail = closes[max(0, i + 1 - 2):i + 1]
     return l2_out.Fact(
         symbol=symbol,
         level=level,
@@ -113,13 +124,11 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
         yellowMid=round(yellow_mid, 4),
         position=position,
         blueOverYellow=blue_mid > yellow_mid,
-        # 参与计算的根数 = 截至这一根有多少根（不是整段长度）
         bars=i + 1,
-        # CD 是这根 Bar 的事实，和梯子一起算出来、一起存下来
         cdBuy=bool(cd["buy"][i]),
         cdSell=bool(cd["sell"][i]),
         chg=_round(indicators.return_over_n(tail, 1)),
-        **optional_metrics(tail, close, blue_upper, blue_lower, position),
+        **extra,
     )
 
 
@@ -144,6 +153,12 @@ def distance_pct(close, base):
     return _round((close - base) / base * 100) if base else None
 
 
+def dist_blue_upper(close, blue_upper, blue_lower, position):
+    """distBlueUpper 的口径：站上看上沿，其余看下沿，正负同距离方向。"""
+    base = blue_upper if position == 2 else blue_lower
+    return distance_pct(close, base)
+
+
 def project(fact, price):
     """一根已算好的 `Fact` + 一个价格 → (position, distBlueUpper)。
 
@@ -161,46 +176,108 @@ def project(fact, price):
     return pos, distance_pct(price, base)
 
 
-def optional_metrics(closes, close, blue_upper, blue_lower=None, position=2):
-    """按 `metrics.enabled()` 算可选指标。
+def _value(name, v, rows, min_bars, digits=None):
+    """前提满足却算出 None = 算错，抛异常；否则按位小数返回。"""
+    if v is None:
+        raise ValueError("指标 %s 前提已满足（%d 根 >= %d）却算不出"
+                         % (name, rows, min_bars))
+    return round(v, digits) if digits is not None else v
 
-    `closes` 只需要**末尾最多 250 根**：这些指标都只读尾部窗口，
-    所以历史回填可以只传尾部，不必复制整段前缀。
 
-    三态（2026-12-12，PLAN-25）：
+def optional_metrics(level, bars_slice, on=None):
+    """按 `metrics.enabled()` **一次算整列**可选指标（PLAN-40 I3）。
+
+    输入必须是**完整源 Bar 序列（从第 1 根起，含 `_fact_start` 之前的预热根）**；
+    返回同长 list[dict]，第 i 项对应源第 i 根（`Fact.bars == i + 1`）。
+    调用方按事实下标取用，**不得先切掉预热根再传入**——否则 `min_bars` 阈值整体
+    右移 89 根，生成的事实表会被 `l2_out.facts_state()` 判成 `schema_old`。
+    EMA/ATR 等只算一遍，不在每根 Bar 重跑整段前缀。
+
+    三态：
       字段有值   = 算得出
-      字段不存在 = 不该算：指标关着，或 len(closes) < min_bars（前提不足）
-      null       = 算错了：前提够却算出 None——抛异常，不许静默落盘
+      字段不存在 = 不该算：指标关着 / 前提不足（bars < min_bars） / 条件形态未命中
+      null       = 算错了：前提够却得出 None → 抛异常，不静默落盘
 
-    用户原则：要么算对、要么算错，不许拿"算不出"当偷懒的筐。
-    所以这里用 **kwargs 只传"开了且前提够"的字段。
+    distBlueUpper 依赖当根梯沿，由 compute_fact 在取得 position 后补上。
     """
-    on = metrics.enabled()
-    out = {}
-    def ready(name):
-        """开了，且根数够公式的最低前提——不够就不写字段（不是写 null）。"""
-        return name in on and len(closes) >= metrics.min_bars(name)
+    n = len(bars_slice)
+    out = [{} for _ in range(n)]
+    if not n:
+        return out
+    on = metrics.enabled() if on is None else on
+    closes = [b["close"] for b in bars_slice]
+    opens = [b["open"] for b in bars_slice]
+    highs = [b["high"] for b in bars_slice]
+    lows = [b["low"] for b in bars_slice]
 
-    def value(name, v, digits=2):
-        """前提够却返回 None = 算错，抛异常让上层知道；不许静默。"""
-        if v is None:
-            raise ValueError("指标 %s 前提已满足（%d 根 >= %d）却算不出"
-                             % (name, len(closes), metrics.min_bars(name)))
-        return _round(v, digits)
+    def assign(name, col, digits=None):
+        if name not in on:
+            return
+        mb = metrics.min_bars(name)
+        for j in range(mb - 1, n):
+            out[j][name] = _value(name, col[j], j + 1, mb, digits)
 
-    if ready("chg20"):
-        out["chg20"] = value("chg20", indicators.return_over_n(closes, 20))
-    if ready("chg60"):
-        out["chg60"] = value("chg60", indicators.return_over_n(closes, 60))
-    if ready("distHigh"):
-        out["distHigh"] = value("distHigh", indicators.distance_from_high(closes, 250))
-    if ready("pct250"):
-        out["pct250"] = value("pct250", indicators.price_percentile(closes, 250), 1)
-    if ready("distBlueUpper"):
-        # 站上（position=2）看上沿；带内/跌破都看下沿——数字正负也跟着变含义：
-        # 正=在参考沿上方，负=破参考沿。字段名沿用，只是口径按位置选基准。
-        base = blue_upper if position == 2 else blue_lower
-        out["distBlueUpper"] = value("distBlueUpper", distance_pct(close, base))
+    def assign_if(name, col):
+        """条件形态：有值才写，未命中/前提不足字段不存在。"""
+        if name not in on:
+            return
+        mb = metrics.min_bars(name)
+        for j in range(mb - 1, n):
+            if col[j] is not None:
+                out[j][name] = col[j]
+
+    # 旧 5 个可选指标（除 distBlueUpper 外）
+    if "chg20" in on:
+        assign("chg20", indicators.return_series(closes, 20), 2)
+    if "chg60" in on:
+        assign("chg60", indicators.return_series(closes, 60), 2)
+    if "distHigh" in on:
+        assign("distHigh", indicators.distance_from_high_series(closes, 250), 2)
+    if "pct250" in on:
+        assign("pct250", indicators.price_percentile_series(closes, 250), 1)
+
+    # 筛选器/个股页逐 Bar 指标（字段名 = scanner_fields.column）
+    if "perf_week" in on:
+        assign("perf_week", indicators.return_series(closes, 5))
+    if "perf_month" in on:
+        assign("perf_month", indicators.return_series(closes, 21))
+    if "perf_3m" in on:
+        assign("perf_3m", indicators.return_series(closes, 63))
+    if "perf_6m" in on:
+        assign("perf_6m", indicators.return_series(closes, 126))
+    if "ema_10_distance" in on:
+        assign("ema_10_distance", indicators.ema_distance_series(closes, 10))
+    if "ema_20_distance" in on:
+        assign("ema_20_distance", indicators.ema_distance_series(closes, 20))
+    if "ema_50_distance" in on:
+        assign("ema_50_distance", indicators.ema_distance_series(closes, 50))
+    if "se_atr14_pct" in on:
+        assign("se_atr14_pct",
+               indicators.atr_pct_series(highs, lows, closes, 14))
+    if "week_52_high_distance" in on or "week_52_low_distance" in on:
+        hi52, lo52 = indicators.high_low_distance_series(closes, 252)
+        if "week_52_high_distance" in on:
+            assign("week_52_high_distance", hi52)
+        if "week_52_low_distance" in on:
+            assign("week_52_low_distance", lo52)
+    if "gap_percent" in on:
+        assign("gap_percent", indicators.gap_pct_series(opens, closes))
+
+    retest_names = ("ema50_retest", "ema50_trigger", "ema50_pullback_atr",
+                    "ema50_swing_high", "ema50_runup_atr")
+    if any(name in on for name in retest_names):
+        cols = indicators.ema50_retest_series(highs, lows, closes)
+        for name, key in zip(retest_names,
+                             ("hit", "trigger", "pullbackAtr",
+                              "swingHigh", "runupAtr")):
+            assign_if(name, cols[key])
+
+    # 高开低走只对日线成立（用户 2026-12-20 定；非日线字段不存在 = 不适用）
+    fade_names = ("gap_fade", "gap_fade_gap_pct", "gap_fade_close_pos")
+    if level == "daily" and any(name in on for name in fade_names):
+        cols = indicators.gap_fade_series(opens, highs, lows, closes)
+        for name, key in zip(fade_names, ("hit", "gapPct", "closePos")):
+            assign_if(name, cols[key])
     return out
 
 
@@ -310,8 +387,11 @@ def scan_one(symbol, level, observed_at=None, bars=None):
     # 这是整个系统的唯一计算点：
     #   grep "indicators.ladder\|indicators.cd_signals" 只应命中 scan.py
     closes, lad, cd = _prepare(bars)
+    on = metrics.enabled()
+    metric_rows = optional_metrics(level, bars, on)
 
-    fact = compute_fact(symbol, level, bars, observed_at, lad=lad, cd=cd, closes=closes)
+    fact = compute_fact(symbol, level, bars, observed_at, lad=lad, cd=cd,
+                        closes=closes, metrics_row=metric_rows[-1], on=on)
     signals = detect_signals(symbol, level, bars, observed_at, lad=lad, cd=cd)
     return fact, signals, None
 
@@ -336,48 +416,42 @@ def scan_history(symbol, level, bars=None):
         return [], "no_bars"
 
     closes, lad, cd = _prepare(bars)
+    on = metrics.enabled()
 
     out = []
     # 前 MIN_BARS-1 根不产 Fact：梯子和 CD 都还没稳定。
-    # **历史不足 MIN_BARS 时整段都写**：没有"预热完"的起点可跳，
-    # 再跳就只剩末尾一根（ANT 只有 11 根日线时，页面只画得出 1 根 K 线）。
-    # 短历史用现有全部根预热，有多少写多少。
-    start = MIN_BARS - 1 if len(bars) >= MIN_BARS else 0
-    #
-    # **不切片**：梯子和 CD 是因果序列（第 i 项只依赖第 i 根及之前），
-    # 所以 `lad[k][i]` 就是"截至第 i 根算出来的值"。原来每根都切 6 条数组
-    # （`{k: v[:i+1]}`）+ 切一次 bars，1000 根 × 6 周期 × 86 只 = O(n²)。
-    # 可选指标需要"截至第 i 根"的收盘序列，`compute_fact` 内部只取末尾 250 根。
+    # **历史不足 MIN_BARS 时整段都写**：没有"预热完"的起点可跳。
+    start = _fact_start(len(bars))
+    # 可选指标按完整源 Bar 列一次算整列（EMA/ATR/滚动窗口都只算一遍）。
+    metric_rows = optional_metrics(level, bars, on)
     for i in range(start, len(bars)):
         out.append(compute_fact(symbol, level, bars, None,
-                                lad=lad, cd=cd, i=i, closes=closes))
+                                lad=lad, cd=cd, i=i, closes=closes,
+                                metrics_row=metric_rows[i], on=on))
     return out, None
 
 
 def scan_fill(symbol, level, existing=None):
-    """**缺历史 / 缺字段 / 有新 Bar 三条路，自己判断。** 返回 (facts, mode, gap)。
-
-    为什么需要它（2026-12-05 用户定）：
-    没数据时要全量回填，日常只补新增的那几根。这个判断不能靠人记、
-    也不能靠临时脚本——否则第一次部署忘了回填，系统就永远是空的；
-    或者每天全量重算，白烧 CPU。
+    """**缺历史 / 有新 Bar / 缺字段报缺**，自己判断。返回 (facts, mode, gap)。
 
     判据只有一条：**看事实表本身**，不看日期、不看配置。
 
     | 事实表状态 | 走哪条 | 为什么 |
     |---|---|---|
-    | 缺 CORE_FIELDS 里的任何字段 | 全量**重建** `scan_history` | 老表是旧 schema，补一个字段没用，要整表重算 |
+    | 缺 CORE_FIELDS 或启用中的无条件可选指标 | 报缺 `schema_old`，不改写 | 历史位置不可改，运行时没有重建/覆盖通道 |
     | 不存在 / 空 | 全量 `scan_history` | 没历史就只能整段算 |
     | 有历史，最新一根 < 最新 Bar | 增量逐根补 | **算 `latest` 之后的每一根** |
-    | 有历史，最新一根 == 最新 Bar | **重算最后一根，覆盖** | 同一周期内源 Bar 还会变（周线 asOf 固定在周一，OHLC 随日线走）；拉最新的就一定对，重算一轮只是白跑一轮，不值得为它加内容对比判据 |
-    | 有历史，最新一根 > 最新 Bar | 什么都不做 | K 线回退了，不许把事实表写回去 |
+    | 有历史，最新一根 == 最新 Bar | 跳过 | 同 asOf 不重算、不覆盖 |
+    | 周线最新一根 > 最新已收盘 Bar | 报缺 `weekly_fact_ahead_of_source` | 旧规则可能把进行中周线写进过去位置；保留原行并报缺，不自动重建 |
+    | 短历史残表：表行数 < 源 Bar 数 | 报缺 `short_history_incomplete` | 缺的前几根无法只追加补回，也不覆盖旧行 |
+    | 非周线最新一根 > 最新 Bar | 跳过 | K 线回退了，不许把事实表写回去 |
 
-    **schema 检测放最前面**：老表即使 asOf 已经是最新，也是旧格式；
-    只看 asOf 会把它判成 skip，新字段永远补不上（2026-12-05 chg 踩过）。
+    **schema 检测放最前面**：老表即使 asOf 已经是最新，也缺字段；只报缺，
+    不自动重建，也不静默把缺字段当成无信号。
 
     检测不认具体字段名——`l2_out.facts_state()` 拿 `CORE_FIELDS` 比对。
-    以后往 `l2_out.Fact` 加任何 core 字段，这里自动重建整张表，
-    不需要为那个字段写补丁、也不需要改这段判断。
+    以后往 `l2_out.Fact` 加任何 core 字段，这里会报缺；
+    schema 升级如确需处理，离开运行时作为一次性离线治理单独决定。
 
     为什么增量要算 `latest` 之后的**全部**：
     `scan_history` 是按"截至第 i 根"取的，所以第 i 根的 CD 只依赖它自己及之前的数据，
@@ -391,44 +465,47 @@ def scan_fill(symbol, level, existing=None):
     if not bars:
         return [], "none", "no_bars"
 
+    # 先把当前表读进来一次（facts_state / 起点定位共用这一份）。
+    if existing is None:
+        existing = l2_out.read_fact_rows(level, symbol)
+
     newest = bars[-1]["ts"]
     latest, missing, count = l2_out.facts_state(level, symbol, rows=existing)
+    # schema 旧（缺 core 或缺启用中的无条件可选指标）→ 报缺，不改写、不重建。
     if missing:
-        facts, gap = scan_history(symbol, level, bars=bars)
-        return (facts or []), "rebuild", gap
+        return [], "none", "schema_old:%s" % ",".join(sorted(missing)[:3])
     if latest is None:
         facts, gap = scan_history(symbol, level, bars=bars)
         return (facts or []), "full", gap
 
-    # K 线回退（事实表比源还新）时不能写回去，否则数据倒退。
-    if latest > newest:
+    # 旧规则把进行中的周线写成了过去 asOf（周一）。源里已收完的周线最新只到
+    # 上一周时，表里的行比源还新——不覆盖、不重建，保留原样并显式报缺。
+    if level == "weekly" and latest > newest:
+        return [], "none", "weekly_fact_ahead_of_source"
+
+    # 短历史旧规则只落过末尾一根：缺的前几根无法用"只追加"补回，也不重建。
+    # 先于 newest <= latest 判断：这种表的最新行已经等于源末根，但行数是残的。
+    if len(bars) < MIN_BARS and count < len(bars):
+        return [], "none", "short_history_incomplete"
+
+    # 事实表只追加：newest <= latest 幂等跳过（同 asOf 不再重算覆盖）。
+    if newest <= latest:
         return [], "skip", None
 
-    # 短历史没有"预热完"的起点：每根都该在表里。
-    # 旧规则可能只落过末尾一根（ANT 日线 11 根 → 1 行），这里整段重算，
-    # `append_facts` 同 asOf 覆盖，只会补缺、不会重复写——不用手动删表重建。
-    if len(bars) < MIN_BARS and count < len(bars):
-        facts, gap = scan_history(symbol, level, bars=bars)
-        return (facts or []), "incr", gap
-
-    # asOf 相同 = 最后一根还在同一周期内（周线固定在周一，盘中日线也可能重抓），
-    # 无条件重算这一根并覆盖。判据只有 asOf，不比 OHLC：重算一轮的代价是白跑一轮，
-    # 比它为每次 fill 加一套内容对比、还得处理"哪些根跟着变"便宜得多。
-    #
-    # asOf 更新 = 增量补 `latest` 之后的**每一根**，不是只算最后一根。
-    # 为什么不能只算最后一根（2026-12-06 修，关机 4 小时的场景）：
-    # 机器关机 4 小时会一次补回 8 根，只算第 8 根的话前 7 根永久缺失：
-    # 5 日窗口少算、CD 序列断开——而且全程不报错，因为"最新一根"是对的。
-    pending = ([len(bars) - 1] if latest == newest
-               else [i for i, b in enumerate(bars) if b["ts"] > latest])
+    # 只补 latest 之后的每一根已收盘 Bar（关机一次补回 8 根时中间 7 根也要补）。
+    pending = [i for i, b in enumerate(bars) if b["ts"] > latest]
     if not pending:
         return [], "skip", None
 
-    # 梯子和 CD 各算一次，按下标取每一根（和 scan_history 同一套依据：
-    # 它们是因果序列，第 i 项只依赖第 i 根及之前，所以 lad[k][i] 就是截至第 i 根的值）。
+    # 可选指标按完整源 Bar 列一次算整列（与整段 scan_history 同一套种子和阈值），
+    # 增量追加出来的第 i 根与全量重算的第 i 根完全一致。
+    on = metrics.enabled()
+    metric_rows = optional_metrics(level, bars, on)
     closes, lad, cd = _prepare(bars)
     facts = [compute_fact(symbol, level, bars, None,
-                          lad=lad, cd=cd, i=i, closes=closes) for i in pending]
+                          lad=lad, cd=cd, i=i, closes=closes,
+                          metrics_row=metric_rows[i], on=on)
+             for i in pending]
     return facts, "incr", None
 
 
@@ -466,19 +543,19 @@ KIND_LABEL = {
 
 
 def fill(level, symbols):
-    """把一批标的补进事实表。**自己判断全量/重建/增量。**
+    """把一批标的补进事实表。**自己判断全量/增量/跳过/报缺。**
 
     这是**唯一**该被日常调用的入口。`scan_all` 只算最新一根，
     `scan_history` 只算全历史——两个都是原语，选哪个是这里的事。
 
-    rebuild 与 full 的区别只在写入方式：rebuild 整表替换（老行要被换掉），
-    full 追加（还没有表）。两者都调用同一个 `append_facts`。
+    只追加：先全部算完，再经 `l2_out.append_facts()` 唯一写入口逐文件原子写入；
+    中途写失败则本次任务报错，下次按 asOf 补齐剩余票，不保证跨文件原子。
+    没有 rebuild，不覆盖旧行；缺字段/残表/周线旧行进 `gap`，文件原样不动。
 
-    返回 {"full": [...], "rebuild": [...], "incr": [...], "skip": [...],
-          "gap": {...}, "written": n}
+    返回 {"full": [...], "incr": [...], "skip": [...], "gap": {...}, "written": n}
     """
-    out = {"full": [], "rebuild": [], "incr": [], "skip": [],
-           "gap": {}, "written": 0}
+    out = {"full": [], "incr": [], "skip": [], "gap": {}, "written": 0}
+    pending = []
     for sym in symbols:
         existing = l2_out.read_fact_rows(level, sym)
         facts, mode, gap = scan_fill(sym, level, existing=existing)
@@ -489,9 +566,9 @@ def fill(level, symbols):
             out["skip"].append(sym)
             continue
         out[mode].append(sym)
-        if facts:
-            out["written"] += l2_out.append_facts(
-                facts, replace=(mode == "rebuild"), existing=existing)
+        pending.extend(facts)
+    if pending:
+        out["written"] = l2_out.append_facts(pending)
     return out
 
 
@@ -515,8 +592,8 @@ def main():
     if args.fill:
         r = fill(args.level, symbols)
         print("=== %s 回填 ===" % args.level)
-        print("全量 %d 只 · 重建 %d 只 · 增量 %d 只 · 已最新 %d 只 · 缺口 %d 只 · 写入 %d 行"
-              % (len(r["full"]), len(r["rebuild"]), len(r["incr"]),
+        print("全量 %d 只 · 增量 %d 只 · 已最新 %d 只 · 缺口 %d 只 · 写入 %d 行"
+              % (len(r["full"]), len(r["incr"]),
                  len(r["skip"]), len(r["gap"]), r["written"]))
         if r["gap"]:
             for sym, why in list(r["gap"].items())[:10]:
