@@ -81,7 +81,7 @@ export function renderSectors(options={}) {
     ["5","20"].map(n=>'<td class="'+tone(r.changes?.[n])+'">'+signed(r.changes?.[n])+'</td>').join("")+
     '<td class="'+tone(r.rankChange)+'">'+(r.rankChange==null?"—":(r.rankChange>0?"+":"")+r.rankChange)+'</td>'+
     ["20","60"].map(n=>{const ret=r.returns?.[n]||{};
-      return '<td class="'+tone(ret.excess)+'"'+(ret.value!=null?' title="'+esc("成员等权收益 "+pct(ret.value))+'">':"")+'>'+pct(ret.excess)+'</td>';}).join("")+
+      return '<td class="'+tone(ret.excess)+'"'+(ret.value!=null?' title="'+esc("成员等权收益 "+pct(ret.value))+'"':"")+'>'+pct(ret.excess)+'</td>';}).join("")+
     '<td class="'+tone(r.dailyAvg)+'">'+(r.dailyN?pct(r.dailyAvg)+' · <span class="up">'+r.up+'↑</span> <span class="down">'+r.down+'↓</span>':"—")+'</td></tr>'+
     (!sectorSplit.matches && r.name===sectorView.name?'<tr class="sector-detail"><td colspan="8">'+detail+'</td></tr>':""));
   const bench=d.benchmark||{};

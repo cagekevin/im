@@ -142,7 +142,7 @@ function renderStockTable(options={}) {
       '<td class="buy-points">'+buyPointCell(r.clBuyPoints,r.symbol)+'</td>'+
       columns.map(k=>{
         const src=r.extra?.fieldSources?.[k];
-        return '<td'+(src?' title="'+esc(src.asOf?displayTime(src.asOf):"时间未知")+'">':"")+'>'+
+        return '<td'+(src?' title="'+esc(src.asOf?displayTime(src.asOf):"时间未知")+'"':"")+'>'+
           esc(fieldValue(k,r.extra?.[k]))+'</td>';
       }).join("")+
       '</tr>';

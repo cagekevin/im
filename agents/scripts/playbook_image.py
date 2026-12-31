@@ -1752,7 +1752,10 @@ def main():
     ap.add_argument("--data", required=True, help="剧本 JSON 文件路径，'-' 表示 stdin")
     ap.add_argument("--no-send", action="store_true", help="只出图不发送")
     ap.add_argument("--split", action="store_true", help="拆成决策卡 + K线图两张同发（Discord 预览更清晰）")
-    ap.add_argument("--mobile", action="store_true", help="移动端竖屏卡（750 宽单列）；默认桌面宽图")
+    ap.add_argument("--mobile", dest="mobile", action="store_true", default=True,
+                    help="移动端竖屏卡（750 宽单列）；默认开启")
+    ap.add_argument("--desktop", dest="mobile", action="store_false",
+                    help="桌面宽图（1280 宽）")
     ap.add_argument("--out", default=None, help="图片输出路径（--split 时自动加 _card/_charts 后缀）")
     args = ap.parse_args()
 
