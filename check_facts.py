@@ -10,6 +10,10 @@
   6. 时间新鲜度 每只票最新 asOf vs 该周期全市场最新 asOf
   7. 数值健康   close 为正、OHLC 关系、position 取值、null 比例
 
+清单外标的：`config/watchlist.json` 是标的唯一来源，清单外标的的文件只是历史残留，
+不是待办。本脚本对它们的落后、缺表照实打印，属记录，不需要处理、不补抓、不重算；
+要处理的只有清单成员缺口（`watchlist_missing`）。
+
 用法：
     python check_facts.py                  # 全量检查，打印摘要
     python check_facts.py -v               # 附每只票明细
