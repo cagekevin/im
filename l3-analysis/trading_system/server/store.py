@@ -1,6 +1,8 @@
 """L3 请求使用的事实表解析缓存。"""
 import os
 import sys
+from collections import OrderedDict
+from threading import Lock
 
 import _boot_trading
 import l2_out
@@ -28,14 +30,16 @@ import l2_out
 #
 # 为什么缓存整个文件而不是窗口：
 # 窗口查询（`[-n:]`）只是切片，缓存整份才让 6 个周期共用一次解析。
-# 30m 一只 1000 行 × 86 只 ≈ 8.6 万行，全部驻留内存约 30MB，可以接受。
-_FACTS_CACHE = {}
-_FACTS_CACHE_MAX = 1200       # 6 周期 × 200 只，够了
+# 当前六周期共 1614 份文件。满额只逐出最久未使用的一份，避免全表反复解析。
+_FACTS_CACHE = OrderedDict()
+_FACTS_CACHE_MAX = 2000
+_FACTS_CACHE_LOCK = Lock()
 
 
 def clear_cache():
     """清空事实表缓存。写事实表之后必须调。"""
-    _FACTS_CACHE.clear()
+    with _FACTS_CACHE_LOCK:
+        _FACTS_CACHE.clear()
 
 
 def warm_cache(levels):
@@ -67,15 +71,20 @@ def read_facts(level, symbol):
     except OSError:
         return []
 
-    hit = _FACTS_CACHE.get((level, symbol))
-    if hit and hit[0] == stamp:
-        return hit[1]
+    key = (level, symbol)
+    with _FACTS_CACHE_LOCK:
+        hit = _FACTS_CACHE.get(key)
+        if hit and hit[0] == stamp:
+            _FACTS_CACHE.move_to_end(key)
+            return hit[1]
 
     rows = l2_out.read_fact_rows(level, symbol)
 
-    if len(_FACTS_CACHE) >= _FACTS_CACHE_MAX:
-        _FACTS_CACHE.clear()      # 简单粗暴：满了就清，比 LRU 少一堆代码
-    _FACTS_CACHE[(level, symbol)] = (stamp, rows)
+    with _FACTS_CACHE_LOCK:
+        _FACTS_CACHE[key] = (stamp, rows)
+        _FACTS_CACHE.move_to_end(key)
+        if len(_FACTS_CACHE) > _FACTS_CACHE_MAX:
+            _FACTS_CACHE.popitem(last=False)
     return rows
 
 

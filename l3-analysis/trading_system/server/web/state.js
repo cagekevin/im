@@ -3,7 +3,7 @@
 export const state = {
   page:"market", symbol:null, level:"daily", filterLevel:"daily", layers:["ladder"],
   sector:null, sectorSub:null, sectorSort:"rs", sectorDesc:true,
-  stockSort:null, stockDesc:true, query:"", navQuery:"", expression:null,
+  stockSort:null, stockDesc:true, expression:null,
   columns:[], rows:[], allCount:0,
   levels:[], scanner:null, sectorData:null,
   navRows:undefined, chartPreset:null,

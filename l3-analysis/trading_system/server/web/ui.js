@@ -28,7 +28,8 @@ export function modalContent(title, html, actions="") {
   $("dialog-body").scrollTop=0;
   modalActions(actions);
 }
-export function modal(title, html, actions="") {
+export function modal(title, html, actions="", cls="") {
+  $("dialog").className=cls;
   $("dialog-title").textContent=title;
   if (!$("dialog").open) $("dialog").showModal();
   modalContent(title,html,actions);
@@ -114,7 +115,7 @@ export function bindPlots(defs) {
         let path="",drawing=false;
         dates.forEach((date,i)=>{
           const v=maps[j].get(date);
-          if(v==null || !Number.isFinite(Number(v))) {drawing=false;return;}
+          if(v==null || !Number.isFinite(Number(v))) {if(!s.connectGaps)drawing=false;return;}
           const y=top+(b[1]-Number(v))/(b[1]-b[0])*h;
           path+=(drawing?" L":" M")+x(i).toFixed(2)+" "+y.toFixed(2);drawing=true;
         });

@@ -381,20 +381,10 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
     today = date or ctx.today
     run_id = ctx.runId
 
-    # 扫描范围 = 清单 ∪ 持仓 ∪ 观察池。
-    # 只按清单扫的话，清单调整后持仓票会拿不到 Fact → 平仓循环 skip → 永远平不掉，
-    # 而且不会报错（"缺口不留痕"）。持仓必须在扫描范围内，这是硬约束。
-    # 清单是 L3 的意图，由 L3 自己读；L3 不探测原始 K 线磁盘，缺表由 latest_facts 的 gaps 暴露。
-    # 扫描范围 = 清单。大盘是清单里的一个概念，成员照样在里面，没有特殊通道。
-    want_codes = ctx.watch_symbols
-    symbols = list(want_codes)
-    scope_source = "watchlist" if want_codes else "empty_watchlist"
-    held = {p["symbol"] for p in state["positions"] if p["level"] == level}
-    watched = {w["symbol"] for w in state["watchlist"] if w["level"] == level}
-    extra = sorted((held | watched) - set(symbols))
-    scan_list = list(symbols) + extra
-    if extra:
-        scope_source = scope_source + "+holdings"
+    # Watchlist 是扫描标的的唯一来源。Fact、持仓和观察池都不扩充清单。
+    # 需要继续自动跟踪的持仓必须在 Watchlist 内；缺表由 gaps 暴露。
+    watch_symbols = ctx.watch_symbols
+    scope_source = "watchlist" if watch_symbols else "empty_watchlist"
 
     # **Fact 的唯一来源 = 事实表。这里不再扫 K 线。**
     #
@@ -402,10 +392,10 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
     # 来源：页面列表用现场算的，详情页读事实表；`/api/fetch` 之后、`/api/run`
     # 之前，两边显示的是两个数（2026-12-05 修）。
     # 现在"算"只有一条路：`scan.fill()` 补表（`run()` 里做），判定只读表。
-    pairs, gaps = ctx.latest_facts(level, scan_list)
-    missing_files = [s for s in want_codes if gaps.get(s) == "no_fact"]
+    pairs, gaps = ctx.latest_facts(level, watch_symbols)
+    missing_files = [s for s in watch_symbols if gaps.get(s) == "no_fact"]
     facts, signals = [], []
-    for sym in scan_list:
+    for sym in watch_symbols:
         pair = pairs.get(sym)
         if not pair:
             continue
@@ -455,10 +445,16 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
     # 看不到别的周期。入池统一由 build_levels() 在所有周期算完之后做一次。
     fresh_cd = []
 
+    # 清单外持仓只在平仓时读取已有 Fact，不进入抓数或日常扫描。
+    removed = [p["symbol"] for p in state["positions"]
+               if p["level"] == level and p["symbol"] not in watch_symbols]
+    exit_pairs = ctx.latest_facts(level, list(dict.fromkeys(removed)))[0] if removed else {}
+    exit_facts = {(sym, level): pair[1] for sym, pair in exit_pairs.items()}
     decisions = decide_mod.decide(
         date=today, facts=facts, signals=signals, state=state,
         params=params, concepts=concept_index,
-        observed_at=observed_at)
+        observed_at=observed_at, watch_symbols=watch_symbols, exit_facts=exit_facts)
+    closed = {(d.symbol, d.level) for d in decisions if d.action == "close"}
 
     return {
         "params": params, "version": version, "concepts": concept_index,
@@ -466,7 +462,7 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
         "expired_watch": expired_watch,
         "observed_at": observed_at, "today": today,
         "fresh_cd": fresh_cd, "decisions": decisions,
-        "fact_index": {(f.symbol, f.level): f for f in facts},
+        "fact_index": {**{(f.symbol, f.level): f for f in facts}, **exit_facts},
         "as_of": latest, "latest": latest,
         "runId": run_id, "scope": scope_source,
         # L3 的对账结果也要进异常清单：事实表没有这个周期 / 只覆盖了一部分。
@@ -474,8 +470,10 @@ def build(level="daily", date=None, ctx=None, coverage=True, watch_state=None):
         #
         # 多周期构建时由 build_levels() 在合并之后统一跑一次：它逐周期跑的结果
         # 会被整体丢掉（level_* 三条都被过滤），那是纯白算。
-        "anomalies": collect_anomalies(facts, state, params, latest,
+        "anomalies": [a for a in collect_anomalies(facts, state, params, latest,
                                        missing_files, level=level)
+                      if not (a["kind"] == "position_no_bar" and
+                              (a.get("symbol"), a.get("level")) in closed)]
                      + (decide_mod.check_coverage(ctx, settings.want_levels())
                         if coverage else []),
     }
@@ -643,7 +641,8 @@ def build_levels(levels=None, date=None, ctx=None):
         "state": main["state"], "expired_watch": main["expired_watch"],
         "observed_at": main["observed_at"], "today": main["today"],
         "fresh_cd": fresh_cd,
-        "fact_index": {(f.symbol, f.level): f for f in facts},
+        "fact_index": {key: fact for b in per_level.values()
+                       for key, fact in b["fact_index"].items()},
         "as_of": latest_all, "latest": latest_all,
         "runId": main["runId"],
         "scope": "+".join(sorted({b["scope"] for b in per_level.values()})),
@@ -688,6 +687,8 @@ def fill_facts(ctx, symbols=None):
     """
     want = settings.want_levels()
     written = 0
+    # 日常补表只取 Watchlist。显式 symbols 用于临时补表，留下 Fact 不会
+    # 把标的加入 Watchlist，也不会让后续默认扫描自动跟踪它。
     syms = list(symbols) if symbols is not None else ctx.watch_symbols
     # 清单全部成员（跨概念去重）——和抓数据用同一批；单票补齐时只处理指定几只。
     for lv in want:
@@ -695,11 +696,15 @@ def fill_facts(ctx, symbols=None):
             continue
         r = scan.fill(lv, syms)
         written += r["written"]
-        if r["full"] or r["rebuild"] or r["incr"]:
+        changed = bool(r["full"] or r["rebuild"] or r["incr"])
+        if changed:
             print("[事实表] %s 全量 %d / 重建 %d / 增量 %d · 写入 %d 行"
                   % (lv, len(r["full"]), len(r["rebuild"]),
                      len(r["incr"]), r["written"]))
-            # 缠论快照是整份覆盖，只能按全清单重建；单票时不能只传 syms。
+        # 新加入的票可能已有最新 Fact，补表会 skip。快照仍需跟随 Watchlist
+        # 成员变化重建；单票补表也必须传全清单，避免覆盖其他成员。
+        snapshot = ctx.chanlun_screen(lv) or {}
+        if changed or set(snapshot.get("symbols") or {}) != set(ctx.watch_symbols):
             _refresh_chanlun_screen(lv, ctx.watch_symbols, ctx)
     return written
 
@@ -719,15 +724,6 @@ def _refresh_chanlun_screen(level, symbols, ctx):
     except Exception as exc:                      # noqa: BLE001
         print("[缠论快照] %s 重建失败（不阻塞主流程）：%s" % (level, exc))
         return None
-
-
-def round_symbols(ctx):
-    """手动同步范围为清单与持仓的并集。"""
-    symbols = list(ctx.watch_symbols)
-    for position in ctx.state["positions"]:
-        if position["symbol"] not in symbols:
-            symbols.append(position["symbol"])
-    return symbols
 
 
 def _kline_script():
@@ -920,7 +916,7 @@ def close_event(b, d, ctx):
         "maxGain": round((hi / entry - 1) * 100, 2) if (hi and entry) else None,
         "maxLoss": round((lo / entry - 1) * 100, 2) if (lo and entry) else None,
         "asOf": (f.asOf if f else as_of), "filledAt": observed_at,
-        "reason": "break_down",
+        "reason": d.reason,
         "detail": d.detail or "收盘跌破蓝梯下沿",
         "signalAt": d.signalAt or (f.asOf if f else as_of),
         "runId": b["runId"],
@@ -1006,7 +1002,7 @@ def main():
     ap.add_argument("--level", default="daily",
                     choices=list(periods.order(periods.KNOWN)) + ["all"],
                     help='周期；all = 全部周期')
-    ap.add_argument("--fetch", action="store_true", help="先手动同步全部清单和持仓的行情")
+    ap.add_argument("--fetch", action="store_true", help="先同步 Watchlist 的行情")
     ap.add_argument("--write", action="store_true", help="真的写事件（默认只打印）")
     ap.add_argument("--date", default=None, help="指定交易日，默认今天（美东）")
     ap.add_argument("--limit", type=int, default=40)
@@ -1025,7 +1021,7 @@ def execute_args(args):
     if args.fetch:
         import data_ctx
         ctx = data_ctx.RoundContext(args.date)
-        result = fetch(round_symbols(ctx), periods.order(periods.KNOWN))
+        result = fetch(ctx.watch_symbols, periods.order(periods.KNOWN))
         if not result["ok"]:
             return 1
 

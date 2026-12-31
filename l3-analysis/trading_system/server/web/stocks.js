@@ -2,19 +2,13 @@
 // 股票页：列表/排序/行内选中、买点标记、筛选器与列设置弹窗；上下键切股的导航逻辑。
 import { state } from "./state.js";
 import { $, esc, fmt, pct, tone, levelLabel, displayTime, modal, modalContent, message, table, stockLink, spark, clearChart } from "./ui.js";
-import { overview, fetchStocksList, fetchScanner } from "./api.js";
+import { overview, fetchStocksList, fetchScanner, postConcepts } from "./api.js";
 import { go, loadPage } from "./router.js";
-import { loadDetail, navMatches } from "./stock.js";
+import { loadDetail } from "./stock.js";
 function fieldLabel(column) {
   const labels=state.scanner?.labels?.fields||{};
   const found=Object.entries(state.scanner?.fields||{}).find(([,f])=>f.column===column);
   return labels[column]||(found?labels[found[0]]||found[0]:column);
-}
-function usesPeriod(columns,expr,meta) {
-  const fields=new Map(Object.values(meta?.fields||{}).map(f=>[f.column,f]));
-  const keys=[...columns,...(expr?.required?.conditions||[]).map(c=>c.field),
-    ...(expr?.groups||[]).flatMap(g=>(g.conditions||[]).map(c=>c.field))];
-  return keys.some(k=>fields.has(k) && fields.get(k).source!=="external" && !fields.get(k).level);
 }
 export async function loadStocks(id) {
   const d=await fetchStocksList({
@@ -32,18 +26,14 @@ export async function loadStocks(id) {
   state.rows=d.rows;
   renderStocks();
 }
-function sortedRows() {
-  return state.rows.filter(r=>(r.symbol+" "+r.name).toLowerCase().includes(state.query.toLowerCase()));
-}
 function renderStocks() {
   const meta=state.scanner;
   const presets=meta?.presets||[];
   const active=presets.find(p=>JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(state.expression));
   const presetName=p=>meta.labels?.preset?.[p.id]||p.name||p.id;
-  $("view").innerHTML='<section class="panel stock-toolbar"><div class="toolbar"><input id="stock-query" placeholder="搜索代码或名称" value="'+esc(state.query)+'">'+
+  $("view").innerHTML='<section class="panel stock-toolbar"><div class="toolbar">'+
     '<button data-action="filters">筛选'+(state.expression?" · 已应用":"")+'</button>'+
     (state.expression?'<button data-action="clear-filter">清除筛选</button>':"")+
-    (usesPeriod(state.columns,state.expression,state.scanner)?'<label>筛选周期 <select id="filter-level">'+state.levels.map(l=>'<option value="'+esc(l)+'" '+(l===state.filterLevel?"selected":"")+'>'+esc(levelLabel(state.levelLabels,l))+'</option>').join("")+'</select></label>':"")+
     '<button data-action="columns">列设置</button><span class="muted" id="stock-count"></span></div>'+
     (presets.length?'<div class="stock-presets"><span class="muted">快速筛选</span><div class="preset-strip">'+
       '<button data-preset="" class="'+(!state.expression?"active":"")+'">全部</button>'+
@@ -51,6 +41,7 @@ function renderStocks() {
       '</div></div>':"")+
     (state.expression?'<div class="filter-summary muted">'+esc(describeExpression(state.expression))+'</div>':"")+
     '</section><div class="stock-workspace"><section class="panel stock-results"><div id="stock-table"></div></section>'+
+    '<div class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="拖动调整列表宽度" data-splitter="stocks"></div>'+
     '<div id="inline-detail" class="detail-main"></div></div>';
   const applyPreset=id=>{
     state.expression=id?structuredClone(meta.presetExpressions[id]):null;
@@ -59,19 +50,14 @@ function renderStocks() {
   document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>applyPreset(b.dataset.preset));
   const strip=document.querySelector(".preset-strip"), chosen=strip?.querySelector(".active");
   if(chosen)strip.scrollLeft=Math.max(0,chosen.offsetLeft-strip.offsetLeft-strip.clientWidth/2+chosen.clientWidth/2);
-  $("stock-query").addEventListener("input",e=>{
-    state.query=e.target.value;renderStockTable();selectInlineStock(state.symbol);
-  });
-  if($("filter-level"))$("filter-level").onchange=e=>{state.filterLevel=e.target.value;loadPage();};
   renderStockTable();
   selectInlineStock(state.symbol);
 }
 export function selectInlineStock(symbol, level="") {
-  const rows=sortedRows();
+  const rows=state.rows;
   const selected=rows.find(r=>r.symbol===symbol)||rows[0];
   state.symbol=selected?.symbol||null;
   state.navRows=rows;
-  state.navQuery="";
   if(level){state.level=level;state.chartPreset=null;}
   document.querySelectorAll("[data-stock-row]").forEach(row=>row.classList.toggle("selected",row.dataset.stockRow===state.symbol));
   if(!selected){++state.detailRequest;clearChart();$("inline-detail").innerHTML='<div class="empty">没有匹配股票</div>';return;}
@@ -85,7 +71,7 @@ function buyPointCell(points,symbol) {
     esc(levelLabel(state.levelLabels,p.level))+' '+esc(state.buyPointLabels?.[t]||t)+'</button>')).join(" ");
 }
 function renderStockTable() {
-  const rows=sortedRows();
+  const rows=state.rows;
   const sort=(label,k)=>'<button class="head-button" data-stock-sort="'+esc(k)+'">'+esc(label)+(state.stockSort===k?(state.stockDesc?" ↓":" ↑"):"")+'</button>';
   const fieldValue=(k,v)=>{
     if(v==null)return "—";
@@ -95,9 +81,7 @@ function renderStockTable() {
     return String(v);
   };
   const body=rows.map((r,i)=>{
-    return '<tr data-stock-row="'+esc(r.symbol)+'" class="'+(r.symbol===state.symbol?'selected':'')+'"><td><span class="stock-cell">'+stockLink(r)+
-        (r.name && r.name!==r.symbol?' <span class="stock-name muted" title="'+esc(r.name)+'">'+esc(r.name)+'</span>':"")+
-        '</span></td>'+
+    return '<tr data-stock-row="'+esc(r.symbol)+'" class="'+(r.symbol===state.symbol?'selected':'')+'"><td>'+stockLink(r)+'</td>'+
       '<td title="'+esc(displayTime(r.asOf))+'">'+fmt(r.price)+
         '</td>'+
       '<td class="'+tone(r.change)+'">'+pct(r.change)+'</td><td class="stock-spark" title="近 60 日收盘走势">'+spark(r.spark, r.change>0?"var(--up)":r.change<0?"var(--down)":"var(--blue)")+'</td><td>'+fmt(r.rs,0)+'</td>'+
@@ -110,14 +94,15 @@ function renderStockTable() {
       '</tr>';
   });
   $("stock-count").textContent="显示 "+rows.length+" / "+state.allCount;
-  $("stock-table").innerHTML=table([sort("代码 / 名称","symbol"),sort("最新价","price"),sort("日涨跌","change"),
+  $("stock-table").innerHTML=table([sort("代码","symbol"),sort("最新价","price"),sort("日涨跌","change"),
     '<span title="近 60 日收盘走势">走势</span>',sort("RS","rs"),
     '<span title="各周期最新笔的买点，悬停查看数据时间">缠购买点</span>',
     ...state.columns.map(k=>sort(fieldLabel(k),k))],body,"stock-table");
 }
 function describeExpression(expr) {
   const label=fieldLabel;
-  const required=(expr?.required?.conditions||[]).map(c=>label(c.field)+" "+
+  const required=(expr?.required?.conditions||[]).map(c=>label(c.field)+
+    (c.level?"（"+levelLabel(state.levelLabels,c.level)+"）":"")+" "+
     (c.kind==="range"?[c.min==null?"":("≥"+c.min),c.max==null?"":("≤"+c.max)].filter(Boolean).join(" "):
       c.kind==="boolean"?(c.value?"是":"否"):c.pattern|| (c.values||[]).join(","))).join(" · ");
   return [required,(expr?.groups||[]).length?expr.groups.length+" 个条件组":""].filter(Boolean).join(" · ")||"未设置条件";
@@ -129,18 +114,20 @@ async function getScanner() {
   return filterMeta;
 }
 async function openFilters() {
-  modal("筛选器",'<div class="empty">正在读取筛选字段…</div>');
+  modal("筛选器",'<div class="empty">正在读取筛选字段…</div>',"","dialog-filter");
   try {
     const meta=await getScanner();
     draft=structuredClone(state.expression||{required:{conditions:[]},groups:[],group_join:"any"});
     draft.required ||= {conditions:[]}; draft.required.conditions ||= []; draft.groups ||= [];
     const presets=meta.presets||[];
     modalContent("筛选器",
-      '<label id="draft-level-wrap" hidden>筛选周期 <select id="draft-level">'+state.levels.map(l=>'<option value="'+esc(l)+'" '+(l===state.filterLevel?"selected":"")+'>'+esc(levelLabel(state.levelLabels,l))+'</option>').join("")+'</select></label>'+
-      '<label>预设 <select id="preset-select"><option value="">自定义</option>'+presets.map(p=>
-        '<option value="'+esc(p.id)+'" '+(JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(state.expression)?"selected":"")+'>'+esc(meta.labels?.preset?.[p.id]||p.name||p.id)+'</option>').join("")+'</select></label>'+
-      '<div id="condition-list"></div>',
-      '<button data-action="add-group">添加条件组</button><button data-action="clear-filter">清除</button>'+
+      '<div class="filter-bar">'+
+        '<label class="filter-inline"><span>预设</span><select id="preset-select"><option value="">自定义</option>'+presets.map(p=>
+          '<option value="'+esc(p.id)+'" '+(JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(state.expression)?"selected":"")+'>'+esc(meta.labels?.preset?.[p.id]||p.name||p.id)+'</option>').join("")+'</select></label>'+
+      '</div>'+
+      '<div id="condition-list" class="filter-list"></div>',
+      '<button data-action="clear-filter">清除全部</button>'+
+      '<button data-action="add-group">＋ 添加条件组</button>'+
       '<button class="primary" data-action="apply-filter">应用筛选</button>');
     $("preset-select").onchange=e=>{
       const exp=meta.presetExpressions?.[e.target.value];
@@ -156,38 +143,49 @@ function conditionArray(section) {
   return section==="r"?draft.required.conditions:draft.groups[Number(section.slice(1))].conditions;
 }
 function renderConditions() {
-  $("draft-level-wrap").hidden=!usesPeriod([],draft,filterMeta);
   const fields=(filterMeta.filterFields||[]).map(f=>[f.key,f]);
   const labels=filterMeta.labels?.fields||{};
-  const section=(id,title,conditions)=>'<section class="condition-section"><div class="inline"><b>'+title+'</b>'+
-    (id==="r"?"":'<button data-remove-group="'+id.slice(1)+'">移除组</button>')+'</div>'+
-    (conditions.length?'<div class="condition-head" aria-hidden="true"><span>字段</span><span>范围 / 值</span></div>':"")+
-    conditions.map((c,i)=>{
-      const choice=fields.find(([,f])=>f.column===c.field)||fields[0]; if(!choice)return "";
-      const [k,f]=choice; if(!c.field){c.field=f.column;c.kind=f.kind;if(f.kind==="boolean")c.value=true;}
-      const key=id+":"+i;
-      const input=c.kind==="range"?'<input type="number" step="any" data-bound="min" data-condition="'+key+'" placeholder="最小" value="'+esc(c.min??"")+'">'+
-        '<input type="number" step="any" data-bound="max" data-condition="'+key+'" placeholder="最大" value="'+esc(c.max??"")+'">':
-        c.kind==="boolean"?'<select data-bound="value" data-condition="'+key+'"><option value="true" '+(c.value!==false?"selected":"")+'>是</option><option value="false" '+(c.value===false?"selected":"")+'>否</option></select>':
-        c.kind==="categorical"?'<input data-bound="values" data-condition="'+key+'" placeholder="值，用逗号分隔" value="'+esc((c.values||[]).join(","))+'">':
-        '<input data-bound="pattern" data-condition="'+key+'" placeholder="包含文字" value="'+esc(c.pattern||"")+'">';
-      return '<div class="condition-row"><select data-field-key="'+key+'">'+fields.map(([keyName,meta])=>
-        '<option value="'+esc(meta.column)+'" '+(meta.column===f.column?"selected":"")+'>'+esc(labels[keyName]||keyName)+'</option>').join("")+'</select>'+input+
-        '<button data-remove-condition="'+key+'">移除</button></div>';
-    }).join("")+'<button data-add-condition="'+id+'">添加条件</button></section>';
-  $("condition-list").innerHTML=section("r","必须满足",draft.required.conditions)+
-    (draft.groups.length?'<label>条件组之间 <select id="group-join"><option value="any" '+(draft.group_join!=="all"?"selected":"")+'>任一组</option><option value="all" '+(draft.group_join==="all"?"selected":"")+'>全部组</option></select></label>':"")+
-    draft.groups.map((g,i)=>section("g"+i,"第 "+(i+1)+" 组 · "+(g.match==="any"?"任一条件":"全部条件")+
-      ' <select data-group-match="'+i+'"><option value="all" '+(g.match!=="any"?"selected":"")+'>全部</option><option value="any" '+(g.match==="any"?"selected":"")+'>任一</option></select>',g.conditions||[])).join("");
+  const rowsFor=(id,conditions)=>conditions.map((c,i)=>{
+    const choice=fields.find(([,f])=>f.column===c.field)||fields[0]; if(!choice)return "";
+    const [k,f]=choice; if(!c.field){c.field=f.column;c.kind=f.kind;if(f.kind==="boolean")c.value=true;}
+    const key=id+":"+i;
+    const level=c.level||state.filterLevel;
+    const levelSelect=f.leveled?'<select class="condition-level" data-cond-level="'+key+'" aria-label="缠论周期">'+
+      state.levels.map(l=>'<option value="'+esc(l)+'" '+(l===level?"selected":"")+'>'+esc(levelLabel(state.levelLabels,l))+'</option>').join("")+'</select>':"";
+    const value=c.kind==="range"
+      ? '<div class="condition-value"><input type="number" step="any" data-bound="min" data-condition="'+key+'" placeholder="最小" value="'+esc(c.min??"")+'"><span class="condition-sep">至</span><input type="number" step="any" data-bound="max" data-condition="'+key+'" placeholder="最大" value="'+esc(c.max??"")+'"></div>'
+      : c.kind==="boolean"
+      ? '<div class="condition-value"><select data-bound="value" data-condition="'+key+'"><option value="true" '+(c.value!==false?"selected":"")+'>是</option><option value="false" '+(c.value===false?"selected":"")+'>否</option></select></div>'
+      : c.kind==="categorical"
+      ? '<div class="condition-value"><input data-bound="values" data-condition="'+key+'" placeholder="多个值用逗号分隔" value="'+esc((c.values||[]).join(","))+'"></div>'
+      : '<div class="condition-value"><input data-bound="pattern" data-condition="'+key+'" placeholder="包含文字" value="'+esc(c.pattern||"")+'"></div>';
+    return '<div class="condition-row"><div class="condition-field"><select data-field-key="'+key+'" aria-label="字段">'+fields.map(([keyName,meta])=>
+      '<option value="'+esc(meta.column)+'" '+(meta.column===f.column?"selected":"")+'>'+esc(labels[keyName]||keyName)+'</option>').join("")+'</select>'+levelSelect+'</div>'+value+
+      '<button class="text-button filter-remove" data-remove-condition="'+key+'">移除</button></div>';
+  }).join("");
+  const card=(id,title,sub,conditions,headExtra="")=>'<section class="filter-card">'+
+    '<header class="filter-card-head"><div class="filter-card-title"><b>'+title+'</b>'+sub+'</div>'+
+    '<div class="filter-card-actions">'+headExtra+'<button class="filter-add" data-add-condition="'+id+'">＋ 添加条件</button></div></header>'+
+    (conditions.length?'<div class="condition-head" aria-hidden="true"><span>字段</span><span>条件值</span><span></span></div><div class="filter-rows">'+rowsFor(id,conditions)+'</div>':
+      '<div class="filter-empty">还没有条件，点右上角「添加条件」</div>')+'</section>';
+  const join=draft.groups.length?'<div class="filter-join"><span>条件组之间</span><select id="group-join"><option value="any" '+(draft.group_join!=="all"?"selected":"")+'>任一组满足</option><option value="all" '+(draft.group_join==="all"?"selected":"")+'>全部组满足</option></select></div>':"";
+  $("condition-list").innerHTML=card("r","必须满足",'<span class="muted">全部条件同时成立</span>',draft.required.conditions)+join+
+    draft.groups.map((g,i)=>card("g"+i,"条件组 "+(i+1),
+      '<label class="filter-inline">组内 <select data-group-match="'+i+'"><option value="all" '+(g.match!=="any"?"selected":"")+'>全部满足</option><option value="any" '+(g.match==="any"?"selected":"")+'>任一满足</option></select></label>',
+      g.conditions||[],'<button class="text-button filter-remove-group" data-remove-group="'+i+'">移除组</button>')).join("");
   $("condition-list").onchange=e=>{
     const t=e.target,d=t.dataset;
     if(t.id==="group-join"){draft.group_join=t.value;return;}
     if(d.groupMatch!=null){draft.groups[Number(d.groupMatch)].match=t.value;return;}
+    if(d.condLevel) {
+      const [sectionId,i]=d.condLevel.split(":");conditionArray(sectionId)[i].level=t.value;return;
+    }
     const key=d.fieldKey||d.condition; if(!key)return;
     const [sectionId,i]=key.split(":");const arr=conditionArray(sectionId);
     if(d.fieldKey) {
       const f=fields.find(([,v])=>v.column===t.value)?.[1];
-      if(f)arr[i]={field:f.column,kind:f.kind,...(f.kind==="boolean"?{value:true}:{})};
+      if(f)arr[i]={field:f.column,kind:f.kind,...(f.kind==="boolean"?{value:true}:{}),
+        ...(f.leveled?{level:arr[i]?.level||state.filterLevel}:{})};
       renderConditions();return;
     }
     const c=arr[i],bound=d.bound;
@@ -241,7 +239,6 @@ function removeGroup(index) {draft.groups.splice(Number(index),1);renderConditio
 function applyFilter() {
   draft.groups=draft.groups.filter(g=>(g.conditions||[]).length);
   state.expression=draft.required.conditions.length||draft.groups.length?draft:null;
-  state.filterLevel=$("draft-level").value;
   $("dialog").close();loadPage(true);
 }
 function clearFilter() {
@@ -249,7 +246,7 @@ function clearFilter() {
 }
 function applyColumns() {state.columns=[...columnDraft];$("dialog").close();loadPage();}
 export function stepStock(dir) {
-  const rows=navMatches();
+  const rows=state.navRows||[];
   const i=rows.findIndex(r=>r.symbol===state.symbol),next=rows[i+dir];
   if(i>=0 && next) {
     if(state.page==="stocks") {
@@ -258,6 +255,56 @@ export function stepStock(dir) {
     } else go("stock",next.symbol);
   }
 }
+
+let stockMenu=null;
+function closeStockMenu() {
+  stockMenu?.remove();stockMenu=null;
+}
+function chooseConceptRemoval(symbol, concepts) {
+  if(concepts.length===1)return removeStockMembership(symbol,concepts[0]);
+  modal("移出概念清单",'<div class="dialog-fields"><label for="remove-concept">选择概念</label>'+
+    '<select id="remove-concept">'+concepts.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></div>',
+    '<button class="danger" data-action="remove-stock-concept" data-symbol="'+esc(symbol)+'">移出</button>');
+}
+async function removeStockMembership(symbol, concept) {
+  try {
+    await postConcepts({action:"remove",symbol,...(concept?{concept}:{})});
+    document.dispatchEvent(new Event("watchlist-changed"));
+    if($("dialog").open)$("dialog").close();
+    if(state.page==="stocks")await loadPage(true);
+  } catch(e) {modal("移除失败",message(e));}
+}
+document.addEventListener("contextmenu",e=>{
+  closeStockMenu();
+  const row=e.target.closest("[data-stock-row]");
+  if(state.page!=="stocks" || !row)return;
+  e.preventDefault();
+  const symbol=row.dataset.stockRow;
+  const concepts=state.rows.find(r=>r.symbol===symbol)?.extra?.concept||[];
+  const menu=document.createElement("div");
+  menu.className="popover stock-context-menu";menu.setAttribute("role","menu");
+  menu.innerHTML='<button role="menuitem" '+(!concepts.length?"disabled":"")+'>移出概念清单</button>'+
+    '<button role="menuitem" '+(!concepts.length?"disabled":"")+'>移出 Watchlist</button>';
+  const buttons=menu.querySelectorAll("button");
+  buttons[0].onclick=()=>{closeStockMenu();chooseConceptRemoval(symbol,concepts);};
+  buttons[1].onclick=()=>{closeStockMenu();removeStockMembership(symbol);};
+  document.body.append(menu);stockMenu=menu;
+  menu.style.left=Math.max(0,Math.min(e.clientX,window.innerWidth-menu.offsetWidth))+'px';
+  menu.style.top=Math.max(0,Math.min(e.clientY,window.innerHeight-menu.offsetHeight))+'px';
+  menu.querySelector("button:not(:disabled)")?.focus();
+  menu.addEventListener("keydown",ev=>{
+    if(ev.key==="Escape"){ev.preventDefault();closeStockMenu();row.querySelector("button")?.focus();}
+    if(ev.key==="ArrowDown"||ev.key==="ArrowUp"){
+      ev.preventDefault();const enabled=[...menu.querySelectorAll("button:not(:disabled)")];
+      const i=enabled.indexOf(document.activeElement),step=ev.key==="ArrowDown"?1:-1;
+      enabled[(i+step+enabled.length)%enabled.length]?.focus();
+    }
+  });
+});
+document.addEventListener("click",e=>{if(stockMenu && !stockMenu.contains(e.target))closeStockMenu();},true);
+window.addEventListener("scroll",closeStockMenu,true);
+window.addEventListener("resize",closeStockMenu);
+window.addEventListener("hashchange",closeStockMenu);
 export const dataActions = {
   buyOpen: d => selectInlineStock(d.buySymbol,d.buyLevel),
   stockSort: d => setStockSort(d.stockSort),
@@ -266,6 +313,7 @@ export const dataActions = {
   removeGroup: d => removeGroup(d.removeGroup),
 };
 export const clickActions = {
+  "remove-stock-concept": (_,el) => removeStockMembership(el.dataset.symbol,$("remove-concept").value),
   filters: () => openFilters(),
   columns: () => openColumns(),
   "add-group": () => addGroup(),

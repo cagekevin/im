@@ -28,6 +28,7 @@ git 根目录自动定位，从任意目录都能跑。
     python3 agents/scripts/price_action.py full US.COHR --out output/price_action/US.COHR.txt
     python3 agents/scripts/price_action.py levels US.COHR
     python3 agents/scripts/price_action.py plan US.COHR --entry 100 --stop 95 --target 112 --target2 120
+    python3 agents/scripts/price_action.py verify <symbol> --spec -
 
     market  四大指数日线 + 大盘宽度快照
     sector  某分组全部成员的摆动结构与距高（组名见 watchlist.json）
@@ -35,6 +36,7 @@ git 根目录自动定位，从任意目录都能跑。
     full    大盘 → 个股所属板块 → 个股全部周期，自上而下一次跑完
     levels  静态关键位：摆动高低点聚类（多次试探带）；蓝梯等均线价不算关键位
     plan    交易计划算数：止损幅度、盈亏比、仓位反推（历史基准胜率属回测，见 backtest.py --plan-base）
+    verify  用调用方给出的剧本条件，读取本地证据并验算力度、假设路径和赔率
 
     --out 为可选参数（所有子命令通用）：把完整结果写入文件，只在屏幕回显一行路径。
     长输出（full / 多周期全历史背驰）走 --out 落盘后分段读，不会被终端/工具截断，
@@ -316,14 +318,19 @@ def static_levels_lines(bars, level="daily"):
     return lines
 
 
-def plan_rr(entry, stop, target):
-    """单目标盈亏比：风险=入场-失效，R/R=(目标-入场)/(入场-失效)。"""
-    risk = entry - stop
-    if risk <= 0:
+def plan_rr(entry, stop, target, *, direction="long", stop_buffer=0, min_rr=None):
+    """按方向算单目标赔率。stop_buffer 是失效价外的不利成交缓冲。"""
+    sign = {"long": 1, "short": -1}[direction]
+    if sign * (entry - stop) <= 0:
         return None
-    return {"risk_pct": risk / entry * 100,
-            "reward_pct": (target - entry) / entry * 100,
-            "rr": (target - entry) / risk}
+    effective_stop = stop - sign * stop_buffer
+    risk = sign * (entry - effective_stop)
+    reward = sign * (target - entry)
+    out = {"risk_pct": risk / entry * 100, "reward_pct": reward / entry * 100,
+           "rr": reward / risk, "risk_per_share": risk, "effective_stop": effective_stop}
+    if min_rr is not None:
+        out["entry_limit"] = (target + min_rr * effective_stop) / (1 + min_rr)
+    return out
 
 
 def position_pct(risk_budget_pct, stop_pct):
@@ -569,14 +576,37 @@ def main():
     p_plan.add_argument("--risk-budget", type=float, default=0.5,
                         help="单笔风险预算占总资金%%（默认 0.5）")
     parsers.append(p_plan)
+    p_verify = sub.add_parser("verify", help="验算原剧本条件的本地 K 线证据、背驰路径与赔率")
+    p_verify.add_argument("symbol", help="统一标的代码")
+    p_verify.add_argument("--spec", required=True, help="查询条件 JSON 文件，- 表示 stdin")
+    parsers.append(p_verify)
     for p in parsers:
         p.add_argument("--out", help="把完整结果写入文件，屏幕只回显一行路径；长输出用它避免截断")
     args = ap.parse_args()
 
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        dispatch(args)
-    text = buf.getvalue()
+    if args.cmd == "verify":
+        from playbook_verify import verify
+
+        if args.out:
+            destination = os.path.realpath(args.out)
+            output_root = os.path.realpath(os.path.join(_ROOT, "output"))
+            if destination == output_root or os.path.commonpath([destination, output_root]) != output_root:
+                p_verify.error("验算产物只能写入本项目 output/ 目录")
+        try:
+            if args.spec == "-":
+                spec = json.load(sys.stdin)
+            else:
+                with open(args.spec, encoding="utf-8") as source:
+                    spec = json.load(source)
+            text = json.dumps(verify(args.symbol, spec, plan_rr), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            p_verify.error(str(exc))
+    else:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            dispatch(args)
+        text = buf.getvalue()
+
     if args.out:
         path = os.path.abspath(args.out)
         parent = os.path.dirname(path)

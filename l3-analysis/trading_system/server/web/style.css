@@ -3,6 +3,13 @@
 @import url("./components.css");
 @import url("./dialogs.css");
 
+.stock-context-menu {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  min-width: 160px;
+}
+
 /* ==========================================================================
    3. 顶栏与全局搜索
    ========================================================================== */
@@ -74,6 +81,10 @@ nav a[aria-current=page],nav a[aria-current=page]:hover {
   position: relative;
 }
 
+.search-wrap input {
+  display: block;
+}
+
 .top-actions input:not([type=checkbox]) {
   width: 180px;
   max-width: 180px;
@@ -84,57 +95,13 @@ nav a[aria-current=page],nav a[aria-current=page]:hover {
   color: var(--muted);
 }
 
-#task-progress {
-  width: 100%;
-  accent-color: var(--blue);
-}
-
-.popover {
+.search-wrap > .popover {
   position: absolute;
-  top: 100%;
-  right: 0;
-  min-width: 220px;
-  z-index: 6;
-  padding: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
-}
-
-.popover button {
-  display: block;
+  top: calc(100% + 4px);
+  left: 0;
   width: 100%;
-  min-height: 30px;
-  padding: 4px 8px;
-  border-color: transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  text-align: left;
-}
-
-.popover button:hover {
-  background: var(--control-hover);
-  border-color: transparent;
-}
-
-.search-result {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.search-result button:first-child {
-  flex: 1;
-}
-
-.popover .search-result button {
-  width: auto;
-  white-space: nowrap;
-}
-
-.popover .search-result button:first-child {
-  flex: 1;
+  max-height: min(50vh, 320px);
+  overflow: auto;
 }
 
 /* ==========================================================================
@@ -142,7 +109,7 @@ nav a[aria-current=page],nav a[aria-current=page]:hover {
    ========================================================================== */
 
 main {
-  padding: 16px;
+  padding: var(--gap);
   max-width: 1800px;
   margin: auto;
 }
@@ -151,7 +118,7 @@ main {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  margin-bottom: 12px;
+  margin-bottom: var(--gap);
   overflow: hidden;
 }
 
@@ -194,17 +161,55 @@ main {
 .grid {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
-  gap: 12px;
+  gap: var(--gap);
 }
 
 .detail-layout {
+  --nav-w: 280px;
   display: grid;
-  grid-template-columns: 280px minmax(0,1fr);
-  gap: 12px;
+  grid-template-columns: min(var(--detail-nav-w, var(--nav-w)), 45%) var(--gap) minmax(0,1fr);
+  gap: 0;
+  overflow-anchor: none;
 }
 
 .detail-layout>aside {
   align-self: start;
+}
+
+.splitter {
+  position: relative;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: var(--radius-sm);
+}
+
+.splitter::before {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+}
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: transparent;
+  transition: background .12s;
+}
+
+.splitter:hover::after,.splitter:focus-visible::after,.splitter.dragging::after {
+  background: var(--blue-border);
+}
+
+body.split-dragging {
+  cursor: col-resize;
+  user-select: none;
 }
 
 @media(min-width:600px) {
@@ -258,8 +263,10 @@ main {
 
 .table-wrap {
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+}
+
+*::-webkit-scrollbar:horizontal {
+  height: 0;
 }
 
 table {
@@ -434,17 +441,12 @@ tbody tr:hover {
    ========================================================================== */
 
 .stock-toolbar {
-  margin-bottom: 8px;
+  margin-bottom: var(--gap);
 }
 
 .stock-toolbar .toolbar {
   padding: 6px 10px;
   gap: 6px;
-}
-
-.stock-toolbar #stock-query {
-  width: 170px;
-  max-width: 100%;
 }
 
 .stock-presets {
@@ -465,10 +467,15 @@ tbody tr:hover {
   align-items: center;
   gap: 5px;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   min-width: 0;
   flex: 1;
   padding: 2px 0;
-  scrollbar-width: thin;
+}
+
+.preset-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .preset-strip button {
@@ -481,9 +488,10 @@ tbody tr:hover {
 }
 
 .stock-workspace {
+  --list-w: 46%;
   display: grid;
-  grid-template-columns: minmax(0,46%) minmax(0,1fr);
-  gap: 12px;
+  grid-template-columns: min(var(--stocks-list-w, var(--list-w)), 60%) var(--gap) minmax(0,1fr);
+  gap: 0;
   align-items: start;
 }
 
@@ -534,19 +542,6 @@ tbody tr:hover {
   overflow: hidden;
 }
 
-.stock-results .stock-name {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 11px;
-  line-height: 14px;
-}
-
-.stock-results .stock-cell {
-  max-width: 100%;
-}
-
 .stock-results .spark {
   width: 100%;
   max-width: 116px;
@@ -563,24 +558,6 @@ tbody tr:hover {
   min-height: 20px;
   padding: 2px 4px;
   margin: 1px;
-}
-
-.stock-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 210px;
-  vertical-align: middle;
-}
-
-.stock-cell button {
-  flex: none;
-}
-
-.stock-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .buy-points {
@@ -680,16 +657,6 @@ tbody tr:hover {
   font-size: 11px;
 }
 
-.nav-filters {
-  display: block;
-  padding: 8px;
-}
-
-.nav-filters input {
-  width: 100%;
-  min-width: 0;
-}
-
 .detail-main {
   min-width: 0;
 }
@@ -765,7 +732,7 @@ tbody tr:hover {
   gap: 5px;
 }
 
-.chart-tools button,.chart-tools select {
+.chart-tools button {
   min-height: 27px;
   padding: 3px 7px;
   font-size: 12px;
@@ -796,14 +763,14 @@ tbody tr:hover {
 .chart-grid.multi {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
-  gap: 8px;
-  padding: 8px;
+  gap: var(--gap);
+  padding: var(--gap);
 }
 
 .chart-panel {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: 0;
   overflow: hidden;
 }
 
@@ -820,6 +787,22 @@ tbody tr:hover {
   width: 100%;
   min-width: 0;
   overflow: hidden;
+}
+
+.chart-engine {
+  position: relative;
+}
+
+.chart-hover-info {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 5px;
+  background: var(--surface-translucent);
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .profile-body {
@@ -873,9 +856,9 @@ tbody tr:hover {
 
 .sector-split {
   display: grid;
-  grid-template-columns: minmax(0,2.15fr) minmax(340px,1fr);
-  align-items: start;
-  gap: 12px;
+  grid-template-columns: fit-content(65%) minmax(340px,1fr);
+  align-items: stretch;
+  gap: var(--gap);
 }
 
 .sector-split>.panel {
@@ -883,9 +866,18 @@ tbody tr:hover {
   min-width: 0;
 }
 
-.sector-split .table-wrap {
-  max-height: calc(100dvh - var(--topbar-height,48px) - 104px);
+.sector-split>.panel:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.sector-split>.panel:first-child>.table-wrap {
+  flex: 1;
   overflow: auto;
+}
+
+.sector-split>.panel:first-child table {
+  height: 100%;
 }
 
 .sector-split table th {
@@ -897,6 +889,7 @@ tbody tr:hover {
 }
 
 .sector-inspector {
+  align-self: start;
   position: sticky;
   top: calc(var(--topbar-height,48px) + 12px);
 }
@@ -917,7 +910,7 @@ tbody tr:hover {
 
 .sector-inspector .plot-grid {
   grid-template-columns: 1fr;
-  gap: 8px;
+  gap: var(--gap);
 }
 
 .sector-inspector .plot-wrap svg {
@@ -953,7 +946,7 @@ tbody tr:hover {
 
 .sector-detail .plot-grid {
   padding: 6px 0;
-  gap: 12px;
+  gap: var(--gap);
 }
 
 .sector-detail .plot-wrap {
@@ -980,7 +973,7 @@ tr[data-sector] {
 
 .sector-members {
   border-top: 1px solid var(--line-soft);
-  margin-top: 8px;
+  margin-top: var(--gap);
 }
 
 .sector-members .toolbar {
@@ -990,7 +983,6 @@ tr[data-sector] {
 .sector-member-list {
   max-height: 220px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 
 .sector-member-list button {
@@ -1053,8 +1045,8 @@ tr[data-sector] {
 
 @media(min-width:700px) and (max-width:1199px) {
   .sector-split {
-    grid-template-columns: minmax(0,.95fr) minmax(0,1.05fr);
-    gap: 8px;
+    grid-template-columns: fit-content(55%) minmax(0,1fr);
+    gap: var(--gap);
   }
   .sector-split .panel-head {
     padding: 6px 8px;
@@ -1084,7 +1076,7 @@ tr[data-sector] {
     table-layout: fixed;
   }
   .stock-results th:nth-child(1) {
-    width: 32%;
+    width: 8%;
   }
   .stock-results th:nth-child(2) {
     width: 10%;
@@ -1101,15 +1093,11 @@ tr[data-sector] {
   .stock-results th:nth-child(6) {
     width: 27%;
   }
-  .stock-results .stock-name {
-    flex: 1;
-    min-width: 0;
-  }
 }
 
 @media(max-width:1100px) and (min-width:901px) {
   .stock-workspace {
-    grid-template-columns: minmax(0,49%) minmax(0,1fr);
+    --list-w: 49%;
   }
   .stock-results th,.stock-results td {
     padding: 4px 3px;
@@ -1120,6 +1108,9 @@ tr[data-sector] {
 @media(max-width:900px) {
   .stock-workspace {
     grid-template-columns: minmax(0,1fr);
+  }
+  .stock-workspace .splitter {
+    display: none;
   }
   .stock-results {
     position: static;
@@ -1140,7 +1131,7 @@ tr[data-sector] {
     grid-template-columns: 1fr;
   }
   main {
-    padding: 8px;
+    padding: var(--gap);
   }
   .plot-wrap svg {
     height: 160px;
@@ -1180,7 +1171,7 @@ tr[data-sector] {
 
 @media(min-width:600px) and (max-width:800px) {
   .detail-layout {
-    grid-template-columns: 175px minmax(0,1fr);
+    --nav-w: 175px;
   }
   .stock-nav {
     max-height: calc(100vh - 245px);
@@ -1208,6 +1199,9 @@ tr[data-sector] {
   .detail-layout {
     grid-template-columns: 1fr;
   }
+  .detail-layout .splitter {
+    display: none;
+  }
   .detail-layout aside .stock-nav {
     max-height: 150px;
   }
@@ -1225,7 +1219,7 @@ tr[data-sector] {
   }
   .chart-grid.multi {
     grid-template-columns: 1fr;
-    gap: 8px;
-    padding: 8px;
+    gap: var(--gap);
+    padding: var(--gap);
   }
 }

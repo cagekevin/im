@@ -33,9 +33,28 @@ PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2}
 
 
 class TestScanScope(unittest.TestCase):
-    """持仓票即使不在清单里，也必须被扫到并留痕。"""
+    """Watchlist 是页面与扫描标的的唯一来源。"""
 
-    def test_holding_outside_watchlist_is_scanned_and_reported(self):
+    def test_stock_page_scope_uses_only_watchlist(self):
+        ctx = _empty_ctx({("daily", "US.OTHER"): [{"close": 1}]})
+        ctx.watch_symbols = ["US.OWN"]
+        ctx.fact_symbols.return_value = {"US.OTHER"}
+        self.assertEqual(read_model.terminal_scope(ctx), ["US.OWN"])
+        with self.assertRaises(KeyError):
+            read_model.stock_page("US.OTHER", ["daily"], ctx=ctx)
+
+    def test_snapshot_refreshes_when_watchlist_changes_without_fact_writes(self):
+        ctx = mock.Mock()
+        ctx.watch_symbols = ["US.A", "US.B"]
+        ctx.chanlun_screen.return_value = {"symbols": {"US.A": {}}}
+        skipped = {"full": [], "rebuild": [], "incr": [], "written": 0}
+        with mock.patch.object(executor.settings, "want_levels", return_value=["daily"]), \
+                mock.patch.object(executor.scan, "fill", return_value=skipped), \
+                mock.patch.object(executor, "_refresh_chanlun_screen") as refresh:
+            executor.fill_facts(ctx)
+        refresh.assert_called_once_with("daily", ctx.watch_symbols, ctx)
+
+    def test_holding_outside_watchlist_does_not_expand_scan(self):
         from unittest import mock
 
         seen = {}
@@ -62,7 +81,8 @@ class TestScanScope(unittest.TestCase):
                 mock.patch.object(executor.concepts, "symbol_index", return_value={}):
             b = executor.build("daily")
 
-        self.assertIn("US.GONE", seen["symbols"], "持仓必须进扫描范围，否则永远平不掉")
+        self.assertNotIn("US.GONE", seen["symbols"])
+        self.assertIn("US.X", seen["symbols"])
         kinds = [a["kind"] for a in b["anomalies"]]
         self.assertIn("position_no_bar", kinds, "有持仓没 Bar 必须留痕")
         self.assertNotIn("out_of_scope", kinds, "补扫进来的不算清单外")
@@ -121,10 +141,11 @@ class TestReadModelShape(unittest.TestCase):
         契约是「事实表空 + 标的在」= not_ingested。
         """
         from unittest import mock
-        import data_ctx
-        sym = l2_in.kline_symbols("daily")[0]
+        sym = "US.TEST"
+        ctx = _empty_ctx({})
+        ctx.watch_symbols = [sym]
         # 打数据源：这份 ctx 没有这个周期的事实表，没有原始 K 线兜底可走。
-        with mock.patch.object(data_ctx.RoundContext, "facts", return_value=[]):
+        with mock.patch.object(read_model, "_ctx", return_value=ctx):
             s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
         self.assertEqual(s["reason"], "not_ingested")
@@ -218,9 +239,7 @@ class TestReadModelShape(unittest.TestCase):
 
     def test_scope_is_watchlist(self):
         d = self.d
-        # 有持仓时 scope 会带 holdings（补扫持仓防静默卡死），这是对的。
-        # 断言"含 watchlist"而不是写死等于 watchlist——账本有 open 事件时就该变。
-        self.assertIn("watchlist", d["scope"].split("+"))
+        self.assertEqual(d["scope"], "watchlist")
         # 只看 out_of_scope 这一条的 detail：清单外旧文件汇总成一条，不该逐只刷 stale。
         # 清单内真正落后的票产生 stale_data 是正常的，不在这条断言范围内。
         scope_text = " ".join((a["detail"] or "") for a in d["anomalies"]
@@ -544,7 +563,7 @@ def _empty_ctx(rows=None):
     c = mock.MagicMock()
     c.events = []
     c.cd_breadth = []
-    c.watch_symbols = []
+    c.watch_symbols = list(dict.fromkeys(sym for _, sym in rows)) if rows is not None else ["US.SPY"]
     c.fact_levels = {}
     c.quotes = {}
     c.rs = None
@@ -600,7 +619,6 @@ class TestBriefIsSingleOwner(unittest.TestCase):
                 mock.patch.object(read_model, "brief", side_effect=boom):
             for label, call in (
                     ("观察台", lambda: read_model.daily()),
-                    ("个股详情", lambda: read_model.stock_page("US.SPY", ["daily"])),
                     ("概念详情", lambda: read_model.concept_detail(name))):
                 with self.assertRaises(RuntimeError, msg="%s 没走 brief()" % label):
                     call()
@@ -623,6 +641,26 @@ class TestStockPageFactsCard(unittest.TestCase):
             page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
         self.assertIsNone(page.get("factsCard"))
         fc.assert_not_called()
+
+    def test_stock_page_only_computes_requested_data(self):
+        ctx = self._ctx_with_row()
+        with mock.patch.object(read_model.chanlun, "compute_with_zs",
+                               return_value=({"bis": []}, None)) as compute, \
+                mock.patch.object(read_model, "brief") as brief, \
+                mock.patch.object(read_model.chanlun_screen, "facts_card",
+                                  return_value={}) as card:
+            page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
+            compute.assert_not_called()
+            brief.assert_not_called()
+            self.assertNotIn("brief", page)
+            self.assertNotIn("chanlun", page["series"]["daily"]["indicators"])
+            page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx, with_chanlun=True)
+            compute.assert_called_once()
+            self.assertIn("chanlun", page["series"]["daily"]["indicators"])
+            compute.reset_mock()
+            read_model.stock_page("US.SPY", ["daily"], ctx=ctx, with_facts_card=True)
+            compute.assert_called_once()
+            card.assert_called_once()
 
     def test_with_facts_card_has_six_blocks(self):
         """with_facts_card=True 才把 facts_card 的 6 块挂到 factsCard。
@@ -933,6 +971,38 @@ class TestScannerChanlun(unittest.TestCase):
                                    return_value=bad):
                 with self.assertRaises(json.JSONDecodeError):
                     data_ctx.RoundContext().chanlun_screen("daily")
+
+
+class TestFactReadCache(unittest.TestCase):
+    def test_eviction_keeps_recent_rows_and_reloads_changed_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for symbol in ("A", "B", "C"):
+                with open(os.path.join(tmp, symbol), "w", encoding="utf-8") as f:
+                    f.write("1")
+            def path(_level, symbol):
+                return os.path.join(tmp, symbol)
+            def read(_level, symbol):
+                with open(path(_level, symbol), encoding="utf-8") as f:
+                    return [f.read()]
+            store.clear_cache()
+            try:
+                with mock.patch.object(store, "_FACTS_CACHE_MAX", 2), \
+                     mock.patch.object(l2_out, "facts_path", side_effect=path), \
+                     mock.patch.object(l2_out, "read_fact_rows", side_effect=read) as parse:
+                    store.read_facts("daily", "A")
+                    store.read_facts("daily", "B")
+                    store.read_facts("daily", "A")
+                    store.read_facts("daily", "C")
+                    store.read_facts("daily", "A")
+                    self.assertEqual(parse.call_count, 3)
+                    store.read_facts("daily", "B")
+                    self.assertEqual(parse.call_count, 4)
+                    with open(path("daily", "B"), "a", encoding="utf-8") as f:
+                        f.write("2")
+                    self.assertEqual(store.read_facts("daily", "B"), ["12"])
+                    self.assertEqual(parse.call_count, 5)
+            finally:
+                store.clear_cache()
 
 
 if __name__ == "__main__":

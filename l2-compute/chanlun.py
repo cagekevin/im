@@ -2,16 +2,19 @@
 
 - 算法本体原样在 `chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0，不改口径）。
 - 结构 → 图表数据的转换原样在 `chanlun_chart.py`（原仓库自己的 `cl_data_to_tv_chart`，
-  函数体一行不改）；本文件**不再重写任何分组/文字/开关判断**，只做两件绕不开的事：
+  函数体一行不改）；本文件**不再重写任何分组/文字/开关判断**，结构计算只做两件事：
   1. 输入桥梁：图上 bars（ts/o/h/l/c）→ 引擎要求的行（date/open/high/low/close/volume）；
   2. 输出裁剪：丢掉原函数顺带返回的 t/c/o/h/l/v（OHLC 只认 payload 里那份 bars，不重复），
      只保留 9 类结构。
+- 指定区间与假设收盘路径的 MACD 力度复用引擎，独立于上述结构输出。
 - 输入就是 `read_model.stock()` 图上那份 `bars` 对象本身；`date` = bar 序号（0..n-1）。
   `fun.datetime_to_int` 因此是恒等，原函数输出里的 time 直接就是 bar 下标。
 - `volume` 在 `chanlun_core.py` 里只存进 CK.a 和同时间去重（不参与任何结构判定），固定传 0.0。
 - 纯函数、不读盘、不缓存（派生量是查询不是字段，CONVENTIONS §5.1）。
 """
 import os
+from math import isfinite
+from types import SimpleNamespace
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
@@ -86,6 +89,31 @@ def compute(bars, config):
 
 def new_engine(config):
     return chanlun_core.CL(config=dict(config))
+
+
+def macd_segment_strength(closes, ranges, config):
+    """用引擎口径计算指定下标区间的力度，闭区间，保留原精度。"""
+    if not closes:
+        return [None for _ in ranges]
+    engine = new_engine(config)
+    engine.src_klines = [{"c": float(close)} for close in closes]
+    engine.process_idx()
+    macd = engine.get_idx()["macd"]
+    offset = len(closes) - len(macd["dif"])
+    result = []
+    for start, end in ranges:
+        first, last = start - offset, end - offset
+        if not 0 <= first <= last < len(macd["dif"]) or not isfinite(macd["dif"][first]):
+            result.append(None)
+            continue
+        strength = chanlun_core.query_macd_ld(
+            engine, SimpleNamespace(k_index=first), SimpleNamespace(k_index=last))
+        for key in ("dif", "dea"):
+            strength[key]["change_per_bar"] = (
+                (macd[key][last] - macd[key][first]) / (last - first) if last > first else None)
+        result.append(strength)
+    return result
+
 
 def _r2(v):
     import math

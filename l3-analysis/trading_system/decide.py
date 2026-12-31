@@ -32,6 +32,7 @@ import timeutil    # 时间解析唯一 owner 在 common
 REASONS = {
     "cross_up": "开仓：收盘穿出上沿",
     "break_down": "平仓：收盘跌破下沿",
+    "removed_watchlist": "平仓：已移出 Watchlist",
     "not_in_pool": "不在观察池",
     "already_open": "该级别已有持仓",
     "quota_insufficient": "额度不足",
@@ -257,7 +258,7 @@ def resonance_text(r):
 
 
 def decide(date, facts, signals, state, params,
-           concepts=None, observed_at=None):
+           concepts=None, observed_at=None, *, watch_symbols, exit_facts=None):
     """返回 Decision 列表。facts/signals 来自 scan，state 来自 events.derive。
 
     params: 来自 params.json
@@ -271,6 +272,8 @@ def decide(date, facts, signals, state, params,
     latest = market_latest(facts)
 
     fact_index = {(f.symbol, f.level): f for f in facts}
+    watch = set(watch_symbols)
+    exit_facts = exit_facts or {}
     pos_index = {(p["symbol"], p["level"]): p for p in state["positions"]}
     open_by_concept = {}
     for p in state["positions"]:
@@ -284,6 +287,18 @@ def decide(date, facts, signals, state, params,
     # ---------- ① 先平仓 ----------
     closing = set()
     for p in state["positions"]:
+        if p["symbol"] not in watch:
+            # 移出后不再抓数。只用已有 Fact 的最后收盘价完成本地账本平仓，
+            # 将时间写入事件；没有价格则由缺口异常提示人工处理。
+            f = exit_facts.get((p["symbol"], p["level"]))
+            if f and f.close is not None and f.close > 0:
+                closing.add(p["tradeId"])
+                decisions.append(Decision(
+                    date=date, symbol=p["symbol"], level=p["level"],
+                    action="close", reason="removed_watchlist", price=f.close,
+                    tradeId=p["tradeId"], concept=p.get("concept"),
+                    signalAt=f.asOf, detail="已移出 Watchlist，按最后一条 Fact 收盘价记账"))
+            continue
         f = fact_index.get((p["symbol"], p["level"]))
         if not f:
             # 该级别本轮没有新 Bar：不猜价、不平仓。

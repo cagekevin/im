@@ -36,7 +36,7 @@ export function renderSectors() {
   const selected=rows.find(r=>r.name===state.sector);
   let detail="";
   if(selected) {
-    const rs=[{name:"RS 均值",points:selected.rsHistory,total:selected.total}];
+    const rs=[{name:"RS 均值",points:selected.rsHistory,total:selected.total,connectGaps:true}];
     const curve=[{name:"成员等权走势（起点 1）",points:selected.curve,total:selected.total,digits:3}];
     plots={sectorRs:rs,sectorCurve:curve};
     const subs=d.subgroups.filter(x=>x.concept===selected.name && x.sub);
@@ -56,7 +56,7 @@ export function renderSectors() {
         subs.map(x=>'<option value="'+esc(x.sub)+'" '+(state.sectorSub===x.sub?'selected':'')+'>'+esc(x.sub)+'</option>').join("")+'</select>':"")+
       '</div><div class="sector-member-list"><div class="empty">正在读取成员…</div></div></div></div>';
   }
-  const body=rows.map(r=>'<tr data-sector="'+esc(r.name)+'" class="'+(r.name===state.sector?'selected':'')+'"><td><button class="text-button link" data-select-sector="'+esc(r.name)+'" aria-expanded="'+(r.name===state.sector)+'">'+esc(r.name)+'</button></td>'+
+  const body=rows.map(r=>'<tr data-sector="'+esc(r.name)+'" class="'+(r.name===state.sector?'selected':'')+'"><td><button class="text-button link" data-open-sector="'+esc(r.name)+'" aria-expanded="'+(r.name===state.sector)+'">'+esc(r.name)+'</button></td>'+
     '<td'+sampleTitle(r.rsN,r.total,"RS")+'>'+fmt(r.rs,1)+'</td>'+
     ["5","20"].map(n=>'<td class="'+tone(r.changes?.[n])+'">'+signed(r.changes?.[n])+'</td>').join("")+
     '<td class="'+tone(r.rankChange)+'">'+(r.rankChange==null?"—":(r.rankChange>0?"+":"")+r.rankChange)+
@@ -162,13 +162,24 @@ async function saveSectorMember(action, removal=null) {
     if(pendingRemoval)cancelMemberRemoval();
     const body=removal || (action==="new-sector"?{action:"addconcept",concept:$("new-sector").value.trim()}:
       {action:"add",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()});
-    await postConcepts(body);resultNode.textContent="已保存";
-    const result=await overview("sectors");state.sectorData=result;
+    await postConcepts(body);
+    document.dispatchEvent(new Event("watchlist-changed"));
+    resultNode.textContent="已保存";
+    const sectors=await overview("sectors");state.sectorData=sectors;
     if(state.page==="sectors")renderSectors();
   } catch(e) {if(resultNode)resultNode.textContent=e.message; else throw e;}
 }
 // 事件表：goSector 必须在 selectSector 之前（个股页的概念按钮同时带两个属性，原行为是先去板块页）。
 export const dataActions = {
+  openSector: async d => {
+    const concept=d.openSector;
+    const sub=state.sector===concept?state.sectorSub:null;
+    try {
+      const members=await fetchSectorMembers(concept,sub);
+      const rows=members.rows.slice().sort((a,b)=>a.rs==null?(b.rs==null?0:1):b.rs==null?-1:b.rs-a.rs);
+      if(rows[0])openStock(rows[0].symbol,rows);
+    } catch(e) {modal("读取成员失败",message(e));}
+  },
   goSector: d => { state.sector=d.goSector; state.sectorSub=null; go("sectors"); },
   selectSector: d => selectSector(d.selectSector),
   sectorSort: d => setSectorSort(d.sectorSort),

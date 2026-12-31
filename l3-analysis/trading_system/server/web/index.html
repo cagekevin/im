@@ -10,6 +10,7 @@
 <link rel="modulepreload" href="/static/ui.js">
 <link rel="modulepreload" href="/static/api.js">
 <link rel="modulepreload" href="/static/router.js">
+<link rel="modulepreload" href="/static/splitter.js">
 <link rel="modulepreload" href="/static/market.js">
 <link rel="modulepreload" href="/static/sectors.js">
 <link rel="modulepreload" href="/static/stocks.js">
@@ -27,7 +28,7 @@
     <a href="#/stock" data-page="stock">个股 <span id="current-symbol"></span></a>
   </nav>
   <div class="top-actions">
-    <div class="search-wrap"><input id="global-search" placeholder="搜索代码或名称" autocomplete="off" aria-label="搜索代码或名称"><div id="search-results" class="popover" hidden></div></div>
+    <div class="search-wrap"><input id="global-search" placeholder="搜索股票代码" autocomplete="off" aria-label="搜索股票代码"><div id="search-results" class="popover" hidden></div></div>
     <button id="ledger-button">账本</button><button id="settings-button">设置</button><button id="tools-button">数据工具</button>
     <button id="task-status" class="task-status" hidden></button>
     <label class="switch"><input type="checkbox" id="opend-switch"> OpenD 盘中</label>
@@ -39,6 +40,7 @@
   <div id="dialog-body" class="dialog-body"></div>
   <footer id="dialog-footer" class="dialog-footer" hidden></footer>
 </dialog>
+<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
 <script src="/static/chart.js" defer></script>
 <script src="/static/indicators/ladder.js" defer></script>
 <script src="/static/indicators/chanlun.js" defer></script>

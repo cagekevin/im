@@ -17,8 +17,8 @@ export function fetchStocksList(body) {
 export function fetchScanner(level, expression) {
   return api("/api/scanner", {level, expression});
 }
-export function fetchStock(symbol, levels, factsCard=false) {
-  const qs = "levels="+encodeURIComponent(levels.join(","))+(factsCard?"&factsCard=1":"");
+export function fetchStock(symbol, levels, factsCard=false, chanlun=false) {
+  const qs = "levels="+encodeURIComponent(levels.join(","))+(factsCard?"&factsCard=1":"")+(chanlun?"&chanlun=1":"");
   return api("/api/stock/"+encodeURIComponent(symbol)+"?"+qs);
 }
 export function fetchSectorMembers(concept, sub) {

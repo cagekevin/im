@@ -278,7 +278,7 @@ class TestIntentMatchesExecution(unittest.TestCase):
         def fake_build(lv, date=None, ctx=None, coverage=True, watch_state=None):
             scanned.append(lv)
             return {
-                "facts": [], "signals": [], "decisions": [],
+                "facts": [], "fact_index": {}, "signals": [], "decisions": [],
                 "anomalies": list(anomalies_by_level.get(lv, [])),
                 "as_of": None, "scope": "watchlist",
                 "state": {"watchlist": []}, "fresh_cd": [], "expired_watch": [],

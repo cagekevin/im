@@ -10,12 +10,12 @@ export function go(page, symbol) {
 }
 export function openStock(symbol, fromRows) {
   if (fromRows) state.navRows = fromRows.slice();
-  state.navQuery="";
   go("stock",symbol);
 }
 export function route() {
   if(previousPage) state.scroll[previousPage]=window.scrollY;
   const [raw, symbol] = location.hash.slice(2).split("/");
+  const keepStockView=state.page==="stock" && raw==="stock" && !!symbol && !!document.querySelector(".detail-layout");
   state.page = ["market","sectors","stocks","stock"].includes(raw) ? raw : "market";
   previousPage=state.page;
   if (symbol) state.symbol = decodeURIComponent(symbol);
@@ -24,7 +24,7 @@ export function route() {
     if (a.dataset.page === state.page) a.setAttribute("aria-current","page");
     else a.removeAttribute("aria-current");
   });
-  loadPage();
+  loadPage(keepStockView);
 }
 export async function loadPage(keep=false) {
   const id=++state.request;

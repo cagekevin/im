@@ -75,7 +75,7 @@ function updateTaskUI() {
     const running=[...tasks.values()].filter(t=>t.status==="running").length;
     status.textContent=running?"任务运行中 · "+running:"查看任务结果";
   }
-  if(shownTask && $("dialog").open && $("dialog-title").textContent==="任务进度") {
+  if(shownTask && $("dialog").open && $("dialog-title").textContent==="数据工具") {
     const t=tasks.get(shownTask);
     if(!t)return;
     $("task-meta").textContent=taskNames[shownTask]+" · "+({running:"运行中",done:"已完成",failed:"失败"}[t.status]||t.status)+(t.summary?" · "+t.summary:"");
@@ -87,18 +87,11 @@ function updateTaskUI() {
     $("task-log").textContent=(t.log||[]).join("\n")||"等待输出…";
   }
 }
-function showTask(kind) {
-  shownTask=kind;
-  modal("任务进度",'<div id="task-tabs" class="dialog-actions">'+[...tasks.keys()].map(k=>
-    '<button data-show-task="'+k+'" class="'+(k===kind?"active":"")+'">'+taskNames[k]+'</button>').join("")+
-    '</div><p id="task-meta" role="status"></p><progress id="task-progress" hidden></progress>'+
-    '<section class="dialog-workspace dialog-log-area"><h3>日志</h3><pre id="task-log" class="dialog-log"></pre></section>');
-  updateTaskUI();
-}
 async function startTask(kind) {
-  if(tasks.get(kind)?.status==="running")return;
+  shownTask=kind;
+  if(tasks.get(kind)?.status==="running"){updateTaskUI();return;}
   const t={status:"running",log:[]};tasks.set(kind,t);
-  showTask(kind);
+  updateTaskUI();
   try {
     if(kind==="run") {
       const r=await postRun();
@@ -124,21 +117,19 @@ function openTools() {
     '<button data-start-task="external">同步外部数据</button>'+
     '<button data-start-task="run">执行扫描</button>'+
     '<button data-tool="log">查看日志</button></div>'+
-    '<section class="dialog-workspace dialog-log-area"><h3>输出</h3><pre id="tool-output" class="dialog-log">选择操作后显示结果。</pre></section>');
+    '<p id="task-meta" role="status"></p><progress id="task-progress" hidden></progress>'+
+    '<section class="dialog-workspace dialog-log-area"><h3>输出</h3><pre id="task-log" class="dialog-log">选择操作后显示结果。</pre></section>');
   updateTaskUI();
 }
-async function runTool(tool) {
-  const out=$("tool-output");if(!out || tool!=="log")return;
+async function showLog() {
+  const out=$("task-log");if(!out)return;
+  shownTask=null;
+  $("task-meta").textContent="";$("task-progress").hidden=true;
   try {
-    out.textContent="正在执行…";
-    let d=await fetchLog();
-    while(d.jobId && ["running","pending","queued"].includes(d.status||"running")) {
-      await new Promise(r=>setTimeout(r,1200));
-      d=await fetchJob(d.jobId);
-      out.textContent=JSON.stringify(d,null,2);
-    }
-    out.textContent=(d.lines||[]).join("\n");
-  }catch(e){out.textContent=e.message;}
+    out.textContent="正在读取…";
+    const d=await fetchLog();
+    if(shownTask===null)out.textContent=(d.lines||[]).join("\n")||"暂无日志";
+  }catch(e){if(shownTask===null)out.textContent=e.message;}
 }
 export function bindTools() {
   $("opend-switch").onchange=async e=>{
@@ -152,13 +143,11 @@ export function bindTools() {
   $("ledger-button").onclick=showLedger;
   $("settings-button").onclick=openSettings;
   $("tools-button").onclick=openTools;
-  $("task-status").onclick=()=>showTask([...tasks.keys()].at(-1));
-  document.querySelectorAll("[data-start-task]").forEach(b=>b.onclick=()=>startTask(b.dataset.startTask));
+  $("task-status").onclick=()=>{shownTask=[...tasks.keys()].at(-1);openTools();};
 }
 export const dataActions = {
-  showTask: d => showTask(d.showTask),
   startTask: d => startTask(d.startTask),
-  tool: d => runTool(d.tool),
+  tool: () => showLog(),
 };
 export const clickActions = {
   "save-notify": () => saveNotify(),

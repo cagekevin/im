@@ -135,8 +135,8 @@
 | 共享列表投影 | `read_model.brief()` | 屏幕内共享 | 全部标的摘要（表格 / 侧边栏） |
 | 原子事实 | `l2_out.Fact` | 只读，各模块从 `ctx` 获取 | 价格、OHLC、梯子、CD、距离 |
 | 原始 K 线（OHLCV 文件） | `l1-base/data/kline/`；仅 L2 写表链路（`l2_in.kline_doc → bars.load_bars → scan.fill`）读取 | L3/网页/读模型不可读；独立 agents 脚本只在自己小圈子内读 | 补表、抓数；不得进入 `data_ctx.RoundContext` |
-| 事实表标的名单 | `l2_out.fact_symbols(level)` → `data_ctx.fact_symbols(level)` | 一轮缓存 | 股票列表范围、事实表覆盖 |
-| 扫描范围 | `executor.build()`（清单 ∪ 持仓 ∪ 观察池；缺口由 `ctx.latest_facts()` gaps 暴露） | 清单决定抓谁；持仓票即使移出清单也必须继续扫 | 平掉的票拿不到 Fact 就永远平不掉 |
+| 事实表标的名单 | `l2_out.fact_symbols(level)` → `data_ctx.fact_symbols(level)` | 一轮缓存 | 事实表覆盖 |
+| 扫描范围 | `executor.build()`（仅 Watchlist；缺口由 `ctx.latest_facts()` gaps 暴露） | Watchlist 是标的唯一来源，持仓、观察池和 Fact 不扩充成员 | 移出后的持仓按最后一条 Fact 收盘价写本地平仓事件，无价时报缺口 |
 | 公共前端组件 | `server/web/ui.js` | 所有视图调用 | `$` / `modal` / `panel` / `table` / `spark` / `linePlot` / `bindPlots`；数据读取统一走 `server/web/api.js` |
 | 图表私有状态 | 各 `LadderChart.render()` 产出的图表实例 | 实例私有；跨图联动走 `LadderChart.createLink()` 返回的 link；`render()` 返回 `{setLayers}` 供指标开关换图层（不重置实例） | 缩放、平移、十字光标位置、当前图元 |
 
@@ -168,7 +168,7 @@
 | 指标模块（指标数据 → 通用图元） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（计算） |
 | `Fact` 读取与重建 | `l2_out.read_fact_rows` 解析，`trading_system/data_ctx.py` 在请求内复用并重建 |
-| 事实表标的名单 | `l2_out.fact_symbols(level)`（只读目录）→ `data_ctx.RoundContext.fact_symbols(level)`；股票列表范围 owner 为 `read_model.terminal_scope()`（watchlist ∪ 事实表标的） |
+| 事实表标的名单 | `l2_out.fact_symbols(level)`（只读目录）→ `data_ctx.RoundContext.fact_symbols(level)`；股票列表范围 owner 为 `read_model.terminal_scope()`（仅 Watchlist，事实表不决定成员） |
 | 个股 K 线图序列 | `read_model.stock()`：`bars` 由 `ctx.facts()` 的 `asOf/open/high/low/close` 投影，不含成交量；不得读原始 K 线 |
 | 标的中文名 | `data_ctx.RoundContext.symbol_name()`：外部 RS `bySymbol[sym].full.company_name` → 空（由调用方落 symbol）；不读 K 线文件 |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |

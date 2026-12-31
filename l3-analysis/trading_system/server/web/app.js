@@ -4,6 +4,7 @@ import { state } from "./state.js";
 import { $, esc, modal, message } from "./ui.js";
 import { overview } from "./api.js";
 import { startRouter, openStock, loadPage } from "./router.js";
+import { bindSplitters } from "./splitter.js";
 import { loadMarket } from "./market.js";
 import * as sectors from "./sectors.js";
 import * as stocks from "./stocks.js";
@@ -26,16 +27,35 @@ const appClickActions = {
 const dataActions = Object.assign({}, appDataActions, sectors.dataActions, stocks.dataActions, stock.dataActions, toolsDataActions);
 const clickActions = Object.assign({}, appClickActions, sectors.clickActions, stocks.clickActions, toolsClickActions);
 let searchRows=[];
+let searchRequest=0;
+let searchMatches=[];
+let searchActive=0;
 async function loadSearch() {
-  try {searchRows=(await overview("stocks")).rows;}
-  catch(e){$("global-search").title=e.message;}
+  const request=++searchRequest;
+  try {
+    const data=await overview("stocks");
+    if(request===searchRequest)searchRows=data.rows;
+  } catch(e){if(request===searchRequest)$("global-search").title=e.message;}
 }
-function onGlobalSearch(e) {
-  const q=e.target.value.trim().toLowerCase(), box=$("search-results");
-  if(!q){box.hidden=true;return;}
-  const rows=searchRows.filter(r=>(r.symbol+" "+r.name).toLowerCase().includes(q)).slice(0,20);
-  box.innerHTML=rows.map(r=>'<div class="search-result"><button data-global-open="'+esc(r.symbol)+'">'+esc(r.symbol)+' · '+esc(r.name)+'</button></div>').join("")||'<div class="empty">无匹配</div>';
+// 回车/上下键选：光标只在候选表上移动，选中项高亮并可滚进可视区。
+function renderSearch() {
+  const q=$("global-search").value.trim().toLowerCase(), box=$("search-results");
+  if(!q){box.hidden=true;searchMatches=[];return;}
+  searchMatches=searchRows.filter(r=>r.symbol.toLowerCase().includes(q)).slice(0,20);
+  if(searchActive>=searchMatches.length)searchActive=Math.max(searchMatches.length-1,0);
+  box.innerHTML=searchMatches.map((r,i)=>'<button data-global-open="'+esc(r.symbol)+'"'+
+    (i===searchActive?' class="active"':'')+'>'+esc(r.symbol)+'</button>').join("")||'<div class="empty">无匹配</div>';
   box.hidden=false;
+  box.querySelector(".active")?.scrollIntoView({block:"nearest"});
+}
+function onSearchKey(e) {
+  if(e.isComposing)return;
+  if(e.key==="Escape"){$("global-search").value="";searchActive=0;renderSearch();return;}
+  if($("search-results").hidden || !searchMatches.length)return;
+  const last=searchMatches.length-1;
+  if(e.key==="ArrowDown"){e.preventDefault();searchActive=Math.min(searchActive+1,last);renderSearch();}
+  else if(e.key==="ArrowUp"){e.preventDefault();searchActive=Math.max(searchActive-1,0);renderSearch();}
+  else if(e.key==="Enter"){e.preventDefault();dataActions.globalOpen({globalOpen:searchMatches[searchActive].symbol});}
 }
 function bindClickDelegation() {
   document.addEventListener("click",async e=>{
@@ -71,7 +91,13 @@ function boot() {
   bindTools();
   bindClickDelegation();
   bindKeyboard();
-  $("global-search").oninput=onGlobalSearch;
+  bindSplitters();
+  $("global-search").oninput=()=>{searchActive=0;renderSearch();};
+  $("global-search").onkeydown=onSearchKey;
+  document.addEventListener("watchlist-changed",()=>{
+    searchRows=[];$("search-results").hidden=true;
+    loadSearch();
+  });
   new ResizeObserver(()=>document.documentElement.style.setProperty("--topbar-height",
     document.querySelector(".topbar").getBoundingClientRect().height+"px")).observe(document.querySelector(".topbar"));
   startRouter({market:loadMarket, sectors:sectors.loadSectors, stocks:stocks.loadStocks, stock:stock.loadStockPage});

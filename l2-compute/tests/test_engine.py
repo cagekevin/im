@@ -122,6 +122,19 @@ class TestWriterIdempotent(BaseCase):
 class TestCloseAccounting(unittest.TestCase):
     """平仓当天重算额度：成本只能释放一次（审计第 2 条）。"""
 
+    def test_removed_watchlist_closes_at_last_fact_even_above_lower(self):
+        f = make_fact("US.REMOVED", close=12, lower=9)
+        state = {"watchlist": [], "ledger": [], "anomalies": [],
+                 "positions": [{"tradeId": "T1", "symbol": "US.REMOVED",
+                                "level": "daily", "entry": 10, "qty": 1}]}
+        out = decide.decide(date="2026-12-04", facts=[], signals=[], state=state,
+                            params=PARAMS, watch_symbols=["US.OTHER"],
+                            exit_facts={(f.symbol, f.level): f})
+        self.assertEqual([(d.action, d.reason, d.price, d.signalAt) for d in out],
+                         [("close", "removed_watchlist", 12, f.asOf)])
+        self.assertEqual(decide.decide(date="2026-12-04", facts=[], signals=[],
+                                       state=state, params=PARAMS, watch_symbols=[]), [])
+
     def _run(self):
         # 持仓：成本 5 万（10 × 5000），现价 5 → 平仓亏 2.5 万
         facts = [make_fact("US.HELD", close=5.0, lower=6.0, upper=6.5, position=0)]
@@ -147,6 +160,7 @@ class TestCloseAccounting(unittest.TestCase):
             "ledger": [], "anomalies": [],
         }
         return decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-03", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts={},
             observed_at="2026-12-03T16:30:00-05:00")
@@ -179,6 +193,7 @@ class TestSignalExpiry(BaseCase):
             "positions": [], "ledger": [], "anomalies": [],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
@@ -202,6 +217,7 @@ class TestSignalExpiry(BaseCase):
             "positions": [], "ledger": [], "anomalies": [],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
@@ -227,6 +243,7 @@ class TestSignalExpiry(BaseCase):
             "positions": [], "ledger": [], "anomalies": [],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
@@ -243,6 +260,7 @@ class TestSignalExpiry(BaseCase):
             "positions": [], "ledger": [], "anomalies": [],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
@@ -288,6 +306,7 @@ class TestLifecycle(BaseCase):
         signals = [make_signal("US.X")]
         st["anomalies"] = []
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=st,
             params=PARAMS, concepts={},
             observed_at="2026-12-04T16:30:00-05:00")
@@ -381,6 +400,7 @@ class TestCommission(BaseCase):
                            "level": "daily", "entry": 10.0, "qty": 1000}],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-05", facts=facts, signals=[], state=state,
             params=self.PARAMS, concepts={},
             observed_at="2026-12-05T16:30:00-05:00")
@@ -475,6 +495,7 @@ class TestRunBehaviour(BaseCase):
                         "maxPerConcept": 2, "commission": {"perOrder": 1.0}}
         return [
             mock.patch.object(executor, "fill_facts"),    # 不写真事实表
+            mock.patch.object(executor.concepts, "all_members", return_value=list(pairs)),
             mock.patch.object(executor.events, "derive", return_value=state),
             mock.patch.object(data_ctx.RoundContext, "latest_facts",
                               new=fake_latest),
@@ -607,6 +628,7 @@ class TestConceptMultiplicity(unittest.TestCase):
             "ledger": [], "anomalies": [],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts=index,
             observed_at="2026-12-04T16:30:00-05:00")
@@ -625,6 +647,7 @@ class TestConceptMultiplicity(unittest.TestCase):
             "positions": [], "ledger": [], "anomalies": [],
         }
         out = decide.decide(
+            watch_symbols=[f.symbol for f in facts],
             date="2026-12-04", facts=facts, signals=signals, state=state,
             params=PARAMS, concepts=index,
             observed_at="2026-12-04T16:30:00-05:00")

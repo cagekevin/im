@@ -498,7 +498,7 @@ def fill(level, symbols):
 def main():
     ap = argparse.ArgumentParser(description="L2 扫描：Bar → Fact/Signal（只算数，不写盘）")
     ap.add_argument("--level", default="daily", choices=periods.order(periods.KNOWN))
-    ap.add_argument("--symbols", default=None, help="逗号分隔；不给则扫该周期全部")
+    ap.add_argument("--symbols", default=None, help="逗号分隔的标的代码")
     ap.add_argument("--json", action="store_true", help="输出 JSON 而不是统计")
     ap.add_argument("--limit", type=int, default=5, help="每个信号最多列几个例子")
     ap.add_argument("--fill", action="store_true",
@@ -509,13 +509,11 @@ def main():
     if args.symbols:
         symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
 
+    if not symbols:
+        ap.error("请指定 --symbols；日常扫描由执行扫描入口传入 Watchlist")
+
     if args.fill:
-        syms = symbols or l2_in.kline_symbols(args.level)
-        if not syms:
-            print("%s 磁盘上没有 K 线。先跑 kline.mjs --list <清单> --period %s"
-                  % (args.level, args.level))
-            return 2
-        r = fill(args.level, syms)
+        r = fill(args.level, symbols)
         print("=== %s 回填 ===" % args.level)
         print("全量 %d 只 · 重建 %d 只 · 增量 %d 只 · 已最新 %d 只 · 缺口 %d 只 · 写入 %d 行"
               % (len(r["full"]), len(r["rebuild"]), len(r["incr"]),

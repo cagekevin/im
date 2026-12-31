@@ -336,6 +336,21 @@ def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
     return row
 
 
+def _chanlun_hits(st):
+    """单周期缠论快照里某票的 state → 四个布尔字段；没有 state 全 None（不猜）。"""
+    if not isinstance(st, dict):
+        return {"cl_single_buy": None, "cl_single_sell": None,
+                "cl_three_buy": None, "cl_second_buy": None}
+    return {
+        "cl_single_buy": chanlun_screen.single_hit(st, "buy"),
+        "cl_single_sell": chanlun_screen.single_hit(st, "sell"),
+        "cl_three_buy": chanlun_screen.single_hit(
+            st, "buy", mmds=chanlun_screen.THREE_BUY_MMDS, allow_bc=False),
+        "cl_second_buy": chanlun_screen.single_hit(
+            st, "buy", mmds=chanlun_screen.SECOND_BUY_MMDS, allow_bc=False),
+    }
+
+
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                     group_join="any", sort_by=None, sort_order="desc",
                     expression=None, level=None, symbols=None):
@@ -365,6 +380,22 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     by_symbol = (doc or {}).get("bySymbol") or {}
     members = list(dict.fromkeys(symbols)) if symbols is not None else ctx.watch_symbols
 
+    # 缠论条件的周期归属条件自己（字段表 leveled=true，仅缠论）；表达式用到哪些周期就读哪些周期的快照
+    leveled_cols = {rec["column"] for rec in fields.values() if rec.get("leveled")}
+    expr_conds = []
+    if isinstance(expression, dict):
+        expr_conds = sx.expression_required_conditions(expression) + [
+            c for g in sx.expression_groups(expression) for c in (g.get("conditions") or [])]
+    expr_cl_levels = {c.get("level") or level for c in expr_conds
+                      if c.get("column") in leveled_cols}
+    cl_hits = {level: {sym: _chanlun_hits(cl_syms.get(sym)) for sym in members}}
+    for lv in expr_cl_levels:
+        if lv == level:
+            continue
+        snap = ctx.chanlun_screen(lv)
+        syms = (snap.get("symbols") or {}) if isinstance(snap, dict) else {}
+        cl_hits[lv] = {sym: _chanlun_hits(syms.get(sym)) for sym in members}
+
     # derived 派生列：本次请求对选中周期的每个 sym 算一次，显式传给 all scanner_row。
     # 不是缓存——是一次请求内的显式参数，请求结束即弃（PLAN-30 §4）。
     import indicators
@@ -381,21 +412,7 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         d["hit2"] = fade["hit"]
         d["gapPct"] = fade["gapPct"]
         d["closePos"] = fade["closePos"]
-        # 单周期缠论买卖点（用户选 level）：从该周期快照取本票 state，判不出给 None（ADR-0000）
-        st = cl_syms.get(sym)
-        if not isinstance(st, dict):
-            st = None
-        d["cl_single_buy"] = (chanlun_screen.single_hit(st, "buy")
-                              if isinstance(st, dict) else None)
-        d["cl_single_sell"] = (chanlun_screen.single_hit(st, "sell")
-                               if isinstance(st, dict) else None)
-        # 二买/三买（2B/L2B、3B/L3B）：收窄到对应类买点、排除背驰，与 clSingleBuy 分开
-        d["cl_three_buy"] = (chanlun_screen.single_hit(
-            st, "buy", mmds=chanlun_screen.THREE_BUY_MMDS, allow_bc=False)
-            if isinstance(st, dict) else None)
-        d["cl_second_buy"] = (chanlun_screen.single_hit(
-            st, "buy", mmds=chanlun_screen.SECOND_BUY_MMDS, allow_bc=False)
-            if isinstance(st, dict) else None)
+        d.update(cl_hits[level][sym])
         derived[(level, sym)] = d
 
     # 预设 → canonical expression：前端选预设直接深拷贝，零字段转换。
@@ -437,12 +454,15 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         facts = ctx.facts(level, sym) or []
         if facts and facts[-1].get("asOf"):
             local_as_of = max(local_as_of or "", facts[-1]["asOf"])
+        eval_row = row
+        if expr_cl_levels:
+            eval_row = dict(row, _levels={lv: cl_hits[lv][sym] for lv in expr_cl_levels})
         if use_expression and symbols is not None:
-            hit, known = sx.evaluate_with_coverage(row, expression)
+            hit, known = sx.evaluate_with_coverage(eval_row, expression)
         elif use_expression:
-            hit, known = sx.evaluate_from_expression(row, expression), True
+            hit, known = sx.evaluate_from_expression(eval_row, expression), True
         else:
-            hit, known = sx.evaluate_expression(row, sx.legacy_to_conditions(use_filters),
+            hit, known = sx.evaluate_expression(eval_row, sx.legacy_to_conditions(use_filters),
                                                groups, group_join), True
         evaluable += int(known)
         if not hit:
@@ -466,7 +486,8 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         if rec.get("shape") == "series":
             continue
         filter_fields.append({"key": name, "column": rec["column"],
-                              "kind": rec.get("kind"), "group": rec.get("group")})
+                              "kind": rec.get("kind"), "group": rec.get("group"),
+                              "leveled": bool(rec.get("leveled"))})
         col = rec["column"]
         if col not in seen_columns:
             seen_columns.add(col)
@@ -591,7 +612,10 @@ def _starred_rows(ctx, b, starred):
         return []
     view = fact_view(ctx, b)
     out = []
+    watch = set(ctx.watch_symbols)
     for sym in starred:
+        if sym not in watch:
+            continue
         q = quote(view, sym)
         if q is None:
             continue
@@ -1481,7 +1505,7 @@ def stock_facts(symbol, level="daily", ctx=None):
     }
 
 
-def stock(symbol, level="daily", ctx=None):
+def stock(symbol, level="daily", ctx=None, with_chanlun=True):
     """任意标的的序列。**唯一数据源是事实表**，不读 K 线、不重算。
 
     没有这只票任何周期的事实表 → unknown_symbol。
@@ -1513,14 +1537,19 @@ def stock(symbol, level="daily", ctx=None):
     # 缠论：L2 算、L3 搬运（PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
     # 必须在下面的末根实时价叠加之前算——缠论结构认收盘 Bar，实时价只归画 K 线。
     # 算不出不静默：返回 {"error": ...}，前端不画并报「算不出」。
-    zs_detail = None
-    try:
-        chanlun_data, zs_detail = chanlun.compute_with_zs(bars, ctx.chanlun_config)
-    except Exception as exc:
-        chanlun_data = {"error": "%s: %s" % (type(exc).__name__, exc)}
+    chanlun_fields = {}
+    chanlun_indicator = {}
+    if with_chanlun:
+        zs_detail = None
+        try:
+            chanlun_data, zs_detail = chanlun.compute_with_zs(bars, ctx.chanlun_config)
+        except Exception as exc:
+            chanlun_data = {"error": "%s: %s" % (type(exc).__name__, exc)}
+        chanlun_fields = {"zsDetail": zs_detail}
+        chanlun_indicator = {"chanlun": chanlun_data}
     return {
         "symbol": symbol, "level": level,
-        "zsDetail": zs_detail,
+        **chanlun_fields,
         "bars": bars,
         # 指标数据统一挂在 indicators 下，键 = 前端指标模块 id（PLAN-31）。
         # 拉模型不认识任何具体指标，只按 id 把数据交给对应模块。
@@ -1533,7 +1562,7 @@ def stock(symbol, level="daily", ctx=None):
                 "cdBuy": [f["asOf"] for f in aligned if f.get("cdBuy")],
                 "cdSell": [f["asOf"] for f in aligned if f.get("cdSell")],
             },
-            "chanlun": chanlun_data,
+            **chanlun_indicator,
         },
         "asOf": as_of,
         "lastBarAt": as_of,
@@ -1567,7 +1596,6 @@ class StockPage:
     levels: list
     series: dict
     quote: object
-    brief: list
     profile: object
     asOf: object
     reason: object
@@ -1581,14 +1609,14 @@ def recommend_level(zs_by_lv, atr14):
                  if chanlun_screen.zs_qualified(zs_by_lv.get(lv), atr14)), None)
 
 
-def stock_page(symbol, levels, ctx=None, with_facts_card=False):
+def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=False):
     """多周期序列：**一个 ctx、一次读盘、一次序列化**。
 
     原来是前端按周期各发一次 `/api/stock`，每个请求各造 ctx、各读一遍事实表。
     这里复用 `stock()` 做单周期组装（公式与来源只有一处），只把 ctx 提出来共用。
 
-    响应必须带齐 `StockPage` 的所有块：当前票 quote、多周期 series、
-    全部标的 brief（列表块）、profile。少一块就构造失败。
+    响应包含当前票 quote、多周期 series、profile。导航列表由 overview 单独提供。
+    缠论仅在显示图层或复制事实卡时计算。
 
     `with_facts_card` 默认 False：纯事实卡片要逐根回放缠论（~3~7 s），只给
     「复制缠论数据」按钮用，不能挂在每次打开个股页上；点按钮时才带
@@ -1596,6 +1624,10 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     """
     levels = list(levels or [])
     ctx = ctx or _ctx()
+    # Watchlist 是页面标的的唯一来源。临时计算留下的 Fact 只说明有数据，
+    # 不代表加入 Watchlist；页面不能据此开放个股详情。
+    if symbol not in ctx.watch_symbols:
+        raise KeyError(symbol)
     known = known_levels(ctx)
     for lv in levels:
         if lv not in known:
@@ -1610,7 +1642,7 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
                       "lagging": False, "dailyAsOf": None}
                  for lv in levels}
         page = StockPage(symbol=symbol, levels=levels, series=empty,
-                         quote=None, brief=brief(ctx, ctx.build()),
+                         quote=None,
                          profile=company_profile(symbol), asOf=None,
                          reason="no_data", factsCard=None)
         return asdict(page)
@@ -1618,11 +1650,11 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     series = {}
     as_of = None
     for lv in levels:
-        data = stock(symbol, lv, ctx=ctx)
+        data = stock(symbol, lv, ctx=ctx, with_chanlun=with_chanlun or with_facts_card)
         series[lv] = data
         if as_of is None and data.get("asOf"):
             as_of = data["asOf"]
-    # 抬头卡和列表块共用同一份 build / quote / brief。
+    # 抬头卡共用本次 build。
     b = ctx.build()
     if symbol not in ctx.fact_index_by_symbol(b["fact_index"]):
         index = dict(b["fact_index"])
@@ -1634,13 +1666,15 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
     view = fact_view(ctx, b)
     q = quote(view, symbol, include_empty=True).to_dict()
     # 主波段周期推荐：各周期活跃中枢明细（stock() 已随 series 算出，不重算）+ ATR14 绝对值
-    import indicators
-    daily_facts = ctx.facts("daily", symbol) or []
-    atr_pct = indicators.price_metric(daily_facts, ("atr_pct", 14))
-    atr14 = (daily_facts[-1]["close"] * atr_pct / 100
-             if daily_facts and atr_pct is not None else None)
-    zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
-    recommended_level = recommend_level(zs_by_lv, atr14)
+    recommended_level = None
+    if with_chanlun or with_facts_card:
+        import indicators
+        daily_facts = ctx.facts("daily", symbol) or []
+        atr_pct = indicators.price_metric(daily_facts, ("atr_pct", 14))
+        atr14 = (daily_facts[-1]["close"] * atr_pct / 100
+                 if daily_facts and atr_pct is not None else None)
+        zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
+        recommended_level = recommend_level(zs_by_lv, atr14)
     facts_card = None
     if with_facts_card:
         # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
@@ -1658,7 +1692,7 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False):
         facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
                                                config=ctx.chanlun_config)
     page = StockPage(symbol=symbol, levels=levels, series=series,
-                     quote=q, brief=brief(ctx, b),
+                     quote=q,
                      profile=company_profile(symbol), asOf=as_of,
                      reason=None, factsCard=facts_card,
                      recommendLevel=recommended_level)
@@ -1705,12 +1739,13 @@ def overview(date=None, concept=None, sub=None, anomalies=False):
 
 
 def terminal_scope(ctx, scope=None, concept=None, sub=None):
-    """股票列表使用事实表里已有数据的标的；板块成员从板块配置取。"""
+    """股票页面的标的只取 Watchlist，不从事实表或本地 K 线扩充。
+
+    临时计算可能在 Fact 中留下记录。Fact 的存在不改变 Watchlist，
+    清单外标的的 Fact 生命周期不由股票页面管理。
+    """
     if not scope:
-        with_facts = set()
-        for level in ctx.fact_levels:
-            with_facts.update(ctx.fact_symbols(level))
-        return list(dict.fromkeys([*ctx.watch_symbols, *sorted(with_facts)]))
+        return list(ctx.watch_symbols)
     if scope == "sector":
         return list(dict.fromkeys(_resolve_concept_members(ctx, concept, sub)))
     raise ValueError("未知股票范围")

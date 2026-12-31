@@ -23,11 +23,17 @@
   padding: 8px 24px;
 }
 .dialog-header {
-  justify-content: space-between;
+  position: relative;
+  justify-content: center;
+  padding-inline: 56px;
   border-bottom: 1px solid var(--line-soft);
 }
-.dialog-header h2 { font-size: 18px; font-weight: 600; }
+.dialog-header h2 { font-size: 18px; font-weight: 600; text-align: center; }
 .dialog-close {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
   width: 36px;
   min-height: 36px;
   padding: 0;
@@ -43,9 +49,13 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
 }
 .dialog-footer {
-  justify-content: flex-end;
+  justify-content: center;
   flex-wrap: wrap;
   border-top: 1px solid var(--line-soft);
 }
@@ -53,10 +63,15 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
+  max-width: 960px;
   height: 100%;
   min-height: 0;
+  margin: 0 auto;
+  text-align: center;
 }
-.dialog-content > * { flex-shrink: 0; }
+.dialog-content > * { flex-shrink: 0; max-width: 100%; }
+.dialog-content > .dialog-workspace { width: 100%; }
 .dialog-content .dialog-workspace {
   flex: 1;
   min-height: 120px;
@@ -83,7 +98,7 @@
   padding-top: 20px;
 }
 .dialog-section h3 { font-size: 15px; }
-.dialog-form { width: min(720px, 100%); }
+.dialog-form { width: min(720px, 100%); margin: 0 auto; }
 .dialog-fields {
   display: grid;
   grid-template-columns: 100px minmax(0, 1fr);
@@ -95,6 +110,7 @@
 .dialog-actions {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -107,6 +123,7 @@
 .dialog-summary {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 12px;
 }
 .dialog-summary > div {
@@ -137,6 +154,7 @@
   font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  text-align: left;
 }
 #task-progress { width: 100%; accent-color: var(--blue); }
 .dialog-workspace.table-wrap { overflow: auto; }
@@ -149,6 +167,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-align: left;
 }
 .column-group { display: grid; gap: 8px; margin: 0 0 16px; }
 .column-group h3 {
@@ -169,27 +188,135 @@
   min-height: 36px;
 }
 .column-options input { min-height: 0; flex: none; }
-#column-search { width: min(360px, 100%); }
-.condition-section { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
-.condition-section:last-child { border-bottom: 0; }
-.condition-section .inline { min-height: 36px; }
-.condition-row, .condition-head {
-  display: grid;
-  grid-template-columns: minmax(140px, 230px) repeat(2, minmax(65px, 100px)) auto;
-  gap: 8px;
-  justify-content: start;
+#column-search { width: min(360px, 100%); margin: 0 auto; }
+
+/* 筛选器（选股器）：紧凑弹窗 + 条件卡片 */
+#dialog.dialog-filter {
+  width: min(900px, calc(100vw - 32px));
+  height: auto;
+  max-height: calc(100dvh - 40px);
 }
-.condition-row { margin: 6px 0; align-items: center; }
-.condition-head { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.condition-head > span:nth-child(2) { grid-column: 2 / 4; }
-.condition-row select:first-child, .condition-row > input, .condition-row > select {
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+.filter-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.filter-inline select { min-width: 150px; }
+.filter-list {
+  display: grid;
+  gap: 12px;
   width: 100%;
+}
+.filter-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  text-align: left;
+}
+.filter-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.filter-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.filter-card-title b { font-size: 14px; }
+.filter-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.filter-add {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px dashed var(--blue-border);
+  background: var(--blue-soft);
+  color: var(--blue-strong);
+  font-size: 12px;
+}
+.filter-add:hover {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.filter-remove-group {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.filter-remove-group:hover { color: var(--down); }
+.filter-rows { display: grid; gap: 6px; }
+.condition-head,.condition-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) minmax(170px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.condition-head { padding: 0 2px; color: var(--muted); font-size: 12px; }
+.condition-row select,.condition-row input { width: 100%; min-width: 0; }
+.condition-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
-.condition-row > button { grid-column: 4; justify-self: start; }
-.condition-row > input[data-bound=values],
-.condition-row > input[data-bound=pattern],
-.condition-row > select[data-bound=value] { grid-column: 2 / 4; }
+.condition-field > select[data-field-key] { flex: 1; min-width: 0; }
+.condition-field > .condition-level { flex: none; width: 92px; }
+.condition-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.condition-value > input,.condition-value > select { flex: 1; min-width: 0; }
+.condition-sep { flex: none; color: var(--muted); font-size: 12px; }
+.filter-remove {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.filter-remove:hover { color: var(--down); }
+.filter-empty {
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.filter-join {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
 
 @media (max-width: 599px) {
   #dialog {
@@ -197,15 +324,16 @@
     height: 92dvh;
     max-width: calc(100vw - 24px);
   }
-  .dialog-header, .dialog-footer { padding: 8px 16px; }
+  #dialog.dialog-filter { height: auto; }
+  .dialog-header { padding: 8px 48px; }
+  .dialog-footer { padding: 8px 16px; }
   .dialog-body { padding: 16px; }
   .dialog-fields { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .condition-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .condition-head { display: none; }
-  .condition-row > select:first-child { grid-column: 1 / -1; }
-  .condition-row > button { grid-column: 3; }
-  .condition-row > input[data-bound=values],
-  .condition-row > input[data-bound=pattern],
-  .condition-row > select[data-bound=value] { grid-column: 1 / 3; }
+  .condition-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .condition-row > .condition-field { grid-column: 1; grid-row: 1; }
+  .condition-row > .filter-remove { grid-column: 2; grid-row: 1; justify-self: end; }
+  .condition-row > .condition-value { grid-column: 1 / -1; grid-row: 2; }
+  .filter-join { flex-wrap: wrap; }
   .column-options { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 }

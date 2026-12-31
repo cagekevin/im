@@ -64,6 +64,7 @@ class TestOpendKlineTickSurvives(unittest.TestCase):
 
         with mock.patch.object(server_app, "_market_closed_reason",
                                return_value=None), \
+                mock.patch.object(server_app, "_watchlist_symbols", return_value=["US.X"]), \
                 mock.patch.object(server_app.read_model, "starred_opend",
                                   return_value=["US.X"]), \
                 mock.patch.object(server_app, "_poll_periods",

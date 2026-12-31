@@ -814,28 +814,32 @@
       "kind": "boolean",
       "source": "derived",
       "group": "chanlun",
-      "shape": "scalar"
+      "shape": "scalar",
+      "leveled": true
     },
     "clSingleSell": {
       "column": "cl_single_sell",
       "kind": "boolean",
       "source": "derived",
       "group": "chanlun",
-      "shape": "scalar"
+      "shape": "scalar",
+      "leveled": true
     },
     "clThreeBuy": {
       "column": "cl_three_buy",
       "kind": "boolean",
       "source": "derived",
       "group": "chanlun",
-      "shape": "scalar"
+      "shape": "scalar",
+      "leveled": true
     },
     "clSecondBuy": {
       "column": "cl_second_buy",
       "kind": "boolean",
       "source": "derived",
       "group": "chanlun",
-      "shape": "scalar"
+      "shape": "scalar",
+      "leveled": true
     },
     "cdBuy": {
       "column": "cdBuy",

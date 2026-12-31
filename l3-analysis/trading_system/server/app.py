@@ -196,14 +196,16 @@ def api_log(name: str = "tick", lines: int = 200):
 
 
 @app.get("/api/stock/{symbol}")
-def api_stock(symbol: str, levels: str = None, factsCard: bool = False):
-    """任意标的都能打开；多周期一次给全（共用 ctx），不再按周期拆分请求。
+def api_stock(symbol: str, levels: str = None, factsCard: bool = False,
+              chanlun: bool = False):
+    """Watchlist 内的标的可打开；多周期一次给全，共用 ctx。
 
     参数要么全用、要么报错：`levels=daily,30m,4h` 全拿；含未知周期 → 422，
     不再静默只取第一个（那会让调用方以为拿到了全部）。
 
     `factsCard=1` 只在点「复制缠论数据」时带：纯事实卡片要逐根回放 ~3~7 s，
     默认不算，避免拖慢每次打开个股页。
+    `chanlun=1` 在显示缠论图层时计算结构；复制事实卡时也会计算结构。
     """
     raw = (levels or settings.default_level()).split(",")
     lv_list = [x.strip() for x in raw if x.strip()]
@@ -218,9 +220,10 @@ def api_stock(symbol: str, levels: str = None, factsCard: bool = False):
                     {"levels": known})
     try:
         return read_model.stock_page(symbol, lv_list, ctx=ctx,
-                                     with_facts_card=bool(factsCard))
+                                     with_facts_card=bool(factsCard),
+                                     with_chanlun=bool(chanlun))
     except KeyError:
-        return _err(404, "unknown_symbol", "该标的没有 K 线文件，不在标的池",
+        return _err(404, "unknown_symbol", "该标的不在 Watchlist",
                     {"symbol": symbol})
     except ValueError as exc:
         return _err(422, "schema_invalid", str(exc),
@@ -447,7 +450,12 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
     import subprocess
     import tempfile
 
-    syms = list(symbols) if symbols else _watchlist_symbols()
+    watch = _watchlist_symbols()
+    syms = list(symbols) if symbols is not None else watch
+    unknown = set(syms) - set(watch)
+    if unknown:
+        _job_done(jid, "failed", "不在 Watchlist：" + ", ".join(sorted(unknown)))
+        return
     if not syms:
         _job_done(jid, "failed", "交易清单是空的，没有可抓的标的")
         return
@@ -459,13 +467,13 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
     # 15m 只给收藏的票，不给全清单——否则加一个短周期就是全市场翻倍请求。
     #
     # **"谁该抓哪个周期"在这里一次算完**，L1 收到什么抓什么、不做判断。
-    extra = read_model.starred_extra_periods()
+    extra = {s: ps for s, ps in read_model.starred_extra_periods().items() if s in watch}
     # 只把**不在默认集里**的周期当追加。用户在 extraPeriods 里写了默认周期
     # （如 ["30m"]）是冗余，不能因此把 30m 变成"只抓收藏的票"。
-    extra_periods = {p for ps in extra.values() for p in ps if p not in periods_mod.order(periods_mod.KNOWN)}
+    default_periods = set(periods_mod.KNOWN)
     lists = {}
     for p in periods:
-        if p in extra_periods:
+        if p not in default_periods:
             # 追加周期：只抓收藏里声明了它的票，且必须在交易清单内
             codes = [c for c in syms if p in extra.get(c, ())]
         else:
@@ -497,9 +505,10 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
         for period in periods:
             _job_log(jid, "=== %s ===" % period)
             n = len(lists[period])
+            if not n:
+                continue
             if n != len(syms):
-                _job_log(jid, "   （%d 只，其中 %d 只是收藏追加的）"
-                         % (n, n - len(syms)))
+                _job_log(jid, "   （%d 只为该周期的收藏成员）" % n)
             # 所有周期同一个命令行：不给任何周期单独设定。
             # 窗口参数（--years/--months）不在这里分叉——L1 的 periods.mjs
             # 已经按周期声明了自己的窗口，L3 再按周期名挑一次，就成了两处判断。
@@ -563,22 +572,6 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
             shutil.rmtree(tmpdir, ignore_errors=True)
         except OSError:
             pass
-
-
-def _external_symbols():
-    """外部数据的抓取范围 = 清单 ∪ 持仓（与扫描范围同义）。
-
-    持仓票即使被移出清单，详情页也要有 RS 圆圈，所以不能只抓清单。
-    """
-    ctx = data_ctx.RoundContext()
-    syms = list(ctx.watch_symbols)
-    seen = set(syms)
-    for p in ctx.state["positions"]:
-        s = p.get("symbol")
-        if s and s not in seen:
-            seen.add(s)
-            syms.append(s)
-    return syms
 
 
 def _run_external(jid, symbols):
@@ -649,11 +642,13 @@ OPEND_INTERVAL = 60  # 秒，写死（用户口径：不做多档频率）
 
 
 def _poll_periods():
-    """轮询周期 = 设置页 ∪ 收藏票 extraPeriods（唯一入口，收口项 6）。"""
+    """轮询周期来自设置与 Watchlist 内收藏票的 extraPeriods。"""
     import opend_config
+    watch = set(_watchlist_symbols())
     return list(dict.fromkeys(
         opend_config.read()["periods"]
-        + [p for ps in read_model.starred_extra_periods().values() for p in ps]))
+        + [p for s, ps in read_model.starred_extra_periods().items()
+           if s in watch for p in ps]))
 
 
 def _market_closed_reason():
@@ -671,21 +666,10 @@ def _market_closed_reason():
     return None
 
 
-def _opend_symbols():
-    """快照标的 = 清单 ∪ 持仓。**一个 ctx 同时取两样**（别用 _watchlist_symbols，
-    它内部会再 new 一个 ctx，等于一轮读两遍）。"""
-    ctx = data_ctx.RoundContext()
-    syms = list(ctx.watch_symbols)
-    for p in ctx.state["positions"]:
-        if p["symbol"] not in syms:
-            syms.append(p["symbol"])
-    return syms
-
-
 def _opend_quotes_tick():
     """全标的快照一轮。失败只记日志；拉到才换，一只都没解析出来就保留上一轮。"""
     try:
-        syms = _opend_symbols()
+        syms = _watchlist_symbols()
         if not syms:
             return
         tmpdir = _tempfile.mkdtemp(prefix="opend-quote-")
@@ -738,7 +722,8 @@ def _opend_kline_tick():
     """（PLAN-13 用）一轮：抓所有 (票,周期) K 线，算 LiveFact 进 live_state。
     本 Plan 不调用——页面已改吃快照，live_state 没有消费者。"""
     try:
-        codes = read_model.starred_opend()
+        watch = set(_watchlist_symbols())
+        codes = [s for s in read_model.starred_opend() if s in watch]
         periods = _poll_periods()
 
         # **先按当前收藏/周期裁剪 live，再判盘外**。
@@ -940,7 +925,7 @@ async def api_external():
     外部依赖 5–15 秒，不能拖住页面按钮。
     每次点击都真抓真写；不比水位、不判断"是否最新"。
     """
-    symbols = _external_symbols()
+    symbols = _watchlist_symbols()
     jid = _new_job("external")
     threading.Thread(target=_run_external, args=(jid, symbols),
                      daemon=True).start()
@@ -980,6 +965,8 @@ async def api_concepts(request: Request):
     请求体：
         {"action": "add",    "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
         {"action": "remove", "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
+        {"action": "remove", "concept": "无人机", "symbol": "US.RCAT"}  # 整个概念
+        {"action": "remove", "symbol": "US.RCAT"}  # 整条 Watchlist
         {"action": "addconcept", "concept": "新概念"}
 
     为什么这个接口能写文件而其他 GET 不能：
@@ -1021,6 +1008,31 @@ async def api_concepts(request: Request):
 
     if action not in ("add", "remove"):
         return _err(422, "bad_action", "action 只能是 add / remove / addconcept")
+
+    # 未指定子类时移除该概念下的全部成员记录，未指定概念时移除整条代码。
+    # 跨概念移除一次写入。平仓由扫描统一处理。
+    if action == "remove" and "sub" not in body:
+        if not symbol:
+            return _err(422, "no_symbol", "symbol 不能为空")
+        if concept and concept not in concepts:
+            return _err(404, "unknown_concept", "清单里没有这个概念：%s" % concept)
+        removed = False
+        for name, entry in concepts.items():
+            if concept and name != concept:
+                continue
+            subs = entry.get("subs") or {}
+            for key, members in list(subs.items()):
+                if symbol in members:
+                    removed = True
+                    remaining = [member for member in members if member != symbol]
+                    if remaining:
+                        subs[key] = remaining
+                    else:
+                        del subs[key]
+        if not removed:
+            return _err(404, "not_member", "%s 不在指定清单里" % symbol)
+        _save_watchlist(path, doc)
+        return {"ok": True, "action": action, "concept": concept, "symbol": symbol}
 
     if concept not in concepts:
         return _err(404, "unknown_concept", "清单里没有这个概念：%s" % concept)

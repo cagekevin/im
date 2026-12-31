@@ -762,6 +762,7 @@ class TestCallSites(AlertCase):
             return 0
 
         with mock.patch.object(server_app, "_market_closed_reason", return_value=None), \
+                mock.patch.object(server_app, "_watchlist_symbols", return_value=["US.STAR"]), \
                 mock.patch.object(server_app.read_model, "starred_opend",
                                   return_value=["US.STAR"]), \
                 mock.patch.object(server_app, "_poll_periods", return_value=["daily"]), \
@@ -772,15 +773,6 @@ class TestCallSites(AlertCase):
 
         self.assertEqual(seen.get("symbols"), ["US.STAR"],
                          "live 出口的 evaluate 只收 starred_opend() 的票")
-
-    def test_manual_fetch_scope_includes_positions(self):
-        import executor
-        from types import SimpleNamespace
-        ctx = SimpleNamespace(watch_symbols=["US.WATCH"],
-                              state={"positions": [{"symbol": "US.HELD"},
-                                                   {"symbol": "US.WATCH"}]})
-        self.assertEqual(executor.round_symbols(ctx), ["US.WATCH", "US.HELD"])
-
 
 class TestNotTouchLedger(AlertCase):
     def test_evaluate_does_not_write_events_or_facts(self):

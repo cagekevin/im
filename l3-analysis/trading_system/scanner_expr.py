@@ -80,11 +80,21 @@ def row_value(row, column):
     return row.get(column)
 
 
+def _condition_value(row, cond):
+    """条件取值：缠论等带周期的条件按条件自己的周期取 row['_levels'][周期] 的值，其余取行值。"""
+    col = cond.get("column")
+    level = cond.get("level")
+    if level:
+        by_level = row.get("_levels")
+        values = by_level.get(level) if isinstance(by_level, dict) else None
+        return values.get(col) if isinstance(values, dict) else None
+    return row_value(row, col)
+
+
 def _match_condition(row, cond):
     """求值一个条件（已映射为真列名）。缺失值策略照搬对方。"""
     kind = cond.get("kind")
-    col = cond.get("column")
-    value = row_value(row, col)
+    value = _condition_value(row, cond)
     if kind == "range":
         if value is None:
             return False
@@ -208,6 +218,7 @@ def condition_from_frontend(raw):
     """前端 canonical condition（field=snake 真列名）→ 内部 {kind,column,...}。
 
     未知字段返回 None（不猜、忽略），缺值策略与 normalize_condition 一致。
+    带周期字段（字段表 leveled=true，仅缠论）保留条件自己的 level；其余字段忽略 level。
     """
     if not isinstance(raw, dict):
         return None
@@ -215,24 +226,29 @@ def condition_from_frontend(raw):
     field = raw.get("field")
     if not isinstance(field, str):
         return None
-    # camelCase 与 snake 真列名都走 resolve_column；未知字段返回 None（不猜、不静默放行）。
-    col = resolve_column(field)
-    if col is None:
+    # camelCase 与 snake 真列名都走 resolve_field；未知字段返回 None（不猜、不静默放行）。
+    camel, rec = resolve_field(field)
+    if rec is None:
         return None
+    col = rec["column"]
+    out = None
     if kind == "range":
-        return {"kind": "range", "column": col,
-                "min": raw.get("min"), "max": raw.get("max")}
-    if kind == "categorical":
+        out = {"kind": "range", "column": col,
+               "min": raw.get("min"), "max": raw.get("max")}
+    elif kind == "categorical":
         vals = raw.get("values") or []
-        return {"kind": "categorical", "column": col,
-                "values": [str(v) for v in vals],
-                "mode": raw.get("mode", "include")}
-    if kind == "boolean":
+        out = {"kind": "categorical", "column": col,
+               "values": [str(v) for v in vals],
+               "mode": raw.get("mode", "include")}
+    elif kind == "boolean":
         want = raw.get("value")
-        return {"kind": "boolean", "column": col, "value": bool(want)} if isinstance(want, bool) else None
-    if kind == "text":
-        return {"kind": "text", "column": col, "pattern": str(raw.get("pattern") or "")}
-    return None
+        if isinstance(want, bool):
+            out = {"kind": "boolean", "column": col, "value": want}
+    elif kind == "text":
+        out = {"kind": "text", "column": col, "pattern": str(raw.get("pattern") or "")}
+    if out is not None and rec.get("leveled") and isinstance(raw.get("level"), str) and raw["level"]:
+        out["level"] = raw["level"]
+    return out
 
 
 def expression_required_conditions(expression):
@@ -277,7 +293,7 @@ def evaluate_with_coverage(row, expression):
         return False if False in values else None if None in values else True
 
     def check(cond):
-        return None if row_value(row, cond.get("column")) is None else _match_condition(row, cond)
+        return None if _condition_value(row, cond) is None else _match_condition(row, cond)
 
     required = [check(c) for c in expression_required_conditions(expression)]
     groups = [combine([check(c) for c in g["conditions"]], g["match"])
@@ -298,7 +314,7 @@ def evaluate_from_expression(row, expression):
 def _condition_to_frontend(cond):
     """内部 {kind,column,...} 条件 → 前端 canonical condition（field=真列名）。"""
     out = {"kind": cond["kind"], "field": cond["column"]}
-    for key in ("min", "max", "values", "mode", "value", "pattern"):
+    for key in ("min", "max", "values", "mode", "value", "pattern", "level"):
         if key in cond:
             out[key] = cond[key]
     return out
