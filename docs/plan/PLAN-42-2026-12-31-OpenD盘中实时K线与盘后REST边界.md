@@ -43,7 +43,7 @@
 | 盘中内存快照 + live/正式合并判定 | `l3-analysis/trading_system/server/live_state.py` | 已有唯一内存 store；不新建第二个 live store，不落盘。`newer_facts(snap, symbol, level, official_last_asof)` 作为“live 只取正式之后、同 asOf 正式优先”的唯一判定，`read_model.stock` 与 `alert_service._window` 共用，不各写一份比较。 |
 | 订阅哪些 (票, 周期) | `l3-analysis/trading_system/server/app.py` 的单一 `_opend_subscription_plan()` | 从 `watchlist.json`、`opend_config`、`starred_extra_periods` 生成一份 `[{"code","periods"}]`；取代现有 `_poll_periods()` 的并集算法。`adapter.py` 只消费这份清单，不再自己决定周期。 |
 | 进程/流生命周期、轮询与告警调度 | `l3-analysis/trading_system/server/app.py` | 现有 `/api/opend` 开关、`_opend_start/_opend_stop/_opend_tick` 的 owner。 |
-| K 线图显示叠加 | `l3-analysis/trading_system/server/read_model.py` | `stock()` 是单标的序列的唯一读模型出口；只在这里叠加显示层。 |
+| K 线图显示叠加 + 正式 facts 缠论显示缓存 | `l3-analysis/trading_system/server/read_model.py` | `stock()` 是单标的序列的唯一读模型出口；只在这里叠加显示层，也只在这里缓存“正式 facts + 缠论配置”算出的显示用缠论结果（进程内缓存，不落盘）。 |
 | 盘中告警窗口 | `l3-analysis/trading_system/alert_service.py` | `_window()` 继续读 `live_state`，改读新的 `facts` 列表。 |
 | 交易清单 / 收藏 / OpenD 周期 | `config/watchlist.json`、`config/starred.json`、`server/opend_config.py` | 清单是交易范围的唯一来源；收藏只保留收藏和 `extraPeriods`；周期读 `opend_config`。 |
 
@@ -59,7 +59,8 @@
 - **订阅计划只有一个来源**：现有 `app.py::_poll_periods()`（配置周期 ∪ 全部收藏 extraPeriods 的并集）删除；由单一 `_opend_subscription_plan()` 按 `watchlist` 每只票生成 `periods = opend_config 周期 ∪ 该票 starred extraPeriods`，写进传给 worker 的 list JSON：`{"symbols":[{"code":"US.X","periods":["daily",...]}]}`。`adapter.py` 的 `--mode kline` 不再接收 `--periods` 参数（删除），只从 list 每项的 `periods` 订阅；`--mode quote` 读同一 list 格式但忽略 `periods`。不在 app、adapter、`opend_config` 各算一遍周期并集。
 - **live 与正式的合并规则只有一个 owner**：`live_state.newer_facts(snap, symbol, level, official_last_asof)` 统一实现“只留 `asOf > 正式最后一根` 的 live facts、同 `asOf` 正式优先”；`read_model.stock()` 与 `alert_service._window()` 都调用它，禁止任一方自己写 `>` 比较或拼接规则。
 - **不复活已删的 live 注入通道**：`RoundContext` 不增加 live 快照，不恢复旧 `_inject_live` / `with_live`；live 只有 `read_model.stock()` 一个显示出口和 `alert_service._window()` 一个告警出口，两处都只从 `live_state.snapshot()` 取一次快照再交给 `newer_facts`。
-- **不加新配置项、不加数据版本/租约/锁**：OpenD 只经内存传递，不需要 PLAN-40 那套代目录、清单、租约、按代缓存。
+- **不加新配置项、不加数据版本/租约/跨进程锁**：OpenD 只经内存传递，不需要 PLAN-40 那套代目录、清单、租约、按代缓存。
+- **内部读接口 +1，不新增 HTTP 接口**：`store.facts_stamp(level, symbol)` 作为事实表文件 `(mtime_ns, size)` 指纹的唯一出口（文件不存在返回 `None`，其他读盘异常不吞）；`store.read_facts` 与 `read_model` 的缠论显示缓存共用它，不另造 `dataVersion`。缠论缓存只用进程内 `Lock`，不是跨进程租约锁。
 
 ### 2.3 第三问：什么形态（增删清单）
 
@@ -86,7 +87,8 @@ live_state[(symbol, level)] = {
 | `l2-compute/scan.py` | 不新增第二套指标计算；`scan_history` 与 `live_facts` 共用内部计算循环 | 新增 `live_facts(symbol, level, live_raw_bars)`，返回 `(facts, gap)`；只算 `bar_io.load_bars()` 最后一根之后的 live bars |
 | `l3-analysis/trading_system/server/live_state.py` | 不再写入 `raw` / `fact`；不放第二个合并实现 | entry 改为 `{"facts": [...], "fetched_at": ...}`；保留 `snapshot() / set_snapshot(next) / clear()` 整表换引用语义；新增唯一公共纯函数 `newer_facts(snap, symbol, level, official_last_asof)`（live 只取正式之后、同 asOf 正式优先） |
 | `l3-analysis/trading_system/server/app.py` | 删除 `_opend_kline_tick()`、`_poll_periods()`、对 `starred_opend()` 的调用、收藏写回注入 `useOpenD`；删除旧逐 60 秒 K 线抓取 | 新增单一 `_opend_subscription_plan()` 生成 worker list（+ `periods`）；新增常驻订阅进程管理与**单一 live 工作线程**（负责 stdout 读取/合并/节流重算/发布，working map 只有它碰）；`_opend_tick` 60 秒只做报价快照 + 告警求值 + 跨日清理；`_opend_start` 等 worker `ready`（且 `pairs` 等于计划数）才启动完整 OpenD 状态；`_opend_stop` 与 worker 崩溃走同一清理路径（停 Timer、停进程、清 `live_state`/`quote_state`、running=false） |
-| `l3-analysis/trading_system/server/read_model.py` | 删除 `starred_opend()` 及其 `useOpenD` 解析；删除 `stock()` 中过期的“末根实时价叠加”注释 | `stock()` 在正式 facts/缠论计算完成后调用 `live_state.newer_facts(...)` 得到 live 显示层；不自己写合并比较（见 §3.4） |
+| `l3-analysis/trading_system/server/read_model.py` | 删除 `starred_opend()` 及其 `useOpenD` 解析；删除 `stock()` 中过期的“末根实时价叠加”注释 | `stock()` 在正式 facts/缠论计算完成后调用 `live_state.newer_facts(...)` 得到 live 显示层；不自己写合并比较（见 §3.4）；新增进程内缠论显示缓存（key = symbol/level/`store.facts_stamp`/`chanlun_config` 内容，见 §3.4） |
+| `l3-analysis/trading_system/server/store.py` | 不改变 `read_facts` 的缓存与报错语义 | 抽出 `facts_stamp(level, symbol)` 统一提供 `(mtime_ns, size)` 指纹（缺文件 `None`，其他 OSError 上抛），`read_facts` 与 `read_model` 共用，不复制指纹规则 |
 | `l3-analysis/trading_system/server/alert_service.py` | `_window()` 不再读 `entry["raw"]`/`entry["fact"]`；不自己写合并比较 | `_window()` 调 `live_state.newer_facts(...)` 取 live 行（见 §3.5）；与正式同 `asOf` 时正式优先 |
 | `l3-analysis/trading_system/config/starred.json` | 删除 22 个对象里的 `useOpenD` 字段 | 没有 `extraPeriods` 的条目收敛为纯字符串；有 `extraPeriods` 的保留 `{"code", "extraPeriods"}`；保留原有顺序和收藏 |
 | `l3-analysis/trading_system/server/opend_config.py` | 不改读取契约；把过时 docstring（写成“6 个日内周期、去掉 daily/weekly”）改成实际默认：5 个周期 `daily/4h/2h/60m/30m`（含 daily、不含 weekly） | 默认周期仍 `daily/4h/2h/60m/30m`；`weekly` 不订阅 |
@@ -201,7 +203,11 @@ live_state.clear()
 `stock()` 的基础数据仍是 `ctx.facts()`，只改显示出口：
 
 1. 取 `facts = ctx.facts(level, symbol)`；若为空，走现有 `not_ingested` 返回，**不拿 live 替代正式序列**（live 只是叠加层，且 live 计算本身依赖正式 K 线种子）。
-2. 用现有 `facts` 构造基础 bars；**先**按现有代码用基础 bars 算缠论（`chanlun.compute_with_zs(bars, ctx.chanlun_config)`）——缠论结构只用正式收盘事实，不因 live bars 重算。
+2. 用现有 `facts` 构造基础 bars；**先**用基础 bars 取得缠论结果——缠论结构只用正式收盘事实，不因 live bars 重算。结果走进程内显示缓存，不每次请求重算：
+   - key = `(symbol, level, store.facts_stamp(level, symbol), config_key)`；`config_key` 由 `ctx.chanlun_config` 规范化序列化（`sort_keys`）得到，配置内容变化自动换 key。
+   - 命中直接复用 `(struct, zs_detail)`；未命中才调 `chanlun.compute_with_zs(bars, ctx.chanlun_config)` 并把成功结果写入有界 LRU（最多 2000 条，线程安全，计算在锁外）。异常仍按现有 `{"error": ...}` 返回，不缓存错误。
+   - 只有正式 facts 文件指纹或缠论配置变化才失效；`live_state` 更新、OpenD 开关、请求次数都不改变 key，也不清缓存。缓存不落盘；读方不得原地修改缓存值。
+   - 该缓存只覆盖显示结构 `chanlun.compute_with_zs`；“复制缠论数据”的 `facts_card` 逐根回放（约 3–7 秒）仍是点按钮时才执行，不挂到自动刷新上。
 3. 同一次调用取一次 `snap = live_state.snapshot()`；调用 `live_f = live_state.newer_facts(snap, symbol, level, facts[-1]["asOf"])`（**不在这里手写 `>` 比较**；该函数是“live 只取正式之后、同 asOf 正式优先”的唯一实现）：
    - 有 `live_f` 时，`display_facts = facts + sorted(live_f, key=asOf)`；没有则 `display_facts = facts`。
 4. `bars` 由 `display_facts` 生成（原有 `ts/o/h/l/c` 投影同形状）；`ladder` 的 `blueUpper/blueLower/yellowUpper/yellowLower/cdBuy/cdSell` 也由 `display_facts` 生成（否则数组长度和 bars 对不上；live fact 是同 schema Fact，不需要前端新指标模块）。
@@ -254,7 +260,8 @@ live_state.clear()
 - 删除 `_opend_kline_tick()` 及其每 60 秒重新抓全量历史的轮询方式；`request_history_kline` 只保留为 worker 启动时的一次性当天补齐（同股票多周期占 1 历史额度），不再保留“每 60 秒全量历史 K 线”双通道。
 - 删除 `app.py::_poll_periods()` 及 adapter `--periods` 的旧周期并集算法；周期只由 `_opend_subscription_plan()` 一处产出。删除/不复活 PLAN-11 的 `RoundContext` live 注入（`_inject_live`/`with_live`）；live 合并判定只允许 `live_state.newer_facts()` 一份实现，`read_model.stock` 与 `alert_service._window` 不得各自写比较。
 - 删除 `live_state` old shape 的 `raw` / `fact` 及旧 alert 读取逻辑；不创建第二个 live store；worker 内部 working map 只是未发布缓冲，不是第二个 store。
-- 不接 `common/snapshot_store.py`；不创建 `data/live/`；不写 `l1-base/data/kline/` 或 `l2-compute/output/facts/`；不新增 HTTP K 线接口；不加 dataVersion/代目录/指纹/租约/锁。
+- 不接 `common/snapshot_store.py`；不创建 `data/live/`；不写 `l1-base/data/kline/` 或 `l2-compute/output/facts/`；不新增 HTTP K 线接口；不新造 dataVersion/代目录/内容指纹格式/租约/跨进程锁（缠论显示缓存只复用 `store` 现有 `(mtime_ns, size)` 文件指纹与进程内锁，见 §3.4）。
+- 缠论显示缓存只做进程内跨请求缓存：不落盘、不跨进程共享、不因 `live_state` 更新失效。
 - 不做跨进程共享、重启保留、回放、自动重连/自动补历史；不做 `weekly` 盘中订阅（默认周期不含 weekly）；不改前端 60 秒刷新频率；不改扫描器/选股/缠论快照/RS/账本/回测读取正式 facts 的路径。
 - 不把 live facts 写进 `l2_out`；不产生 `append_facts` 调用；不对 `scan.fill()` 做任何 live 相关分支。
 
@@ -266,6 +273,7 @@ live_state.clear()
 - **已知限制（如实写，不包装）**：
   - 服务/OpenD 重启后 live 需重新订阅恢复；恢复前页面回退正式图（不落盘所以没有持久 live）。
   - 盘中 live 数据**只用于显示和盘中告警预览**，不进任何判定、账本、回测、选股、缠论、RS；它不是可复现的历史数据。
+  - 缠论显示缓存只在服务进程内：服务重启后首次打开某票某周期会现算一次；盘中刷新命中缓存（正式 facts 与配置未变），OpenD 启停与 live 更新不影响缓存；“复制缠论数据”的 `facts_card` 逐根回放仍需 3–7 秒，仅按钮请求触发。
   - 页面自动刷新仍为现有 60 秒一次（OpenD running 且页面可见时）；后端 live 按推送更新、计算节流至多每秒一次，但前端不会每秒重绘。
   - 历史正式 K 线缺失/不足的票 `scan.live_facts` 报 gap，不显示 live；新增清单成员未抓正式数据时 page 仍按现有规则无数据。
   - 盘中未收盘 Bar 的 live Fact 可能随每次推送变化，收盘后才由 REST 正式 Bar 定稿；同一 `asOf` 的官方事实一旦出现，live 不再显示。
@@ -280,7 +288,7 @@ live_state.clear()
 
 1. `scan.live_facts`：正式 K 线 370 根 + 当天 live bars（含未收盘更新）合并；对已收盘 live bar 的结果与同数据 `scan_history` 对应 Fact 逐字段一致；同 `asOf` 正式优先；无正式文件/空文件 gap 不编造；不产生任何文件。
 2. `live_state`：`set_snapshot(next)` 后读方拿到整份新快照；未发布 working map 不出现在读方；`clear()` 后读方为空；`newer_facts(snap, symbol, level, official_last_asof)` 是唯一合并判定（同 asOf 正式优先、只取正式之后）。
-3. `read_model.stock`：无 live 时输出与原正式结果等价；有 live 时仅末尾追加 live bars/显示指标，缠论结果与只用正式 facts 时完全一致；live 与正式同 `asOf` 不覆盖；OpenD 关闭/算不出回退正式；`source`/`lagging`/`dailyAsOf` 口径符合 §3.4；确认只调用 `live_state.newer_facts`，未复制比较逻辑。
+3. `read_model.stock`：无 live 时输出与原正式结果等价；有 live 时仅末尾追加 live bars/显示指标，缠论结果与只用正式 facts 时完全一致；live 与正式同 `asOf` 不覆盖；OpenD 关闭/算不出回退正式；`source`/`lagging`/`dailyAsOf` 口径符合 §3.4；确认只调用 `live_state.newer_facts`，未复制比较逻辑。缠论显示缓存：同一正式 facts+配置连续两次 `stock(with_chanlun=True)` 只调用一次 `chanlun.compute_with_zs` 且返回等价；只改 `live_state` 快照不增加调用、不改变缠论结果；正式 facts 追加（`facts_stamp` 变化）或缠论配置变化后才重新计算；不同 symbol/level 分 key；异常不入缓存；不产生任何文件写入。
 4. `alert_service._window`：调用 `live_state.newer_facts`（并验证与 `read_model.stock` 对同一快照返回相同 live 判定）；同 `asOf` 正式优先；无 live 不改变原有正式求值。
 5. `adapter.py` 订阅契约（mock SDK，无真实 OpenD 依赖）：list 每项 `periods` 为唯一周期来源，`--periods` 已删除；按周期分批 ≤100；订阅额度不足输出 error 并非 0 退出；任意批次失败退订已订阅项且不输出 ready；输出 ready 后只对每个 (symbol, period) 调用一次 `request_history_kline`，历史记录只输出美东当天 bars；单个历史补齐失败输出 gap 不中断其他对；历史额度错误明确 gap/error 不静默跳过；回调只入队、主线程输出 JSON Lines；无文件写入。
 6. 收藏配置：`starred.json` 不含 `useOpenD`；收藏写回不注入 `useOpenD`；`extraPeriods` 原样保留；`read_model.starred_opend`、`app._poll_periods`、adapter `--periods` 与旧测试断言不再存在（grep 级验收）。
@@ -303,7 +311,7 @@ live_state.clear()
 2. L2：新增 `scan.live_facts`（复用 `_prepare` / `optional_metrics` / `compute_fact`），补契约测试。
 3. L1：`adapter.py --mode kline` 改常驻订阅 + 订阅额度门槛 + 启动一次性历史补当天 bars + stdout JSON Lines + 退订清理；删除每 60 秒历史轮询用法；补 mock 测试。
 4. L3：`live_state` entry 改 `facts` 列表并新增唯一 `newer_facts()`；`app.py` 新增单一 `_opend_subscription_plan()`、常驻 worker 管理、reader/live 线程、节流计算、启动握手、停/崩溃统一清理、跨日清理；删除 `_opend_kline_tick`、`_poll_periods`。
-5. L3：`read_model.stock()` 叠加显示层（调 `newer_facts`）；`alert_service` 改读 `facts`（调 `newer_facts`）并调整 live 告警 scope；测试。
+5. L3：`store.facts_stamp()` 统一事实表指纹；`read_model.stock()` 叠加显示层（调 `newer_facts`）并加正式 facts 缠论显示缓存（key 用正式 facts 指纹 + 配置，live 更新不失效）；`alert_service` 改读 `facts`（调 `newer_facts`）并调整 live 告警 scope；测试。
 6. 删除 `useOpenD` 配置/代码/文档残留，更新 `starred.json` 与相关测试；跑全量测试与手动验收。
 7. 回归确认：REST 盘后、扫描、缠论、选股、RS、账本、回测均未接触 `live_state`，`snapshot_store` 仍无调用方。
 
@@ -328,6 +336,8 @@ live_state.clear()
 | worker 崩溃只清 `live_state`，不取消报价 Timer/不清 `quote_state` | 页面 running 状态、报价、K 线三套状态各说各话 | OpenD 开关是单一整体状态：worker 崩溃/EOF 与 `stop` 走同一清理函数，停 Timer、清 `live_state` 与 `quote_state`、running=false；启动 `ready.pairs` 必须等于计划对数 |
 | 重新引入旧的 `RoundContext` live 注入 / `with_live` / `_inject_live` | 又出现一条绕过 `read_model.stock` 的 live 读取通道 | `RoundContext` 不取 live；live 只有 `read_model.stock` 显示出口和 `alert_service._window` 告警出口，都读 `live_state.snapshot()` 后交给 `newer_facts` |
 | `scan.live_facts` 另抄一遍指标/梯子/CD | 公式两份，盘后正式 Fact 与 live Fact 慢慢不一致 | `live_facts` 只共用 `scan.py` 的 `_prepare` / `optional_metrics` / `compute_fact` 和与 `scan_history` 共用的下标循环；测试断言与 `scan_history` 对应 Fact 逐字段一致；禁止直接调 `indicators.ladder`/`cd_signals` |
+| 缠论显示缓存把 `live_state` 更新当失效条件，或在别处再缓存一份缠论 | 盘中每 60 秒重算同一份正式缠论，或出现两份缓存各自失效 | 唯一缓存归 `read_model.py`，key 只含 `(symbol, level, 正式 facts 指纹, chanlun_config 内容)`；live 更新/OpenD 开关不进 key、不清缓存；`facts_card` 复用同一显示缠论结果，不另建缓存 |
+| 用 facts 根数或末根 `asOf` 充当缓存版本，或让调用方各自 `stat` 文件 | 同长度/同末根被修订时缓存不失效，或指纹规则出现多份 | 文件指纹只由 `store.facts_stamp()` 产出（复用 `(mtime_ns, size)`），`read_facts` 与缠论缓存共用；不新造 dataVersion |
 | 两处 `asOf` 比较看似重复：L2 对正式 K 线最后一根、L3 对正式 facts 最后一行 | 被误以为同一规则两份实现 | **对象不同、各有唯一 owner**：L2 边界防“正式已收盘 K 线还重复算 live”（读 `bar_io.load_bars`）；L3 边界防“正式 facts 已入库但 live 快照未重算时覆盖正式”（读 `ctx.facts`）。两者都不是另一个的副本，分别由 `scan.live_facts` 与 `live_state.newer_facts` 单点实现，不扩散到调用方 |
 | 配置/清单/extraPeriods 在旧 60 秒 tick 每轮重读，新 worker 只在启动读一次 | 行为变化未写明，三个月后有人以为改配置立即生效 | §6 明确写成边界：订阅范围在启动时快照一次，修改清单/周期/extraPeriods 需重开 OpenD；报价 Timer 仍按现有每轮读清单 |
 | `get_history_kl_quota` 用 `remain < 186` 硬拒跑 | 同票 7 天内已查过不重复扣，`remain` 少但需要的新票可能仍够，误伤正常启动 | 只记录 `used/remain`；不按余额硬拒；额度错误按 gap 显式上报并停止后续历史补齐，不静默漏票 |
