@@ -5,19 +5,28 @@
   "use strict";
   const indicators = [];
   const colors = new Map();
+  const missingColors = new Set();
   function color(name) {
     if (!name) return "";
     if (!colors.has(name)) {
       const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      if (!value) console.warn("[chart] 缺少颜色变量", name);
+      if (!value) {
+        if (!missingColors.has(name)) {
+          missingColors.add(name);
+          console.warn("[chart] 缺少颜色变量", name);
+        }
+        return "";
+      }
       colors.set(name, value);
     }
     return colors.get(name);
   }
   function registerIndicator(mod) {
-    if (!mod || !mod.id || !mod.name || typeof mod.build !== "function" ||
-        indicators.some(item => item.id === mod.id)) {
-      throw new Error("[chart] 指标注册无效");
+    if (!mod || !mod.id || !mod.name || typeof mod.build !== "function") {
+      throw new Error("[chart] 指标模块缺少 id/name/build");
+    }
+    if (indicators.some(item => item.id === mod.id)) {
+      throw new Error("[chart] 指标 id 重复：" + mod.id);
     }
     indicators.push(mod);
   }
@@ -55,6 +64,11 @@
     ctx.fill();
   }
   const dashes = { solid: [], dotted: [2, 3], dashed: [4, 3] };
+  // 布局尺寸唯一 owner：调用方只传 multi 布尔，不再重抄数字。
+  const layouts = {
+    single: { fitViewport: true, minHeight: 250, maxHeight: 1000 },
+    multi: { heightRatio: 0.35, minHeight: 190, maxHeight: 350 }
+  };
 
   // 系列扩展只绘制指标图元。蜡烛、价格轴、时间轴和交互由图表库负责。
   class Overlay {
@@ -88,8 +102,10 @@
         for (const layer of this.getLayers()) {
           if ((layer.stage || "over") !== this.stage) continue;
           if (layer.kind === "line" && Array.isArray(layer.points)) {
+            const stroke = color(layer.color);
+            if (!stroke) continue;
             ctx.save();
-            ctx.strokeStyle = color(layer.color);
+            ctx.strokeStyle = stroke;
             ctx.globalAlpha = layer.alpha ?? 1;
             ctx.lineWidth = layer.width || 1;
             ctx.setLineDash(dashes[layer.dash] || []);
@@ -104,12 +120,14 @@
             ctx.stroke();
             ctx.restore();
           } else if (layer.kind === "rect") {
+            const fill = color(layer.color);
+            if (!fill) continue;
             const x0 = x(layer.i0), x1 = x(layer.i1), y0 = y(layer.priceHigh), y1 = y(layer.priceLow);
             if ([x0, x1, y0, y1].some(v => v == null)) continue;
             const left = Math.min(x0, x1), top = Math.min(y0, y1);
             const w = Math.max(1, Math.abs(x1 - x0)), h = Math.max(1, Math.abs(y1 - y0));
             ctx.save();
-            ctx.fillStyle = ctx.strokeStyle = color(layer.color);
+            ctx.fillStyle = ctx.strokeStyle = fill;
             ctx.globalAlpha = layer.fillAlpha || 0;
             ctx.fillRect(left, top, w, h);
             ctx.globalAlpha = 1;
@@ -137,25 +155,29 @@
               ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
               ctx.textAlign = "center"; ctx.textBaseline = "middle";
               ctx.fillText(layer.text || "", px, top + h / 2);
-            } else if (layer.text) {
+            } else {
               const fs = layer.fontSize || 12;
-              ctx.font = fs + 'px -apple-system, "PingFang SC", sans-serif';
-              const high = y(bar.h), low = y(bar.l);
-              const above = Math.abs(py - high) <= Math.abs(py - low);
-              badges.push({ px, py, fs, above, edge: above ? high : low,
-                w: ctx.measureText(layer.text).width + 10, h: fs + 6,
-                text: layer.text, fill, ink: color(layer.textColor || "--ink") });
               if (layer.shape === "arrowUp" || layer.shape === "arrowDown") {
+                const s = Math.max(6, fs * 0.62);
                 const dir = layer.shape === "arrowUp" ? 1 : -1;
                 ctx.beginPath(); ctx.moveTo(px, py);
-                ctx.lineTo(px - 4, py + dir * 7); ctx.lineTo(px + 4, py + dir * 7);
+                ctx.lineTo(px - s * 0.62, py + dir * s);
+                ctx.lineTo(px + s * 0.62, py + dir * s);
                 ctx.closePath(); ctx.fill();
+              }
+              if (layer.text) {
+                ctx.font = fs + 'px -apple-system, "PingFang SC", sans-serif';
+                const high = y(bar.h), low = y(bar.l);
+                const above = Math.abs(py - high) <= Math.abs(py - low);
+                badges.push({ px, py, fs, above, edge: above ? high : low,
+                  w: ctx.measureText(layer.text).width + 10, h: fs + 6,
+                  text: layer.text, fill, ink: color(layer.textColor || "--ink") });
               }
             }
             ctx.restore();
           }
         }
-        // 同侧标签错开，并用引线指回真实锚点。
+        // 标签按碰撞逐个平移，并用引线指回真实锚点。
         const placed = [];
         for (const b of badges.sort((a, c) => a.px - c.px)) {
           const left = Math.max(0, Math.min(mediaSize.width - b.w, b.px - b.w / 2));
@@ -200,10 +222,22 @@
       throw new Error("K 线时间无效或未严格递增");
     }
     const byTime = new Map(times.map((t, i) => [t, bars[i]]));
-    const intraday = !["daily", "weekly", "monthly"].includes(opts.level);
+    const level = opts.level || "daily";
+    const intraday = !["daily", "weekly", "monthly"].includes(level);
     const label = t => {
       const ts = byTime.get(t)?.ts;
       return ts ? ts.slice(0, 10) + (intraday ? " " + ts.slice(11, 16) : "") : "";
+    };
+    const tickTypes = LightweightCharts.TickMarkType;
+    const tickLabel = (t, type) => {
+      const ts = byTime.get(t)?.ts;
+      if (!ts) return null;
+      if (type === tickTypes.Year) return ts.slice(0, 4);
+      if (type === tickTypes.Month) return ts.slice(0, 7);
+      if (type === tickTypes.DayOfMonth) return ts.slice(5, 10);
+      if (type === tickTypes.Time) return ts.slice(11, 16);
+      if (type === tickTypes.TimeWithSeconds) return ts.slice(11, 19);
+      return label(t) || null;
     };
     const host = document.createElement("div");
     box.appendChild(host);
@@ -213,10 +247,7 @@
       grid: { vertLines: { color: color("--line-soft") }, horzLines: { color: color("--line-soft") } },
       rightPriceScale: { borderColor: color("--line"), scaleMargins: { top: 0.12, bottom: 0.12 } },
       timeScale: { borderColor: color("--line"), timeVisible: intraday, secondsVisible: false,
-        rightOffset: 4, tickMarkFormatter: t => {
-          const text = label(t);
-          return text ? (intraday ? text.slice(5) : text.slice(5)) : null;
-        } },
+        rightOffset: 4, tickMarkFormatter: (t, type) => tickLabel(t, type) },
       localization: { timeFormatter: t => label(t) || "" },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       handleScroll: true, handleScale: true
@@ -232,12 +263,13 @@
     readout.hidden = true;
     host.appendChild(readout);
     host.className = "chart-engine";
+    const fmtPrice = v => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(2);
     function showBar(bar) {
       readout.hidden = !bar;
       if (!bar) return;
       readout.textContent = bar.ts.slice(0, 16).replace("T", " ") +
-        "  开 " + bar.o.toFixed(2) + "  高 " + bar.h.toFixed(2) +
-        "  低 " + bar.l.toFixed(2) + "  收 " + bar.c.toFixed(2);
+        "  开 " + fmtPrice(bar.o) + "  高 " + fmtPrice(bar.h) +
+        "  低 " + fmtPrice(bar.l) + "  收 " + fmtPrice(bar.c);
     }
     let layers = opts.layers || [];
     const under = new Overlay("under", bars, () => layers);
@@ -246,63 +278,74 @@
     series.attachPrimitive(over);
     const scale = chart.timeScale();
     const link = opts.link || createLink();
-    let applying = false, interacting = false, wheelTimer;
+    // 程序性改范围（接收联动、初值、resize）打标记：LWC 在下一帧 rAF 落地并同步回调
+    // rangeChanged；同一帧里 resize 与设范围可能各触发一条通知，所以标记不被通知消费，
+    // 由挂在 LWC 之后的那一帧兜底 rAF 统一清除（范围没变不回调时也会走到）。
+    let remote = false, remoteFrame = 0;
+    function program(fn) {
+      remote = true;
+      fn();
+      if (remoteFrame) cancelAnimationFrame(remoteFrame);
+      remoteFrame = requestAnimationFrame(() => { remoteFrame = 0; remote = false; });
+    }
     function receive(kind, value) {
-      applying = true;
-      try {
-        if (kind === "range" && value) {
-          const last = times.length - 1;
-          const from = Math.max(0, Math.min(last, indexAt(times, value.from)));
-          const to = Math.max(from + 1, Math.min(last + 4, indexAt(times, value.to)));
-          scale.setVisibleLogicalRange({ from, to });
-        } else if (kind === "cross") {
-          if (value == null) { chart.clearCrosshairPosition(); showBar(null); }
-          else {
-            const i = Math.max(0, Math.min(times.length - 1, Math.round(indexAt(times, value))));
-            chart.setCrosshairPosition(bars[i].c, times[i], series);
-            showBar(bars[i]);
-          }
+      if (kind === "range" && value) {
+        const last = times.length - 1;
+        const from = Math.max(0, Math.min(last, indexAt(times, value.from)));
+        const to = Math.max(from + 1, Math.min(last + 4, indexAt(times, value.to)));
+        program(() => scale.setVisibleLogicalRange({ from, to }));
+      } else if (kind === "cross") {
+        if (value == null) { chart.clearCrosshairPosition(); showBar(null); }
+        else {
+          const i = Math.max(0, Math.min(times.length - 1, Math.round(indexAt(times, value.time))));
+          chart.setCrosshairPosition(value.price ?? bars[i].c, times[i], series);
+          showBar(bars[i]);
         }
-      } finally { applying = false; }
+      }
     }
     const unsubscribe = link.subscribe(receive);
     if (link.range) receive("range", link.range);
     else {
       const initial = { from: Math.max(0, times.length - 120), to: times.length + 3 };
-      scale.setVisibleLogicalRange(initial);
+      program(() => scale.setVisibleLogicalRange(initial));
       link.range = { from: timeAt(times, initial.from), to: timeAt(times, initial.to) };
     }
     function rangeChanged(range) {
-      if (applying || !interacting || !range) return;
+      if (!range || remote) return;
       link.publish("range", { from: timeAt(times, range.from), to: timeAt(times, range.to) }, receive);
     }
+    let lastBar = null, lastCrossTime, lastCrossPrice;
     function crossMoved(param) {
-      if (applying || !param.point) return;
-      showBar(byTime.get(param.time));
-      link.publish("cross", typeof param.time === "number" ? param.time : null, receive);
+      if (!param.point) return;
+      const bar = byTime.get(param.time) || null;
+      if (bar !== lastBar) { lastBar = bar; showBar(bar); }
+      const time = typeof param.time === "number" ? param.time : null;
+      const price = series.coordinateToPrice(param.point.y);
+      if (time === lastCrossTime && price === lastCrossPrice) return;
+      lastCrossTime = time; lastCrossPrice = price;
+      link.publish("cross", time == null ? null : { time, price }, receive);
     }
-    function startInteraction() { interacting = true; }
-    function endInteraction() { interacting = false; }
-    function wheelInteraction() {
-      interacting = true;
-      clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(endInteraction, 300);
+    function leave() {
+      lastBar = null; lastCrossTime = lastCrossPrice = undefined;
+      showBar(null);
+      link.publish("cross", null, receive);
     }
-    function leave() { showBar(null); link.publish("cross", null, receive); }
     scale.subscribeVisibleLogicalRangeChange(rangeChanged);
     chart.subscribeCrosshairMove(crossMoved);
-    host.addEventListener("pointerdown", startInteraction);
-    window.addEventListener("pointerup", endInteraction);
-    host.addEventListener("wheel", wheelInteraction, { passive: true });
     host.addEventListener("pointerleave", leave);
+    let multi = !!opts.multi;
+    let width = 0, height = 0;
     function resize() {
-      const width = Math.max(1, box.clientWidth);
-      const desired = opts.fitViewport
+      const spec = layouts[multi ? "multi" : "single"];
+      const nextWidth = Math.max(1, box.clientWidth);
+      const desired = spec.fitViewport
         ? window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24
-        : Math.round(width * (opts.heightRatio || 0.55));
-      const height = opts.height || Math.max(opts.minHeight || 240, Math.min(opts.maxHeight || 520, desired));
+        : Math.round(nextWidth * spec.heightRatio);
+      const nextHeight = Math.max(spec.minHeight, Math.min(spec.maxHeight, desired));
+      if (nextWidth === width && nextHeight === height) return;
+      width = nextWidth; height = nextHeight;
       host.style.height = height + "px";
-      chart.resize(width, height);
+      program(() => chart.resize(width, height));
     }
     const observer = new ResizeObserver(resize);
     observer.observe(box);
@@ -310,33 +353,25 @@
     resize();
     box._ladderCleanup = () => {
       unsubscribe();
-      clearTimeout(wheelTimer);
       observer.disconnect();
       window.removeEventListener("resize", resize);
-      window.removeEventListener("pointerup", endInteraction);
+      host.removeEventListener("pointerleave", leave);
+      if (remoteFrame) cancelAnimationFrame(remoteFrame);
       chart.remove();
       box._ladderCleanup = null;
     };
     return {
-      setLayout(multi) {
-        opts.fitViewport = !multi;
-        opts.minHeight = multi ? 190 : 250;
-        opts.maxHeight = multi ? 350 : 1000;
-        opts.heightRatio = multi ? .35 : .65;
-        resize();
-      },
+      setLayout(next) { multi = !!next; resize(); },
       setLayers(next) {
         layers = Array.isArray(next) ? next : [];
         under.update?.();
         over.update?.();
-      },
-      takeScreenshot() { return chart.takeScreenshot(true, false); }
+      }
     };
   }
 
   window.LadderChart = {
     render, createLink, registerIndicator,
-    listIndicators: () => indicators.slice(),
-    resetTip() {}
+    listIndicators: () => indicators.slice()
   };
 })();

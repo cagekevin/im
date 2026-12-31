@@ -154,5 +154,4 @@ export function clearChart() {
   if (plotObserver) { plotObserver.disconnect(); plotObserver=null; }
   document.querySelectorAll(".chart-host").forEach(host=>host._ladderCleanup?.());
   activeCharts=[];
-  window.LadderChart?.resetTip();
 }

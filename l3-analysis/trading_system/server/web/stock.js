@@ -157,9 +157,13 @@ function barFacts(last) {
 }
 function mountChart(host,level,multi) {
   const sd=chartSeries[level]||{};
-  const handle=window.LadderChart.render(host,{bars:sd.bars||[],level,link:chartLink,layers:chartLayers(sd),
-    fitViewport:!multi,minHeight:multi?190:250,maxHeight:multi?350:1000,heightRatio:multi ? .35 : .65});
-  activeCharts.push({handle,series:sd,level,host,multi});
+  try {
+    const handle=window.LadderChart.render(host,{bars:sd.bars||[],level,link:chartLink,layers:chartLayers(sd),multi});
+    activeCharts.push({handle,series:sd,level,host,multi});
+  } catch(error) {
+    host.innerHTML=message(error);
+    activeCharts.push({handle:null,series:sd,level,host,multi});
+  }
 }
 async function switchCharts() {
   const grid=document.querySelector(".detail-main .chart-grid"), status=$("chart-switch-status");
