@@ -33,7 +33,9 @@ export function isCurrentRequest(id) { return id === requestId; }
 export function isCurrentRefresh(id) { return id === refreshId; }
 export function go(page, symbol) {
   const hash = "#/"+page+(symbol?"/"+encodeURIComponent(symbol):"");
-  if (location.hash === hash) route(); else location.hash=hash;
+  if (location.hash === hash) { route(); return; }
+  history.pushState(null, "", hash);  // 改 hash 会让浏览器找不到锚点就滚到顶；pushState 不滚动
+  route();
 }
 export function openStock(symbol, context) {
   pendingStockContext = normalizeStockContext(context);

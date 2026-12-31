@@ -47,7 +47,7 @@
   --splitter-w: var(--space-1);
   --topbar-min-h: 48px;
   --topbar-h: var(--topbar-min-h);
-  --sticky-top: calc(var(--topbar-h) + var(--page-pad-x));
+  --sticky-top: calc(var(--topbar-h) + var(--block-gap));
   --pane-h: calc(100dvh - var(--topbar-h) - var(--page-pad-x) - var(--block-gap));
   --z-sticky: 1;
   --z-topbar: 10;

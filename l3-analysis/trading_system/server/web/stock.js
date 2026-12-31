@@ -249,6 +249,8 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
   }
   if(!isCurrentRequest(id) || requestId!==detailRequest || !host.isConnected)return;
   existingLayout?.querySelector(".detail-main")?.removeAttribute("aria-busy");
+  // 必须在 destroyAll / 替换 DOM 之前读：这两步会让文档变矮，浏览器把滚动位置夹小
+  const scrollY=window.scrollY;
   if(!preserve) {
     window.LadderChart?.destroyAll();
     chartEntries.clear();
@@ -263,7 +265,6 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
   const last=series.bars?.at(-1);
   const displayName=q.name||d.profile?.name||"";
   const labels=ctx.levelLabels||{};
-  const scrollY=window.scrollY;
   if(!preserve) {
     const markup=(inline?'<div class="detail-layout inline-chart">':'<div class="detail-layout split"><aside class="panel"><div class="panel-head"><h2>股票导航</h2><span class="muted"><span id="nav-count">'+matches.length+' 只</span> · ↑ ↓ 切换</span></div>'+
       (!navHas?'<div class="muted toolbar">当前股票不在导航结果中</div>':"")+
