@@ -37,20 +37,24 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 
 ## 三、文件清单（每个文件只干一件事）
 
-| 文件 | 干什么 | 行数 |
-|---|---|---|
-| `indicators.py` | **公式 owner**：EMA / 梯子 / CD / 涨跌 / 分位 | 196 |
-| `bars.py` | **读**：L1 原始 K 线 → Bar 序列。**不计算任何指标** | 260 |
-| `scan.py` | **算**：Bar → Fact / Signal。**唯一的公式调用点** | 300 |
-| `periods.py` | 周期名的语法 + "5 个交易日"换算 | 141 |
-| `metrics.py` | 可选指标开关：哪些算进事实表 | 75 |
-| `timeutil.py` | 美东时区 / now_iso / today / parse | 90 |
-| `paths.py` | 项目根 + 路径显示口径 | 44 |
-| `l2_in.py` | **总输入口**：读 L1 | 56 |
-| `l2_out.py` | **总输出口**：写事实（不提供数据查询） | 137 |
-| `_boot_l2.py` | sys.path 唯一设置点 | 32 |
+| 文件 | 干什么 |
+|---|---|
+| `indicators.py` | **公式 owner**：EMA / 梯子 / CD / 涨跌 / 分位 |
+| `bars.py` | **读**：L1 原始 K 线 → Bar 序列。**不计算任何指标** |
+| `scan.py` | **算**：Bar → Fact / Signal。**唯一的公式调用点** |
+| `periods.py` | 周期名的语法 + "5 个交易日"换算 |
+| `metrics.py` | 可选指标开关：哪些算进事实表 |
+| `paths.py` | 项目根 + 路径显示口径 |
+| `l2_in.py` | **总输入口**：读 L1 |
+| `l2_out.py` | **总输出口**：写事实（不提供数据查询） |
+| `sector_metrics.py` | 板块/概念层聚合指标（复用 indicators 公式） |
+| `chanlun.py` | 缠论引擎的唯一调用入口（输入桥梁 + 输出裁剪） |
+| `chanlun_core.py` | 缠论引擎本体（原样搬运，不改口径） |
+| `chanlun_chart.py` | 缠论结构 → 图表数据（原样搬运） |
+| `chanlun_screen.py` | 缠论多周期选股判据与快照 |
+| `_boot_l2.py` | sys.path 唯一设置点 |
 
-**不在本层的**：`filelock` / `appendlog` 在 `common/`——它们与业务无关，L2 和 L3 都用，不属于"计算"。
+**不在本层的**：`filelock` / `appendlog` / `timeutil` / `atomic_json` / `envfile` 在 `common/`——它们与业务无关，多层共用，不属于"计算"。
 
 ---
 

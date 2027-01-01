@@ -4,7 +4,7 @@
 - 只读 L1 的 K 线，不改、不补、不修正
 - 只输出数值和布尔，不输出"该买/该卖"
 - 不读 events.jsonl（谁持仓是阶段 2/3 的事）
-- 不写任何文件（Fact/Signal 是派生数据，本阶段不落盘）
+- 写事实表只经 `l2_out.append_facts`（自己不直接开文件写）
 
 真相归属：
 - 价格 → L1 l1-base/data/kline/{level}/
@@ -135,7 +135,7 @@ def compute_fact(symbol, level, bars, observed_at=None, lad=None, cd=None,
 def ladder_position(close, blue_upper, blue_lower):
     """价格在蓝梯的哪一段：2 站上 / 1 带内 / 0 跌破。
 
-    公式只此一份：`build_fact` 用收盘价算 Fact 调它，L3 的 `quote()` 用盘中价
+    公式只此一份：`compute_fact` 用收盘价算 Fact 调它，L3 的 `quote()` 用盘中价
     重算位置也调它——同一个判据，不另写一套。梯沿缺一个就答不出（None），
     调用方自己决定退回原值还是报缺，这里不猜。
     """
@@ -163,7 +163,7 @@ def project(fact, price):
     """一根已算好的 `Fact` + 一个价格 → (position, distBlueUpper)。
 
     **"价落在蓝梯哪一段"是 L2 的知识，L3 只调用、不自己拼。**
-    盘中要显示实时位置时，L3 拿快照价调这个函数：公式和 `build_fact`
+    盘中要显示实时位置时，L3 拿快照价调这个函数：公式和 `compute_fact`
     用的是同一对 `ladder_position` / `distance_pct`，不存在第二套判据。
 
     梯沿缺失（None）就原样返回 `Fact` 里的值——算不出不编。

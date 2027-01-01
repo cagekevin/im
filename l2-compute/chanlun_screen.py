@@ -5,7 +5,7 @@
 - 三周期任务：`xg_multiple_low_level_12mmd`（xuangu.py:222-272）
 - 方向/买卖点集合：`direction_types` / `mmd_types` / `get_opt_types`（xuangu.py:21-35）
 
-本模块做四件事：
+本模块做三件事：
 1. `level_state(bars, config, close_ref=None, atr_pct=None)`：把某票某周期的事实 bars 喂
    `chanlun_core.CL`，提取选股要用的最新线段/最新笔 + 全部笔摘要（时间统一换算成 epoch 秒，
    跨周期可比）；同一次引擎运行顺带出活跃中枢、close_zone（`close_zone_of`，与 facts_card 共用）、
