@@ -69,6 +69,7 @@ l1-base/data/rs-history/
 
 # 交易账本是本地状态，不进 git（TRADING_STATE_DIR 可覆盖到别处）
 l3-analysis/trading_system/state/events.jsonl
+l3-analysis/trading_system/state/alerts.json
 
 # 每日快照页：由读模型生成，可重建
 l3-analysis/trading_system/snapshots/
