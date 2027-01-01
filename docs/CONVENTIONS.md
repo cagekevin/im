@@ -168,7 +168,7 @@
 | --- | --- |
 | 时间与配置读写的底层原语 | `common/timeutil.py`（当前时刻、ISO8601 解析、日差）+ `common/atomic_json.py`（原子写/读） |
 | 公式（EMA / 梯子 / CD） | `l2-compute/indicators.py` |
-| 缠论算法本体（原样搬运，不改口径） | `l2-compute/chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0） |
+| 缠论算法本体（来源 chanlun-pro-replica commit a0f49c0，口径不变；仅允许结果等价性能优化） | `l2-compute/chanlun_core.py` |
 | 缠论结构→图表数据（原样搬运原仓库 `cl_data_to_tv_chart`，函数体不改） | `l2-compute/chanlun_chart.py`（9 类原生形状；分组/文字/显示开关都归它，本仓不重写） |
 | 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs`（同一次引擎同时出 9 类结构与 MACD 序列 `dif`·`dea`·`hist`，返回 `(struct, macd)` 二元组）与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
 | 缠论多周期选股摘要/判据/快照（PLAN-32；照参考仓库 `xg_multiple_xd_bi_mmd` / `xg_multiple_low_level_12mmd`） | `l2-compute/chanlun_screen.py`（`level_state` / `pair_hits` / `triple_hits` / `single_hit` / `build_level`）；快照产物 `l2-compute/output/chanlun-screen/{level}.json`（可重建、不进 git、不在请求里现算）；L3 读取 `data_ctx.chanlun_screen(level)`；字段/胶囊 `config/scanner_fields.json`（`source=derived`）+ `read_model.scanner_payload(...)`；前端 `server/web/stocks.js` 列表胶囊 |

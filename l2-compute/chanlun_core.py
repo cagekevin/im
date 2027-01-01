@@ -1,5 +1,5 @@
 # 来源：https://github.com/liverpooler001/chanlun-pro-replica （commit a0f49c0efba73f07d134e8f5ef94b6c4d3bdf4da）
-# 文件 src/chanlun/cl.py 原样复制，算法逻辑、常量、默认配置一字未改。
+# 文件 src/chanlun/cl.py 口径原样：算法逻辑、常量、默认配置不改；仅做结果等价性能优化（改动须过 golden/fuzz/真实抽样逐根对拍）。
 # 本仓库只通过 l2-compute/chanlun.py 适配器调用它；不要直接在这里改口径。
 #!/usr/bin/env python
 # coding: utf-8
@@ -594,20 +594,28 @@ class CL:
         # 找重叠区域：连续 3 分型区间相交
         for i in range(len(v45) - 2):
             f1, f2, f3 = v45[i], v45[i + 1], v45[i + 2]
-            cross = self._cross_qujian([f1.high(), f1.low()], [f2.high(), f2.low()])
-            if cross is None:
+            f1h, f1l = f1.high(), f1.low()
+            f2h, f2l = f2.high(), f2.low()
+            cross_max = min(max(f2h, f2l), max(f1h, f1l))
+            cross_min = max(min(f2h, f2l), min(f1h, f1l))
+            if cross_max < cross_min:
                 continue
-            cross = self._cross_qujian([cross["max"], cross["min"]], [f3.high(), f3.low()])
-            if cross is None:
+            f3h, f3l = f3.high(), f3.low()
+            next_max = min(max(f3h, f3l), max(cross_max, cross_min))
+            next_min = max(min(f3h, f3l), min(cross_max, cross_min))
+            if next_max < next_min:
                 continue
             # 统计重叠区间内交叉K线数（src_klines[f1.k.k_index : bi.end.k.k_index]）
             v159, v160 = 0, 0
             for k in self.src_klines[f1.k.k_index: bi.end.k.k_index]:
-                if self._cross_qujian([k["h"], k["l"]], [cross["max"], cross["min"]]) is None:
-                    v159 += 1
-                else:
+                kh, kl = k["h"], k["l"]
+                hit_max = min(max(next_max, next_min), max(kh, kl))
+                hit_min = max(min(next_max, next_min), min(kh, kl))
+                if hit_max >= hit_min:
                     v160 += 1
                     v159 = 0
+                else:
+                    v159 += 1
                 if v159 > v149:
                     break
             if v160 < v148:

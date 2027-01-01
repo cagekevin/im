@@ -1,6 +1,6 @@
 """缠论指标 L2 适配器：**本仓调用缠论引擎的唯一入口**（PLAN-31 §3）。
 
-- 算法本体原样在 `chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0，不改口径）。
+- 算法本体在 `chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0，口径不变；仅允许结果等价性能优化）。
 - 结构 → 图表数据的转换原样在 `chanlun_chart.py`（原仓库自己的 `cl_data_to_tv_chart`，
   函数体一行不改）；本文件**不再重写任何分组/文字/开关判断**，结构计算只做两件事：
   1. 输入桥梁：图上 bars（ts/o/h/l/c）→ 引擎要求的行（date/open/high/low/close/volume）；
