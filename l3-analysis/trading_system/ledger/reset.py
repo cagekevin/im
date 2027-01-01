@@ -1,12 +1,10 @@
 """清空交易账本，回到干净起点。
 
 为什么需要脚本（而不是 rm）：
-手工删最容易漏两样——锁文件、messages.jsonl。
-删一半的账本比不删更难查：页面会显示"有账本但通知还是旧的"，而你不知道该信哪个。
+手工删容易漏掉锁文件；账本就一个 owner，清空也要走 `writer.truncate()`。
 
 **删什么（判断产物，规则错了它们就错了）**
 - `state/events.jsonl`      账本本身
-- `state/messages.jsonl`    通知（内容来自账本）
 
 **不删什么（数据产物，规则错了它们也不错）**
 - `output/trading/YYYY-MM/facts-*.jsonl`  Fact 是纯算术，不含判断
@@ -34,11 +32,8 @@ import paths_l3 as paths
 
 def targets():
     """要删的文件清单（不删目录本身）。"""
-    out = []
-    for p in (paths.events_path(), paths.messages_path()):
-        out.append(p)
-        out.append(p + ".lock")
-    return out
+    p = paths.events_path()
+    return [p, p + ".lock"]
 
 
 def main():
@@ -76,7 +71,7 @@ def main():
     # 走 writer 的 truncate()，不在外面裸 open——账本文件只有一个 owner，
     # 连"清空"这个动作也该由它提供，否则锁和格式的约定就散了。
     writer.truncate()
-    print("\n已重置：events.jsonl 清空（0 字节），messages 已删")
+    print("\n已重置：events.jsonl 清空（0 字节）")
     print("下一步：python3 l3-analysis/trading_system/executor.py        # 先 dry-run 看一轮")
     return 0
 

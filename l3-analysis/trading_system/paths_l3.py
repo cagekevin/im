@@ -51,12 +51,6 @@ def events_path():
     return os.path.join(trading_state_dir(), "events.jsonl")
 
 
-def messages_path():
-    """通知消息表。和 events.jsonl 同一个状态目录，
-    这样 TRADING_STATE_DIR 一改，账本和消息一起隔离。"""
-    return os.path.join(trading_state_dir(), "messages.jsonl")
-
-
 def round_lock():
     """手动扫描 / 命令行 / 补表任务的整轮任务闸。
 

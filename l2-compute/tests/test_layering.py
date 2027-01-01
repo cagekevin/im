@@ -87,7 +87,6 @@ class TestL2DoesNotKnowL3(unittest.TestCase):
         "watchlist.json",     # L3 的交易清单（意图）
         "intent.json",        # L3 的周期意图
         "events.jsonl",       # L3 的账本
-        "messages.jsonl",     # L3 的通知
         "l3-analysis",        # L3 目录
         "review_system",      # 复盘线
         "trading_system",     # 交易线
