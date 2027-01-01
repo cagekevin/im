@@ -50,6 +50,46 @@ def _scanner_cfg():
     return _TEST_SCANNER_CONFIG
 
 
+class TestContractEnvelope(unittest.TestCase):
+    """HTTP 错误契约与概念子类缺省语义。"""
+
+    def test_validation_error_uses_unified_error_envelope(self):
+        import asyncio
+        import app as server_app
+        from fastapi.exceptions import RequestValidationError
+
+        exc = RequestValidationError([{
+            "type": "missing", "loc": ("query", "view"),
+            "msg": "Field required", "input": None,
+        }])
+        resp = asyncio.run(server_app._validation_error(None, exc))
+        self.assertEqual(resp.status_code, 422)
+        body = json.loads(resp.body)
+        self.assertEqual(body["error"]["code"], "bad_request")
+        self.assertEqual(body["error"]["message"], "请求参数不合法")
+        self.assertEqual(body["error"]["detail"]["errors"][0]["field"], "query.view")
+
+    def test_concept_remove_empty_sub_means_all_subclasses(self):
+        import asyncio
+        import app as server_app
+
+        class Req:
+            async def json(self):
+                return {"action": "remove", "concept": "测试概念", "symbol": "US.RCAT",
+                        "sub": ""}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "watchlist.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"测试概念": {"subs": {"子类": ["US.RCAT"]}}}, f)
+            with mock.patch.object(server_app.paths, "watchlist_path", return_value=path):
+                res = asyncio.run(server_app.api_concepts(Req()))
+            self.assertTrue(res["ok"])
+            with open(path, encoding="utf-8") as f:
+                doc = json.load(f)
+            self.assertEqual(doc["测试概念"]["subs"], {})
+
+
 class TestScanScope(unittest.TestCase):
     """Watchlist 是页面与扫描标的的唯一来源。"""
 

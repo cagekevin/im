@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
@@ -81,6 +82,15 @@ def _err(status, code, message, detail=None):
     return JSONResponse(
         {"error": {"code": code, "message": message, "detail": detail or {}}},
         status_code=status)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(request, exc):
+    """FastAPI 参数校验错误 → 统一 error 契约（不让前端丢具体原因）。"""
+    errors = [{"field": ".".join(str(x) for x in (e.get("loc") or ())),
+               "msg": e.get("msg"), "type": e.get("type")}
+              for e in exc.errors()]
+    return _err(422, "bad_request", "请求参数不合法", {"errors": errors})
 
 
 def _display_path(path):
@@ -255,10 +265,10 @@ async def api_run(request: Request):
     拉数据要凭据（REST 签名）、跑 L2 要几十秒、写事件要加锁。
     前端只能发一条命令，等结果。
 
-    请求体：
-        {"write": true, "levels": ["daily","30m","weekly"]}   # 可选
+    请求体（全部可选）：
+        {"write": true, "level": "all"}
     返回：
-        {"ok": true, "log": "...", "written": {...}, "elapsed": 12.3}
+        {"ok": true, "log": "...", "elapsed": 12.3, "write": true, "level": "all"}
 
     **幂等由 writer 保证**：同一个 CD 跑两次不会写两条 watch_add。
     所以按几次按钮都不会造出假交易。
@@ -895,10 +905,12 @@ async def api_concepts(request: Request):
 
     请求体：
         {"action": "add",    "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
-        {"action": "remove", "concept": "无人机", "symbol": "US.RCAT", "sub": ""}
-        {"action": "remove", "concept": "无人机", "symbol": "US.RCAT"}  # 整个概念
-        {"action": "remove", "symbol": "US.RCAT"}  # 整条 Watchlist
+        {"action": "remove", "concept": "无人机", "symbol": "US.RCAT", "sub": "子类"}  # 只移除该子类
+        {"action": "remove", "concept": "无人机", "symbol": "US.RCAT"}  # 概念内跨子类
+        {"action": "remove", "symbol": "US.RCAT"}  # 整条 Watchlist（跨概念）
         {"action": "addconcept", "concept": "新概念"}
+
+    `remove` 时 `sub` 缺省或为空串都表示不限定子类；非空才限定该子类。
 
     为什么这个接口能写文件而其他 GET 不能：
     清单是**人的意图**，改它本来就是人的动作。GET 仍然只读。
@@ -920,7 +932,7 @@ async def api_concepts(request: Request):
     action = body.get("action")
     concept = (body.get("concept") or "").strip()
     symbol = (body.get("symbol") or "").strip().upper()
-    sub = body.get("sub") or ""
+    sub = str(body.get("sub") or "").strip()
 
     path = paths.watchlist_path()
     with open(path, encoding="utf-8") as f:
@@ -940,9 +952,9 @@ async def api_concepts(request: Request):
     if action not in ("add", "remove"):
         return _err(422, "bad_action", "action 只能是 add / remove / addconcept")
 
-    # 未指定子类时移除该概念下的全部成员记录，未指定概念时移除整条代码。
+    # 未指定子类（缺省或空串）时移除该概念下的全部成员记录，未指定概念时移除整条代码。
     # 跨概念移除一次写入。平仓由扫描统一处理。
-    if action == "remove" and "sub" not in body:
+    if action == "remove" and not sub:
         if not symbol:
             return _err(422, "no_symbol", "symbol 不能为空")
         if concept and concept not in concepts:
