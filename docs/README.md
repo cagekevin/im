@@ -25,8 +25,8 @@ cd l2-compute && python -m unittest discover -s tests
 | **查某个数归谁** | `docs/CONVENTIONS.md` §4.2「概念单一实现（Owner 清单）」 |
 | **查路径该放哪** | `docs/CONVENTIONS.md` §5.2「目录布局与产物归属」 |
 | **加数据源** | `l1-base/futu-rest/README.md`（REST 抓数）/ `l1-base/futu-opend/README.md`（OpenD 抓数）→ `l1-base/l1_out.py` |
-| **数据长什么样 / 怎么接数据源** | `rules/数据规范.md`（5 字段契约、8 字段 JSON Lines、富途接入、REST 密钥） |
-| **接富途** | `rules/数据规范.md` 第三节 → `l1-base/futu-rest/README.md` |
+| **数据长什么样 / 怎么接数据源** | `rules/数据规范.md`（5 字段契约、来源分级、缺口留痕、L1 落盘格式、富途两通道与凭据） |
+| **接富途** | `rules/数据规范.md` 第三节 → `l1-base/futu-rest/README.md`（REST）/ `l1-base/futu-opend/README.md`（OpenD） |
 | **理解为什么这么设计** | `l3-analysis/docs/蓝黄梯子-思想体系.md` → `governance/adr/` |
 | **查历史错误** | `rules/教训.md` **开头那张表**（已被测试守着的不用读） |
 
@@ -44,7 +44,7 @@ cd l2-compute && python -m unittest discover -s tests
 | `l3-analysis/docs/蓝黄梯子-架构设计.md` | 52 KB | 一半已被代码表达。**改代码时不需要读** |
 | `l3-analysis/docs/蓝黄梯子-PRD.md` | 49 KB | 交易口径。**只在改交易规则/前端时读** |
 | `l3-analysis/docs/蓝黄梯子-执行手册.md` | 29 KB | 操作口径。**只在手工操作时读** |
-| `rules/数据规范.md` | 20 KB | 数据格式 + 数据源。**按关键词查，不通读** |
+| `rules/数据规范.md` | 8 KB | 数据格式 + 数据源。**按关键词查，不通读** |
 | `rules/教训.md` | 29 KB | 历史教训犯错清单。**按关键词查，不通读** |
 | `l3-analysis/docs/蓝黄梯子-思想体系.md` | 16 KB | 为什么。**只在质疑设计时读** |
 
