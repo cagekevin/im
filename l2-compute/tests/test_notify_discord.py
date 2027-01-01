@@ -121,12 +121,11 @@ class TestLogWhitelist(unittest.TestCase):
 
     def test_only_known_logs(self):
         import paths_l3
-        self.assertTrue(paths_l3.log_path("tick").endswith("tick.log"))
         self.assertTrue(paths_l3.log_path("server").endswith("server.log"))
 
     def test_rejects_other_names(self):
         import paths_l3
-        for bad in ("../../etc/passwd", "events", "tick.log", ""):
+        for bad in ("../../etc/passwd", "events", "tick", "tick.log", ""):
             with self.subTest(name=bad):
                 with self.assertRaises(ValueError):
                     paths_l3.log_path(bad)

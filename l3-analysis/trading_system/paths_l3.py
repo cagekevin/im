@@ -66,7 +66,7 @@ def round_lock():
 
 
 # 能给人看的日志。**白名单，不是路径拼接**——接口收参数，拼路径就是目录穿越。
-LOGS = {"tick": "tick.log", "server": "server.log"}
+LOGS = {"server": "server.log"}
 
 
 def log_path(name):

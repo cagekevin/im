@@ -160,8 +160,8 @@ async def api_settings_write(request: Request):
 
 
 @app.get("/api/log")
-def api_log(name: str = "tick", lines: int = 200):
-    """看日志尾巴。**只读白名单里的两个文件。**
+def api_log(name: str = "server", lines: int = 200):
+    """看日志尾巴。**只读白名单里的日志文件。**
 
     日志记录历史运行情况。
     日志里每次真的跑一轮都有一行（带时刻），点一下就能对上。
