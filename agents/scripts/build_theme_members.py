@@ -15,15 +15,17 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "agents", "config", "theme_members.json")
-DEFAULT_INDEX = "/Users/kevin/Documents/Project/tws_rust/opentrader/docs/themes-index.json"
+import _boot_agents  # noqa: E402,F401  设置 L2/common 路径
+import atomic_json  # noqa: E402  JSON 原子写唯一实现
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="生成 ticker→主题三层静态映射")
-    ap.add_argument("--index", default=DEFAULT_INDEX)
+    ap.add_argument("--index", required=True, help="themes-index.json 源文件路径")
     args = ap.parse_args(argv)
 
-    idx = json.load(open(args.index, encoding="utf-8"))
+    with open(args.index, encoding="utf-8") as fh:
+        idx = json.load(fh)
     micro2tag = {m["id"]: m["tag"] for m in idx["micros"]}
     micro_name = {m["id"]: m["name"] for m in idx["micros"]}
     tag2info = {t["id"]: (t["name"], t["category"]) for t in idx["tags"]}
@@ -51,7 +53,7 @@ def main(argv=None):
     doc = {
         "_说明": "ticker→主题三层(大类/tag/micro)静态映射。background.py 用它把宽度明细股票挂到真实业务分组算集体行为，绕开 IBD 官方分类。只改显示/映射不改计算，主题文件更新时跑 build_theme_members.py 重建。",
         "_source": {
-            "index": "tws_rust/opentrader/docs/themes-index.json",
+            "index": os.path.relpath(os.path.abspath(args.index), ROOT),
             "asof": idx.get("asof"),
             "levels": "6 大类 → 283 tag → 891 micro → 3297 公司；micro 是最细业务粒度（如挖矿 vs 持币）",
             "method": "ticker→micros{}→micro.tag→tag.category；weight=该业务线在公司内占比",
@@ -59,8 +61,7 @@ def main(argv=None):
         "members": members,
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=2)
+    atomic_json.write_json(OUT, doc, indent=2)
     ntag = len({m["tag"] for v in members.values() for m in v})
     ncat = len({m["category"] for v in members.values() for m in v})
     nmicro = len({m["id"] for v in members.values() for m in v})
