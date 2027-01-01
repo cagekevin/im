@@ -251,7 +251,7 @@ governance/    ADR 与债务账本
 1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；Agent 离线分析产物放仓库根 `output/`。
 2. **配置跟随读取层**：L3 配置只放 `l3-analysis/trading_system/config/`，Agent 专属配置只放 `agents/config/`；L1/L2 不读 L3 配置，L3 不直接读 `agents/config/`，独立 Agent 工具按 §1.4 只读复用 L3 配置；本地凭据只放仓库根 `.env`，由 `common/envfile.py` 唯一读写。
 3. **真相源与派生分层**：`rs-history/` 是 RS 真相源、`rs/` 是其确定性投影；`events.jsonl` 是账本真相源，`facts/`、`chanlun-screen/` 是可重算产物；派生缓存不得写回成源数据，运行态不得放进 `config/` 或代码目录。
-4. **周期只有两个定义点**：`l2-compute/periods.py`（语法、`KNOWN`、中文名、窗口推导）与 `l1-base/futu-rest/lib/periods.mjs`（富途 `FUTU_KTYPE`、`barsDefault`）；其他模块只引用不复制；两处 owner 的周期名必须互相可识别，新增周期同步两处并登记 `docs/周期对照表.md`；一方存在而另一方不识别的周期名按债务处理。
+4. **周期边界**：`l1-base/futu-rest/lib/periods.mjs` 的 `FUTU_KTYPE` 是 L1 数据源能力目录（可大于内部可用周期）；`l2-compute/periods.py` 是内部周期语法、`KNOWN`、中文名与窗口推导的 owner。能进入抓取、配置、展示、判定的周期必须是「L1 能抓 ∩ L2 能识别」；`starred extraPeriods` 与 `/api/fetch` 只接受交集内名字并拒绝/报告无效值；新增可用周期同步 `periods.py` 并登记 `docs/周期对照表.md`。
 5. **一个文件一个 owner**：路径从 `paths_l3` / `l1_out` / `l2_out` / `common` 对应路径入口取，不手拼；新增配置、状态路径或落盘产物先登记对应三张对照表；无读取方的配置、无生产读写的路径属于债务。
 6. **写入方式固定**：JSON 配置/状态走 `common/atomic_json.py`，`.env` 走 `common/envfile.py`，账本事件走 `ledger/writer.py`，追加日志走 `common/appendlog.py`；新增产物目录同步 `.gitignore`；运行态文件不纳入版本管理（说明性 README 除外，已跟踪的运行态文件按债务处理）；测试写状态必须设置 `TRADING_STATE_DIR`。
 7. **Agent 产物边界**：`output/` 只放离线分析产物；L3 运行时不得读取 `output/` 下的文件。当前 `paths_l3.winner_pool_path()` / `RoundContext.winner_pool` 对 `output/context/winner_pool.json` 的读取属于待收口债务，收口前不得新增同类反向依赖。
