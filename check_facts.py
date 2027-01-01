@@ -27,7 +27,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 L2 = os.path.join(_HERE, "l2-compute")
-L1 = os.path.join(_HERE, "l1-base")
+L3 = os.path.join(_HERE, "l3-analysis", "trading_system")
 sys.path.insert(0, L2)
 import _boot_l2
 import bars as bar_io
@@ -37,58 +37,15 @@ import metrics
 import periods
 import scan
 
+sys.path.insert(0, L3)
+import _boot_trading  # noqa: E402,F401
+import concepts
+
 FACTS = l2_out.FACTS_ROOT
-KLINE = os.path.dirname(l1_out.kline_dir("daily"))
 MIN_BARS = scan.MIN_BARS
 ALL_PERIODS = periods.KNOWN
 CORE_FIELDS = l2_out.CORE_FIELDS
 OPTIONAL = tuple(metrics.ALL)
-
-WATCHLIST = os.path.join(_HERE, "l3-analysis", "trading_system",
-                         "config", "watchlist.json")
-
-
-def watchlist_members():
-    """交易清单成员。清单是"我要什么"，事实表是"我有什么"——
-    两者对照才知道该有的数据有没有。读不到返回空集（不阻断其它检查）。"""
-    if not os.path.exists(WATCHLIST):
-        return set()
-    try:
-        with open(WATCHLIST, encoding="utf-8") as f:
-            wl = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return set()
-    out = set()
-    for concept, body in wl.items():
-        if concept.startswith("_") or not isinstance(body, dict):
-            continue
-        for syms in (body.get("subs") or {}).values():
-            if isinstance(syms, list):
-                out.update(syms)
-    return out
-
-
-def periods_on_disk():
-    """L1 实际抓到 K 线的周期（目录非空才算）。"""
-    if not os.path.isdir(KLINE):
-        return {}
-    out = {}
-    for name in sorted(os.listdir(KLINE)):
-        d = os.path.join(KLINE, name)
-        if not os.path.isdir(d):
-            continue
-        n = sum(1 for f in os.listdir(d)
-                if f.endswith(".json") and not f.startswith("_"))
-        if n:
-            out[name] = n
-    return out
-
-
-def symbols_in(path, ext):
-    if not os.path.isdir(path):
-        return set()
-    return {f[:-len(ext)] for f in os.listdir(path)
-            if f.endswith(ext) and not f.startswith("_")}
 
 
 def load_bars_count(symbol, level):
@@ -170,13 +127,13 @@ def main():
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
-    l1_periods = periods_on_disk()
-    members = watchlist_members()
+    l1_periods = {k: v["symbols"] for k, v in l1_out.levels().items()}
+    members = set(concepts.all_members())
     if not os.path.isdir(FACTS):
         print("事实表目录不存在：%s" % FACTS)
         return 2
-    fact_periods = {n for n in os.listdir(FACTS)
-                    if os.path.isdir(os.path.join(FACTS, n))}
+    fact_levels_map = l2_out.fact_levels()
+    fact_periods = set(fact_levels_map)
 
     levels = sorted(set(l1_periods) | fact_periods | set(ALL_PERIODS))
     if args.level:
@@ -202,8 +159,8 @@ def main():
             "facts 有事实表但 L1 无 K 线的周期：%s" % ", ".join(only_facts))
 
     for lv in levels:
-        l1_syms = symbols_in(os.path.join(KLINE, lv), ".json")
-        fact_syms = symbols_in(os.path.join(FACTS, lv), ".jsonl")
+        l1_syms = set(l1_out.symbols(lv))
+        fact_syms = set(l2_out.fact_symbols(lv))
         missing = sorted(l1_syms - fact_syms)
         orphan = sorted(fact_syms - l1_syms)
         wl_missing = sorted(members - fact_syms) if members else []
@@ -298,8 +255,8 @@ def main():
     print("事实表完整性检查")
     print("=" * 68)
     print("L1 K 线周期：%s" % (", ".join("%s(%d)" % (k, v) for k, v in l1_periods.items()) or "无"))
-    print("facts 周期：%s" % (", ".join("%s(%d)" % (k, len(symbols_in(os.path.join(FACTS, k), '.jsonl')))
-                                     for k in sorted(fact_periods)) or "无"))
+    print("facts 周期：%s" % (", ".join("%s(%d)" % (k, fact_levels_map[k])
+                                     for k in sorted(fact_levels_map)) or "无"))
     print()
     print("%-8s %6s %6s %8s %8s %6s %6s %8s" % ("周期", "L1", "facts", "缺表", "孤儿", "落后", "行数不符", "清单缺"))
     print("-" * 76)
