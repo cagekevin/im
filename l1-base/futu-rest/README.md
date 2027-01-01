@@ -49,12 +49,3 @@
 - 其余 6 个文件原样未改。
 
 原因：正则把判断/匹配逻辑编码化，违反"规则在文档、代码只抓数不判断"的总纲，且是编码准则明令的红线。**拷入第三方代码也要过我们的准则**——这次是拷进来后复查才发现，已修正并留痕。
-
-## L1 适配层（adapter.py）
-
-REST 脚本产物是富途自己的富 JSON（`l1-base/data/kline/<period>/*.json`、`data/fundamentals/*.json`），
-`adapter.py` 只把 K线富 JSON 转成 L1 统一的 8 字段 JSON Lines，已注册进 `datasources/fetch.py`（仅 kline 模式）：
-- 凭据到位后：先跑 `node kline.mjs` 落盘 → L1 自动能读到（`fetch.py --source futu_rest`）
-- 凭据没配：无产物，适配器如实报缺口，降级链自动跳过（不造假）
-- 已用样例数据验证：转换后 8 字段齐全、统一校验器 0 问题
-- K线产物路径要一致：REST 脚本落 `工作区根/data/kline/`，适配器读同一位置

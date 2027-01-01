@@ -24,7 +24,7 @@ cd l2-compute && python -m unittest discover -s tests
 | **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `config/watchlist.json` |
 | **查某个数归谁** | `AGENTS.md` 的「所有权」表 |
 | **查路径该放哪** | `AGENTS.md` 的「目录约定」 |
-| **加数据源** | `l1-base/datasources/sources.json`（数据）+ 同目录 `.md`（为什么）→ `l1-base/l1_out.py` |
+| **加数据源** | `l1-base/futu-rest/README.md`（REST 抓数）/ `l1-base/futu-opend/README.md`（OpenD 抓数）→ `l1-base/l1_out.py` |
 | **数据长什么样 / 怎么接数据源** | `rules/数据规范.md`（5 字段契约、8 字段 JSON Lines、富途接入、REST 密钥） |
 | **接富途** | `rules/数据规范.md` 第三节 → `l1-base/futu-rest/README.md` |
 | **理解为什么这么设计** | `l3-analysis/docs/蓝黄梯子-思想体系.md` → `governance/adr/` |
