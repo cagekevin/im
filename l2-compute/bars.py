@@ -13,15 +13,12 @@
 
 公式调用点仍然只有 scan.py 一处。
 """
-import json
 import os
-import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
 import l2_in
-import periods
 import timeutil
 
 def bar_as_of(bar, level):
