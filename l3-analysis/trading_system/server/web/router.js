@@ -3,7 +3,7 @@
 // 两类加载严格分开：loadPage 是换页/换上下文（会销毁图表与走势图实例），
 // refreshPage 只刷新当前页数据（不销毁页面 DOM / 图表实例 / 滚动位置）。
 import { state } from "./state.js";
-import { $, esc, resetPlots, message } from "./ui.js";
+import { $, esc, resetPlots, message, symbolLabel } from "./ui.js";
 import { isAbortError } from "./api.js";
 let previousPage=null;
 let loaders={};
@@ -48,7 +48,7 @@ export function route() {
   state.page = ["market","concepts","stocks","stock"].includes(raw) ? raw : "market";
   previousPage=state.page;
   if (symbol) state.symbol = decodeURIComponent(symbol);
-  $("current-symbol").textContent = state.symbol || "";
+  $("current-symbol").textContent = symbolLabel(state.symbol || "");
   document.querySelectorAll("[data-page]").forEach(a => {
     if (a.dataset.page === state.page) a.setAttribute("aria-current","page");
     else a.removeAttribute("aria-current");

@@ -90,6 +90,8 @@ class RoundContext(object):
         self._cd_breadth = None
         self._terminal_rs_history = None
         self._market_breadth = None
+        self._earnings_calendar = None
+        self._earnings_calendar_loaded = False
         self._chanlun_config = None
         self._chanlun_screen = {}
 
@@ -325,6 +327,14 @@ class RoundContext(object):
         if self._market_breadth is None:
             self._market_breadth = l2_in.market_breadth_doc() or {}
         return self._market_breadth
+
+    @property
+    def earnings_calendar(self):
+        """外部财报日历最新快照（只展示，不进判定/账本）。没拉到返回 {}。一次请求只读一次。"""
+        if not self._earnings_calendar_loaded:
+            self._earnings_calendar = l2_in.earnings_calendar_doc() or {}
+            self._earnings_calendar_loaded = True
+        return self._earnings_calendar
 
     def rs_of(self, symbol):
         """某只票的 RS 整数（0-100）；没有返回 None。不填 0、不猜。"""

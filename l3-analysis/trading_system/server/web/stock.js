@@ -1,7 +1,7 @@
 "use strict";
 // 个股工作区：详情、多周期图、左侧导航、上下键切股（stepStock 在 stocks.js）、复制缠论与截图动作。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel } from "./ui.js";
+import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel, symbolLabel } from "./ui.js";
 import { overview, fetchStock, fetchConceptMembers, isAbortError } from "./api.js";
 import { go, currentRequest, isCurrentRequest, isCurrentRefresh } from "./router.js";
 import { buildChanlunCopyText } from "./chanlun_copy.js";
@@ -209,7 +209,7 @@ function profileSection(p) {
   return panel("公司业务",'<div class="profile-body"><b>'+esc(p.role||"")+'</b><p>'+esc(p.oneLiner||"")+'</p>'+
     '<div class="grid">'+list("催化剂",p.catalysts)+list("风险",p.risks)+'</div>'+
     (p.howToThink?'<p><b>复盘视角</b> · '+esc(p.howToThink)+'</p>':"")+
-    (p.peers?.length?'<div class="toolbar">同业 '+p.peers.map(x=>'<button data-peer="'+esc(x)+'">'+esc(x)+'</button>').join("")+'</div>':"")+'</div>',"","profile-panel");
+    (p.peers?.length?'<div class="toolbar">同业 '+p.peers.map(x=>'<button data-peer="'+esc(x)+'">'+esc(symbolLabel(x))+'</button>').join("")+'</div>':"")+'</div>',"","profile-panel");
 }
 const chartPresets={
   quadA:["weekly","daily","2h","30m"],quadB:["weekly","daily","4h","60m"]
@@ -233,8 +233,9 @@ function renderNav(options={}) {
   const scrollTop=host.scrollTop;
   const rows=stockNavCtx.rows||[];
   host.innerHTML=rows.map(r=>{
-    return '<button data-nav-stock="'+esc(r.symbol)+'" title="'+esc(r.symbol+(r.name && r.name!==r.symbol?" "+r.name:""))+'" class="'+(r.symbol===state.symbol?"selected":"")+'">'+
-      '<span class="stock-nav-identity"><span>'+esc(r.symbol)+'</span>'+(r.name && r.name!==r.symbol?'<small class="muted">'+esc(r.name)+'</small>':"")+
+    const code=symbolLabel(r.symbol), name=r.name && r.name!==r.symbol && r.name!==code ? r.name : "";
+    return '<button data-nav-stock="'+esc(r.symbol)+'" title="'+esc(code+(name?" "+name:""))+'" class="'+(r.symbol===state.symbol?"selected":"")+'">'+
+      '<span class="stock-nav-identity"><span>'+esc(code)+'</span>'+(name?'<small class="muted">'+esc(name)+'</small>':"")+
       '</span><span class="'+tone(r.change)+'">'+pct(r.change)+'</span></button>';
   }).join("")||'<div class="empty">没有符合条件的股票</div>';
   const count=$("nav-count");
@@ -251,8 +252,9 @@ function renderNav(options={}) {
   }
 }
 function identityHtml(symbol, displayName, concepts) {
-  return '<h1 id="detail-title">'+esc(symbol)+
-    (displayName && displayName!==symbol?' <small>'+esc(displayName)+'</small>':"")+'</h1>'+
+  const code=symbolLabel(symbol);
+  return '<h1 id="detail-title">'+esc(code)+
+    (displayName && displayName!==symbol && displayName!==code?' <small>'+esc(displayName)+'</small>':"")+'</h1>'+
     ((concepts||[]).length?'<div class="stock-detail-concepts" aria-label="所属板块">'+
       concepts.map(c=>'<button data-go-concept="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>':"");
 }
@@ -355,7 +357,7 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
       '<div class="stock-detail-times">'+timesHtml(q)+'</div></div>'+
       '<div class="toolbar chart-tools"><div class="tf-picker">'+tfPickerHtml(levels,labels)+'</div>'+
       '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+presetOptionsHtml(labels)+'</select>'+
-      [["ladder","蓝黄梯 / CD"],["chanlun","缠论"],["macd","MACD"]].map(([l,text])=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+text+'</label>').join("")+
+      [["ladder","蓝黄梯 / CD"],["chanlun","缠论"],["macd","MACD"],["relspy","相对SPY"]].map(([l,text])=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+text+'</label>').join("")+
       '<span id="chart-switch-status" role="status" hidden></span>'+
       '<button type="button" class="chart-fullscreen" aria-label="全屏" title="全屏">'+FULLSCREEN_ICON+'</button></div>'+
       '<div class="stats chart-facts" '+(stockChartPreset||!last?'hidden':'')+'>'+barFacts(last)+'</div>'+

@@ -6,6 +6,8 @@ export const fmt = (v, digits=2) => v == null || !Number.isFinite(Number(v)) ? "
 export const pct = v => v == null ? "—" : (Number(v)>0?"+":"")+fmt(v)+"%";
 export const tone = v => v > 0 ? "up" : v < 0 ? "down" : "";
 export const signed = v => v == null ? "—" : (v>0?"+":"")+fmt(v,1);
+// 展示用股票代码：只去开头的市场前缀，原始 symbol 仍用于接口、路由与数据属性。
+export const symbolLabel = v => String(v ?? "").replace(/^US\./, "");
 // 周期中文名 / 买点中文名不在这里定义：分别由服务端 periods.cn() / chanlun_screen.mmd_cn() 下发。
 export const levelLabel = (labels, l) => labels?.[l] || l;
 export function displayTime(value) {
@@ -55,9 +57,10 @@ export function spark(values, color="var(--blue)") {
   return '<svg class="spark" viewBox="0 0 120 32" aria-hidden="true"><polyline points="'+points+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';
 }
 export function stockLink(r) {
-  return '<button class="text-button link" data-open="'+esc(r.symbol)+'">'+esc(r.symbol)+'</button>';
+  return '<button class="text-button link" data-open="'+esc(r.symbol)+'">'+esc(symbolLabel(r.symbol))+'</button>';
 }
 const plotColors=["var(--blue)","var(--up)","var(--amber)","var(--violet)"];
+const plotColor=(s,j)=>s.color||plotColors[j%plotColors.length];
 function plotDates(series) {
   return [...new Set(series.flatMap(s=>(s.points||[]).map(p=>p.date).filter(Boolean)))].sort().slice(-120);
 }
@@ -76,7 +79,7 @@ export function linePlot(id, series) {
   if (!plotDates(series).length || !series.some(s=>(s.points||[]).some(p=>p.value!=null&&Number.isFinite(Number(p.value)))))
     return '<div class="empty">暂无走势数据</div>';
   const scales=[...new Set(series.map(plotScale))];
-  const legends=series.map((s,j)=>'<span class="plot-key"><i style="background:'+plotColors[j%plotColors.length]+'"></i>'+
+  const legends=series.map((s,j)=>'<span class="plot-key"><i style="background:'+plotColor(s,j)+'"></i>'+
     esc(s.name)+(scales.length>1?' <small>'+ (scales.indexOf(plotScale(s))===0?'左轴':'右轴')+'</small>':'')+'</span>');
   return '<div class="plot-wrap" data-plot="'+esc(id)+'"><div class="plot-legend">'+legends.join("")+'</div>'+
     '<svg role="img" aria-label="走势"></svg><div class="plot-readout muted" hidden></div></div>';
@@ -127,7 +130,7 @@ export function bindPlots(defs) {
           const y=top+(b[1]-Number(v))/(b[1]-b[0])*h;
           path+=(drawing?" L":" M")+x(i).toFixed(2)+" "+y.toFixed(2);drawing=true;
         });
-        html+='<path d="'+path+'" fill="none" stroke="'+plotColors[j%plotColors.length]+'" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>';
+        html+='<path d="'+path+'" fill="none" stroke="'+plotColor(s,j)+'" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>';
       });
       html+='<line class="plot-cursor" x1="-1" x2="-1" y1="'+top+'" y2="'+(height-bottom)+'" stroke="var(--faint)"/>';
       html+='<text x="'+left+'" y="'+(height-5)+'" font-size="11" fill="var(--muted)">'+esc(dates[0])+'</text>';

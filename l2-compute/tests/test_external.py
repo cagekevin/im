@@ -93,6 +93,7 @@ class TestPaths(unittest.TestCase):
     def test_paths_under_l1_data(self):
         for path in (l1_out.market_health_path("2026-12-09"),
                      l1_out.breadth_path("2026-12-09"),
+                     l1_out.earnings_calendar_path("2026-12-09"),
                      l1_out.rs_path("2026-12-09")):
             self.assertTrue(path.endswith("2026-12-09.json"))
             self.assertIn(os.path.join("l1-base", "data"), path)
@@ -113,9 +114,15 @@ class TestRoundTrip(TempData):
         l1_out.put_breadth("2026-12-09", br)
         self.assertEqual(l1_out.latest_breadth(), br)
 
+        ec = {"weeks": [{"week_start": "2026-12-07", "week_end": "2026-12-11",
+                          "total": 1, "days": []}]}
+        l1_out.put_earnings_calendar("2026-12-09", ec)
+        self.assertEqual(l1_out.latest_earnings_calendar(), ec)
+
     def test_missing_returns_none(self):
         self.assertIsNone(l1_out.latest_market_health())
         self.assertIsNone(l1_out.latest_breadth())
+        self.assertIsNone(l1_out.latest_earnings_calendar())
         self.assertIsNone(l1_out.latest_rs())
 
     def test_same_day_overwrites_not_appends(self):
@@ -139,9 +146,11 @@ class TestContext(TempData):
 
     def test_context_reads_once(self):
         l1_out.put_market_health("2000-01-01", _mh("2000-01-01"))
+        l1_out.put_earnings_calendar("2000-01-01", {"weeks": []})
         l1_out.put_rs("2000-01-01", _rs("2000-01-01", {"US.A": {"rs": 77}}))
         ctx = data_ctx.RoundContext("2000-01-01")
         self.assertIs(ctx.market_health, ctx.market_health)
+        self.assertIs(ctx.earnings_calendar, ctx.earnings_calendar)
         self.assertIs(ctx.rs, ctx.rs)
         self.assertEqual(ctx.rs_of("US.A"), 77)
         self.assertIsNone(ctx.rs_of("US.NOPE"))
@@ -156,9 +165,31 @@ class TestContext(TempData):
     def test_market_health_always_latest(self):
         l1_out.put_market_health("2000-01-01", _mh("2000-01-01", 11.0))
         l1_out.put_market_health("2000-01-02", _mh("2000-01-02", 22.0))
+        l1_out.put_earnings_calendar("2000-01-01", {"weeks": [{"week_start": "2000-01-03"}]})
+        l1_out.put_earnings_calendar("2000-01-02", {"weeks": [{"week_start": "2000-01-10"}]})
         ctx = data_ctx.RoundContext("2000-01-01")
         self.assertEqual(ctx.market_health["date"], "2000-01-02")
         self.assertEqual(ctx.market_health["exposure_score"], 22.0)
+        self.assertEqual(ctx.earnings_calendar["weeks"][0]["week_start"], "2000-01-10")
+
+    def test_earnings_calendar_projection_keeps_only_frontend_fields(self):
+        l1_out.put_earnings_calendar("2000-01-02", {"weeks": [{
+            "week_start": "2000-01-03", "week_end": "2000-01-07", "total": 1,
+            "days": [{"date": "2000-01-03", "weekday": "MON", "count": 1,
+                      "entries": [{"symbol": "DRUG", "name": "Drug Co",
+                                   "market_cap_usd": 342000000,
+                                   "market_cap": 342000000, "eps_next_q": 0.5,
+                                   "last_surprise_pct": 85.34,
+                                   "market": "US", "currency": "USD",
+                                   "earnings_date": "2000-01-03"}]}]}]})
+        ctx = data_ctx.RoundContext("2000-01-02")
+        out = read_model._earnings_calendar_payload(ctx.earnings_calendar)
+        self.assertEqual(out, {"weeks": [{
+            "weekStart": "2000-01-03", "weekEnd": "2000-01-07", "total": 1,
+            "days": [{"date": "2000-01-03", "weekday": "MON", "count": 1,
+                      "entries": [{"symbol": "DRUG", "name": "Drug Co",
+                                   "marketCapUsd": 342000000, "epsNextQ": 0.5,
+                                   "lastSurprisePct": 85.34}]}]}]})
 
 
 class TestAdapterSelection(unittest.TestCase):

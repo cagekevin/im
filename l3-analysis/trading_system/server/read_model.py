@@ -29,6 +29,7 @@ import settings
 import decide     # noqa: E402
 import chanlun    # noqa: E402,F401  L2 缠论适配器（唯一入口，只调用不重算）
 import chanlun_screen  # noqa: E402   L2 缠论多周期选股判据（PLAN-32）
+import relspy       # noqa: E402   L2 相对SPY指标适配器
 import executor   # noqa: E402
 import l2_out     # noqa: E402
 import paths_l3 as paths  # noqa: E402
@@ -915,23 +916,27 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
             # 图上与缠论同开关的 EMA50 线（L2 算，公式 owner: indicators.ema）
             chanlun_data = dict(chanlun_data, ema50=chanlun.ema50_series(bars))
         chanlun_indicator = {"chanlun": chanlun_data}
+    indicators_payload = {
+        "ladder": {
+            "blueUpper": [f.get("blueUpper") for f in aligned],
+            "blueLower": [f.get("blueLower") for f in aligned],
+            "yellowUpper": [f.get("yellowUpper") for f in aligned],
+            "yellowLower": [f.get("yellowLower") for f in aligned],
+            "cdBuy": [f["asOf"] for f in aligned if f.get("cdBuy")],
+            "cdSell": [f["asOf"] for f in aligned if f.get("cdSell")],
+        },
+        "macd": macd_data,
+        **chanlun_indicator,
+    }
+    bench_bars = [{"ts": f["asOf"], "c": f.get("close")}
+                  for f in (ctx.facts(level, BENCHMARK) or []) if f.get("asOf")]
+    indicators_payload["relspy"] = relspy.compute(bars, bench_bars)
     return {
         "symbol": symbol, "level": level,
         "bars": bars,
         # 指标数据统一挂在 indicators 下，键 = 前端指标模块 id（PLAN-31）。
         # 拉模型不认识任何具体指标，只按 id 把数据交给对应模块。
-        "indicators": {
-            "ladder": {
-                "blueUpper": [f.get("blueUpper") for f in aligned],
-                "blueLower": [f.get("blueLower") for f in aligned],
-                "yellowUpper": [f.get("yellowUpper") for f in aligned],
-                "yellowLower": [f.get("yellowLower") for f in aligned],
-                "cdBuy": [f["asOf"] for f in aligned if f.get("cdBuy")],
-                "cdSell": [f["asOf"] for f in aligned if f.get("cdSell")],
-            },
-            "macd": macd_data,
-            **chanlun_indicator,
-        },
+        "indicators": indicators_payload,
         "asOf": as_of,
     }
 
@@ -1071,16 +1076,67 @@ def _pick(row, keys):
     return {k: row.get(k) for k in keys}
 
 
-_MARKET_INDEX_KEYS = ("symbol", "name", "price", "change", "spark", "asOf")
+_MARKET_INDEX_KEYS = ("symbol", "name", "price", "change", "spark")
 _STOCK_ROW_KEYS = ("symbol", "name", "price", "change", "spark", "rs",
                    "clBuyPoints", "asOf")
 _CONCEPT_MEMBER_KEYS = ("symbol", "name", "change", "rs", "chg20")
-_BREADTH_KEYS = ("date", "advancing_count", "declining_count",
-                 "unchanged_count", "new_high_52week_count",
-                 "new_low_52week_count", "advance_decline_eligible_count",
-                 "above_sma50_pct", "sma50_eligible_count",
-                 "above_sma200_pct", "sma200_eligible_count")
+_BREADTH_KEYS = ("date", "above_sma50_pct", "sma50_eligible_count",
+                 "above_sma200_pct", "sma200_eligible_count",
+                 "stocks_up_4pct", "stocks_down_4pct")
+_BREADTH_CURRENT_KEYS = (
+    "advance_decline_eligible_count", "advancing_count", "declining_count",
+    "unchanged_count", "high_low_52week_eligible_count",
+    "new_high_52week_count", "new_low_52week_count",
+    "t2108_pct", "t2108_count", "t2108_eligible_count",
+    "above_sma20_pct", "above_sma20_count", "sma20_eligible_count",
+    "above_sma50_pct", "above_sma50_count", "sma50_eligible_count",
+    "above_sma200_pct", "above_sma200_count", "sma200_eligible_count",
+    "down_20pct_from_high_pct", "down_20pct_from_high_count",
+    "off_high_eligible_count", "atr_10x_extension_count",
+    "atr_extension_eligible_count", "broad_universe_count",
+)
+_BREADTH_CHART_KEYS = ("date", "stocks_up_4pct", "stocks_down_4pct")
 _LEDGER_ROW_KEYS = ("symbol", "level", "openDate", "entry", "closeReasonText")
+
+
+def _earnings_calendar_payload(raw):
+    """外部财报日历快照 → 大盘页区块（只投影前端读取字段，日期/数值缺失保留 None）。"""
+    raw = _ctx_dict(raw)
+    weeks = []
+    for week in raw.get("weeks") or []:
+        if not isinstance(week, dict):
+            continue
+        days = []
+        for day in week.get("days") or []:
+            if not isinstance(day, dict):
+                continue
+            entries = []
+            for entry in day.get("entries") or []:
+                if not isinstance(entry, dict) or entry.get("symbol") is None:
+                    continue
+                cap = entry.get("market_cap_usd")
+                if cap is None:
+                    cap = entry.get("market_cap")
+                entries.append({
+                    "symbol": entry.get("symbol"),
+                    "name": entry.get("name"),
+                    "marketCapUsd": cap,
+                    "epsNextQ": entry.get("eps_next_q"),
+                    "lastSurprisePct": entry.get("last_surprise_pct"),
+                })
+            days.append({
+                "date": day.get("date"),
+                "weekday": day.get("weekday"),
+                "count": day.get("count"),
+                "entries": entries,
+            })
+        weeks.append({
+            "weekStart": week.get("week_start"),
+            "weekEnd": week.get("week_end"),
+            "total": week.get("total"),
+            "days": days,
+        })
+    return {"weeks": weeks}
 
 
 def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
@@ -1088,17 +1144,31 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
     ctx = ctx or _ctx()
     view_of_quotes = fact_view(ctx, {"fact_index": {}}) if view in ("market", "stocks") else None
     if view == "market":
-        indices = [_pick(_terminal_row(view_of_quotes, s), _MARKET_INDEX_KEYS)
-                   for s in ctx.members(ctx.intent["marketConcept"])]
+        indices = []
+        for s in ctx.members(ctx.intent["marketConcept"]):
+            row = _terminal_row(view_of_quotes, s)
+            profile = ctx.company_profile(s) or {}
+            if profile.get("name"):
+                row["name"] = profile["name"]
+            indices.append(_pick(row, _MARKET_INDEX_KEYS))
         breadth = ctx.market_breadth
+        breadth_current = breadth.get("current") or {}
+        breadth_chart = breadth.get("chart_data") or []
         benchmark = BENCHMARK
         spy = [{"date": f["asOf"][:10], "close": f.get("close")}
                for f in (ctx.facts("daily", benchmark) or []) if f.get("asOf")]
         return {"indices": indices, "health": _market_health_payload(ctx.market_health, ctx),
-                "breadth": {"history": [_pick(p, _BREADTH_KEYS)
-                                        for p in (breadth.get("history_90d") or [])]},
+                "breadth": {
+                    "history": [_pick(p, _BREADTH_KEYS)
+                                for p in (breadth.get("history_90d") or [])],
+                    "current": _pick(breadth_current, _BREADTH_CURRENT_KEYS),
+                    "chartData": [_pick(p, _BREADTH_CHART_KEYS) for p in breadth_chart],
+                },
                 "benchmark": {"symbol": benchmark, "points": spy},
-                "localBreadth": ctx.cd_breadth, "refreshedAt": ctx.observed_at}
+                "localBreadth": ctx.cd_breadth,
+                "earningsCalendar": _earnings_calendar_payload(
+                    _ctx_dict(getattr(ctx, "earnings_calendar", None))),
+                "refreshedAt": ctx.observed_at}
     if view == "concepts":
         import concept_metrics
         market = ctx.intent["marketConcept"]

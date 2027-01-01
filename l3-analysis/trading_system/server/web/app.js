@@ -1,7 +1,7 @@
 "use strict";
 // 应用入口：只做装配与全局壳（全局搜索、一次点击委托、快捷键、启动）；页面与工具在各自模块。
 import { state } from "./state.js";
-import { $, esc, modal, message } from "./ui.js";
+import { $, esc, modal, message, symbolLabel } from "./ui.js";
 import { overview } from "./api.js";
 import { startRouter, openStock, refreshPage, retryPage } from "./router.js";
 import { bindSplitters } from "./splitter.js";
@@ -77,7 +77,7 @@ function renderSearch() {
   searchMatches=searchRows.filter(r=>r.symbol.toLowerCase().includes(q)).slice(0,20);
   if(searchActive>=searchMatches.length)searchActive=Math.max(searchMatches.length-1,0);
   box.innerHTML=searchMatches.map((r,i)=>'<button data-global-open="'+esc(r.symbol)+'"'+
-    (i===searchActive?' class="active"':'')+'>'+esc(r.symbol)+'</button>').join("")||'<div class="empty">无匹配</div>';
+    (i===searchActive?' class="active"':'')+'>'+esc(symbolLabel(r.symbol))+'</button>').join("")||'<div class="empty">无匹配</div>';
   box.hidden=false;
   box.querySelector(".active")?.scrollIntoView({block:"nearest"});
 }

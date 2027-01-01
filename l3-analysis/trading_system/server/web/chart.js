@@ -317,12 +317,23 @@
           const vals = line.values || [];
           view.lines[k]?.setData(times.map((t, i) =>
             Number.isFinite(vals[i]) ? { time: t, value: vals[i] } : null).filter(Boolean));
+          const markers = (line.markers || []).map(marker => {
+            const i = typeof marker === "number" ? marker : marker && marker.i;
+            if (!Number.isInteger(i) || i < 0 || i >= times.length) return null;
+            return {
+              time: times[i],
+              position: "inBar",
+              color: color((marker && marker.color) || line.color || "--blue"),
+              shape: "circle"
+            };
+          }).filter(Boolean);
+          view.markerApis[k]?.setMarkers(markers);
         });
       }
       function createPaneView(spec) {
         const pane = chart.addPane();
         const index = pane.paneIndex();
-        const view = { spec, pane, hist: null, lines: [] };
+        const view = { spec, pane, hist: null, lines: [], markerApis: [] };
         if (spec.hist) {
           view.hist = chart.addSeries(LightweightCharts.HistogramSeries, {
             lastValueVisible: false, priceLineVisible: false,
@@ -331,13 +342,39 @@
           view.hist.createPriceLine({ price: 0, color: color("--line"), lineWidth: 1,
             lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: false });
         }
-        for (const line of spec.lines || []) {
-          view.lines.push(chart.addSeries(LightweightCharts.LineSeries, {
+        (spec.lines || []).forEach((line, k) => {
+          const lineOptions = {
             color: color(line.color), lineWidth: line.width || 1,
             lastValueVisible: false, priceLineVisible: false,
             crosshairMarkerVisible: false
-          }, index));
-        }
+          };
+          // 副图线可选按当前可见区间自动缩放（上下各留 6% 边距），
+          // 避免新增副图时价格刻度仍按全历史定范围、上下出现大块空白。
+          if (line.fitVisible) {
+            lineOptions.autoscaleInfoProvider = original => {
+              const range = scale?.getVisibleLogicalRange?.();
+              const vals = ((view.spec.lines || [])[k] || {}).values || [];
+              if (!range || !times.length) return original();
+              const from = Math.max(0, Math.ceil(range.from));
+              const to = Math.min(times.length - 1, Math.floor(range.to));
+              let min = Infinity, max = -Infinity;
+              for (let i = from; i <= to; i++) {
+                const v = vals[i];
+                if (Number.isFinite(v)) { if (v < min) min = v; if (v > max) max = v; }
+              }
+              if (!Number.isFinite(min) || !Number.isFinite(max)) return original();
+              const pad = (max - min) * 0.06 || 0.01;
+              return { priceRange: { minValue: min - pad, maxValue: max + pad } };
+            };
+          }
+          const lineSeries = chart.addSeries(LightweightCharts.LineSeries, lineOptions, index);
+          view.lines.push(lineSeries);
+          view.markerApis.push(
+            typeof LightweightCharts.createSeriesMarkers === "function"
+              ? LightweightCharts.createSeriesMarkers(lineSeries, [])
+              : null
+          );
+        });
         chart.panes()[0].setStretchFactor(3);
         pane.setStretchFactor(1);
         return view;
@@ -358,12 +395,17 @@
           destroyPaneView(view);
           paneViews.delete(id);
         }
+        let added = false;
         for (const spec of specs) {
           const view = paneViews.get(spec.id);
           if (view) view.spec = spec;
-          else paneViews.set(spec.id, createPaneView(spec));
+          else { paneViews.set(spec.id, createPaneView(spec)); added = true; }
         }
         for (const view of paneViews.values()) syncPaneData(view);
+        if (added) {
+          const range = scale?.getVisibleLogicalRange?.();
+          if (range) program(() => scale.setVisibleLogicalRange(range));
+        }
       }
       const scale = chart.timeScale();
       const link = opts.link || createLink();

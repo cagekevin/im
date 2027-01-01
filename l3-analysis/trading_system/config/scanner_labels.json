@@ -1,5 +1,5 @@
 {
-  "_说明": "筛选器展示文案的唯一入口：字段label/分组/预设名/枚举值映射/字段与形态注释。允许保留英文/IBD术语（用户 2026-12-30 定 B），不要求全中文。服务端下发，前端零内嵌。",
+  "_说明": "筛选器展示文案的唯一入口：字段label/分组/预设名/预设分组标签/枚举值映射/字段与形态注释。允许保留英文/IBD术语（用户 2026-12-30 定 B），不要求全中文。服务端下发，前端零内嵌。",
   "source": "scanner.js PRESET_CN/PATTERN_CN/ACTION_CN/INDUSTRY_CN/GROUPS + scanner_fields.label 汇拢 2026-12-20",
   "fields": {
     "compositeScore": "综合评分",
@@ -126,6 +126,13 @@
     "rating": "评级 / 评分",
     "chanlun": "缠论"
   },
+  "presetGroups": {
+    "pullback": "回踩",
+    "base": "蓄势",
+    "trend": "趋势",
+    "earnings": "业绩",
+    "watch": "观察"
+  },
   "preset": {
     "minervini": "米勒维尼趋势",
     "canslim": "CANSLIM",
@@ -146,7 +153,6 @@
     "power_trend": "强势趋势",
     "accumulation": "吸筹",
     "se_cup_handle": "杯柄形态",
-    "se_double_bottom": "双底形态（未实现）",
     "se_high_tight_flag": "高位紧旗",
     "se_first_pullback": "首次回踩",
     "se_three_weeks_tight": "三周紧致",

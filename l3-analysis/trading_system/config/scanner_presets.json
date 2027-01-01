@@ -30,7 +30,49 @@
       },
       "sort_by": "cl_dist_zg_atr",
       "sort_order": "asc",
-      "group": "chanlun"
+      "group": "pullback"
+    },
+    {
+      "id": "high_rs_ema10_pullback",
+      "name": "高RS回踩10日线",
+      "short_name": "回踩10日线",
+      "description": "高RS（≥85）+ Stage 2 + 收盘距日线EMA10在-1%~+2% + 所选周期近5根无卖点",
+      "tier": 1,
+      "local": true,
+      "filters": {
+        "rsRating": {
+          "min": 85,
+          "max": null
+        },
+        "stage": 2,
+        "ema10Distance": {
+          "min": -1,
+          "max": 2
+        },
+        "clSellRecent5": false
+      },
+      "sort_by": "ema_10_distance",
+      "sort_order": "asc",
+      "group": "pullback"
+    },
+    {
+      "id": "se_first_pullback",
+      "name": "First Pullback",
+      "short_name": "First Pullback",
+      "description": "Setup Engine first-pullback detections after a breakout",
+      "tier": 2,
+      "filters": {
+        "sePatternPrimary": [
+          "first_pullback"
+        ],
+        "rsRating": {
+          "min": 70,
+          "max": null
+        }
+      },
+      "sort_by": "se_setup_score",
+      "sort_order": "desc",
+      "group": "pullback"
     },
     {
       "id": "cl_box_top",
@@ -60,80 +102,7 @@
       },
       "sort_by": "cl_pos_in_zs_pct",
       "sort_order": "desc",
-      "group": "chanlun"
-    },
-    {
-      "id": "correction_survivors",
-      "name": "Correction Survivors",
-      "short_name": "Survivors",
-      "description": "Leaders that held trend and relative-strength evidence through a correction",
-      "tier": 1,
-      "filters": {
-        "correctionSurvivor": true
-      },
-      "sort_by": "resilience_score",
-      "sort_order": "desc",
-      "group": "core"
-    },
-    {
-      "id": "blue_dot_leaders",
-      "name": "Blue Dot Leaders",
-      "short_name": "Blue Dots",
-      "description": "Stage 2 leaders whose RS line hit a new high before price — emerging leadership ahead of the breakout",
-      "tier": 1,
-      "filters": {
-        "stage": 2,
-        "rsLineBlueDotRecent": true,
-        "rsRating": {
-          "min": 80,
-          "max": null
-        }
-      },
-      "sort_by": "rs_rating",
-      "sort_order": "desc",
-      "group": "core"
-    },
-    {
-      "id": "se_first_pullback",
-      "name": "First Pullback",
-      "short_name": "First Pullback",
-      "description": "Setup Engine first-pullback detections after a breakout",
-      "tier": 2,
-      "filters": {
-        "sePatternPrimary": [
-          "first_pullback"
-        ],
-        "rsRating": {
-          "min": 70,
-          "max": null
-        }
-      },
-      "sort_by": "se_setup_score",
-      "sort_order": "desc",
-      "group": "core"
-    },
-    {
-      "id": "high_rs_ema10_pullback",
-      "name": "高RS回踩10日线",
-      "short_name": "回踩10日线",
-      "description": "高RS（≥85）+ Stage 2 + 收盘距日线EMA10在-1%~+2% + 所选周期近5根无卖点",
-      "tier": 1,
-      "local": true,
-      "filters": {
-        "rsRating": {
-          "min": 85,
-          "max": null
-        },
-        "stage": 2,
-        "ema10Distance": {
-          "min": -1,
-          "max": 2
-        },
-        "clSellRecent5": false
-      },
-      "sort_by": "ema_10_distance",
-      "sort_order": "asc",
-      "group": "core"
+      "group": "base"
     },
     {
       "id": "vcp",
@@ -150,17 +119,17 @@
       },
       "sort_by": "vcp_score",
       "sort_order": "desc",
-      "group": "core"
+      "group": "base"
     },
     {
-      "id": "se_three_weeks_tight",
-      "name": "Three Weeks Tight",
-      "short_name": "3 Weeks Tight",
-      "description": "Setup Engine three-weeks-tight continuation detections",
+      "id": "se_cup_handle",
+      "name": "Cup with Handle",
+      "short_name": "Cup & Handle",
+      "description": "Setup Engine cup-with-handle base detections in strong stocks",
       "tier": 2,
       "filters": {
         "sePatternPrimary": [
-          "three_weeks_tight"
+          "cup_with_handle"
         ],
         "rsRating": {
           "min": 70,
@@ -169,24 +138,7 @@
       },
       "sort_by": "se_setup_score",
       "sort_order": "desc",
-      "group": "core"
-    },
-    {
-      "id": "pocket_pivot",
-      "name": "Pocket Pivot",
-      "short_name": "Pocket Pivot",
-      "description": "Up-day volume exceeding every down day of the prior 10 sessions",
-      "tier": 2,
-      "filters": {
-        "pocketPivot": true,
-        "rsRating": {
-          "min": 70,
-          "max": null
-        }
-      },
-      "sort_by": "volume_surge",
-      "sort_order": "desc",
-      "group": "core"
+      "group": "base"
     },
     {
       "id": "tight",
@@ -211,7 +163,26 @@
       },
       "sort_by": "vcp_score",
       "sort_order": "desc",
-      "group": "core"
+      "group": "base"
+    },
+    {
+      "id": "se_three_weeks_tight",
+      "name": "Three Weeks Tight",
+      "short_name": "3 Weeks Tight",
+      "description": "Setup Engine three-weeks-tight continuation detections",
+      "tier": 2,
+      "filters": {
+        "sePatternPrimary": [
+          "three_weeks_tight"
+        ],
+        "rsRating": {
+          "min": 70,
+          "max": null
+        }
+      },
+      "sort_by": "se_setup_score",
+      "sort_order": "desc",
+      "group": "base"
     },
     {
       "id": "se_nr7_inside_day",
@@ -230,7 +201,67 @@
       },
       "sort_by": "se_setup_score",
       "sort_order": "desc",
-      "group": "core"
+      "group": "base"
+    },
+    {
+      "id": "minervini",
+      "name": "Minervini Trend Template",
+      "short_name": "Minervini",
+      "description": "Stage 2 uptrend stocks passing the 8-point trend template",
+      "tier": 1,
+      "filters": {
+        "minerviniScore": {
+          "min": 70,
+          "max": null
+        },
+        "stage": 2,
+        "maAlignment": true,
+        "rsRating": {
+          "min": 70,
+          "max": null
+        }
+      },
+      "sort_by": "minervini_score",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "power_trend",
+      "name": "Power Trend",
+      "short_name": "Power Trend",
+      "description": "Minervini Power Trend: price riding the 21-EMA above a rising 50-SMA",
+      "tier": 2,
+      "filters": {
+        "powerTrend": true,
+        "rsRating": {
+          "min": 80,
+          "max": null
+        }
+      },
+      "sort_by": "rs_rating",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "rs_power",
+      "name": "RS Power Play",
+      "short_name": "RS Power",
+      "description": "Elite relative strength leaders in Stage 2 uptrends",
+      "tier": 2,
+      "filters": {
+        "rsRating": {
+          "min": 90,
+          "max": null
+        },
+        "rs3m": {
+          "min": 85,
+          "max": null
+        },
+        "stage": 2
+      },
+      "sort_by": "rs_rating",
+      "sort_order": "desc",
+      "group": "trend"
     },
     {
       "id": "leaders_in_leading_groups",
@@ -251,7 +282,153 @@
       },
       "sort_by": "composite_score",
       "sort_order": "desc",
-      "group": "pool"
+      "group": "trend"
+    },
+    {
+      "id": "accumulation",
+      "name": "Under Accumulation",
+      "short_name": "Accumulation",
+      "description": "Strong 10-day up/down volume ratio signalling institutional buying",
+      "tier": 2,
+      "filters": {
+        "seUpDownVolume": {
+          "min": 1.5,
+          "max": null
+        },
+        "rsRating": {
+          "min": 80,
+          "max": null
+        },
+        "stage": 2
+      },
+      "sort_by": "se_up_down_volume_ratio_10d",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "pocket_pivot",
+      "name": "Pocket Pivot",
+      "short_name": "Pocket Pivot",
+      "description": "Up-day volume exceeding every down day of the prior 10 sessions",
+      "tier": 2,
+      "filters": {
+        "pocketPivot": true,
+        "rsRating": {
+          "min": 70,
+          "max": null
+        }
+      },
+      "sort_by": "volume_surge",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "vol_break",
+      "name": "Volume Breakthrough",
+      "short_name": "Vol Breakout",
+      "description": "Record-volume breakouts across 1-year and 5-year lookbacks",
+      "tier": 1,
+      "filters": {
+        "volBreakthroughScore": {
+          "min": 33,
+          "max": null
+        }
+      },
+      "sort_by": "volume_breakthrough_score",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "new_highs",
+      "name": "New Highs + Volume",
+      "short_name": "New Highs",
+      "description": "Stocks at or near 52-week highs with above-average volume",
+      "tier": 2,
+      "filters": {
+        "week52HighDistance": {
+          "min": -5,
+          "max": null
+        },
+        "volumeSurge": {
+          "min": 1.3,
+          "max": null
+        },
+        "rsRating": {
+          "min": 70,
+          "max": null
+        }
+      },
+      "sort_by": "week_52_high_distance",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "se_high_tight_flag",
+      "name": "High Tight Flag",
+      "short_name": "High Tight Flag",
+      "description": "Setup Engine high-tight-flag detections — explosive momentum bases",
+      "tier": 2,
+      "filters": {
+        "sePatternPrimary": [
+          "high_tight_flag"
+        ],
+        "rsRating": {
+          "min": 80,
+          "max": null
+        }
+      },
+      "sort_by": "se_setup_score",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "episodic_pivot",
+      "name": "Episodic Pivot",
+      "short_name": "Episodic Pivot",
+      "description": "Qullamaggie-style gap-ups on massive volume",
+      "tier": 2,
+      "filters": {
+        "gapPercent": {
+          "min": 10,
+          "max": null
+        },
+        "volumeSurge": {
+          "min": 2.0,
+          "max": null
+        },
+        "rsRating": {
+          "min": 70,
+          "max": null
+        }
+      },
+      "sort_by": "gap_percent",
+      "sort_order": "desc",
+      "group": "trend"
+    },
+    {
+      "id": "momentum",
+      "name": "Momentum Leaders",
+      "short_name": "Momentum",
+      "description": "Top performers over 3-6 months in confirmed Stage 2 uptrends",
+      "tier": 2,
+      "filters": {
+        "perf3m": {
+          "min": 30,
+          "max": null
+        },
+        "perf6m": {
+          "min": 80,
+          "max": null
+        },
+        "rsRating": {
+          "min": 85,
+          "max": null
+        },
+        "stage": 2
+      },
+      "sort_by": "perf_6m",
+      "sort_order": "desc",
+      "group": "trend"
     },
     {
       "id": "canslim",
@@ -275,7 +452,7 @@
       },
       "sort_by": "canslim_score",
       "sort_order": "desc",
-      "group": "pool"
+      "group": "earnings"
     },
     {
       "id": "kell_growth",
@@ -307,272 +484,7 @@
       },
       "sort_by": "composite_score",
       "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "minervini",
-      "name": "Minervini Trend Template",
-      "short_name": "Minervini",
-      "description": "Stage 2 uptrend stocks passing the 8-point trend template",
-      "tier": 1,
-      "filters": {
-        "minerviniScore": {
-          "min": 70,
-          "max": null
-        },
-        "stage": 2,
-        "maAlignment": true,
-        "rsRating": {
-          "min": 70,
-          "max": null
-        }
-      },
-      "sort_by": "minervini_score",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "se_cup_handle",
-      "name": "Cup with Handle",
-      "short_name": "Cup & Handle",
-      "description": "Setup Engine cup-with-handle base detections in strong stocks",
-      "tier": 2,
-      "filters": {
-        "sePatternPrimary": [
-          "cup_with_handle"
-        ],
-        "rsRating": {
-          "min": 70,
-          "max": null
-        }
-      },
-      "sort_by": "se_setup_score",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "se_high_tight_flag",
-      "name": "High Tight Flag",
-      "short_name": "High Tight Flag",
-      "description": "Setup Engine high-tight-flag detections — explosive momentum bases",
-      "tier": 2,
-      "filters": {
-        "sePatternPrimary": [
-          "high_tight_flag"
-        ],
-        "rsRating": {
-          "min": 80,
-          "max": null
-        }
-      },
-      "sort_by": "se_setup_score",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "episodic_pivot",
-      "name": "Episodic Pivot",
-      "short_name": "Episodic Pivot",
-      "description": "Qullamaggie-style gap-ups on massive volume",
-      "tier": 2,
-      "filters": {
-        "gapPercent": {
-          "min": 10,
-          "max": null
-        },
-        "volumeSurge": {
-          "min": 2.0,
-          "max": null
-        },
-        "rsRating": {
-          "min": 70,
-          "max": null
-        }
-      },
-      "sort_by": "gap_percent",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "rs_power",
-      "name": "RS Power Play",
-      "short_name": "RS Power",
-      "description": "Elite relative strength leaders in Stage 2 uptrends",
-      "tier": 2,
-      "filters": {
-        "rsRating": {
-          "min": 90,
-          "max": null
-        },
-        "rs3m": {
-          "min": 85,
-          "max": null
-        },
-        "stage": 2
-      },
-      "sort_by": "rs_rating",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "power_trend",
-      "name": "Power Trend",
-      "short_name": "Power Trend",
-      "description": "Minervini Power Trend: price riding the 21-EMA above a rising 50-SMA",
-      "tier": 2,
-      "filters": {
-        "powerTrend": true,
-        "rsRating": {
-          "min": 80,
-          "max": null
-        }
-      },
-      "sort_by": "rs_rating",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "accumulation",
-      "name": "Under Accumulation",
-      "short_name": "Accumulation",
-      "description": "Strong 10-day up/down volume ratio signalling institutional buying",
-      "tier": 2,
-      "filters": {
-        "seUpDownVolume": {
-          "min": 1.5,
-          "max": null
-        },
-        "rsRating": {
-          "min": 80,
-          "max": null
-        },
-        "stage": 2
-      },
-      "sort_by": "se_up_down_volume_ratio_10d",
-      "sort_order": "desc",
-      "group": "pool"
-    },
-    {
-      "id": "club_97",
-      "name": "97 Club",
-      "short_name": "97 Club",
-      "description": "Top 3% percentile movers across day/week/month horizons simultaneously",
-      "tier": 3,
-      "filters": {
-        "pctDay": {
-          "min": 97,
-          "max": null
-        },
-        "pctWeek": {
-          "min": 97,
-          "max": null
-        },
-        "pctMonth": {
-          "min": 97,
-          "max": null
-        }
-      },
-      "sort_by": "price_change_1d",
-      "sort_order": "desc",
-      "group": "avoid"
-    },
-    {
-      "id": "movers_20_weekly",
-      "name": "20% Weekly Movers",
-      "short_name": "20% Weekly",
-      "description": "Stocks up 20%+ over the past 5 sessions",
-      "tier": 3,
-      "filters": {
-        "perfWeek": {
-          "min": 20,
-          "max": null
-        }
-      },
-      "sort_by": "perf_week",
-      "sort_order": "desc",
-      "group": "avoid"
-    },
-    {
-      "id": "momentum",
-      "name": "Momentum Leaders",
-      "short_name": "Momentum",
-      "description": "Top performers over 3-6 months in confirmed Stage 2 uptrends",
-      "tier": 2,
-      "filters": {
-        "perf3m": {
-          "min": 30,
-          "max": null
-        },
-        "perf6m": {
-          "min": 80,
-          "max": null
-        },
-        "rsRating": {
-          "min": 85,
-          "max": null
-        },
-        "stage": 2
-      },
-      "sort_by": "perf_6m",
-      "sort_order": "desc",
-      "group": "avoid"
-    },
-    {
-      "id": "gainers_4pct",
-      "name": "4% Daily Gainers",
-      "short_name": "4% Gainers",
-      "description": "Stocks advancing 4%+ intraday — quick broad-market momentum scan",
-      "tier": 3,
-      "filters": {
-        "perfDay": {
-          "min": 4,
-          "max": null
-        }
-      },
-      "sort_by": "price_change_1d",
-      "sort_order": "desc",
-      "group": "avoid"
-    },
-    {
-      "id": "movers_9m",
-      "name": "9M Movers",
-      "short_name": "9M Movers",
-      "description": "Heavy-volume movers: $100M+ dollar volume with 1.25x+ relative volume surge",
-      "tier": 3,
-      "filters": {
-        "minVolume": 100000000,
-        "volumeSurge": {
-          "min": 1.25,
-          "max": null
-        }
-      },
-      "sort_by": "price_change_1d",
-      "sort_order": "desc",
-      "group": "avoid"
-    },
-    {
-      "id": "new_highs",
-      "name": "New Highs + Volume",
-      "short_name": "New Highs",
-      "description": "Stocks at or near 52-week highs with above-average volume",
-      "tier": 2,
-      "filters": {
-        "week52HighDistance": {
-          "min": -5,
-          "max": null
-        },
-        "volumeSurge": {
-          "min": 1.3,
-          "max": null
-        },
-        "rsRating": {
-          "min": 70,
-          "max": null
-        }
-      },
-      "sort_by": "week_52_high_distance",
-      "sort_order": "desc",
-      "group": "avoid"
+      "group": "earnings"
     },
     {
       "id": "growth",
@@ -596,7 +508,38 @@
       },
       "sort_by": "eps_growth_qq",
       "sort_order": "desc",
-      "group": "avoid"
+      "group": "earnings"
+    },
+    {
+      "id": "blue_dot_leaders",
+      "name": "Blue Dot Leaders",
+      "short_name": "Blue Dots",
+      "description": "Stage 2 leaders whose RS line hit a new high before price — emerging leadership ahead of the breakout",
+      "tier": 1,
+      "filters": {
+        "stage": 2,
+        "rsLineBlueDotRecent": true,
+        "rsRating": {
+          "min": 80,
+          "max": null
+        }
+      },
+      "sort_by": "rs_rating",
+      "sort_order": "desc",
+      "group": "watch"
+    },
+    {
+      "id": "correction_survivors",
+      "name": "Correction Survivors",
+      "short_name": "Survivors",
+      "description": "Leaders that held trend and relative-strength evidence through a correction",
+      "tier": 1,
+      "filters": {
+        "correctionSurvivor": true
+      },
+      "sort_by": "resilience_score",
+      "sort_order": "desc",
+      "group": "watch"
     },
     {
       "id": "ipo",
@@ -612,42 +555,80 @@
       },
       "sort_by": "ipo_score",
       "sort_order": "desc",
-      "group": "avoid"
+      "group": "watch"
     },
     {
-      "id": "vol_break",
-      "name": "Volume Breakthrough",
-      "short_name": "Vol Breakout",
-      "description": "Record-volume breakouts across 1-year and 5-year lookbacks",
-      "tier": 1,
+      "id": "club_97",
+      "name": "97 Club",
+      "short_name": "97 Club",
+      "description": "Top 3% percentile movers across day/week/month horizons simultaneously",
+      "tier": 3,
       "filters": {
-        "volBreakthroughScore": {
-          "min": 33,
+        "pctDay": {
+          "min": 97,
+          "max": null
+        },
+        "pctWeek": {
+          "min": 97,
+          "max": null
+        },
+        "pctMonth": {
+          "min": 97,
           "max": null
         }
       },
-      "sort_by": "volume_breakthrough_score",
+      "sort_by": "price_change_1d",
       "sort_order": "desc",
-      "group": "avoid"
+      "group": "watch"
     },
     {
-      "id": "se_double_bottom",
-      "name": "Double Bottom",
-      "short_name": "Double Bottom",
-      "description": "Setup Engine double-bottom base detections in strong stocks",
-      "tier": 2,
+      "id": "movers_20_weekly",
+      "name": "20% Weekly Movers",
+      "short_name": "20% Weekly",
+      "description": "Stocks up 20%+ over the past 5 sessions",
+      "tier": 3,
       "filters": {
-        "sePatternPrimary": [
-          "double_bottom"
-        ],
-        "rsRating": {
-          "min": 70,
+        "perfWeek": {
+          "min": 20,
           "max": null
         }
       },
-      "sort_by": "se_setup_score",
+      "sort_by": "perf_week",
       "sort_order": "desc",
-      "group": "avoid"
+      "group": "watch"
+    },
+    {
+      "id": "gainers_4pct",
+      "name": "4% Daily Gainers",
+      "short_name": "4% Gainers",
+      "description": "Stocks advancing 4%+ intraday — quick broad-market momentum scan",
+      "tier": 3,
+      "filters": {
+        "perfDay": {
+          "min": 4,
+          "max": null
+        }
+      },
+      "sort_by": "price_change_1d",
+      "sort_order": "desc",
+      "group": "watch"
+    },
+    {
+      "id": "movers_9m",
+      "name": "9M Movers",
+      "short_name": "9M Movers",
+      "description": "Heavy-volume movers: $100M+ dollar volume with 1.25x+ relative volume surge",
+      "tier": 3,
+      "filters": {
+        "minVolume": 100000000,
+        "volumeSurge": {
+          "min": 1.25,
+          "max": null
+        }
+      },
+      "sort_by": "price_change_1d",
+      "sort_order": "desc",
+      "group": "watch"
     }
   ]
 }

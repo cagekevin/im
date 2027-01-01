@@ -64,3 +64,8 @@ def rs_snapshots(count):
 def market_breadth_doc():
     """外部市场广度最新快照。"""
     return l1_out.latest_breadth()
+
+
+def earnings_calendar_doc():
+    """L1 落盘的外部财报日历快照（最新一期）。没有返回 None。"""
+    return l1_out.latest_earnings_calendar()

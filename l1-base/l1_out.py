@@ -12,6 +12,8 @@
 产物布局：
     l1-base/data/kline/{level}/US.XXX.json     ← REST/OpenD 直接落盘的富 JSON
     l1-base/data/market-health/{date}.json     ← 外部大盘健康快照（按日一份，覆盖）
+    l1-base/data/market-breadth/{date}.json    ← 外部全市场广度快照（按日一份，覆盖）
+    l1-base/data/earnings-calendar/{date}.json ← 外部财报日历快照（未来两周，按日一份，覆盖）
     l1-base/data/rs/{date}.json                ← 外部全市场 RS（按日一份，覆盖）
 """
 import json
@@ -123,6 +125,15 @@ def breadth_path(date):
     return os.path.join(breadth_dir(), date + ".json")
 
 
+def earnings_calendar_dir():
+    return os.path.join(data_root(), "earnings-calendar")
+
+
+def earnings_calendar_path(date):
+    """某天的外部财报日历快照路径（stock-screener home.json 的 earnings_calendar）。"""
+    return os.path.join(earnings_calendar_dir(), date + ".json")
+
+
 def rs_dir():
     return os.path.join(data_root(), "rs")
 
@@ -157,6 +168,11 @@ def put_market_health(date, obj):
 def put_breadth(date, obj):
     """写/覆盖某天的大盘宽度快照。"""
     return _put_json(breadth_path(date), obj)
+
+
+def put_earnings_calendar(date, obj):
+    """写/覆盖某天的外部财报日历快照。"""
+    return _put_json(earnings_calendar_path(date), obj)
 
 
 def put_rs(date, obj):
@@ -198,6 +214,11 @@ def latest_breadth_path():
 def latest_breadth():
     """大盘宽度快照：永远读最新一期。没有返回 None。"""
     return _read_json(latest_breadth_path())
+
+
+def latest_earnings_calendar():
+    """外部财报日历快照：永远读最新一期。没有返回 None。"""
+    return _read_json(_latest_path(earnings_calendar_dir()))
 
 
 def latest_rs():

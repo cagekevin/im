@@ -2,9 +2,25 @@
    1. 视觉基线：颜色、间距、圆角、控件尺寸的唯一入口
    ========================================================================== */
 
+/* 只把数字及常见数字符号交给等宽字体，其余文字继续走全站 UI 字体 */
+@font-face {
+  font-family: "Numeric Mono";
+  font-weight: 400;
+  src: local("Menlo Regular"), local("Menlo"), local("Consolas");
+  unicode-range: U+0025, U+0028-0029, U+002B-003A;
+}
+
+@font-face {
+  font-family: "Numeric Mono";
+  font-weight: 700;
+  src: local("Menlo Bold"), local("Menlo-Bold"), local("Menlo Regular"), local("Consolas");
+  unicode-range: U+0025, U+0028-0029, U+002B-003A;
+}
+
 :root {
   color-scheme: light;
-  font-family: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
+  --font-ui: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
+  font-family: "Numeric Mono", var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
@@ -18,6 +34,8 @@
   --line-strong: #c9cad2;
   --muted: #6e6e73;
   --faint: #86868b;
+  --relspy-line: #ffa726;
+  --relspy-blue-dot: #2196f3;
   --blue: #007aff;
   --blue-strong: #0064d2;
   --blue-soft: #e7f1ff;

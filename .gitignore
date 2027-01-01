@@ -60,6 +60,7 @@ l1-base/data/futu-watchlist.rar
 # 外部快照（stock-screener）：可重拉，按日覆盖
 l1-base/data/market-health/
 l1-base/data/market-breadth/
+l1-base/data/earnings-calendar/
 l1-base/data/rs/
 # 历史 RS 原始快照（对方 release 逐日归档，30 份约 640MB，可重下；本地投影源）
 l1-base/data/rs-history/

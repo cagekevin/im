@@ -1,7 +1,7 @@
 "use strict";
 // 板块页：板块比较表、选中板块的走势与成员列表、维护板块弹窗。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bindPlots, message, modal, modalActions } from "./ui.js";
+import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bindPlots, message, modal, modalActions, symbolLabel } from "./ui.js";
 import { overview, fetchConceptMembers, postConcepts, isAbortError } from "./api.js";
 import { go, openStock, isCurrentRequest, isCurrentRefresh } from "./router.js";
 const conceptSplit=window.matchMedia("(min-width: 900px)");
@@ -85,7 +85,7 @@ export function renderConcepts(options={}) {
     '<td class="'+tone(r.dailyAvg)+'">'+(r.dailyN?pct(r.dailyAvg)+' · <span class="up">'+r.up+'↑</span> <span class="down">'+r.down+'↓</span>':"—")+'</td></tr>'+
     (!conceptSplit.matches && r.name===conceptView.name?'<tr class="concept-detail"><td colspan="8">'+detail+'</td></tr>':""));
   const bench=d.benchmark||{};
-  const benchNote=bench.date?'<div class="concept-benchmark muted">基准 '+esc(bench.symbol||"")+'：20 日 '+pct(bench.returns?.["20"])+' · 60 日 '+pct(bench.returns?.["60"])+'（'+esc(bench.date)+'）</div>':"";
+  const benchNote=bench.date?'<div class="concept-benchmark muted">基准 '+esc(symbolLabel(bench.symbol||""))+'：20 日 '+pct(bench.returns?.["20"])+' · 60 日 '+pct(bench.returns?.["60"])+'（'+esc(bench.date)+'）</div>':"";
   $("view").innerHTML='<div class="concept-workspace '+(conceptSplit.matches?'concept-split split':'')+'">'+
     panel("板块比较",table(["板块",sort(sortLabels.rs,"rs"),sort(sortLabels.d5,"d5"),sort(sortLabels.d20,"d20"),sort(sortLabels.rankChange,"rankChange"),sort(sortLabels.r20,"r20"),sort(sortLabels.r60,"r60"),sort(sortLabels.daily,"daily")],body)+benchNote,'<div class="inline"><button data-action="manage-concepts">维护板块</button>'+sortControl+'</div>')+
     (conceptSplit.matches?'<div class="splitter splitter-static" aria-hidden="true"></div><section class="panel concept-inspector">'+(detail||'<div class="empty">暂无板块</div>')+'</section>':"")+'</div>';
@@ -159,10 +159,11 @@ export async function loadConceptMembers(concept,sub,options={}) {
     host._meta={levels:d.levels||[],levelLabels:d.levelLabels||{},buyPointLabels:d.buyPointLabels||{}};
     const scored=rows.filter(r=>r.rs!=null);
     const extremes=$("concept-extremes");
-    if(extremes && scored.length)extremes.textContent="RS 最高 "+scored[0].symbol+" "+fmt(scored[0].rs,0)+" · 最低 "+scored[scored.length-1].symbol+" "+fmt(scored[scored.length-1].rs,0);
+    if(extremes && scored.length)extremes.textContent="RS 最高 "+symbolLabel(scored[0].symbol)+" "+fmt(scored[0].rs,0)+" · 最低 "+symbolLabel(scored[scored.length-1].symbol)+" "+fmt(scored[scored.length-1].rs,0);
     host.innerHTML=rows.map(r=>{
       const k=r.rs!=null?scored.indexOf(r)+1:null;
-      return '<button data-member-stock="'+esc(r.symbol)+'"><span>'+(k!=null?'<small class="muted">#'+k+'</small> ':"")+esc(r.symbol)+' · '+esc(r.name)+'</span>'+
+      const code=symbolLabel(r.symbol), name=r.name && r.name!==r.symbol && r.name!==code ? ' · '+esc(r.name) : '';
+      return '<button data-member-stock="'+esc(r.symbol)+'"><span>'+(k!=null?'<small class="muted">#'+k+'</small> ':"")+esc(code)+name+'</span>'+
         '<span class="muted">RS '+fmt(r.rs,0)+' · 20 日涨跌 <b class="'+tone(r.chg20)+'">'+pct(r.chg20)+'</b> · 日涨跌 <b class="'+tone(r.change)+'">'+pct(r.change)+'</b></span></button>';
     }).join("")||'<div class="empty">暂无成员</div>';
     if(scrollTop)host.scrollTop=scrollTop;
@@ -174,6 +175,11 @@ export async function loadConceptMembers(concept,sub,options={}) {
   }
 }
 let pendingRemoval=null;
+function manageSymbolInput() {
+  const raw=$("manage-symbol").value.trim().toUpperCase();
+  if(!raw)return "";
+  return raw.startsWith("US.")?raw:"US."+raw;
+}
 function openManageConcepts() {
   pendingRemoval=null;
   modal("维护板块",'<div class="dialog-form dialog-section"><h3>创建板块</h3>'+
@@ -185,15 +191,15 @@ function openManageConcepts() {
       '<label for="manage-concept">板块</label><select id="manage-concept">'+
         (conceptData?.rows||[]).map(r=>'<option>'+esc(r.name)+'</option>').join("")+'</select>'+
       '<label for="manage-sub">子类</label><input id="manage-sub" placeholder="输入子类" autocomplete="off">'+
-      '<label for="manage-symbol">代码</label><input id="manage-symbol" placeholder="例如 US.AAPL" autocomplete="off"></div>'+
+      '<label for="manage-symbol">代码</label><input id="manage-symbol" placeholder="例如 AAPL" autocomplete="off"></div>'+
       '<div class="dialog-actions"><button class="primary" data-action="add-member">添加成员</button>'+
       '<button data-action="remove-member">移除成员</button></div>'+
     '<p id="manage-result" role="status" aria-live="polite"></p></div>');
 }
 function requestMemberRemoval() {
-  pendingRemoval={action:"remove",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()};
+  pendingRemoval={action:"remove",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:manageSymbolInput()};
   const {concept,sub,symbol}=pendingRemoval;
-  $("manage-result").textContent='确认移除 '+concept+(sub?" / "+sub:"")+" · "+symbol+'？';
+  $("manage-result").textContent='确认移除 '+concept+(sub?" / "+sub:"")+" · "+symbolLabel(symbol)+'？';
   modalActions('<button data-action="cancel-remove-member">取消</button><button class="danger" data-action="confirm-remove-member">移除</button>');
 }
 function cancelMemberRemoval() {
@@ -211,7 +217,7 @@ async function saveConceptMember(action, removal=null) {
   try {
     if(pendingRemoval)cancelMemberRemoval();
     const body=removal || (action==="new-concept"?{action:"addconcept",concept:$("new-concept").value.trim()}:
-      {action:"add",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:$("manage-symbol").value.trim().toUpperCase()});
+      {action:"add",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:manageSymbolInput()});
     await postConcepts(body);
     document.dispatchEvent(new Event("watchlist-changed"));
     const concepts=await overview("concepts");

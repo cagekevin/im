@@ -510,3 +510,94 @@ def fib_levels(highs, lows, closes, n=14, mult=5):
         "extension": extension,
         "golden": [min(g1, g2), max(g1, g2)],
     }
+
+
+# ---------------------------------------------------------------------------
+# 相对SPY（个股收盘 / 基准 SPY 收盘）与蓝点（口径对齐外部 stock-screener）
+# ---------------------------------------------------------------------------
+
+RELSPY_LOOKBACK = 252
+_NEW_HIGH_EPS = 1e-12
+
+
+def _rolling_at_new_high(values, window):
+    out = []
+    for i, value in enumerate(values):
+        start = max(0, i - window + 1)
+        roll_max = max(values[start:i + 1])
+        out.append(value >= roll_max - _NEW_HIGH_EPS)
+    return out
+
+
+def relspy(stock_dates, stock_closes, benchmark_dates, benchmark_closes,
+           normalize=True, lookback=RELSPY_LOOKBACK):
+    """相对SPY线与蓝点（外部 stock-screener 口径）。
+
+    基准按时间戳对齐到个股 bar，基准为 0 / 缺失记 None；normalize=True 时除以
+    第一个有效比值（只影响显示，不影响新高判断）。蓝点 = RS 创 lookback 日新高
+    且股价未创 lookback 日新高；历史不足时 min_periods=1 按已有根数算。
+    返回 {"line": [...与个股等长...], "blue_dot_indexes": [...]}。
+    """
+    if lookback < 1:
+        raise ValueError("lookback must be >= 1")
+    bench = {}
+    for d, c in zip(benchmark_dates, benchmark_closes):
+        if d is None or c is None:
+            continue
+        try:
+            value = float(c)
+        except (TypeError, ValueError):
+            continue
+        if value == 0.0:
+            continue
+        bench[str(d)] = value
+
+    ratios = []
+    prices = []
+    for d, c in zip(stock_dates, stock_closes):
+        if c is None:
+            ratios.append(None)
+            prices.append(None)
+            continue
+        try:
+            price = float(c)
+        except (TypeError, ValueError):
+            ratios.append(None)
+            prices.append(None)
+            continue
+        prices.append(price)
+        if d is None:
+            ratios.append(None)
+            continue
+        base = bench.get(str(d))
+        if base is None:
+            ratios.append(None)
+            continue
+        ratios.append(price / base)
+
+    valid_idx = [i for i, value in enumerate(ratios) if value is not None]
+    raw_valid = [ratios[i] for i in valid_idx]
+    first_valid = raw_valid[0] if raw_valid else None
+    if normalize and first_valid not in (None, 0.0):
+        line = [None if value is None else value / first_valid for value in ratios]
+    else:
+        line = list(ratios)
+
+    blue_dot_indexes = []
+    if valid_idx:
+        rs_new_high = _rolling_at_new_high(raw_valid, lookback)
+        # 股价新高按完整个股序列算，再对齐到有基准的日期（外部
+        # rolling_at_new_high(price).reindex(frame.index) 的顺序）。
+        price_new_high_all = []
+        for i, value in enumerate(prices):
+            if value is None:
+                price_new_high_all.append(False)
+                continue
+            start = max(0, i - lookback + 1)
+            window = [prices[j] for j in range(start, i + 1) if prices[j] is not None]
+            price_new_high_all.append(value >= max(window) - _NEW_HIGH_EPS)
+        blue_dot_indexes = [
+            valid_idx[j] for j in range(len(valid_idx))
+            if rs_new_high[j] and not price_new_high_all[valid_idx[j]]
+        ]
+    return {"line": line, "blue_dot_indexes": blue_dot_indexes}

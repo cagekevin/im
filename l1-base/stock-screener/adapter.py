@@ -1,9 +1,9 @@
 """外部数据适配器：stock-screener 盘后快照 → L1 落盘。只搬运，不判断。
 
-本脚本**只同步 static-data 独有的两个产物**（2026-12-19 收口）：
+本脚本**只同步 static-data 独有的三个产物**（2026-12-19 收口）：
   https://xang1234.github.io/stock-screener/static-data/manifest.json
     → data_root（形如 g/20261210T110812Z-50f5f4a1/）
-    → <data_root>markets/us/home.json          大盘健康
+    → <data_root>markets/us/home.json          大盘健康 + 财报日历（earnings_calendar）
     → <data_root>markets/us/breadth.json       大盘宽度（4%涨跌/比率/站上均线…自带历史）
 
 **RS 不再从这里拉**：RS 唯一来源是对方 release `market-history-us-v1`，
@@ -17,7 +17,7 @@ RS 投影由同目录的 rs_projection.py 提供，下载与重投影由 downloa
   python adapter.py
   （--symbols 为兼容旧调用保留；本脚本已不用它筛选，RS 筛选在 --rebuild 按当前清单做。）
 
-两个产物各自独立：一条失败不回滚其它，仅以退出码报告。
+三个产物各自独立：一条失败不回滚其它，仅以退出码报告。
 """
 import argparse
 import json
@@ -57,31 +57,55 @@ def main(argv=None):
 
     as_of = manifest.get("as_of_date")
 
-    # 两个快照都在才跳（RS 不归本脚本管）。对方同日修正（as_of 不变、
-    # data_root 变了）也会被跳过——health/breadth 是快照，要修正版就手工删。
+    # 三个快照都在才跳（RS 不归本脚本管）。对方同日修正（as_of 不变、
+    # data_root 变了）也会被跳过——health/breadth/earnings 是快照，要修正版就手工删。
     if (as_of and os.path.exists(l1_out.market_health_path(as_of))
-            and os.path.exists(l1_out.breadth_path(as_of))):
-        print("[skip] %s health/breadth 都已存在，不重拉" % as_of, flush=True)
+            and os.path.exists(l1_out.breadth_path(as_of))
+            and os.path.exists(l1_out.earnings_calendar_path(as_of))):
+        print("[skip] %s health/breadth/earnings 都已存在，不重拉" % as_of, flush=True)
         return 0
 
     root_url = data_url(manifest)
 
     failed = False
 
-    # 1) 大盘健康
+    home = None
     try:
         home = _get_json(root_url + "markets/us/home.json")
-        mh = home.get("market_health_exposure")
-        if not mh:
-            raise ValueError("home.json 里没有 market_health_exposure")
-        date = mh.get("date") or as_of
-        path = l1_out.put_market_health(date, mh)
-        print("[mh] %s → %s" % (date, path), flush=True)
     except Exception as exc:                       # noqa: BLE001
         failed = True
-        print("!! 大盘健康同步失败：%s" % exc, file=sys.stderr, flush=True)
+        print("!! home.json 拉取失败：%s" % exc, file=sys.stderr, flush=True)
 
-    # 2) 大盘宽度：整个 payload 原样落盘（current + history_90d + chart/spy overlay）
+    if home is not None:
+        # 1) 大盘健康
+        try:
+            mh = home.get("market_health_exposure")
+            if not mh:
+                raise ValueError("home.json 里没有 market_health_exposure")
+            date = mh.get("date") or as_of
+            path = l1_out.put_market_health(date, mh)
+            print("[mh] %s → %s" % (date, path), flush=True)
+        except Exception as exc:                   # noqa: BLE001
+            failed = True
+            print("!! 大盘健康同步失败：%s" % exc, file=sys.stderr, flush=True)
+
+        # 2) 财报日历：home.json 里烤好的未来两个工作周（每交易日最多 20 条）
+        try:
+            ec = home.get("earnings_calendar")
+            if ec is None:
+                ec = {"weeks": []}
+            if not isinstance(ec, dict) or not isinstance(ec.get("weeks"), list):
+                raise ValueError("home.json 的 earnings_calendar 形状不正确")
+            date = home.get("as_of_date") or as_of
+            if not date:
+                raise ValueError("home.json 缺少 as_of_date，财报日历无法按日归档")
+            path = l1_out.put_earnings_calendar(date, {"weeks": ec["weeks"]})
+            print("[earnings] %s → %s" % (date, path), flush=True)
+        except Exception as exc:                   # noqa: BLE001
+            failed = True
+            print("!! 财报日历同步失败：%s" % exc, file=sys.stderr, flush=True)
+
+    # 3) 大盘宽度：整个 payload 原样落盘（current + history_90d + chart/spy overlay）
     try:
         doc = _get_json(root_url + "markets/us/breadth.json")
         payload = doc.get("payload")
@@ -94,9 +118,9 @@ def main(argv=None):
         failed = True
         print("!! 大盘宽度同步失败：%s" % exc, file=sys.stderr, flush=True)
 
-    # 3) RS 不再从这里拉（2026-12-19 收口）：RS 唯一来源是对方 release 的
+    # 4) RS 不再从这里拉（2026-12-19 收口）：RS 唯一来源是对方 release 的
     #    rs-history/，由 download_rs_history.py --days 下载、--rebuild 投影到 rs/。
-    #    本脚本只同步 static-data 独有的 health/breadth，避免两个 RS 源分叉。
+    #    本脚本只同步 static-data 独有的 health/breadth/earnings，避免两个 RS 源分叉。
 
     return 1 if failed else 0
 

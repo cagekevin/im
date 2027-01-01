@@ -4024,4 +4024,16 @@
       "US.OKTA"
     ]
   }
+,
+  "US.GLD": {
+    "symbol": "US.GLD",
+    "name": "黄金ETF",
+    "concepts": [],
+    "role": "黄金现货基准",
+    "oneLiner": "跟踪伦敦金现货价格的黄金ETF，用于观察避险需求与实际利率预期。",
+    "catalysts": [],
+    "risks": [],
+    "howToThink": "宏观避险与抗通胀观察标的，用于判断市场风险偏好，不当作个股交易。",
+    "peers": []
+  }
 }

@@ -74,13 +74,24 @@ function toolbarHtml() {
   const active=presets.find(p=>JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(expression));
   const presetName=p=>meta.labels?.preset?.[p.id]||p.name||p.id;
   const presetItems=[];
-  let prevGroup=null;
-  presets.forEach((p,i)=>{
+  const groupName=g=>meta.labels?.presetGroups?.[g]||g||"";
+  let currentGroup=null, groupButtons=null;
+  const flushGroup=()=>{
+    if(!groupButtons) return;
+    if(currentGroup!=null) {
+      presetItems.push('<div class="preset-group-box"><span class="preset-group" aria-label="分组：'+esc(groupName(currentGroup))+'">'+esc(groupName(currentGroup))+'</span>'+groupButtons.join("")+'</div>');
+    } else {
+      presetItems.push(...groupButtons);
+    }
+    groupButtons=null;
+  };
+  presets.forEach(p=>{
     const g=p.group||null;
-    if(g&&(i===0||g!==prevGroup)) presetItems.push('<span class="preset-sep" aria-hidden="true">|</span>');
-    presetItems.push('<button data-preset="'+esc(p.id)+'" class="'+(active?.id===p.id?"active":"")+'">'+esc(presetName(p))+'</button>');
-    prevGroup=g;
+    if(groupButtons && g!==currentGroup) flushGroup();
+    if(!groupButtons){ currentGroup=g; groupButtons=[]; }
+    groupButtons.push('<button data-preset="'+esc(p.id)+'" class="'+(active?.id===p.id?"active":"")+'">'+esc(presetName(p))+'</button>');
   });
+  flushGroup();
   return '<div class="toolbar">'+
     '<button data-action="filters">筛选'+(expression?" · 已应用":"")+'</button>'+
     (expression?'<button data-action="clear-filter">清除筛选</button>':"")+
