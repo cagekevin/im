@@ -110,18 +110,6 @@ def health():
     }
 
 
-@app.post("/api/alerts")
-async def api_alerts_set(request: Request):
-    """切告警总开关。只接受 bool——"false" 字符串不许当成开。"""
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
-        return _err(422, "bad_body", '需要 {"enabled": true} 或 {"enabled": false}')
-    return alert_service.set_enabled(body["enabled"])
-
-
 @app.get("/api/settings")
 def api_settings():
     """设置屏：一次出齐（不 build、不读事实表）。"""

@@ -71,9 +71,6 @@ export function fetchSettings(options) {
 export function saveSettings(section, payload, options) {
   return api("/api/settings", {section, payload}, options);
 }
-export function setAlerts(enabled, options) {
-  return api("/api/alerts", {enabled}, options);
-}
 export function fetchOpend(options) {
   return api("/api/opend", undefined, options);
 }

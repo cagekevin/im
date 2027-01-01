@@ -128,7 +128,9 @@ def write(section, payload):
         return _write_notify(payload)
     if section == "opend":
         return _write_opend(payload)
-    raise ValueError("没有这个 section：%r（可选 notify / opend）" % (section,))
+    if section == "alerts":
+        return _write_alerts(payload)
+    raise ValueError("没有这个 section：%r（可选 notify / opend / alerts）" % (section,))
 
 
 def _read_opend():
@@ -151,6 +153,20 @@ def _write_opend(payload):
     atomic_json.write_json(path, doc)
     return {"ok": True, "diff": [{"field": k, "from": old[k], "to": doc[k]}
                                  for k in doc if old[k] != doc[k]]}
+
+
+def _write_alerts(payload):
+    """切告警总开关。只接受 bool——"false" 字符串不许当成开。"""
+    enabled = payload.get("enabled")
+    if not isinstance(enabled, bool):
+        raise ValueError('需要 {"enabled": true} 或 {"enabled": false}')
+    old = alert_service.status()
+    now = alert_service.set_enabled(enabled)
+    diff = []
+    if old.get("enabled") != now.get("enabled"):
+        diff.append({"field": "enabled", "from": old.get("enabled"),
+                     "to": now.get("enabled")})
+    return {"ok": True, "diff": diff, "enabled": now.get("enabled")}
 
 
 def _write_notify(payload):

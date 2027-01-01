@@ -1,7 +1,7 @@
 "use strict";
 // 顶栏弹窗与数据操作：账本、设置、数据工具、任务进度、OpenD 开关。
 import { $, esc, modal, modalContent, dialogToken, message, table, levelLabel } from "./ui.js";
-import { fetchOpend, startStopOpend, fetchLedger, fetchSettings, saveSettings, setAlerts, postRun, postFetch, postExternal, fetchJob, fetchLog } from "./api.js";
+import { fetchOpend, startStopOpend, fetchLedger, fetchSettings, saveSettings, postRun, postFetch, postExternal, fetchJob, fetchLog } from "./api.js";
 import { refreshPage } from "./router.js";
 export let polling=false;
 export async function opendStatus() {
@@ -41,7 +41,7 @@ async function openSettings() {
       '<div class="dialog-actions"><button class="primary" data-action="save-notify">保存通知设置</button><span id="settings-result" role="status"></span></div></div>',"",token);
     $("alerts-enabled").onchange=async e=>{
       const el=e.target, desired=el.checked, result=$("settings-result");el.disabled=true;
-      try {const r=await setAlerts(desired);el.checked=r.enabled;}
+      try {const r=await saveSettings("alerts",{enabled:desired});el.checked=r.enabled;}
       catch(err){el.checked=!desired;result.textContent=err.message;}
       finally{el.disabled=false;}
     };
