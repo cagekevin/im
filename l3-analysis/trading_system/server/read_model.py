@@ -649,7 +649,16 @@ def starred_extra_periods(ctx=None):
         extra = item.get("extraPeriods")
         if not symbol or not isinstance(extra, list):
             continue
-        got = [p for p in extra if isinstance(p, str)]
+        got = []
+        for p in extra:
+            if not isinstance(p, str):
+                continue
+            try:
+                periods.minutes(p)
+            except ValueError:
+                continue
+            if p not in got:
+                got.append(p)
         if got:
             out[symbol] = got
     return out

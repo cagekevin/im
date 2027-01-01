@@ -896,3 +896,11 @@ class TestFactReadCache(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestStarredExtraPeriods(unittest.TestCase):
+    def test_only_l2_recognized_periods_enter_extra_set(self):
+        import read_model
+        ctx = mock.MagicMock()
+        ctx.starred_doc = [{"symbol": "US.A", "extraPeriods": ["15m", "monthly", "garbage", "15m"]}]
+        self.assertEqual(read_model.starred_extra_periods(ctx=ctx), {"US.A": ["15m"]})
+
