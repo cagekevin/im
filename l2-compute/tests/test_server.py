@@ -662,14 +662,6 @@ class TestScannerChanlun(unittest.TestCase):
                     "clZsQualified", "clSellRecent5", "clBuyRecent3"):
             self.assertIn(key, p["fields"], key)
 
-    def test_scanner_meta_only_omits_rows_and_available(self):
-        p = read_model.scanner_payload(ctx=self._ctx(), meta_only=True)
-        for key in ("rows", "total", "evaluable", "localAsOf", "fields"):
-            self.assertNotIn(key, p)
-        for key in ("labels", "presets", "presetExpressions",
-                    "filterFields", "columnFields"):
-            self.assertIn(key, p)
-
     def test_stocks_list_projects_extra_by_display_columns(self):
         base = {"rows": [{"symbol": "US.A", "name": "A", "price": 1}],
                 "levels": ["daily"], "levelLabels": {}, "buyPointLabels": {},
@@ -680,7 +672,8 @@ class TestScannerChanlun(unittest.TestCase):
                       "fieldSources": {
                           "perf_week": {"source": "local", "asOf": "2026-12-30"},
                           "perf_month": {"source": "local", "asOf": "2026-12-30"}}}],
-            "fields": {}, "filterFields": [], "columnFields": [], "evaluable": 1,
+            "fields": {}, "filterFields": [{"key": "rs_rating"}],
+            "columnFields": [{"key": "perf_week"}], "evaluable": 1,
         }
         kctx = SimpleNamespace(scanner_config=_scanner_cfg())
         with mock.patch.object(read_model, "terminal_page", return_value=base), \
@@ -695,7 +688,10 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(empty["rows"][0]["extra"], {})
         self.assertEqual(with_concept["rows"][0]["extra"], {"concept": ["AI"]})
         self.assertEqual(set(out["scanner"]),
-                         {"presets", "presetExpressions", "labels", "fields"})
+                         {"presets", "presetExpressions", "labels", "fields",
+                          "filterFields", "columnFields"})
+        self.assertEqual(out["scanner"]["filterFields"], [{"key": "rs_rating"}])
+        self.assertEqual(out["scanner"]["columnFields"], [{"key": "perf_week"}])
         self.assertNotIn("evaluable", out)
         self.assertNotIn("refreshedAt", out)
 

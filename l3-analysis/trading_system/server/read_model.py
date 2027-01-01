@@ -405,7 +405,7 @@ def _chanlun_hits(st):
 
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
                     group_join="any", sort_by=None, sort_order=None,
-                    expression=None, level=None, symbols=None, meta_only=False):
+                    expression=None, level=None, symbols=None):
     """股票筛选器按指定标的或交易清单读取指标与评级。
 
     数据源 = `ctx.rs`（rs/ 派生物，每票含 `full` 全部字段），不读盘、不碰全市场
@@ -416,8 +416,6 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
     preset_id / filters / groups: 旧入口兼容（GET 预设快查、脚本调用）。
         preset_id 用预设 filters；filters 给了覆盖预设；两者都不给 → 全部清单票。
     preset_id 即使与 expression 同给，也只用于 presetName 与默认排序，不参与求值。
-    meta_only: 只组装筛选器/列设置需要的元数据（fields 不带 available，
-        不含 rows/total/evaluable/localAsOf），供弹窗取元数据时避免扫全部行。
     """
     import scanner_expr as sx
 
@@ -465,16 +463,6 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
         if col not in seen_columns:
             seen_columns.add(col)
             column_fields.append({"key": name, "column": col, "group": rec.get("group")})
-
-    if meta_only:
-        # 只回前端筛选器/列设置弹窗实际读的元数据。
-        return {
-            "labels": labels,
-            "presets": presets,
-            "presetExpressions": preset_expressions,
-            "filterFields": filter_fields,
-            "columnFields": column_fields,
-        }
 
     # 单周期缠论快照（用户选的 level）：一次请求读一次，供单周期胶囊判定
     cl_snap = ctx.chanlun_screen(level)
@@ -1261,7 +1249,8 @@ def stocks_list(level=None, expression=None, sort_by=None, sort_order="desc",
     rows = [dict(r, extra=_project_stock_extra(r.get("extra"), requested))
             for r in rows]
     scanner = {k: scan.get(k) for k in
-               ("presets", "presetExpressions", "labels", "fields")}
+               ("presets", "presetExpressions", "labels", "fields",
+                "filterFields", "columnFields")}
     return {
         "rows": rows,
         "allCount": len(base["rows"]),

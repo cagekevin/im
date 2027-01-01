@@ -252,42 +252,6 @@ async def api_stocks_list(request: Request):
         return _err(400, "stocks_list_failed", str(exc))
 
 
-@app.post("/api/scanner")
-async def api_scanner_post(request: Request):
-    """筛选器 POST：预设 + 用户自定义表达式（required/groups）。
-
-    body: {"presetId": "vcp"|null, "expression": {...},
-           "filters": {...}, "groups": [...], "groupJoin": "any"|"all",
-           "sortBy": ..., "sortOrder": ..., "metaOnly": false}
-    expression 是前端 canonical expression（对方 shape），给了就整份替换
-    presetId/filters/groups 的筛选语义；filters/groups 为旧入口兼容。
-    metaOnly=true 时只返回弹窗元数据（不含 rows），供筛选器/列设置使用。
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    def _scan():
-        ctx = data_ctx.RoundContext()
-        return read_model.scanner_payload(
-            ctx,
-            preset_id=body.get("presetId"),
-            expression=body.get("expression"),
-            filters=body.get("filters"),
-            groups=body.get("groups"),
-            group_join=body.get("groupJoin") or "any",
-            sort_by=body.get("sortBy"),
-            sort_order=body.get("sortOrder"),
-            level=body.get("level") or settings.default_level(),
-            symbols=read_model.terminal_scope(ctx),
-            meta_only=bool(body.get("metaOnly")),
-        )
-    try:
-        return await asyncio.to_thread(_scan)
-    except Exception as exc:                       # noqa: BLE001
-        return _err(400, "scanner_failed", str(exc))
-
-
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # 写入口（Plan6 P6-a）：只做路由和请求校验，判断一律在 decide

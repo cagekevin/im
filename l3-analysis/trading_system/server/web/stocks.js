@@ -2,13 +2,13 @@
 // 股票页：列表/排序/行内选中、买点标记、筛选器与列设置弹窗；上下键切股的导航逻辑。
 import { state } from "./state.js";
 import { $, esc, fmt, pct, tone, levelLabel, displayTime, modal, modalContent, dialogToken, message, table, stockLink, spark } from "./ui.js";
-import { fetchStocksList, fetchScanner, postConcepts, isAbortError } from "./api.js";
+import { fetchStocksList, postConcepts, isAbortError } from "./api.js";
 import { go, currentRequest, isCurrentRequest, isCurrentRefresh, refreshPage } from "./router.js";
 import { loadDetail, cancelDetail, stockNavRows } from "./stock.js";
 import { applySplitWidths } from "./splitter.js";
 let filterLevel="daily", expression=null, columns=[], stockSort=null, stockDesc=true;
 let rows=[], allCount=0, levels=[], levelLabels={}, buyPointLabels={}, scanner=null;
-let filterMeta=null, draft=null, columnDraft=new Set(), pageSignal=null;
+let draft=null, columnDraft=new Set(), pageSignal=null;
 // concept 不是展示列，但右键“移出概念清单”需要；由前端显式随列表请求，服务端不做暗留。
 function requestedColumns() { return [...new Set([...columns,"concept"])]; }
 function fieldKey(column) {
@@ -216,14 +216,11 @@ function describeExpression(expr) {
   const notes=conditionNotes(expr);
   return base+(notes.length?" ｜ 注："+notes.join("；"):"");
 }
-async function getScanner() {
-  if(!filterMeta) filterMeta=await fetchScanner(filterLevel,{required:{conditions:[]}},true,{signal:pageSignal});
-  return filterMeta;
-}
+function getScanner() { return scanner; }
 async function openFilters() {
   const token=modal("筛选器",'<div class="empty">正在读取筛选字段…</div>',"","dialog-filter");
   try {
-    const meta=await getScanner();
+    const meta=getScanner();
     if(token!==dialogToken() || !$("dialog").open)return;
     draft=structuredClone(expression||{required:{conditions:[]},groups:[],group_join:"any"});
     draft.required ||= {conditions:[]}; draft.required.conditions ||= []; draft.groups ||= [];
@@ -254,8 +251,8 @@ function conditionArray(section) {
   return section==="r"?draft.required.conditions:draft.groups[Number(section.slice(1))].conditions;
 }
 function renderConditions() {
-  const fields=(filterMeta.filterFields||[]).map(f=>[f.key,f]);
-  const labels=filterMeta.labels?.fields||{};
+  const fields=(scanner?.filterFields||[]).map(f=>[f.key,f]);
+  const labels=scanner?.labels?.fields||{};
   const rowsFor=(id,conditions)=>conditions.map((c,i)=>{
     const choice=fields.find(([,f])=>f.column===c.field)||fields[0]; if(!choice)return "";
     const [k,f]=choice; if(!c.field){c.field=f.column;c.kind=f.kind;if(f.kind==="boolean")c.value=true;}
@@ -309,7 +306,7 @@ function renderConditions() {
 async function openColumns() {
   const token=modal("列设置",'<div class="empty">正在读取字段…</div>');
   try {
-    const meta=await getScanner();
+    const meta=getScanner();
     if(token!==dialogToken() || !$("dialog").open)return;
     const labels=meta.labels?.fields||{};
     columnDraft=new Set(columns);
