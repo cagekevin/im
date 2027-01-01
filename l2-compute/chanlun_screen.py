@@ -168,8 +168,7 @@ def level_state(bars, config, close_ref=None, atr_pct=None):
         dist_zg_atr = _r2(close_zone["dist_to_zg_pct"] / atr_pct)
     zs_qual = None
     if close_ref is not None and atr_pct:
-        # 与 read_model.recommend_level 同算式：框宽按绝对价 ATR14（日线 close×ATR14%）量
-        zs_qual = zs_qualified(zs, close_ref * atr_pct / 100)
+        zs_qual = zs_qualified(zs, atr14_abs(close_ref, atr_pct))
 
     return {
         "asOf": bars[-1]["ts"],
@@ -890,6 +889,13 @@ BOX_ATR_MIN = 1.5
 BOX_ATR_MAX = 4.0
 LINES_MIN = 4
 LINES_MAX = 8
+
+
+def atr14_abs(close, atr_pct):
+    """日线 close × ATR14% → ATR14 绝对值（价）。缺值返回 None。"""
+    if close is None or atr_pct is None:
+        return None
+    return close * atr_pct / 100
 
 
 def zs_qualified(d, atr14):

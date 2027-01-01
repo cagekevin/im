@@ -1789,8 +1789,7 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
     daily_last = daily_facts[-1] if daily_facts else {}
     atr_pct = daily_last.get("se_atr14_pct")
     if with_chanlun or with_facts_card:
-        atr14 = (daily_last["close"] * atr_pct / 100
-                 if daily_facts and atr_pct is not None else None)
+        atr14 = chanlun_screen.atr14_abs(daily_last.get("close"), atr_pct)
         zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
         recommended_level = recommend_level(zs_by_lv, atr14)
     facts_card = None
