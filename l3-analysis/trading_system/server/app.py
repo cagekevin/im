@@ -696,7 +696,10 @@ def _opend_tick():
 
 def _opend_kline_tick():
     """（PLAN-13 用）一轮：抓所有 (票,周期) K 线，算 LiveFact 进 live_state。
-    本 Plan 不调用——页面已改吃快照，live_state 没有消费者。"""
+
+    由 `_opend_tick()` 每 60s 调用（盘内有行情时段）；live_state 的消费者是
+    `alert_service.evaluate(ctx, codes)`（盘中告警），页面显示价走 `quote_state`。
+    """
     try:
         watch = set(_watchlist_symbols())
         codes = [s for s in read_model.starred_opend() if s in watch]
@@ -935,8 +938,8 @@ def api_job(job_id: str):
 async def api_concepts(request: Request):
     """**改概念清单**：把一只票加进/移出某个概念。
 
-    动的是 `config/watchlist.json`（概念清单），与观察池无关——
-    观察池的移出走 `/api/events` 的 `watch_remove`。
+    动的是 `config/watchlist.json`（概念清单）；移出整条清单走
+    `{"action": "remove", "symbol": "US.RCAT"}`。
 
     请求体：
         {"action": "add",    "concept": "无人机", "symbol": "US.RCAT", "sub": ""}

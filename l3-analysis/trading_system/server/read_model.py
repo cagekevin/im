@@ -626,8 +626,8 @@ def starred_doc(ctx=None):
         "US.ISRG"                                   收藏，抓默认周期集
         {"code": "US.LITE", "extraPeriods": ["15m"]} 收藏 + 多看一层
 
-    **写操作要拿这一份再存回去**，不能用 `starred_symbols()` 的结果写回——
-    那会把对象条目压成纯字符串，`extraPeriods` 就丢了。
+    **写操作要拿这一份再存回去**，不能把对象条目压成纯字符串写回——
+    那会把 `extraPeriods` 丢掉。
     """
     return (ctx or _ctx()).starred_doc
 
@@ -671,11 +671,8 @@ def starred_extra_periods(ctx=None):
 def starred_opend(ctx=None):
     """（**PLAN-13 专用**）要抓盘中 K 线的收藏票 code 列表（`useOpenD: true`）。
 
-    跟 `starred_symbols()` / `starred_extra_periods()` 同一模具：收藏清单是唯一来源。
-    只挂收藏——没收藏的票不许开 OpenD。
-
-    PLAN-20 停掉了 K 线 tick 的调用，当前**没有消费者**；保留是因为 PLAN-13 实施时
-    `_opend_kline_tick()` 要靠它决定抓哪些票。别当它已废弃。
+    跟 `starred_extra_periods()` 同一模具：收藏清单是唯一来源。
+    只挂收藏——没收藏的票不许开 OpenD。由 `_opend_kline_tick()` 读取决定抓哪些票。
     """
     doc = ctx.starred_doc if ctx is not None else starred_doc()
     out = []

@@ -104,8 +104,8 @@
   * facts 落后就显示 facts 的 `asOf`，缺就报缺，**禁止用原始 K 线兜底或拿原始 K 线当新鲜度裁判**。
   * 独立 agent 自己的脚本（`agents/` 目录）若要读原始 K 线，只能在自己的脚本/小圈子内使用，不得被网页读模型、`server/` 或 `data_ctx` 引入；需要进入网页的数字必须先经 L2 写入事实表。
   * 成交量：facts 没有 volume，L3 K 线图不再画量柱、统计栏量显示 `—`；要恢复成交量只能把 volume 加进 L2 `Fact` schema，不在 L3 另读原始 K 线。
-* **单屏单上下文**：一次页面请求对应一个 `ctx` 与一轮 `build`。所需多块数据在单次请求中齐备构建，并将同一 `ctx` 传入各组装函数（如 `read_model.daily`、`read_model.concept_detail`、`executor.build_levels`）。
-* **跨屏独立不缓存**：观察台 `/api/overview`、概念详情 `/api/overview?concept=`、个股详情 `/api/stock/{symbol}` 为三个独立请求，各自构造 `ctx`。**跨屏不共享 `ctx`，也不做缓存**；同口径统一走 owner 函数（如列表排序投影走 `brief()`）。请求内复用 `ctx` 已消除重复计算，缓存会引入算法分叉风险。概念页的 `concept` + `daily` 是**一屏两块**，同一个请求同一个 `ctx` 出齐，不算跨屏。
+* **单屏单上下文**：一次页面请求对应一个 `ctx` 与一轮 `build`。所需多块数据在单次请求中齐备构建，并将同一 `ctx` 传入各组装函数（如 `read_model.terminal_page`、`read_model.stock_page`、`read_model.stocks_list`、`executor.build_levels`）。
+* **跨屏独立不缓存**：四页 `/api/overview?view=market|sectors|stocks|ledger`、股票列表 `/api/stocks/list`、个股详情 `/api/stock/{symbol}` 为独立请求，各自构造 `ctx`。**跨屏不共享 `ctx`，也不做缓存**；同口径统一走 owner 函数（如列表排序投影走 `read_model.stocks_list`、行投影走 `read_model._terminal_row`）。请求内复用 `ctx` 已消除重复计算，缓存会引入算法分叉风险。
 
 ### 3.2 数据层核心准则
 
@@ -129,10 +129,10 @@
 
 | 数据类别 | Owner / 所在位置 | 作用域 | 典型示例 |
 | --- | --- | --- | --- |
-| 全站共享展示数据 | `health`（`/api/health` 与 `SNAPSHOT.health` 同构） | 全局，`boot()` 一次 | 周期表、默认周期、UI 文案、纪律、标的清单、大盘健康评分、全市场 RS |
-| 一屏读模型 | `read_model.overview` / `read_model.stock_page` | 单次请求内共享 `ctx` | 观察台、账本、概念详情、个股详情 |
-| 唯一实体 | `read_model.quote()` | 跨三个及以上投影复用 | 观察池行、概念成员、详情页速览 |
-| 共享列表投影 | `read_model.brief()` | 屏幕内共享 | 全部标的摘要（表格 / 侧边栏） |
+| 健康诊断探针 | `app.py health()`（`GET /api/health`） | 仅诊断响应，不承载页面展示数据 | `ok / today / eventsPath / eventsBytes / stateIsolated`（部署/菜单栏自检） |
+| 一屏读模型 | `read_model.terminal_page(view)` / `stock_page` / `stocks_list` / `scanner_payload` | 单次请求内共享 `ctx` | 大盘、板块、股票列表、账本、个股详情、筛选器元数据 |
+| 唯一实体 | `read_model.quote()` | 跨三个及以上投影复用 | 观察池行、板块成员、个股详情速览 |
+| 共享列表投影 | `read_model._terminal_row()` + `_pick()` | 屏幕内共享 | 大盘指数行、股票列表固定列、板块成员行 |
 | 原子事实 | `l2_out.Fact` | 只读，各模块从 `ctx` 获取 | 价格、OHLC、梯子、CD、距离 |
 | 原始 K 线（OHLCV 文件） | `l1-base/data/kline/`；仅 L2 写表链路（`l2_in.kline_doc → bars.load_bars → scan.fill`）读取 | L3/网页/读模型不可读；独立 agents 脚本只在自己小圈子内读 | 补表、抓数；不得进入 `data_ctx.RoundContext` |
 | 事实表标的名单 | `l2_out.fact_symbols(level)` → `data_ctx.fact_symbols(level)` | 一轮缓存 | 事实表覆盖 |
@@ -140,15 +140,11 @@
 | 公共前端组件与壳状态 | `server/web/ui.js`（`$` / `modal`（返回 token，过期 token 丢弃写入）/ `panel` / `table` / `spark` / `linePlot` / `bindPlots` / `resetPlots`）；`server/web/api.js` 统一请求超时、`AbortSignal` 与 `isAbortError`；`server/web/router.js` 持有页面请求/刷新生命周期；`server/web/state.js` 只存跨页壳状态（`page/symbol/scroll`） | 所有视图调用 | 公共组件、请求封装、页面路由与跨页壳状态；各页数据与筛选状态归各自模块 |
 | 图表实例生命周期 | `server/web/chart.js`（`LadderChart.mount/update/destroy/destroyAll/createLink`；模块内 `mounts` 按容器唯一实例） | 实例私有；跨图联动走 `createLink()` 返回的 link；数据更新走 `update()`（保留实例、可见逻辑范围与交叉光标），销毁走 `destroy()` / `destroyAll()`；指标开关换图层经 `update()` 的 `setLayers`（不重置实例） | 缩放、平移、十字光标位置、当前图元；入口页只持有面板元数据，不直接管理图表实例 |
 
-* **判据：只在某一页用 → 放那一页的 payload；全站都要 → 放 `health`。**
-  不许在 `/api/overview`、`/api/stock/*` 各加一份——三个接口各自组装，
-  同一字段加三遍必然漏一处。2026-12-10 实测两条路都是断的：
-  概念页 `overview()` 把 `daily` 裁成 `asOf / g3Passed / brief`（`read_model.py:1462-1467`）；
-  个股页走 `stock_page()`，根本不经过 `overview`。放 `health` 三处天然都有，
-  静态快照也共用同一份（`SNAPSHOT.health` 与 live 同构，有测试钉着）。
-* `health` **不承载单屏行情**：价格、涨跌、梯子、CD 仍由 `brief` / `quote()` 投影。
-  它承载的是"每个页面都要显示、且与具体某一屏无关"的全局/外部数据。
-* 提升读模型局部数据为全局数据时，须先确认归属 owner；各屏幕块仅从本屏读模型取数，列表块应为 `brief` 的字段投影而非另起一套实现。
+* **判据：前端实际读取的字段才是契约 → 放那一页的读模型 payload；不在全站探针里造副本。**
+  页面字段 owner 是 `read_model.terminal_page(view)` / `stock_page` / `stocks_list` / `scanner_payload`；
+  各页只回对应 `server/web/*.js` 实际消费的字段。`/api/health` 只做部署/菜单栏诊断，不承载展示数据
+  （旧 `health` 全局共享与 `SNAPSHOT.health` 已随前端收口删除）。
+* 跨页确实共用的实体只走 `read_model.quote()` 等既有 owner 函数，各页按需投影，禁止另起一套同名字段实现。
 * **清单外标的的文件只是残留，不是待办。** `config/watchlist.json` 是标的唯一来源（见上表「扫描范围」）。
   事实表、`l1-base/data/kline/`、缠论快照里出现的清单外标的，都是历史上在清单、后来被移出的残留文件：
   **不补抓、不重算、不重建、不清理，也不当缺口去追**。
@@ -164,22 +160,22 @@
 | 公式（EMA / 梯子 / CD） | `l2-compute/indicators.py` |
 | 缠论算法本体（原样搬运，不改口径） | `l2-compute/chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0） |
 | 缠论结构→图表数据（原样搬运原仓库 `cl_data_to_tv_chart`，函数体不改） | `l2-compute/chanlun_chart.py`（9 类原生形状；分组/文字/显示开关都归它，本仓不重写） |
-| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs`（同一次引擎同时出 9 类结构 / 活跃中枢明细 / MACD 序列 `dif`·`dea`·`hist`）与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
+| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs`（同一次引擎同时出 9 类结构与 MACD 序列 `dif`·`dea`·`hist`，返回 `(struct, macd)` 二元组）与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
 | 缠论多周期选股摘要/判据/快照（PLAN-32；照参考仓库 `xg_multiple_xd_bi_mmd` / `xg_multiple_low_level_12mmd`） | `l2-compute/chanlun_screen.py`（`level_state` / `pair_hits` / `triple_hits` / `single_hit` / `build_level`）；快照产物 `l2-compute/output/chanlun-screen/{level}.json`（可重建、不进 git、不在请求里现算）；L3 读取 `data_ctx.chanlun_screen(level)`；字段/胶囊 `config/scanner_fields.json`（`source=derived`）+ `read_model.scanner_payload(...)`；前端 `server/web/stocks.js` 列表胶囊 |
 | 买卖点中文名（表格胶囊/个股导航/复制事实卡） | `l2-compute/chanlun_screen.py::_TAG_CN`（经 `mmd_cn()` 查表）；`read_model.terminal_page(stocks)` 随 `buyPointLabels` 下发，前端查表不内嵌映射 |
-| 缠论纯事实卡片（个股页复制给 AI 分析，单一真源） | `l2-compute/chanlun_screen.py::facts_card(series, symbol, rs, config)`（L2 纯函数，读个股页已算好的 9 类结构投影出 `meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs` 6 块；给了 config 才逐根回放补 `first_seen_ts`/`lag_bars`/`bars_ago`/`is_done`/`evidence`(当前段 vs 对比段)/`ref_anchor`/DD·GG/`zg_locked`·`zg_cap`·`zd_locked`·`zd_cap`(ZG/ZD 锁死态与半静态封界，纯前三笔算术)/增量 diff；只出确定性事实、零形容词、分币级对齐（仅 ±0.01 噪声、禁 ±1% 共振聚类）、显式截断、原地翻译、`_r2` 拒绝 nan）；L3 `read_model.stock_page` 调一次挂 `StockPage.factsCard`；前端 `server/web/chanlun_copy.js::buildChanlunCopyText(card)` 只做固定模板渲染、零计算（复制按钮） |
+| 缠论纯事实卡片（个股页复制给 AI 分析，单一真源） | `l2-compute/chanlun_screen.py::facts_card(series, symbol, rs, config)`（L2 纯函数，读个股页已算好的 9 类结构投影出 `meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs` 6 块；含纯数值事实 `meta.atr14Abs`、`active_zs.box_atr`（箱宽÷ATR14）、`meta.levels[lv].staleVsDaily`（非周/日线 asOf 早于日线）；给了 config 才逐根回放补 `first_seen_ts`/`lag_bars`/`bars_ago`/`is_done`/`evidence`(当前段 vs 对比段)/`ref_anchor`/DD·GG/`zg_locked`·`zg_cap`·`zd_locked`·`zd_cap`(ZG/ZD 锁死态与半静态封界，纯前三笔算术)/增量 diff；只出确定性事实、零形容词、分币级对齐（仅 ±0.01 噪声、禁 ±1% 共振聚类）、显式截断、原地翻译、`_r2` 拒绝 nan）；L3 `read_model.stock_page` 调一次挂 `StockPage.factsCard`；外部 AI 卡整块保留，不塞「主波段周期推荐」结论；前端 `server/web/chanlun_copy.js::buildChanlunCopyText(card)` 与 `agents/scripts/facts_card.py::render()` 只做固定模板渲染、零计算（输出 ATR14 / 数据完整性 / 箱宽） |
 | 图表渲染器（蜡烛/网格/十字/浮窗 + 通用图元 + 副图 pane + 指标注册表） | `server/web/chart.js`（唯一 owner：`mount/update/destroy/destroyAll/createLink` 与指标注册表；不认识具体指标；副图走 LWC 原生 `addPane`，规格 = 柱 + 线，开关只增删 pane；颜色只写 style.css 的 CSS 变量名） |
 | 指标模块（指标数据 → 通用图元 / 副图规格） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）出主图图元 `build(series)`；`macd.js`（MACD 副图）出 `pane(series)` 副图规格；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（计算；逐 Bar 指标逐列一次算并由 `optional_metrics` 写入 `Fact`，L3 不现算） |
 | 事实表读写（平铺，PLAN-41 回退 + 单一追加入口） | `l2_out` 唯一 owner：唯一写入口 `append_facts(facts)`（只收 `Fact` 批次；盘上读旧表后只追加更大 asOf，同/旧位置抛 `FactWriteConflict`，整批校验通过才逐文件 tmp+`os.replace` 原子写 `output/facts/{level}/{symbol}.jsonl`）；行表写/合并为私有实现，没有 `write_facts`/`merge_fact_rows` 公开口、`replace`/`rebuild` 开关或基表注入；无代目录、指针、发布锁，更新期间刷新可能看到半套为已知限制 |
 | `Fact` 读取与追加 | `l2_out.read_fact_rows(level, symbol)` 解析（坏行报错、文件不存在才是空），`store.read_facts` 按 `(level, symbol)` 的 mtime/size 缓存；`data_ctx.RoundContext` 一轮内复用读取结果；缺 schema/短历史残表/周线旧行进 `gap` 报缺，不自动重建 |
 | 通用本地快照发布深模块（给未来实时行情，当前无业务调用方） | `common/snapshot_store.py`（`SnapshotStore.current()` / `publish(changes)` + `Snapshot` 只读句柄；内部隐藏暂存、跨进程锁、原子切指针、活跃句柄保护与旧版本回收；不接事实表、不接 OpenD、不改 HTTP） |
-| 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`ui_config`（UI 词表与 marketHealth）、`discipline_items`、`intent`、`starred_doc`、`company_profile(symbol)`、`g3_passed`、`chanlun_config`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None/False；`read_model` 只消费 ctx |
+| 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`ui_config`（marketHealth 中文词表 dict，供 `_market_health_payload`）、`intent`、`starred_doc`、`company_profile(symbol)`、`chanlun_config`、`facts_card_prompt`、`winner_pool`、`chanlun_screen(level)`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None；`read_model` 只消费 ctx |
 | 事实表标的名单 | `l2_out.fact_symbols(level)`（只读目录）→ `data_ctx.RoundContext.fact_symbols(level)`；股票列表范围 owner 为 `read_model.terminal_scope()`（仅 Watchlist，事实表不决定成员） |
 | 个股 K 线图序列 | `read_model.stock()`：`bars` 由 `ctx.facts()` 的 `asOf/open/high/low/close` 投影，不含成交量；不得读原始 K 线 |
 | 标的中文名 | `data_ctx.RoundContext.symbol_name()`：外部 RS `bySymbol[sym].full.company_name` → 空（由调用方落 symbol）；不读 K 线文件 |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |
-| 屏幕读模型（一屏一口） | `server/read_model.py`（`overview` / `stock_page`） |
+| 屏幕读模型（一屏一口） | `server/read_model.py`（`terminal_page(view)` / `stock_page` / `stocks_list` / `scanner_payload`） |
 | 周期语法（分钟数、中文名） | `l2-compute/periods.py`（`cn()`；前端展示经 `read_model.level_labels()` 下发的 `levelLabels`，不内嵌映射） |
 | 周期能力（富途支持的 `ktype`） | `l1-base/futu-rest/lib/periods.mjs` 中的 `FUTU_KTYPE` |
 | 页面显示周期 | `server/read_model.py` 的 `known_levels()`（`terminal_page(stocks)`、`stock_page`、`api_stock` 校验共用；前端不硬编码周期名单） |
@@ -198,8 +194,8 @@
 | 筛选器表达式与字段形状 | `scanner_expr.py`（求值 + `field→column` 归一，唯一实现）；字段元数据 `config/scanner_fields.json`、预设 `config/scanner_presets.json`；一屏组装 `read_model.scanner_payload`。前端零计算、不复制字段映射表 |
 | 筛选器数据定义（加数据/改来源唯一入口） | `config/scanner_fields.json` 每条记录：`column`/`kind`/`source`/`shape`/`group`/`label`。数据只有两种形态——`shape=scalar`（单值，默认）与 `shape=series`（数组，如 spark）；`source=external`→`rs/full`、`source=local`→`ctx.facts()`；与 `Quote` 同义的字段声明 `quoteField` / `quoteTime`，所选周期才同义的字段另声明 `quoteLevel`，统一从 `quote()` 取值。`scanner_payload` 的唯一"统一行"函数按字段表逐条取值，**条件求值/排序/展示共用这一行**（禁再直接吃 `full`、禁静态投影白名单）。**加数据/改来源只改字段表一处** |
 | 筛选器展示列定义（加列/改展示唯一入口） | `server/read_model.py::scanner_payload()` 按 `config/scanner_fields.json` 投影 `columnFields`（排除 `shape=series` 与固定列同义字段 `SCANNER_FIXED_COLUMNS`）和 `filterFields`，随响应下发给前端 `server/web/stocks.js`；列设置/筛选器只消费清单与 `labels`，不判 shape、不维护固定列名单。**加列/改列只改字段表或 `SCANNER_FIXED_COLUMNS` 一处** |
-| 筛选器展示文案（唯一入口） | `config/scanner_labels.json`：字段 label / 分组名 / 预设名 / 枚举值（形态、操作状态、行业、是/否、any/all）全部按组集中；允许保留英文/IBD 术语，不要求全中文（2026-12-30 用户定 B）。`scanner_payload` 随响应下发 `labels`，前端只有**一个** `label(group, value)` 查表函数，未收录原样显示，禁在 JS 内嵌映射表或第二套兜底写法。字段表不带 label（只有数据属性）。默认排序字段 owner = `read_model.SCANNER_DEFAULT_SORT`，经 `scanner_payload` 下发 `defaultSort`，前端不硬编码；股票列表页的筛选/join/排序统一归 `read_model.stocks_list`（前端只渲染），`stocks_list` 随响应下发实际生效的展示排序键/方向 `sortBy`/`sortOrder`（字段声明 `quoteField` 命中固定列时归一到固定展示列），表头箭头只消费这两个字段，前端不维护比较器或排序键别名；`scanner_payload` 的排序只服务筛选器接口 |
-| 大盘健康展示词（外部英文枚举→中文） | `config/ui.json` 的 `marketHealth` + `settings.market_health_labels(doc)`（纯投影）经 `RoundContext.market_health_labels` 同请求读一次；`read_model._market_health_payload()` 是唯一展示投影，直接把 `stance/trend/components` 翻成中文最终展示值下发（未收录 key 原样回显不丢项，原始英文仍留在 `ctx.market_health`/L1 快照）；前端 `market.js` 只渲染，不查 label 字典 |
+| 筛选器展示文案（唯一入口） | `config/scanner_labels.json`：字段 label / 分组名 / 预设名 / 枚举值（形态、操作状态、行业、是/否、any/all）全部按组集中；允许保留英文/IBD 术语，不要求全中文（2026-12-30 用户定 B）。`scanner_payload` 随响应下发 `labels`，前端只有**一个** `label(group, value)` 查表函数，未收录原样显示，禁在 JS 内嵌映射表或第二套兜底写法。字段表不带 label（只有数据属性）。默认排序字段 owner = `read_model.SCANNER_DEFAULT_SORT`，由 `read_model.stocks_list` 后端实际排序并随响应下发 `sortBy`/`sortOrder`（字段声明 `quoteField` 命中固定列时归一到固定展示列），表头箭头只消费这两个字段，前端不维护比较器或排序键别名；`scanner_payload(meta_only=True)` 只回 `labels/presets/presetExpressions/filterFields/columnFields`，排序服务股票列表接口 |
+| 大盘健康展示词（外部英文枚举→中文） | `config/ui.json` 的 `marketHealth` + `settings.market_health_labels(doc)`（纯投影）经 `RoundContext.market_health_labels` 同请求读一次；`read_model._market_health_payload()` 是唯一展示投影，只输出大盘页实际读取的 `date/exposureScore/stance/distributionDays/trend/vix/components[{label,value}]/history[{date,exposureScore}]`，直接把 `stance/trend/components` 翻成中文最终展示值下发（未收录 key 原样回显不丢项，原始英文仍留在 `ctx.market_health`/L1 快照）；前端 `market.js` 只渲染，不查 label 字典 |
 
 **事件与状态是两种语义，各自唯一**：入池必须用事件（用窗口会让同一段下跌连续 5 天入池，生命周期乱）；共振/简表/概念必须用状态（CD 平均 65 根才一次，只看末根 92% 漏掉）。同名不同义是 bug 源头。`window()` 返回命中的那一行而非布尔——`new_cd_signals` 还要用它的 `asOf`，只给布尔会逼它再切一次窗口（第四份实现）。
 
@@ -218,9 +214,8 @@
 | 回溯原始 K 线现算 `Fact` | L3 仅读取事实表 | `test_engine.py::TestFactHasOneSource` |
 | web/读模型用原始 K 线兜底价格、走势、图表或校验新鲜度 | 结构删除原始 K 线入口：`data_ctx` 不暴露 `bars/volumes/has_kline`，L3 只读 `ctx.facts()`（见 §3.1「原始 K 线边界」） | 无入口可调 |
 | L3 重算 L2 指标 | L2 预先算好，L3 按状态选值展示 | 第 1 节分层边界 |
-| 单次页面加载多轮 `build` | 单请求单 `ctx`，按需一次出齐 | `read_model.overview` |
+| 单次页面加载多轮 `build` | 单请求单 `ctx`，按需一次出齐 | `read_model.terminal_page` / `stock_page` / `stocks_list` |
 | 多个派生函数重复读盘 | 单次读取后将同一 `raw` / `ctx` 向下传递 | `concepts._doc()` / `RoundContext` |
-| 同一事件流重复截断或读取 | 截断一次，推导与计数复用同一结果 | `read_model._payload` |
 | 逐根重算梯子 / CD | 整段一次性计算，按下标取各根结果 | `scan.scan_history` |
 
 **整轮锁**：手动执行入口须共用同一把任务闸 `paths_l3.round_lock()`，防止两次重任务同时跑（撞上非阻塞回 `busy`）；它**不承担事实表数据正确性**——正常事实表是每天一次批处理，平铺单文件原子替换，更新期间刷新看到半套是已知限制，不引入代发布或 CAS。账本侧 `writer` 的锁只包单行写入，不包"读-判-写"事务，所以判定任务须串行（`/api/run`、`executor.run`、补表任务共用任务闸），否则两边并发会各写一笔开仓，**账本污染不可逆**。唯一的状态是事实表：不另造"跑过没"的 `tick.json` / `backfilled` 文件——`scan_fill` 幂等、writer 查重，重复触发本来就安全。
