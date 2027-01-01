@@ -8,8 +8,6 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKILL = os.path.join(
-    ROOT, "l3-analysis", "review_system", "docs", "skill", "shepherd-perspective")
 
 
 def extract_paths(text):
@@ -25,13 +23,12 @@ def extract_paths(text):
 
 
 def resolve(p):
-    """在项目根或 skill 目录下找。返回实际路径或 None。"""
+    """在项目根下找。返回实际路径或 None。"""
     if "*" in p:
         return "glob"
-    for base in (ROOT, SKILL):
-        full = os.path.normpath(os.path.join(base, p))
-        if os.path.exists(full):
-            return full
+    full = os.path.normpath(os.path.join(ROOT, p))
+    if os.path.exists(full):
+        return full
     return None
 
 

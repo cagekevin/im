@@ -13,6 +13,8 @@
 
 ```
 cd l2-compute && python -m unittest discover -s tests
+cd l2-compute && python tests/mutation_check.py
+python docs/probe4.py
 ```
 
-这就是 4 个 step 的全部内容，红了就是违规。
+这就是 5 个 step 的全部内容（分层与所有权 / 编码准则 / 业务测试 / 变异检查 / 文档路由），红了就是违规。

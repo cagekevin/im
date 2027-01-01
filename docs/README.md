@@ -18,12 +18,12 @@ cd l2-compute && python -m unittest discover -s tests
 | **改代码**（加功能、修 bug） | `AGENTS.md`（规则全在里面）→ 跑测试 |
 | **加一个指标/加工项** | `l2-compute/indicators.py`（公式唯一 owner）→ `l2-compute/metrics.py`（开关，未实现的会抛 ValueError）→ 跑测试 |
 | **改交易规则**（开仓/平仓/额度） | `l3-analysis/docs/蓝黄梯子-PRD.md` → `l3-analysis/trading_system/decide.py` |
-| **改前端** | `l3-analysis/docs/蓝黄梯子-PRD.md` 第三章（页面结构）→ `server/web/app.js` |
+| **改前端** | `l3-analysis/docs/蓝黄梯子-PRD.md` 第三章（页面结构）→ `l3-analysis/trading_system/server/web/app.js` |
 | **缠论（概念/本仓实现/配置口径/未来函数与选股/参考仓库对照）** | `docs/缠论/README.md`（按问题进对应篇） |
-| **改定时 / 补数据** | `docs/plan/PLAN-07-2026-12-06-定时与补齐.md`（tick 的判据、时刻表从哪来、断了怎么补） |
-| **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `config/watchlist.json` |
-| **查某个数归谁** | `AGENTS.md` 的「所有权」表 |
-| **查路径该放哪** | `AGENTS.md` 的「目录约定」 |
+| **改定时 / 补数据** | `agents/数据层守护者.md`「抓数幂等」章（按需抓数、抓过跳过）→ `l1-base/futu-rest/kline.mjs`（REST 补历史 K 线） |
+| **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `l3-analysis/trading_system/config/watchlist.json` |
+| **查某个数归谁** | `docs/CONVENTIONS.md` §4.2「概念单一实现（Owner 清单）」 |
+| **查路径该放哪** | `docs/CONVENTIONS.md` §5.2「目录布局与产物归属」 |
 | **加数据源** | `l1-base/futu-rest/README.md`（REST 抓数）/ `l1-base/futu-opend/README.md`（OpenD 抓数）→ `l1-base/l1_out.py` |
 | **数据长什么样 / 怎么接数据源** | `rules/数据规范.md`（5 字段契约、8 字段 JSON Lines、富途接入、REST 密钥） |
 | **接富途** | `rules/数据规范.md` 第三节 → `l1-base/futu-rest/README.md` |
@@ -35,7 +35,7 @@ cd l2-compute && python -m unittest discover -s tests
 | 规矩 | 守它的测试 | 为什么 |
 |---|---|---|
 | **代码不许读 Markdown** | `TestNoMarkdownAsData` | Markdown 解析失败时返回空、不抛异常。改个标题程序就静默拿空配置跑。数据放 JSON，说明放 Markdown |
-| **清单只有两份** | `TestL2DoesNotKnowL3` | 富途同步清单在 `l1-base/data/futu-watchlist/`（L1 的事实），交易清单在 `trading_system/config/watchlist.json`（L3 的意图）。中间（L2 / common）不放 |
+| **清单只有两份** | `TestL2DoesNotKnowL3` | 富途同步清单由 `l1-base/futu-rest/watchlist.mjs` 落盘（L1 的事实），交易清单在 `l3-analysis/trading_system/config/watchlist.json`（L3 的意图）。中间（L2 / common）不放 |
 
 ## 按大小排：哪些是"档案"，不该进上下文
 
@@ -47,7 +47,6 @@ cd l2-compute && python -m unittest discover -s tests
 | `rules/数据规范.md` | 20 KB | 数据格式 + 数据源。**按关键词查，不通读** |
 | `rules/教训.md` | 29 KB | 历史教训犯错清单。**按关键词查，不通读** |
 | `l3-analysis/docs/蓝黄梯子-思想体系.md` | 16 KB | 为什么。**只在质疑设计时读** |
-| `docs/archive/复盘线公式存档.md` | 17 KB | 复盘线已删，公式留档。**只在查历史公式时读** |
 
 ## 已归档（`docs/archive/`，不要读）
 
