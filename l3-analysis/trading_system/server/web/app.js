@@ -150,5 +150,6 @@ function boot() {
   setInterval(()=>{
     if(polling && !$("dialog").open && document.visibilityState==="visible") refreshPage();
   },60000);
+  window.__appBooted=true;
 }
 boot();
