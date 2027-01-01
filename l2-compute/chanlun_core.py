@@ -780,6 +780,11 @@ class TZXL:
         self.update_maxmin()
 
     def update_maxmin(self):
+        if len(self.lines) == 1:
+            line = self.lines[0]
+            self.max = line.high
+            self.min = line.low
+            return
         if self.bh_direction == "up":
             self.max = max(l.high for l in self.lines)
             self.min = max(l.low for l in self.lines)
