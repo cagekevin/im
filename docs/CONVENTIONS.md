@@ -94,11 +94,12 @@
 
 ### 2.4 接口、字段与命名的收口规范
 
-接口契约、数据流字段、同物异名三份对照表记录当前状态的唯一台账；本节约束后续改动，发现不一致按债务登记（`governance/tools/debt.py`），不新增别名或双写兼容绕过。
+接口契约、数据流字段、同物异名、配置与状态文件、周期、落盘产物六份对照表记录当前状态的唯一台账；本节约束后续改动，发现不一致按债务登记（`governance/tools/debt.py`），不新增别名或双写兼容绕过。
 
 - **接口契约**：HTTP 路由的请求、响应、错误码以 `docs/接口契约对照表.md` 为准。前端实际读取的字段是 Web 响应的契约，前端不消费的后端字段属于多余字段。新增或修改路由、响应字段、错误码必须同步更新对照表与测试。`factsCard` / `factsPrompt` 是给外部 AI 的实时数据块，整块保留，不按网页前端字段裁剪。
 - **数据流与字段**：每个响应字段都能沿 `owner → data_ctx/read_model 投影 → API 响应 → 前端读取` 追溯到唯一来源和消费者，登记在 `docs/数据流与前后端字段对照.md`。不留无前端消费者的响应键，不另做第二套读模型，不绕过 `ctx.facts()` 读取原始 K 线。
 - **命名**：同一实体或同一值在代码和 API 只有一个 canonical 名字，现行词表与跨层投影 owner 见 `docs/同物异名清单.md`。外部数据字段、外部协议与外部 AI 冻结字段保持其外部名字，不与内部命名混用。
+- **配置、周期与产物**：配置、凭据与运行态文件见 `docs/配置与状态文件对照表.md`；周期值及两层 owner 见 `docs/周期对照表.md`；落盘路径、生产者、消费者与重建方式见 `docs/落盘产物对照表.md`。新增文件按 §5.2 归属规则放置，无 owner 或无读取方的配置/状态路径/产物按债务处理。
 - **违规处理**：发现前端没要的多余字段、双键或别名、同物异名、断链字段、第二份实现，按债务治理登记为债务，一次处理一条；不通过新增别名、双写兼容或额外检查脚本绕过。
 
 ---
@@ -232,29 +233,28 @@
 ### 5.2 目录布局与产物归属
 
 ```text
-l1-base/       抓数；data/kline/{level}/ 为唯一原始数据目录
-l2-compute/    指标/事实计算；output/facts/{level}/{symbol}.jsonl 为一行一根 Bar（平铺）
+l1-base/       抓数；data/ 为 L1 原始数据与外部快照（kline/、market-health/、market-breadth/、rs-history/、rs/、context/、backtest/、futu-watchlist/）
+l2-compute/    指标/事实计算；output/facts/、output/chanlun-screen/ 为 L2 可重建产物
 l3-analysis/trading_system/
-  decide.py executor.py data_ctx.py
-  ledger/ events writer money concepts
-  server/ app read_model snapshot_page store  + web/
-  config/ state/ snapshots/
-rules/         业务数据与经验教训
-docs/          审计报告与归档
+  config/      交易线配置（意图、规则、词表、清单、模板；L3 运行时读取，独立 Agent 只读复用）
+  state/       交易线运行态（events.jsonl、alerts.json、日志、锁；TRADING_STATE_DIR 可隔离）
+  server/      页面读模型与 server/web
+agents/config/ Agent 专属静态词表/映射
+output/        Agent 离线分析产物（context/、playbook/、各分析脚本 --out）
+rules/         业务数据规范与经验教训
+docs/          约定、对照表、审计报告与归档
 governance/    ADR 与债务账本
-
 ```
 
-| 条目类型 | 规范存放位置 | 错放风险 |
-| --- | --- | --- |
-| 标的清单 | 富途同步清单：`l1-base/data/futu-watchlist/`；交易清单：`trading_system/config/watchlist.json` | 多份清单必然分叉；放 `common/` 会使 L2 具备自行选股能力 |
-| 意图配置 | `*/config/` | 放入 L1 会将“我要什么”与“我有什么”混淆 |
-| 运行时配置 | 跟随读取该配置的模块存放 | 集中堆放会使 L1 配置受制于仓库根目录 |
-| 按日产物 | `output/`、`state/`、`snapshots/` | 放入代码目录会污染 Git 历史并持续膨胀 |
-| 一次性脚本 | **不新建文件**，使用 `python -c` 执行 | 易演变为无人维护的第二套实现 |
+归属判定顺序：
 
-* **版本控制策略**：持续增长目录（`output/`、`state/`、`snapshots/`、`data/`）不入库或按月切分；稳定资产（代码、`config/`、`rules/`）纳入正常版本管理。
-* **新增脚本验收标准**：路径全部取自 `paths_*`，新增产物目录已配置在 `.gitignore` 中。
+1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；Agent 离线分析产物放仓库根 `output/`。
+2. **配置跟随读取层**：L3 配置只放 `l3-analysis/trading_system/config/`，Agent 专属配置只放 `agents/config/`；L1/L2 不读 L3 配置，L3 不直接读 `agents/config/`，独立 Agent 工具按 §1.4 只读复用 L3 配置；本地凭据只放仓库根 `.env`，由 `common/envfile.py` 唯一读写。
+3. **真相源与派生分层**：`rs-history/` 是 RS 真相源、`rs/` 是其确定性投影；`events.jsonl` 是账本真相源，`facts/`、`chanlun-screen/` 是可重算产物；派生缓存不得写回成源数据，运行态不得放进 `config/` 或代码目录。
+4. **周期只有两个定义点**：`l2-compute/periods.py`（语法、`KNOWN`、中文名、窗口推导）与 `l1-base/futu-rest/lib/periods.mjs`（富途 `FUTU_KTYPE`、`barsDefault`）；其他模块只引用不复制；新增周期同步两处并登记 `docs/周期对照表.md`。
+5. **一个文件一个 owner**：路径从 `paths_l3` / `l1_out` / `l2_out` / `common` 对应路径入口取，不手拼；新增配置、状态路径或落盘产物先登记对应三张对照表；无读取方的配置、无生产读写的路径属于债务。
+6. **写入方式固定**：JSON 配置/状态走 `common/atomic_json.py`，`.env` 走 `common/envfile.py`，账本事件走 `ledger/writer.py`，追加日志走 `common/appendlog.py`；新增产物目录同步 `.gitignore`；运行态文件不纳入版本管理（说明性 README 除外，已跟踪的运行态文件按债务处理）；测试写状态必须设置 `TRADING_STATE_DIR`。
+7. **Agent 产物边界**：`output/` 只放离线分析产物；L3 运行时只通过 `paths_l3.winner_pool_path()` 读取 `output/context/winner_pool.json`（事实卡候选池上下文），新增反向依赖必须显式登记，不漫无边界读取 `output/`。
 
 ### 5.3 单只标的清理工具
 
