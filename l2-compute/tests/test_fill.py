@@ -421,30 +421,32 @@ class TestHistoryMatchesOneBar(unittest.TestCase):
         bars = self._metric_fixture()
         row = scan.optional_metrics("daily", bars)[-1]
         closes = [b["close"] for b in bars]
+        highs = [b["high"] for b in bars]
+        lows = [b["low"] for b in bars]
+        opens = [b["open"] for b in bars]
         facts = [dict(b) for b in bars]
         self.assertAlmostEqual(row["perf_week"], indicators.return_over_n(closes, 5))
         self.assertAlmostEqual(row["perf_month"], indicators.return_over_n(closes, 21))
         self.assertAlmostEqual(row["perf_3m"], indicators.return_over_n(closes, 63))
         self.assertAlmostEqual(row["perf_6m"], indicators.return_over_n(closes, 126))
         self.assertAlmostEqual(row["ema_10_distance"],
-                               indicators.price_metric(facts, ("ema_distance", 10)))
+                               indicators.ema_distance_series(closes, 10)[-1])
         self.assertAlmostEqual(row["ema_20_distance"],
-                               indicators.price_metric(facts, ("ema_distance", 20)))
+                               indicators.ema_distance_series(closes, 20)[-1])
         self.assertAlmostEqual(row["ema_50_distance"],
-                               indicators.price_metric(facts, ("ema_distance", 50)))
+                               indicators.ema_distance_series(closes, 50)[-1])
         self.assertAlmostEqual(row["se_atr14_pct"],
-                               indicators.price_metric(facts, ("atr_pct", 14)))
-        self.assertAlmostEqual(row["week_52_high_distance"],
-                               indicators.price_metric(facts, ("high_distance", 252)))
-        self.assertAlmostEqual(row["week_52_low_distance"],
-                               indicators.price_metric(facts, ("low_distance", 252)))
+                               indicators.atr_pct_series(highs, lows, closes, 14)[-1])
+        hi_d, lo_d = indicators.high_low_distance_series(closes, 252)
+        self.assertAlmostEqual(row["week_52_high_distance"], hi_d[-1])
+        self.assertAlmostEqual(row["week_52_low_distance"], lo_d[-1])
         self.assertAlmostEqual(row["gap_percent"],
-                               indicators.price_metric(facts, ("gap_pct", 1)))
+                               indicators.gap_pct_series(opens, closes)[-1])
         self.assertAlmostEqual(row["chg20"], round(indicators.return_over_n(closes, 20), 2))
         self.assertAlmostEqual(row["distHigh"],
                                round(indicators.distance_from_high(closes, 250), 2))
         self.assertAlmostEqual(row["pct250"],
-                               round(indicators.price_percentile(closes, 250), 1))
+                               round(indicators.price_percentile_series(closes, 250)[-1], 1))
         retest = indicators.ema50_retest(facts)
         self.assertTrue(retest["hit"])
         for field, key in (("ema50_retest", "hit"),

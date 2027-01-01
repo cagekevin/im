@@ -786,14 +786,6 @@ class TestArchiveRowsAlignWithQuote(unittest.TestCase):
 
 
 class TestScannerChanlun(unittest.TestCase):
-    def test_close_extremes_have_signed_distance(self):
-        import indicators
-        facts = [{"close": 10, "high": 30, "low": 5},
-                 {"close": 20, "high": 40, "low": 6},
-                 {"close": 15, "high": 35, "low": 7}]
-        self.assertEqual(indicators.price_metric(facts, ("high_distance", 3)), -25)
-        self.assertEqual(indicators.price_metric(facts, ("low_distance", 3)), 50)
-
     def test_local_metric_reads_stored_fact_field(self):
         """逐 Bar 指标归位 Fact：读模型只取存储字段，不再用收盘价现算。"""
         ctx = self._ctx()

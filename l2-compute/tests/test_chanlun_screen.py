@@ -1,7 +1,7 @@
 """缠论选股摘要/判据契约测试（PLAN-32）。
 
 守的契约：
-1. pair_hits / triple_hits / single_hit / pair_signals / triple_signals 真值表
+1. pair_hits / triple_hits / single_hit 真值表
    （含前置条件、背驰只认 pz/qs、三周期只认 1/2 类、严格 >）。
 2. 快照 build_level：JSON 形状、原子写、路径可 patch。
 """
@@ -210,42 +210,7 @@ class TestTripleHits(unittest.TestCase):
         self.assertTrue(cs.triple_hits(h, l2, l1)["buy"])
 
 
-class TestPairSignals(unittest.TestCase):
-    def test_all_pair_levels_high_to_low(self):
-        pairs = cs.all_pair_levels(["weekly", "daily", "2h", "30m"])
-        self.assertEqual(pairs, [
-            ("weekly", "daily"), ("weekly", "2h"), ("weekly", "30m"),
-            ("daily", "2h"), ("daily", "30m"), ("2h", "30m"),
-        ])
-
-    def test_pair_signals_buy_and_sell(self):
-        buy_h = _state(xd=_line("down", ["3buy"]), bi=_line("down"))
-        buy_l = _state(xd=_line("down"), bi=_line("down", ["2buy"]))
-        sell_h = _state(xd=_line("up", ["2sell"]), bi=_line("up"))
-        sell_l = _state(xd=_line("up"), bi=_line("up", ["3sell"]))
-        snaps = {
-            "weekly": {"asOf": "2026-12-25", "symbols": {"US.B": buy_h, "US.S": sell_h}},
-            "daily": {"asOf": "2026-12-24", "symbols": {"US.B": buy_l, "US.S": sell_l}},
-        }
-        got = cs.pair_signals(snaps, symbols={"US.B", "US.S"})
-        self.assertEqual([x["symbol"] for x in got["buy"]], ["US.B"])
-        self.assertEqual([x["symbol"] for x in got["sell"]], ["US.S"])
-        self.assertEqual(got["buy"][0]["high"] + "+" + got["buy"][0]["low"], "weekly+daily")
-        self.assertEqual(got["pairs"], [["weekly", "daily"]])
-        self.assertEqual(got["asOf"], "2026-12-24")
-
-    def test_pair_signals_skips_missing_and_filters_symbols(self):
-        ok = _state(xd=_line("down", ["3buy"]), bi=_line("down", ["2buy"]))
-        snaps = {
-            "weekly": {"asOf": "2026-12-25", "symbols": {"US.A": ok, "US.B": ok}},
-            "4h": {"asOf": "2026-12-24", "symbols": {"US.A": ok}},  # US.B 缺 4h
-        }
-        got = cs.pair_signals(snaps)
-        self.assertEqual([x["symbol"] for x in got["buy"]], ["US.A"])
-        got2 = cs.pair_signals(snaps, symbols={"US.OTHER"})
-        self.assertEqual(got2["buy"], [])
-        self.assertEqual(got2["sell"], [])
-
+class TestSingleHit(unittest.TestCase):
     def test_single_hit_buy_and_sell(self):
         buy = _state(xd=_line("down"), bi=_line("down", ["3buy"]))
         sell = _state(xd=_line("up"), bi=_line("up", ["2sell"]))
@@ -259,32 +224,6 @@ class TestPairSignals(unittest.TestCase):
         self.assertFalse(cs.single_hit(none, "buy"))
         self.assertFalse(cs.single_hit(None, "buy"))
         self.assertFalse(cs.single_hit(buy, "other"))
-
-    def test_triple_signals_buy_and_sell(self):
-        # 三周期：high 最后笔 down + 任意背驰；low 在 high 终点之后有 1buy
-        high_b = _state(bi=_line("down", bcs=["pz"]))
-        low_b = _state(bi=_line("down"),
-                       bis=[{"end_ts": 200, "mmds": ["1buy"]}])
-        high_s = _state(bi=_line("up", bcs=["qs"]))
-        low_s = _state(bi=_line("up"),
-                       bis=[{"end_ts": 200, "mmds": ["2sell"]}])
-        high_b["bi"]["end_fx_start_ts"] = 100
-        high_s["bi"]["end_fx_start_ts"] = 100
-        snaps = {
-            "weekly": {"asOf": "2026-12-25", "symbols": {"US.B": high_b, "US.S": high_s}},
-            "daily": {"asOf": "2026-12-24", "symbols": {"US.B": low_b, "US.S": low_s}},
-            "2h": {"asOf": "2026-12-23", "symbols": {"US.B": low_b, "US.S": low_s}},
-        }
-        got = cs.triple_signals(snaps, symbols={"US.B", "US.S"})
-        self.assertEqual([x["symbol"] for x in got["buy"]], ["US.B"])
-        self.assertEqual([x["symbol"] for x in got["sell"]], ["US.S"])
-        self.assertEqual(got["buy"][0]["high"] + "+" + got["buy"][0]["low1"] + "+" + got["buy"][0]["low2"],
-                         "weekly+daily+2h")
-        self.assertEqual(got["triples"], [["weekly", "daily", "2h"]])
-        self.assertEqual(got["asOf"], "2026-12-23")
-        got2 = cs.triple_signals(snaps, symbols={"US.OTHER"})
-        self.assertEqual(got2["buy"], [])
-        self.assertEqual(got2["sell"], [])
 
 
 class TestBuildLevel(unittest.TestCase):

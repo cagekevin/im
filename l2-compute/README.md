@@ -66,7 +66,6 @@ ladder(highs, lows)             # 蓝梯 + 黄梯，六条线
 cd_signals(closes, highs, lows) # CD 抄底 / 卖出
 return_over_n(closes, n)        # N 日涨跌
 distance_from_high(closes, n)   # 距 N 日高点
-price_percentile(closes, n)     # 自身 N 日价格分位
 ```
 
 **别的文件只许调用，不许重写。**
@@ -242,7 +241,6 @@ L2 提供读接口就是在替上层决定"该怎么查"，
 
 ```python
 kline_doc(symbol, level)      # 读一只票一个周期的原始 K 线
-kline_levels()                # L1 实际有哪些周期（探测）
 kline_symbols(level)          # L1 在某个周期有哪些标的
 kline_exists(symbol, level)   # L1 有没有
 adapter_dir(name)             # L1 某个适配器的目录

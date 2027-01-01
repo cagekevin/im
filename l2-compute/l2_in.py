@@ -31,11 +31,6 @@ def kline_doc(symbol, level):
     return l1_out.read(symbol, level)
 
 
-def kline_levels():
-    """L1 实际有哪些周期（探测事实，不是配置）。"""
-    return l1_out.levels()
-
-
 def kline_symbols(level):
     """L1 在某个周期磁盘上有哪些标的。"""
     return l1_out.symbols(level)

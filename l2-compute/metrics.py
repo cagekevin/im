@@ -43,7 +43,6 @@ import os
 #
 # min_bars = 公式真实需要的最少根数，按 indicators.py 的实现定：
 #   return_over_n(n) 要 n+1 根（今收 + n 日前收）
-#   price_percentile(n) 要 n 根
 #   distance_from_high 数据不足时用现有全部算（公式口径），至少 2 根
 #   distBlueUpper 就地算，1 根即可
 #   条件形态（ema50_retest / gap_fade）：前提根数够后，命中才写字段，未命中字段不存在

@@ -197,18 +197,6 @@ def distance_from_high(closes, n=250):
     return (closes[-1] / hi - 1) * 100 if hi else None
 
 
-def price_percentile(closes, n=250):
-    """自身 N 日价格分位(0-100) = N 天里低于今收的天数 / N × 100。
-
-    ⚠️ 这是「自己跟自己的过去比」，不是「跟别的标的比」。
-    低波动标的的自身分位天然偏低，不能跨标的比较。
-    """
-    if len(closes) < n:
-        return None
-    w = closes[-n:]
-    return sum(1 for x in w if x < w[-1]) / len(w) * 100
-
-
 def wilder_mean(values, n):
     """Wilder 平滑，前 n 项均值为首值，输出与输入等长。"""
     if n < 1 or len(values) < n:
@@ -237,40 +225,6 @@ def atr(highs, lows, closes, n=14):
               abs(lows[i] - closes[i - 1])) if i else highs[i] - lows[i]
           for i in range(size)]
     return wilder_mean(tr, n)
-
-
-def price_metric(facts, metric):
-    """从本地日线事实计算指定价格指标，历史不足时返回 None。"""
-    if not facts:
-        return None
-    closes = [f.get("close") for f in facts]
-    if any(v is None or v <= 0 for v in closes):
-        return None
-    kind, size = metric
-    if kind == "return":
-        return return_over_n(closes, size)
-    if kind == "ema_distance":
-        if len(closes) < size:
-            return None
-        return (closes[-1] / ema(closes, size)[-1] - 1) * 100
-    if kind == "atr_pct":
-        highs = [f.get("high") for f in facts]
-        lows = [f.get("low") for f in facts]
-        if any(v is None for v in highs + lows):
-            return None
-        values = atr(highs, lows, closes, size)
-        return values[-1] / closes[-1] * 100 if values else None
-    if kind in ("high_distance", "low_distance"):
-        if len(facts) < size:
-            return None
-        if kind == "high_distance":
-            return distance_from_high(closes, size)
-        return (closes[-1] / min(closes[-size:]) - 1) * 100
-    if kind == "gap_pct":
-        opening = facts[-1].get("open")
-        return ((opening / closes[-2] - 1) * 100
-                if len(closes) >= 2 and opening is not None else None)
-    raise ValueError("未知价格指标 %s" % (kind,))
 
 
 # ---------------------------------------------------------------------------
@@ -316,7 +270,7 @@ def atr_pct_series(highs, lows, closes, n=14):
 def high_low_distance_series(closes, n):
     """距最近 n 根最高/最低收盘的 % 列（负数=低于高点，正数=高于低点）。
 
-    与旧 `price_metric` 同口径：至少 n 根才出值，窗口取含当根的最近 n 根。
+    至少 n 根才出值，窗口取含当根的最近 n 根。
     用单调队列，O(n) 算完整列。
     """
     from collections import deque
