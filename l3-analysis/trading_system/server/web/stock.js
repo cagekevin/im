@@ -482,10 +482,10 @@ function syncChartPanels(wanted, multi, forceData=false) {
 async function attachConceptContext(concepts, symbol, requestId, signal) {
   const buttons=[...document.querySelectorAll(".stock-detail-concepts button")];
   if(!buttons.length)return;
-  let concepts;
-  try {concepts=await overview("concepts", {}, {signal});} catch(e) {return;}
+  let conceptOverview;
+  try {conceptOverview=await overview("concepts", {}, {signal});} catch(e) {return;}
   if(requestId!==detailRequest || signal.aborted)return;
-  const rows=concepts.rows||[];
+  const rows=conceptOverview.rows||[];
   for(const btn of buttons) {
     const name=btn.dataset.goConcept;
     const row=rows.find(r=>r.name===name);
