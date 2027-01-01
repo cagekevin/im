@@ -16,7 +16,6 @@ import atomic_json
 import envfile
 import paths_l3 as paths
 import periods
-import timeutil
 
 
 def load_params(path=None):

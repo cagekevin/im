@@ -1,6 +1,5 @@
 """L3 请求使用的事实表解析缓存。"""
 import os
-import sys
 from collections import OrderedDict
 from threading import Lock
 

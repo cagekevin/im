@@ -21,7 +21,6 @@ import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 import appendlog
 import events
 import filelock
-import paths_l3 as paths
 import timeutil
 
 def _lock_path():

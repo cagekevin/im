@@ -780,11 +780,6 @@ def _starred_rows(ctx, b, starred):
     return out
 
 
-def _concept_of(ctx, symbol):
-    """这只票属于哪些概念。反查表挂在 ctx 上，一次请求建一次。"""
-    return ctx.concept_of(symbol)
-
-
 def resonance_levels(b, symbol, direction="buy"):
     """哪几个周期命中了 CD（buy/sell）。只翻译 executor 已有的结果，不重新算。
 
@@ -1624,35 +1619,6 @@ def _lag_vs_daily(ctx, symbol, level, as_of):
     daily_as_of = daily_facts[-1].get("asOf")
     a, b = timeutil.parse(as_of), timeutil.parse(daily_as_of)
     return {"lagging": bool(a and b and a < b), "dailyAsOf": daily_as_of}
-
-
-def stock_facts(symbol, level="daily", ctx=None):
-    """一根 Bar 的摘要 + 来源。**不铺整条序列。**
-
-    快照页要对每只票写一行：最后一根的 OHLC、梯子位置、CD 命中次数。
-    用 `stock()` 等于为每只票铺 6 条和全历史等长的数组，然后只取最后一个元素——
-    85 只票 × 6 条 × 600 根，全是造出来就扔的列表。
-
-    没有事实表就返回 None（"还没算"由调用方决定怎么显示，不在这里编）。
-    """
-    level = _main_level(level)
-    ctx = ctx or _ctx()
-    facts = ctx.facts(level, symbol)
-    if not facts:
-        return None
-    last = facts[-1]
-    return {
-        "symbol": symbol, "level": level,
-        "ts": last.get("asOf"),
-        "o": last.get("open"), "h": last.get("high"),
-        "l": last.get("low"), "c": last.get("close"), "chg": last.get("chg"),
-        "blueUpper": last.get("blueUpper"), "blueLower": last.get("blueLower"),
-        # CD 次数要扫全序列，但只扫一遍、只累加，不另存数组
-        "cdBuyCount": sum(1 for f in facts if f.get("cdBuy")),
-        "cdSellCount": sum(1 for f in facts if f.get("cdSell")),
-        "asOf": last.get("asOf"),
-        "source": _source(symbol, level),
-    }
 
 
 def stock(symbol, level="daily", ctx=None, with_chanlun=True):

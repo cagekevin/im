@@ -25,10 +25,6 @@ import envfile        # noqa: E402  凭据唯一读写口
 import paths_l3 as paths  # noqa: E402  advice.txt 路径
 
 API = "https://discord.com/api/v10/channels/%s/messages"
-MAX_EMBEDS = 10          # 一条消息最多 10 个 embed
-MAX_FIELDS = 25          # 一个 embed 最多 25 个 field
-MAX_TOTAL = 6000         # 一条消息所有 embed 的字符合计
-MAX_FIELD_VALUE = 1024
 COLOR_REVIEW = 0x2E86C1  # 观察台：蓝
 COLOR_ALERT = 0xE67E22   # 告警：橙
 
@@ -41,17 +37,6 @@ def _read_config():
     if not token or not channel:
         return None
     return {"token": token, "channelId": channel}
-
-
-def _pct(v):
-    if v is None:
-        return "—"
-    n = float(v)
-    return ("+" if n > 0 else "") + "%.2f%%" % n
-
-
-def _num(v):
-    return "—" if v is None else "%.2f" % float(v)
 
 
 def compose(b):

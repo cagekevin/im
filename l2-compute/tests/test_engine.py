@@ -495,8 +495,8 @@ class TestRunBehaviour(BaseCase):
                         "maxPerConcept": 2, "commission": {"perOrder": 1.0}}
         return [
             mock.patch.object(executor, "fill_facts"),    # 不写真事实表
-            mock.patch.object(executor.concepts, "all_members", return_value=list(pairs)),
-            mock.patch.object(executor.events, "derive", return_value=state),
+            mock.patch.object(data_ctx.concepts, "all_members", return_value=list(pairs)),
+            mock.patch.object(data_ctx.events, "derive", return_value=state),
             mock.patch.object(data_ctx.RoundContext, "latest_facts",
                               new=fake_latest),
             mock.patch.object(settings, "load_params",

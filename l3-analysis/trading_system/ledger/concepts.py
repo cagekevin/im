@@ -15,7 +15,6 @@ PRD 5.3 的口径是"该概念当前持仓 + 本轮新开 ≤ 2"，所以这里�
 """
 import json
 import os
-import sys
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 

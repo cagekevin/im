@@ -20,10 +20,8 @@ import settings
 import filelock
 import paths_l3 as paths
 
-import concepts
 import decide as decide_mod
 import money
-import events
 import l2_out
 import periods
 import scan
@@ -46,7 +44,7 @@ def indices(ctx):
 # 只有"候选被放弃"才写 skipped（PRD 5.4）。
 # not_in_pool / already_open / lifecycle_used 都是"本来就没资格"，不是排序后被放弃；
 # 写进去会把真正被额度挡掉的几条淹掉——那些才是"如果额度够就会买"的样本。
-SKIP_WRITE_REASONS = ("quota_insufficient", "concept_limit", "no_cash")
+SKIP_WRITE_REASONS = ("quota_insufficient", "concept_limit")
 
 
 def _days(a, b):

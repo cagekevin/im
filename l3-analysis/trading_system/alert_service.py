@@ -11,7 +11,6 @@ REST 行的 ts 是 `asOf`（美东 ISO）；live 行的 ts 必须用 `bars.bar_a
 """
 import _boot_trading  # noqa: E402,F401  sys.path 只 here 设一次
 
-import json  # noqa: E402
 import os  # noqa: E402
 import sys  # noqa: E402
 

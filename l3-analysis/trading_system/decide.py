@@ -37,7 +37,6 @@ REASONS = {
     "already_open": "该级别已有持仓",
     "quota_insufficient": "额度不足",
     "concept_limit": "同概念已满",
-    "no_cash": "现金不足",
     # 第八个码：一次入池最多开一次（PRD 5.2.2）。平仓不代表可以再开
     "lifecycle_used": "本次入池已开过仓",
 }

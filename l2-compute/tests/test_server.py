@@ -89,14 +89,14 @@ class TestScanScope(unittest.TestCase):
             "watchlist": [], "ledger": [], "anomalies": [],
             "positions": [{"tradeId": "T1", "symbol": "US.GONE", "level": "daily"}],
         }
-        with mock.patch.object(executor.events, "derive", return_value=state), \
+        with mock.patch.object(data_ctx.events, "derive", return_value=state), \
                 mock.patch.object(data_ctx.RoundContext, "latest_facts",
                                   new=fake_latest), \
-                mock.patch.object(executor.concepts, "all_members",
+                mock.patch.object(data_ctx.concepts, "all_members",
                                   return_value=["US.X"]), \
                 mock.patch.object(executor.settings, "load_params",
                                   return_value=(PARAMS, "t")), \
-                mock.patch.object(executor.concepts, "symbol_index", return_value={}):
+                mock.patch.object(data_ctx.concepts, "symbol_index", return_value={}):
             b = executor.build("daily")
 
         self.assertNotIn("US.GONE", seen["symbols"])

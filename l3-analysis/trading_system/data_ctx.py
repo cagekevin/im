@@ -35,7 +35,6 @@ import json                # noqa: E402
 import os                  # noqa: E402
 
 import concepts            # noqa: E402
-import decide              # noqa: E402
 import events              # noqa: E402
 import l2_in               # noqa: E402
 import l2_out              # noqa: E402
@@ -433,9 +432,6 @@ class RoundContext(object):
             got = store.read_facts(level, symbol)
             self._facts[key] = got
         return got
-
-    def has_facts(self, level, symbol):
-        return bool(self.facts(level, symbol))
 
     def window(self, level, symbol):
         """该周期最近 5 个交易日窗口内命中的 CD → (buy 命中行, sell 命中行)。

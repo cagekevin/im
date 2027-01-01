@@ -49,12 +49,6 @@ def resolve_field(name, fields_doc=None):
     return None, None
 
 
-def resolve_column(name, fields_doc=None):
-    """字段名（camelCase 或 snake 真列名）→ full 里的真实列名。未知返回 None（不猜）。"""
-    _camel, rec = resolve_field(name, fields_doc)
-    return rec["column"] if rec else None
-
-
 def column_of(camel, fields_doc=None):
     """camelCase 字段名 → full 里的真实列名。未知字段返回 None（不猜）。"""
     rec = (fields_doc if fields_doc is not None else load_fields()).get(camel)
