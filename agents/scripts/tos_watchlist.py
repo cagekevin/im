@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """给 thinkorswim 生成"趋势在"的 watchlist——趋势判断的唯一入口在仓库。
 
-背景：CD buy 严格状态机在 TOS 侧实现（见 thinkScript/CD_Buy_Alert.ts），
+背景：CD buy 严格状态机在 TOS 侧实现（见 agents/thinkScript/CD_Buy_Alert.ts），
 但跨周期 5ATR pivot 状态机在 thinkScript 里无法编译验证。解法是把趋势判断
 留在仓库（用已验证的 L2 indicators.swing_pivots），导出"当前趋势在"的票
 成 watchlist，TOS 侧只对这批票挂 CD buy alert。
 
 用法（仓库任意目录）：
     python3 agents/scripts/tos_watchlist.py
-    python3 agents/scripts/tos_watchlist.py --out-dir thinkScript
+    python3 agents/scripts/tos_watchlist.py --out-dir agents/thinkScript
 
 输出：
     <out-dir>/watchlist_daily_trend.txt   日线趋势在（高点抬高 且 低点抬高）——给 30m/1h/2h 用
@@ -82,8 +82,8 @@ def build(out_dir, verbose=False):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="生成 TOS 用的趋势 watchlist（趋势判断在仓库）")
-    ap.add_argument("--out-dir", default=os.path.join(_ROOT, "thinkScript"),
-                    help="输出目录，默认 thinkScript/")
+    ap.add_argument("--out-dir", default=os.path.join(_ROOT, "agents", "thinkScript"),
+                    help="输出目录，默认 agents/thinkScript/")
     ap.add_argument("--verbose", action="store_true", help="打印每只票的高低点明细")
     args = ap.parse_args(argv)
     os.makedirs(args.out_dir, exist_ok=True)

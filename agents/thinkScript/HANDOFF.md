@@ -36,7 +36,7 @@
    ```
    python agents/scripts/tos_watchlist.py
    ```
-   输出 `thinkScript/watchlist_daily_trend.txt`（日线趋势在，63/179）和 `watchlist_weekly_trend.txt`（周线趋势在，106/179）。
+   输出 `agents/thinkScript/watchlist_daily_trend.txt`（日线趋势在，63/179）和 `watchlist_weekly_trend.txt`（周线趋势在，106/179）。
 
 2. **导入 TOS**：MarketWatch → Quotes → 删掉旧趋势 watchlist → 新建 → 右键 Import → 粘贴对应 txt（一列 ticker，无 `US.` 前缀）。
 

@@ -7,7 +7,7 @@
 
   https://github.com/xang1234/stock-screener/releases/download/daily-price-data/daily-price-us-20261217.json.gz
 
-落在本仓库 `l1-base/data/backtest/`。这是全市场 10040 只 × 每只 502 根日线
+落在本仓库 `agents/data/backtest/`。这是全市场 10040 只 × 每只 502 根日线
 OHLCV（含 open/high/low/close/adj_close，2024-12-17 ~ 2026-12-17）。
 换机器先跑 `--fetch` 下载；sha256 对不上直接报错——"固定用这份数据"由校验保证，
 不靠 git 追踪 120MB 二进制。来源全貌、下载步骤、勿用错的数据见
@@ -55,7 +55,6 @@ if _L2 not in sys.path:
     sys.path.insert(0, _L2)     # ladder-cross 复用 L2 的梯子公式（不重写）
 import indicators  # noqa: E402  公式 owner = l2-compute/indicators.py，唯一实现
 import l2_in
-sys.path.insert(0, l2_in.adapter_dir("stock-screener"))
 from frozen_prices import load, fetch, NAME
 SLIP = 0.001   # 单边滑点 0.1%。与 owner price_action.py::PLAN_SLIP_PCT 是同一真实成交口径，
                # 改那边必须同步这里（技术分析师.md §5 写明口径）。

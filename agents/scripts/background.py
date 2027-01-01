@@ -7,16 +7,16 @@
 输入（全部已落盘，缺哪个就标缺口、不补数据）：
   l1-base/data/market-health/<date>.json      大盘健康
   l1-base/data/market-breadth/<date>.json     宽度
-  l1-base/data/context/breadth_contrib/*.json  宽度贡献明细（三口径原料）
-  l1-base/data/context/groups.json             组排名
-  l1-base/data/context/rrg.json                组轮动
-  l1-base/data/context/scoreboard.json         前向收益
-  l1-base/data/context/factor.json             因子归因
-  l1-base/data/context/cot/                    COT 逐品种
-  l1-base/data/context/options.json            期权
+  agents/data/context/breadth_contrib/*.json  宽度贡献明细（三口径原料）
+  agents/data/context/groups.json             组排名
+  agents/data/context/rrg.json                组轮动
+  agents/data/context/scoreboard.json         前向收益
+  agents/data/context/factor.json             因子归因
+  agents/data/context/cot/                    COT 逐品种
+  agents/data/context/options.json            期权
 
 输出：agents/output/context/background.txt —— 中文、带数字、带数据日期与缺口、带使用红线。
-（数据在 l1-base/data/ 大本营，agents/output/ 只放分析产物。）
+（运行时数据在 l1-base/data/，Agent 私有数据在 agents/data/，离线产物在 agents/output/。）
 不下买卖结论：那是 L3 模型按 agents/技术分析师.md §3.4 做的事。
 
 用法：
@@ -35,8 +35,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 import _boot_agents
 import l1_out
 
-CONTRIB_DIR = os.path.join(l1_out.context_dir(), "breadth_contrib")
-EXT = l1_out.context_dir()
+CONTRIB_DIR = os.path.join(_boot_agents.DATA_DIR, "context", "breadth_contrib")
+EXT = os.path.join(_boot_agents.DATA_DIR, "context")
 OUT = os.path.join(_boot_agents.OUTPUT_DIR, "context", "background.txt")
 ENTER_STREAK = 3  # 连正进榜门槛（连正热度，非「持续」）
 BOARD_LBL_ENTER = f"连正{ENTER_STREAK}天"

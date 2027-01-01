@@ -205,13 +205,6 @@ def latest_rs():
     return _read_json(_latest_path(rs_dir()))
 
 
-def context_dir():
-    return os.path.join(data_root(), "context")
-
-
-def backtest_dir():
-    return os.path.join(data_root(), "backtest")
-
 
 def _rs_dates(directory):
     if not os.path.isdir(directory):

@@ -6,10 +6,12 @@ import os
 import sys
 import urllib.request
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import l1_out
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import _boot_agents
 
-DATA_DIR = l1_out.backtest_dir()
+DATA_DIR = os.path.join(_boot_agents.DATA_DIR, "backtest")
 NAME = "daily-price-us-20261217.json.gz"
 PATH = os.path.join(DATA_DIR, NAME)
 URL = ("https://github.com/xang1234/stock-screener/releases/download/"

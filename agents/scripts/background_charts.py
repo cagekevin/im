@@ -1,6 +1,6 @@
 """把 background 的事实数据渲染成图形化 HTML（读原始 JSON，不经 TXT、无 AI 判断）。
 
-数据源与 background.py 完全同源：l1-base/data/context/ 的原始 JSON + theme_members.json。
+数据源与 background.py 完全同源：agents/data/context/ 的原始 JSON + theme_members.json。
 本脚本只做"数值 → 图形"的机械映射，每个图表下方标注其数值来源 section，
 可与 agents/output/context/background.txt 逐项核对。不含任何判断层。
 """

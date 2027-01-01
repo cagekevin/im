@@ -20,7 +20,7 @@
 | L2 `l2-compute` | L1（经由 `l1_out`） | L3 | 指标与事实计算，**不下结论** |
 | L3 `trading_system` | L2 | **L1** | 决策判定与账本/服务，**不重算指标** |
 
-* **离线分析不进运行时**：`agents/scripts/` 下的只读分析工具是项目的**附属品**，只调用项目内的 owner 与已落盘数据，不修改项目文件，不进 L1/L2/L3 运行时链路、不进判定/账本；完整约定见 §1.4。
+* **独立 Agent 不进运行时**：`agents/` 是独立 Agent 区，`agents/scripts/` 的离线工具只调用项目内的 owner 与已落盘数据，不修改运行时文件，不进 L1/L2/L3 运行时链路、不进判定/账本；Agent 私有原始数据放 `agents/data/`，离线分析产物放 `agents/output/`；完整约定见 §1.4。
 * **兄弟隔离**：父目录 `l3-analysis/` 不加入任何 `sys.path`，各兄弟线之间互不可见。
 * **向内/向外门禁**：
   * `l2_in` 是 L2 读取外部世界（L1 及 L2 既有产物）的输入口，**不可读取 L3**，也不作为 L2 向 L3 输出的门。L3 直接 import 下层属于既有合法模式。
@@ -48,20 +48,20 @@
 - **禁止跨周期广播状态**：一个周期的数据状态（如某周期"过期"）不得合并成"整轮"状态去限制别的周期开仓/平仓。周线的数据停在哪、判成什么，与 30m 该不该平仓无关。
 - **过期判定按周期自己的节奏**（已毕业：2026-12-12 删掉 `market_stale` 统一阈值闸门，结构已保证）：未走完的周期是正常状态，不是数据过期——周线一周一根，本周还没出线、最新 Bar 停在上一周，本就如此。不得用统一的绝对天数阈值套所有周期：同一个天数对 2h 是过期，对周线可能只是还没到出线的时候（2026-12-12 用户定）。判旧的唯一手段是 `lagging()` 比同批 Bar 的时间先后，不判"距今几天"。
 
-### 1.4 附属工具（`agents/scripts/`）
+### 1.4 独立 Agent 离线工具（`agents/scripts/`）
 
-`agents/scripts/` 下的**只读分析工具**（`price_action.py` / `sector_action.py` / `breadth_action.py` / `backtest.py` 及同类的筛选器查询工具）是项目的**附属品**，不是运行时组件：只调用项目内的 owner 与已落盘数据，输出事实/统计，不修改项目。
+`agents/scripts/` 是独立 Agent 的离线工具区，不属于运行时组件：只调用项目内的 owner 与已落盘数据，输出事实/统计，不修改运行时文件。独立 Agent 与网站运行时的数据/产物边界：`agents/data/` 放 Agent 私有原始数据，`agents/output/` 放 Agent 离线分析产物；L3 运行时不得读取或写入这两处目录。
 
 | 约定 | 具体要求 | 违反的后果 |
 | --- | --- | --- |
-| 不动项目文件 | 不修改 L1/L2/L3 源码、`config/`、账本、`state/`、`snapshots/`，不写 `l1-base/data/`、`l2-compute/output/`。唯一允许写盘的是分析产物 `agents/output/`（已 gitignore） | 工具变成第二套数据生产者，项目状态被旁路改写 |
-| 只调用，不复制 | 公式复用 `l2-compute/indicators.py`；本地数据走 `l2_in`；路径走 `l1_out`；筛选器口径复用 `scanner_expr.py` 与 `config/scanner_fields.json` / `scanner_presets.json` / `scanner_labels.json`。不另抄一份公式/字段映射/预设/清单 | 同一口径两处实现，改一处漏一处 |
+| 不动项目文件 | 不修改 L1/L2/L3 源码、`config/`、账本、`state/`、`snapshots/`，不写 `l1-base/data/`、`l2-compute/output/`。允许写盘仅限独立 Agent 私有目录：`agents/data/`（显式抓取/下载的原始数据）与 `agents/output/`（离线分析产物），均已 gitignore | 工具变成第二套数据生产者，项目状态被旁路改写 |
+| 只调用，不复制 | 公式复用 `l2-compute/indicators.py`；本地数据走 `l2_in`；运行时路径走 `l1_out`，Agent 私有路径走 `_boot_agents.DATA_DIR` / `_boot_agents.OUTPUT_DIR`；筛选器口径复用 `scanner_expr.py` 与 `config/scanner_fields.json` / `scanner_presets.json` / `scanner_labels.json`。不另抄一份公式/字段映射/预设/清单 | 同一口径两处实现，改一处漏一处 |
 | 依赖单向 | 附属工具可以 import 项目只读模块；L1/L2/L3 运行时不得 import `agents/scripts/`，不进判定/账本/调度/告警 | 运行时依赖离线脚本，链路反向耦合 |
-| 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/`、回测冻结快照等），不联网抓数、不写回源数据。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
+| 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/` 等），不联网抓数、不写回源数据；Agent 自有背景数据与回测冻结数据放 `agents/data/`。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
 | 只出事实，不下结论 | 输出事实/统计/候选行，买卖判断、仓位、账本归 L3 模型按 SOP 做；工具里不写信号定性或账本写逻辑 | 判断被编译进代码，绕开 SOP |
-| 写类工具不适用 | `alarm.py`（写富途到价提醒）、`watch_prices.py`（盘中 5m 刷数，只走 L1 既有抓数通道 `l1-base/futu-rest/kline.mjs`，非交易时段不拉）、`facts_card.py --fetch`（显式加 `--fetch` 时复用 L3 `executor.fetch` 调 L1 `kline.mjs` 补 K 线，默认不带该参数仍只读）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
+| 写类工具不适用 | `fetch_context.py`（抓背景数据落盘 `agents/data/context/`）、`backtest.py --fetch`（下载/校验回测冻结数据落盘 `agents/data/backtest/`）、`alarm.py`（写富途到价提醒）、`watch_prices.py`（盘中 5m 刷数，只走 L1 既有抓数通道 `l1-base/futu-rest/kline.mjs`，非交易时段不拉）、`facts_card.py --fetch`（显式加 `--fetch` 时复用 L3 `executor.fetch` 调 L1 `kline.mjs` 补 K 线，默认不带该参数仍只读）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
 
-完成标准：新增或修改 `agents/scripts/` 下工具后，项目内被修改的文件只有分析产物（`agents/output/`）；删掉该脚本不会影响任何运行时链路。
+完成标准：新增或修改 `agents/scripts/` 下工具后，被修改的文件只有独立 Agent 私有目录（`agents/data/` 与 `agents/output/`）；删掉该脚本不会影响任何运行时链路。
 
 ---
 
@@ -191,7 +191,7 @@
 | 页面显示周期 | `server/read_model.py` 的 `known_levels()`（`terminal_page(stocks)`、`stock_page`、`api_stock` 校验共用；前端不硬编码周期名单） |
 | 页面默认展示周期 | `settings.default_level()`（固定 `daily`；`intent.json` 不再配置默认周期，页面/读模型/接口未指定周期时统一走它） |
 | 默认抓取周期 | `l2-compute/periods.py` 的 `KNOWN` |
-| 路径定义 | 各层 `paths*` / `l1_out` / `l2_out`；RS 日期枚举由 `l1_out.rs_history_dates` / `rs_dates` 提供 |
+| 路径定义 | 各层 `paths*` / `l1_out` / `l2_out`；独立 Agent 私有路径由 `_boot_agents.OUTPUT_DIR` / `_boot_agents.DATA_DIR` 提供；RS 日期枚举由 `l1_out.rs_history_dates` / `rs_dates` 提供 |
 | 账本推导与写入 | `ledger/events.py`（推导）+ `ledger/writer.py`（写入） |
 | 交易成本 | `ledger/money.py` |
 | 清单成员 | `ledger/concepts.py` |
@@ -233,14 +233,16 @@
 ### 5.2 目录布局与产物归属
 
 ```text
-l1-base/       抓数；data/ 为 L1 原始数据与外部快照（kline/、market-health/、market-breadth/、rs-history/、rs/、context/、backtest/、futu-watchlist/）
+l1-base/       抓数；data/ 为 L1 原始数据与外部快照（kline/、market-health/、market-breadth/、rs-history/、rs/、futu-watchlist/）
 l2-compute/    指标/事实计算；output/facts/、output/chanlun-screen/ 为 L2 可重建产物
 l3-analysis/trading_system/
   config/      交易线配置（意图、规则、词表、清单、模板；L3 运行时读取，独立 Agent 只读复用）
   state/       交易线运行态（events.jsonl、alerts.json、日志、锁；TRADING_STATE_DIR 可隔离）
   server/      页面读模型与 server/web
 agents/config/ Agent 专属静态词表/映射
+agents/data/   独立 Agent 私有原始数据（context/、backtest/；可重下，gitignore）
 agents/output/ 独立 Agent 离线分析产物（context/、playbook/、各分析脚本 --out）
+agents/thinkScript/ 独立 Agent 的 TOS 脚本与 watchlist
 rules/         业务数据规范与经验教训
 docs/          约定、对照表、审计报告与归档
 governance/    ADR 与债务账本
@@ -248,13 +250,13 @@ governance/    ADR 与债务账本
 
 归属判定顺序：
 
-1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；Agent 离线分析产物放独立 Agent 区 `agents/output/`。
+1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；独立 Agent 私有原始数据放 `agents/data/`，离线分析产物放 `agents/output/`。
 2. **配置跟随读取层**：L3 配置只放 `l3-analysis/trading_system/config/`，Agent 专属配置只放 `agents/config/`；L1/L2 不读 L3 配置，L3 不直接读 `agents/config/`，独立 Agent 工具按 §1.4 只读复用 L3 配置；本地凭据只放仓库根 `.env`，由 `common/envfile.py` 唯一读写。
 3. **真相源与派生分层**：`rs-history/` 是 RS 真相源、`rs/` 是其确定性投影；`events.jsonl` 是账本真相源，`facts/`、`chanlun-screen/` 是可重算产物；派生缓存不得写回成源数据，运行态不得放进 `config/` 或代码目录。
 4. **周期边界**：`l1-base/futu-rest/lib/periods.mjs` 的 `FUTU_KTYPE` 是 L1 数据源能力目录（可大于内部可用周期）；`l2-compute/periods.py` 是内部周期语法、`KNOWN`、中文名与窗口推导的 owner。能进入抓取、配置、展示、判定的周期必须是「L1 能抓 ∩ L2 能识别」；`starred extraPeriods` 按 `periods.minutes()` 过滤无效值，`/api/fetch` 只接受有效周期、无合法周期时返回错误；新增可用周期同步 `periods.py` 并登记 `docs/周期对照表.md`。
-5. **一个文件一个 owner**：路径从 `paths_l3` / `l1_out` / `l2_out` / `common` 对应路径入口取，不手拼；新增配置、状态路径或落盘产物先登记对应三张对照表；无读取方的配置、无生产读写的路径属于债务。
+5. **一个文件一个 owner**：路径从 `paths_l3` / `l1_out` / `l2_out` / `common` / `_boot_agents`（独立 Agent 私有路径）对应路径入口取，不手拼；新增配置、状态路径或落盘产物先登记对应三张对照表；无读取方的配置、无生产读写的路径属于债务。
 6. **写入方式固定**：JSON 配置/状态走 `common/atomic_json.py`，`.env` 走 `common/envfile.py`，账本事件走 `ledger/writer.py`，追加日志走 `common/appendlog.py`；新增产物目录同步 `.gitignore`；运行态文件不纳入版本管理（说明性 README 除外，已跟踪的运行态文件按债务处理）；测试写状态必须设置 `TRADING_STATE_DIR`。
-7. **Agent 产物边界**：`agents/output/` 只放独立 Agent 离线分析产物；L3 运行时不得读取 `agents/output/` 下的文件；Agent 产物只供独立 Agent 离线链路使用。
+7. **Agent 产物边界**：`agents/data/` 只放独立 Agent 私有原始数据，`agents/output/` 只放独立 Agent 离线分析产物；L3 运行时不得读取或写入这两处目录；它们只供独立 Agent 离线链路使用。
 
 ### 5.3 单只标的清理工具
 
