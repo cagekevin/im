@@ -1,4 +1,4 @@
-"""把「观察台那一屏」和告警发到 Discord。**只发，不做判断。**
+"""把告警和纪律提示发到 Discord。**只发，不做判断。**
 
 唯一的通知通道（PLAN-13 §七已从 Telegram 改为 Discord）。Bot API 走
 `POST /channels/{channelId}/messages`，用 embed 结构化卡片——展示效果比
@@ -10,8 +10,7 @@ Telegram 的纯文本好，也是换通道的原因。
 token 从 Developer Portal → Bot 拿；channelId 是目标文字频道的 ID。
 **token 只写不回显**：日志、返回、diff 里都不许出现它。
 
-供显式调用的 Discord 通知发送函数。
-手动跑一轮不发。失败不许影响这一轮——push() 永远不抛，只返回结果。
+失败不许影响这一轮——发送函数不抛，只返回结果。
 """
 import json
 import os
@@ -25,8 +24,6 @@ import envfile        # noqa: E402  凭据唯一读写口
 import paths_l3 as paths  # noqa: E402  advice.txt 路径
 
 API = "https://discord.com/api/v10/channels/%s/messages"
-COLOR_REVIEW = 0x2E86C1  # 观察台：蓝
-COLOR_ALERT = 0xE67E22   # 告警：橙
 
 
 def _read_config():
@@ -37,32 +34,6 @@ def _read_config():
     if not token or not channel:
         return None
     return {"token": token, "channelId": channel}
-
-
-def compose(b):
-    """一轮结果 → embed 对象（纯函数，不读盘、不发网络）。
-
-    Discord embed 没有 HTML 转义问题（文本就是纯文本），票名里的 & < > 原样即可。
-    """
-    state = b["state"]
-    idx = b.get("fact_index") or {}
-    decisions = b.get("decisions") or []
-    anomalies = b.get("anomalies") or []
-
-    opens = sum(1 for d in decisions if d.action == "open")
-    closes = sum(1 for d in decisions if d.action == "close")
-    head = b["today"]
-
-    fields = [
-        {"name": "概览", "value": "数据截止 %s"
-         % ((b.get("as_of") or "—")[:16]),
-         "inline": False},
-        {"name": "判定", "value": "开仓 %d · 平仓 %d · 持仓 %d · 异常 %d"
-         % (opens, closes, len(state.get("positions") or []), len(anomalies)),
-         "inline": False},
-    ]
-
-    return {"title": "美股复盘 · %s" % head, "color": COLOR_REVIEW, "fields": fields}
 
 
 def _post(embeds, cfg, content=None):
@@ -94,20 +65,6 @@ def _post(embeds, cfg, content=None):
 def send(embeds, cfg, content=None):
     """发一条消息（embeds 列表）。告警模块用它发自己的 embed。"""
     return _post(embeds, cfg, content)
-
-
-def push(b):
-    """发送一轮结论并返回发送结果。"""
-    cfg = _read_config()
-    if cfg is None:
-        return {"skipped": "no_config"}
-
-    embed = compose(b)
-    push_advice(cfg)  # 每次推送前先发纪律提示，正文在后
-    ok, detail = _post([embed], cfg)
-    if not ok:
-        print("[discord] 发送失败：%s" % detail, file=sys.stderr)
-    return {"ok": ok, "detail": detail, "sent": "embed"}
 
 
 # ---------------------------------------------------------------------------

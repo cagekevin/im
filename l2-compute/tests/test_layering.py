@@ -448,7 +448,6 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "ledger/concepts.py",     # 概念清单
         "ledger/writer.py",       # 事件流（写）
         "ledger/reset.py",        # 账本重置（管理员操作）
-        "notify.py",              # 通知文件
         "paths_l3.py",            # 路径
         "_boot_trading.py",       # 依赖路径
         "data_ctx.py",            # **数据上下文本身**：唯一按需读盘的地方

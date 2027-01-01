@@ -123,7 +123,7 @@ def main():
     for desc, rel, old, new, test in CASES:
         # 2026-12-05 两层迁移：server/* + executor.py → L3 trading_system/；
         # events.py/writer.py → L2 trading/；其余仍在 L2 根。
-        if rel.startswith("server/") or rel in ("executor.py", "decide.py", "notify.py"):
+        if rel.startswith("server/") or rel in ("executor.py", "decide.py"):
             base = L3
         elif rel in ("events.py", "writer.py", "money.py", "concepts.py", "reset.py"):
             base = os.path.join(L3, "ledger")

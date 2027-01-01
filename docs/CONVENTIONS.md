@@ -231,7 +231,7 @@
 l1-base/       抓数；data/kline/{level}/ 为唯一原始数据目录
 l2-compute/    指标/事实计算；output/facts/{level}/{symbol}.jsonl 为一行一根 Bar（平铺）
 l3-analysis/trading_system/
-  decide.py executor.py data_ctx.py notify.py
+  decide.py executor.py data_ctx.py
   ledger/ events writer money concepts
   server/ app read_model snapshot_page store  + web/
   config/ state/ snapshots/
