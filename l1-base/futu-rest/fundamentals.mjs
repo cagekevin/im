@@ -1,11 +1,11 @@
 // 批量拉基本面数据并落盘
 //
 // 用法：
-//   node fetch/rest/fundamentals.mjs                      默认：全部标的、STOCK 类型、7 天 TTL
-//   node fetch/rest/fundamentals.mjs --only US.AAPL,US.TSLA
-//   node fetch/rest/fundamentals.mjs --what metrics,consensus    只拉指定项
-//   node fetch/rest/fundamentals.mjs --ttl 0 --force      强制全部重拉
-//   node fetch/rest/fundamentals.mjs --gap 1000 --budget 280     分段跑，可反复续拉
+//   node l1-base/futu-rest/fundamentals.mjs                      默认：全部标的、STOCK 类型、7 天 TTL
+//   node l1-base/futu-rest/fundamentals.mjs --only US.AAPL,US.TSLA
+//   node l1-base/futu-rest/fundamentals.mjs --what metrics,consensus    只拉指定项
+//   node l1-base/futu-rest/fundamentals.mjs --ttl 0 --force      强制全部重拉
+//   node l1-base/futu-rest/fundamentals.mjs --gap 1000 --budget 280     分段跑，可反复续拉
 //
 // 拉取项（每只 6 次请求）—— 只保留"最关键"的：
 //   metrics    主要指标      financials/statements?statement_type=4   ROE/毛利率/净利率/负债率…（4 期）
@@ -60,7 +60,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------------------------------------------------------------- 标的清单
 // 富途同步清单是 L1 的产物，位置从 L1 路径 owner 取。
 const symbolsFile = join(DATA_ROOT, 'futu-watchlist', 'symbols.json');
-if (!existsSync(symbolsFile)) throw new Error(`缺少 ${symbolsFile}，先跑 node src/fetch-watchlist.mjs`);
+if (!existsSync(symbolsFile)) throw new Error(`缺少 ${symbolsFile}，先跑 node l1-base/futu-rest/watchlist.mjs`);
 let symbols = JSON.parse(readFileSync(symbolsFile, 'utf8')).symbols;
 if (ONLY) symbols = symbols.filter((s) => ONLY.includes(s.code));
 if (TYPES.length) symbols = symbols.filter((s) => TYPES.includes(s.type));

@@ -1,13 +1,13 @@
 // 批量拉 K 线并落盘（周线 / 日线 / 4 小时 / 2 小时 / 60 分钟 / 30 分钟）—— 全量 370 根 + 交易日闸门
 //
 // 用法：
-//   node fetch/rest/kline.mjs                          默认：日线
-//   node fetch/rest/kline.mjs --period 30m             拉 30 分钟
-//   node fetch/rest/kline.mjs --period weekly          拉周线
-//   node fetch/rest/kline.mjs --period 30m --only US.AAPL,US.TSLA
-//   node fetch/rest/kline.mjs --budget 240             跑满 240 秒优雅退出，可反复续跑
-//   node fetch/rest/kline.mjs --gap 1000               加大请求间隔（被限流时）
-//   node fetch/rest/kline.mjs --check                  只体检不下载（三个周期一起查，纯本地）
+//   node l1-base/futu-rest/kline.mjs                          默认：日线
+//   node l1-base/futu-rest/kline.mjs --period 30m             拉 30 分钟
+//   node l1-base/futu-rest/kline.mjs --period weekly          拉周线
+//   node l1-base/futu-rest/kline.mjs --period 30m --only US.AAPL,US.TSLA
+//   node l1-base/futu-rest/kline.mjs --budget 240             跑满 240 秒优雅退出，可反复续跑
+//   node l1-base/futu-rest/kline.mjs --gap 1000               加大请求间隔（被限流时）
+//   node l1-base/futu-rest/kline.mjs --check                  只体检不下载（三个周期一起查，纯本地）
 //
 // **六个周期用同一套抓数规则**：都抓 370 根、都按根数停、都不设时间窗口。
 // 周期之间只差两件数据源本身决定的事：`ktype`（富途的编号）和 `intraday`
@@ -311,7 +311,7 @@ if (flag('check')) {
     }
   }
 
-  console.log('\n补齐：node fetch/rest/kline.mjs --list <清单> --period <weekly|daily|4h|2h|60m|30m>');
+  console.log('\n补齐：node l1-base/futu-rest/kline.mjs --list <清单> --period <weekly|daily|4h|2h|60m|30m>');
   process.exit(0);
 }
 

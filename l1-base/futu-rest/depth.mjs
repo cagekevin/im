@@ -1,8 +1,8 @@
 // 探测某标的某周期的历史深度：一路往前翻页直到没有数据，报告最早日期与总根数
 //
 // 用法：
-//   node fetch/rest/depth.mjs US.AAPL 8,9        # 30分钟、60分钟
-//   node fetch/rest/depth.mjs US.AAPL 2,8,9      # 日线、30分钟、60分钟 对比
+//   node l1-base/futu-rest/depth.mjs US.AAPL 8,9        # 30分钟、60分钟
+//   node l1-base/futu-rest/depth.mjs US.AAPL 2,8,9      # 日线、30分钟、60分钟 对比
 //
 // ktype: 1=1分 6=5分 7=15分 8=30分 9=60分 14=120分 2=日 3=周 4=月
 //

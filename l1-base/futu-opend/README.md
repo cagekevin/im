@@ -10,11 +10,12 @@
 |---|---|
 | `futu_common.py` | 公共：读配置、连 OpenD、查登录态、重定向 SDK 日志目录 |
 | `check.py` | 验证连通与登录态 |
+| `adapter.py` | 抓数入口：`--mode kline` 历史 K 线 / `--mode quote` 实时快照 → stdout JSON Lines |
 | `snapshot.py` | 读配置标的 → 拉实时快照 → 原样打印 |
 
 ## 环境（已备好）
-- 本地 venv：`d:\.dsh\im\.venv`，已装 futu-api 10.12.7208 + pandas 3.1.1 + numpy 2.5.5
-- 标的配置：`futu-opend/富途标的配置.md`（11 个标的，脚本读取，不硬编码）
+- 解释器：项目根 `.venv` 或 `uv run --with futu-api`（要能 import futu / pandas / numpy）
+- 标的配置：`futu-opend/config.json`（11 个标的，`snapshot.py` 读；`富途标的配置.md` 是说明）
 - 零正则（编码准则第三条），语法检查全过
 
 ## 一个环境坑（已解决）
@@ -43,7 +44,7 @@ python3 snapshot.py                            # 拉实时快照
 - 若哪天 OpenD 没启动：`check.py` 报 `WSAECONNREFUSED`，先启动 GUI 版 OpenD 并登录。
 
 ## 配置 / 规则
-- 改标的：只改 `futu-opend/富途标的配置.md`，不动代码
+- 改配置标的：只改 `futu-opend/config.json`（说明见 `富途标的配置.md`），不动代码
 - 主机/端口：环境变量 `FUTU_OPEND_HOST` / `FUTU_OPEND_PORT`（默认 127.0.0.1:11111）
 - SDK 只连本机的你自己的 OpenD 账号；账号/权限绑定用户，不能共享
 

@@ -9,7 +9,7 @@
 - `l1-base/data/rs-history/YYYY-MM-DD.json`：原始全市场快照，本地常驻
   （约 20MB/天解压后；gitignore），是投影的唯一原料；
 - `l1-base/data/rs/YYYY-MM-DD.json`：按当前清单成员筛选投影的
-  `{date, universe, bySymbol}`（与 adapter.py 每日写的是同格式同路径），
+  `{date, universe, bySymbol}`（rs/ 投影格式，由本脚本 `--rebuild` 写），
   由 `--rebuild` 零流量从本地 rs-history/ 重生成。
 
 用法（仓库任意目录可跑，python 是哪个都行）：
@@ -113,7 +113,7 @@ def _download_one(date, url, meta):
 
 
 def _to_projected(doc, date, wanted):
-    """原始快照 → `{date, universe, bySymbol}`（与 adapter.py 同格式）。"""
+    """原始快照 → `{date, universe, bySymbol}`（rs/ 投影格式）。"""
     cols = doc.get("columns") or []
     rows = doc.get("rows") or []
     dict_rows = [dict(zip(cols, r)) for r in rows]

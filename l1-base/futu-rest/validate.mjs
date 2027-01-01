@@ -14,8 +14,8 @@
 //   ⑥ volume_precision 字段存在（缺了说明是老文件，成交量可能未还原）
 //
 // 用法：
-//   node fetch/rest/validate.mjs                # 全部周期
-//   node fetch/rest/validate.mjs --period 60m   # 只查一个周期
+//   node l1-base/futu-rest/validate.mjs                # 全部周期
+//   node l1-base/futu-rest/validate.mjs --period 60m   # 只查一个周期
 //
 // 退出码：有问题 = 1（方便挂到定时任务上）
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

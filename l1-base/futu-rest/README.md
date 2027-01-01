@@ -1,7 +1,7 @@
 # futu-rest · 富途 REST 抓数脚本
 
 ## 来源
-从 GitHub `cagekevin/futu`（commit `f7dd156`）的路径 `data-layer/vendor/futu-src/fetch/rest/` 原样拷贝，共 7 个文件：
+从 GitHub `cagekevin/futu`（commit `f7dd156`）的路径 `data-layer/vendor/futu-src/fetch/rest/` 拷贝而来（后有本地改动，看 git 历史），共 7 个文件：
 
 | 文件 | 用途 |
 |---|---|
@@ -39,13 +39,3 @@
 - 限流 `ret_code=-11`（可能藏在 HTTP 200 里）→ 按服务端 retry after 等
 - K 线最多 370 根/次，翻页 `end` 取本页最早那根不减 1 天
 - 分钟线用 time_key 去重，日线用 date 去重；过滤正在形成的占位 K 线
-
-## 本地改动记录（相对上游 commit f7dd156）
-
-按 `AGENTS.md`「编码准则」的"零正则"，做了一处修改：
-
-- `kline.mjs:323`：`marketToday.replace(/-/g, '')` → `marketToday.split('-').join('')`
-- 功能完全等价（`'2026-11-25'` 两种写法都得 `20261125`），已做语法检查和等价验证。
-- 其余 6 个文件原样未改。
-
-原因：正则把判断/匹配逻辑编码化，违反"规则在文档、代码只抓数不判断"的总纲，且是编码准则明令的红线。**拷入第三方代码也要过我们的准则**——这次是拷进来后复查才发现，已修正并留痕。
