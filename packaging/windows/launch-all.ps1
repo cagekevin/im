@@ -352,7 +352,7 @@ function Open-Canvas {
 # ── 🚀 业务功能模块 ──
 # =====================================================================
 
-# ── 📡 HTTP 调用（状态自检 / 快照 / 抓数 / 扫描都走这里）──
+# ── 📡 HTTP 调用（状态自检 / 抓数 / 扫描都走这里）──
 function Invoke-Api {
     param(
         [string]$Path,
@@ -590,25 +590,7 @@ function Start-TrayDaemon {
 
     $null = $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 
-    # ── 📸 数据（快照 / 抓数 / 扫描）──
-    $miSnapshot = New-Object System.Windows.Forms.ToolStripMenuItem("生成今日快照")
-    $miSnapshot.Add_Click({
-        Write-Log "📸 生成今日快照..." "Info"
-        $r = Invoke-Api -Path "/api/snapshot" -Method "POST" -Body "{}" -TimeoutSec 120
-        if ($null -eq $r) {
-            if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(6000, "复盘终端", "无法调用 /api/snapshot。先确认服务在跑。", [System.Windows.Forms.ToolTipIcon]::Error) }
-            return
-        }
-        if ($r.ok -and $r.url) {
-            Start-Process ("http://127.0.0.1:$($Config.LocalTool.Port)" + $r.url)
-            if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(4000, "复盘终端", "快照已生成：$($r.date) · $([int]$r.kb) KB", [System.Windows.Forms.ToolTipIcon]::Info) }
-        } else {
-            $reason = if ($r.reason) { $r.reason } else { "未知" }
-            if ($script:NotifyIcon) { $script:NotifyIcon.ShowBalloonTip(6000, "复盘终端", "快照未生成：$reason", [System.Windows.Forms.ToolTipIcon]::Warning) }
-        }
-    })
-    $null = $menu.Items.Add($miSnapshot)
-
+    # ── 📸 数据（抓数 / 扫描）──
     $miFetch = New-Object System.Windows.Forms.ToolStripMenuItem("同步行情（抓 K 线）")
     $miFetch.Add_Click({
         Write-Log "🔄 同步行情..." "Info"

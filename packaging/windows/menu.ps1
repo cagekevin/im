@@ -76,7 +76,7 @@ function Show-Status {
     Write-Host ("守护进程: " + $(if ($procs.Count) { ($procs | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join '; ' } else { '未找到' }))
     try {
         $h = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 5
-        Write-Host ("health: ok={0} as_of={1} isolated={2} g3={3}" -f $h.ok, $h.today, $h.stateIsolated, $h.g3Passed) -ForegroundColor Green
+        Write-Host ("health: ok={0} as_of={1} isolated={2}" -f $h.ok, $h.today, $h.stateIsolated) -ForegroundColor Green
     } catch {
         Write-Host ("health 读取失败: " + $_.Exception.Message) -ForegroundColor Yellow
     }

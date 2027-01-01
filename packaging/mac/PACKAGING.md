@@ -23,8 +23,6 @@
 | | 状态自检 | 调 `/api/health`，通知里报告日期 / 是否隔离账本 / PID |
 | **打开** | 打开观察台 | 打开 `http://127.0.0.1:8765/` |
 | | 打开账本 | 打开 `/?view=ledger` |
-| | 快照索引 | 打开 `/snapshots/index.html`（PRD 的"第二条时间轴"） |
-| **数据** | 生成今日快照 | 调 `POST /api/snapshot`，生成单文件 HTML 并在新标签打开 |
 | | 同步行情（抓 K 线） | 调 `POST /api/fetch` |
 | | 执行扫描（写账本） | 调 `POST /api/run` |
 | **日志与目录** | 查看运行日志 | 打开 `state/server.log` |
@@ -110,7 +108,6 @@ packaging/mac/
 | 端口 | 7863 | 8765 |
 | 编译 | Go + Swift | 只有 Swift（Python 不用编译） |
 | 项目根标识 | `go.mod` | `AGENTS.md` + `l2-compute/` + `l3-analysis/` |
-| 快照 | 无 | `POST /api/snapshot` 生成单文件 HTML |
 
 ## 另一入口 launch-all.command
 

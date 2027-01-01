@@ -7,8 +7,8 @@
 //
 // 菜单：
 //   服务：启动 / 停止 / 重启 / 状态自检
-//   打开：观察台 / 账本 / 快照索引
-//   数据：生成今日快照 / 抓数据 / 执行扫描
+//   打开：观察台 / 账本
+//   数据：抓数据 / 执行扫描
 //   日志与目录：查看运行日志 / 打开状态目录 / 在访达中显示项目
 //   其它：退出
 //
@@ -53,7 +53,6 @@ let PROJECT_DIR = resolveProjectDir()
 let PORT = 8765
 let PANEL_URL = "http://127.0.0.1:\(PORT)/"
 let LEDGER_URL = "http://127.0.0.1:\(PORT)/?view=ledger"
-let SNAPSHOT_INDEX_URL = "http://127.0.0.1:\(PORT)/snapshots/index.html"
 let APP_NAME = "复盘终端"
 
 // 服务脚本（pyenv Python 3.12 —— 系统 Python 没有 fastapi）
@@ -389,37 +388,6 @@ func self_openPanel() {
 
 // MARK: - 数据操作
 
-// 生成今日静态快照：调 POST /api/snapshot，成功后打开生成的单文件 HTML。
-func generateSnapshot() {
-  DispatchQueue.global(qos: .userInitiated).async {
-    setBusy("生成快照…")
-    let (code, out) = runCommand("/usr/bin/curl", args: [
-      "-s", "--max-time", "60", "-X", "POST",
-      "http://127.0.0.1:\(PORT)/api/snapshot",
-      "-H", "Content-Type: application/json", "-d", "{}"
-    ], cwd: nil)
-    guard code == 0, let data = out.data(using: .utf8),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      setHealthy()
-      showError("\(APP_NAME)：生成快照失败", "无法调用 /api/snapshot。\n\n先点「状态自检」确认服务在跑。")
-      return
-    }
-    let ok = obj["ok"] as? Bool ?? false
-    let date = obj["date"] as? String ?? "?"
-    let kb = obj["kb"] as? Double ?? 0
-    let urlPath = obj["url"] as? String ?? ""
-    let reason = obj["reason"] as? String ?? ""
-    if ok && !urlPath.isEmpty {
-      setHealthy()
-      if let url = URL(string: "http://127.0.0.1:\(PORT)" + urlPath) { NSWorkspace.shared.open(url) }
-      notify(title: "\(APP_NAME)：快照已生成", msg: "\(date) · \(Int(kb)) KB · 已在新标签打开")
-    } else {
-      setHealthy()
-      showInfo("\(APP_NAME)：快照未生成", "日期 \(date)\n原因：\(reason.isEmpty ? "未知" : reason)")
-    }
-  }
-}
-
 // 触发数据维护：POST /api/fetch（抓 K 线）或 /api/run（执行扫描）。
 func postEndpoint(_ path: String, title: String, body: String) {
   DispatchQueue.global(qos: .userInitiated).async {
@@ -520,9 +488,6 @@ class MenuController: NSObject {
 
   @objc func actPanel(_ s: Any) { openPanel() }
   @objc func actLedger(_ s: Any) { if let u = URL(string: LEDGER_URL) { NSWorkspace.shared.open(u) } }
-  @objc func actSnapshotIndex(_ s: Any) { if let u = URL(string: SNAPSHOT_INDEX_URL) { NSWorkspace.shared.open(u) } }
-
-  @objc func actSnapshot(_ s: Any) { generateSnapshot() }
   @objc func actFetch(_ s: Any) { postEndpoint("/api/fetch", title: "同步行情", body: "{}") }
   @objc func actScan(_ s: Any) { postEndpoint("/api/run", title: "执行扫描", body: "{\"write\":true,\"level\":\"all\"}") }
 
@@ -568,10 +533,8 @@ func buildMenu() -> NSMenu {
 
   m.addItem(item("打开观察台", #selector(MenuController.actPanel)))
   m.addItem(item("打开账本", #selector(MenuController.actLedger)))
-  m.addItem(item("快照索引", #selector(MenuController.actSnapshotIndex)))
   m.addItem(.separator())
 
-  m.addItem(item("生成今日快照", #selector(MenuController.actSnapshot)))
   m.addItem(item("同步行情（抓 K 线）", #selector(MenuController.actFetch)))
   m.addItem(item("执行扫描（写账本）", #selector(MenuController.actScan)))
   m.addItem(.separator())
