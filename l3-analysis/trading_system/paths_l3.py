@@ -91,7 +91,7 @@ def config_dir():
 
 
 def intent_path():
-    """L3 的意图：要哪些周期、默认展示哪个。"""
+    """L3 的意图：大盘概念名（marketConcept）与版本；周期不在这里。"""
     return os.path.join(config_dir(), "intent.json")
 
 

@@ -3,7 +3,7 @@
 配置在 `config/opend.json`：
   {"periods": ["30m","60m",...], "lookback": 10}
 
-默认值：periods = REST 默认 6 个日内周期（KNOWN 去掉 daily/weekly），lookback=10（软上限 60）。
+默认值：periods = KNOWN 去掉 weekly（daily/4h/2h/60m/30m），lookback=10（软上限 60）。
 周期合法性由 `FUTU_KTYPE`（L1 的数据商事实）校验——但 L3 不 import L1，
 所以这里只做"名字是字符串"的基本校验，真正的 ktype 校验在 adapter（收口项 1/7）。
 """
