@@ -298,6 +298,24 @@ class TestFactsCard(unittest.TestCase):
         self.assertIsNone(a["timeframe_state"]["daily"]["mmds"]["items"][0]["first_seen_ts"])
         self.assertEqual(a["recent_events_diff"]["daily"]["mode"], "batch")
 
+    def test_data_completeness_facts(self):
+        """给外部 AI 的卡补纯数值：ATR14 绝对值、箱宽 ATR 倍数、落后日线标记。"""
+        s = self._series()
+        s["4h"]["asOf"] = "2026-11-12T16:00:00-05:00"
+        s["weekly"] = {"asOf": "2026-11-06T16:00:00-05:00",
+                       "bars": s["daily"]["bars"],
+                       "indicators": {"chanlun": s["daily"]["indicators"]["chanlun"]}}
+        a = cs.facts_card(s, "US.T", rs={"rs": 70, "atr14Pct": 4.0})
+        self.assertEqual(a["meta"]["atr14Abs"], 4.2)
+        az = a["timeframe_state"]["daily"]["active_zs"]
+        self.assertEqual(az["box_atr"], round((115.0 - 100.0) / 4.2, 2))
+        self.assertTrue(a["meta"]["levels"]["4h"]["staleVsDaily"])
+        self.assertFalse(a["meta"]["levels"]["daily"]["staleVsDaily"])
+        self.assertFalse(a["meta"]["levels"]["weekly"]["staleVsDaily"])
+        b = cs.facts_card(s, "US.T")
+        self.assertIsNone(b["meta"]["atr14Abs"])
+        self.assertIsNone(b["timeframe_state"]["daily"]["active_zs"]["box_atr"])
+
     def test_price_ladder_sorted_and_dist_pct(self):
         a = cs.facts_card(self._series(), "US.T")
         ladder = a["anchor_price_map"]

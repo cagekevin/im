@@ -522,6 +522,8 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
         ref_lv = levels[-1]
     ref_bars = ((series.get(ref_lv) or {}).get("bars") or []) if ref_lv else []
     close_ref = _r2(ref_bars[-1]["c"]) if ref_bars else None
+    atr14 = atr14_abs(close_ref, (rs or {}).get("atr14Pct"))
+    meta["atr14Abs"] = _r2(atr14) if atr14 is not None else None
 
     def _ts_of(idx, bars):
         if 0 <= idx < len(bars) and bars[idx].get("ts"):
@@ -586,7 +588,9 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
                          "zg_locked": detail.get("zg_locked"),
                          "zg_cap": detail.get("zg_cap"),
                          "zd_locked": detail.get("zd_locked"),
-                         "zd_cap": detail.get("zd_cap")}
+                         "zd_cap": detail.get("zd_cap"),
+                         "box_atr": (_r2((zg - zd) / atr14)
+                                     if atr14 and atr14 > 0 else None)}
             zs_by_level[lv] = (zd, zg)
             anchors.setdefault(zd, []).append(lv + ".active_zs.zd")
             anchors.setdefault(zg, []).append(lv + ".active_zs.zg")
@@ -750,6 +754,13 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
     meta["asOfTs"] = ref_meta.get("asOfTs")
     meta["tz"] = ref_meta.get("tz")
     meta["ladderWindowPct"] = _LADDER_WINDOW_PCT
+    daily_as_of = str((meta["levels"].get("daily") or {}).get("asOfTs") or "")[:10]
+    for lv, m in meta["levels"].items():
+        if lv in ("daily", "weekly") or not daily_as_of:
+            m["staleVsDaily"] = False
+            continue
+        as_of_day = str(m.get("asOfTs") or "")[:10]
+        m["staleVsDaily"] = bool(as_of_day and as_of_day < daily_as_of)
     card = {
         "meta": meta,
         "anchor_price_map": ladder,

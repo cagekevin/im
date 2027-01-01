@@ -144,9 +144,25 @@ def render(card, rs, levels):
             cap / 1e8, _fmt(atr14_pct)))
     else:
         L.append("RS 相对强度: N/A（RS 快照无此票）")
-    L.append("参考收盘 %s；asOf %s；来源 K 线；configHash %s；引擎 %s。" % (
+    L.append("参考收盘 %s；asOf %s；ATR14 %s；来源 K 线；configHash %s；引擎 %s。" % (
         _p2(meta.get("closeRef")), _asof(meta.get("asOfTs")),
+        _p2(meta.get("atr14Abs")),
         meta.get("configHash") or "—", meta.get("engineVersion") or "—"))
+    mlevels = meta.get("levels") or {}
+    issues = []
+    for lv in levels:
+        if lv not in (card.get("timeframe_state") or {}):
+            continue
+        st = card["timeframe_state"][lv] or {}
+        m = mlevels.get(lv) or {}
+        if m.get("error"):
+            issues.append("%s 缠论算不出" % periods.cn(lv))
+        elif st.get("status") != "ok":
+            issues.append("%s 无K线" % periods.cn(lv))
+        elif m.get("staleVsDaily"):
+            issues.append("%s 落后日线(%s)" % (
+                periods.cn(lv), str((mlevels.get("daily") or {}).get("asOfTs") or "")[:10]))
+    L.append("数据完整性：" + ("；".join(issues) if issues else "各周期齐全，无落后"))
     L.append("")
     L.append("【价位阶梯】按价格降序，距参考收盘 %s 的绝对差/百分比:" % _p2(meta.get("closeRef")))
     for a in (card.get("anchor_price_map") or []):
@@ -188,10 +204,13 @@ def render(card, rs, levels):
             lock = "ZG%s/ZD%s" % ("锁" if az.get("zg_locked") else "未锁",
                                   "锁" if az.get("zd_locked") else "未锁")
             cz = st.get("close_zone") or {}
-            L.append("  活跃笔中枢 [%s, %s] %s · DD %s · GG %s · 构成笔数 %s · %s · 收盘位置 %s(%s%%) · 距ZG %s%%" % (
+            box = ("" if az.get("box_atr") is None
+                   else " · 箱宽 %s×ATR14" % _p2(az.get("box_atr")))
+            L.append("  活跃笔中枢 [%s, %s] %s · DD %s · GG %s · 构成笔数 %s · %s%s · 收盘位置 %s(%s%%) · 距ZG %s%%" % (
                 _p2(az.get("zd")), _p2(az.get("zg")), "完成" if az.get("done") else "未完成",
-                _p2(az.get("dd")), _p2(az.get("gg")), az.get("lines"), lock,
-                cz.get("enum"), cz.get("pos_in_zs_pct"), _fmt(cz.get("dist_to_zg_pct"), "", 1)))
+                _p2(az.get("dd")), _p2(az.get("gg")), az.get("lines"), lock, box,
+                cz.get("enum"), cz.get("pos_in_zs_pct"),
+                _fmt(cz.get("dist_to_zg_pct"), "", 1)))
         axd = st.get("active_xd_zs")
         if axd:
             L.append("  活跃段中枢 [%s, %s] %s" % (

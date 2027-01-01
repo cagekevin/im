@@ -80,18 +80,18 @@ def _macd_series(cd, n):
 
 
 def compute_with_zs(bars, config):
-    """同一次 process_klines 出 (9 类结构, 活跃中枢明细, MACD 序列)，避免建两次 CL 对象。
+    """同一次 process_klines 出 (9 类结构, MACD 序列)，避免建两次 CL 对象。
 
-    交给 `read_model.stock()` 用：结构进 indicators.chanlun，中枢明细挂 zsDetail，
-    MACD 进 indicators.macd（副图）。三份同源同一次计算，不另跑第二次 MACD。
+    交给 `read_model.stock()` 用：结构进 indicators.chanlun，MACD 进 indicators.macd（副图）。
+    两份同源同一次计算，不另跑第二次 MACD。
     """
     if not bars:
-        return {}, None, {"dif": [], "dea": [], "hist": []}
+        return {}, {"dif": [], "dea": [], "hist": []}
     cd = new_engine(config)
     cd.process_klines(inputs(bars))
     out = chanlun_chart.cl_data_to_tv_chart(cd, dict(config), to_frequency=None)
     struct = {k: out[k] for k in _STRUCT_KEYS if k in out} if out is not None else {}
-    return struct, zs_detail_from_cl(cd), _macd_series(cd, len(bars))
+    return struct, _macd_series(cd, len(bars))
 
 
 def compute(bars, config):
@@ -101,7 +101,7 @@ def compute(bars, config):
     config：config/chanlun.json 的完整 dict（算法键 + 显示键）。
     引擎/转换异常原样向上抛，由 L3 接住成 `{"error": ...}`，这里不吞。
     """
-    struct, _, _ = compute_with_zs(bars, config)
+    struct, _ = compute_with_zs(bars, config)
     return struct
 
 

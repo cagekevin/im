@@ -635,9 +635,6 @@ class _ReverseStr:
 # 由 build() 组装（今天，现算）
 # ---------------------------------------------------------------------------
 
-def _source(symbol, level):
-    """这个数字从哪个文件来。路径从 owner 取，不硬编码。"""
-    return paths.rel(l2_out.facts_path(level, symbol))
 
 
 
@@ -949,27 +946,11 @@ def _resolve_concept_members(ctx, name, sub=None):
 
 
 
-def _lag_vs_daily(ctx, symbol, level, as_of):
-    """这个周期的数据比日线落后多少。
-
-    30m 停在 12-02、日线已经 12-03 时，图会少一天。asOf 本身是对的，
-    但页面如果不标出来，人会以为"这天就这样"。
-    """
-    if level == "daily":
-        return {"lagging": False, "dailyAsOf": as_of}
-    daily_facts = ctx.facts("daily", symbol) or []
-    if not daily_facts:
-        return {"lagging": False, "dailyAsOf": None}
-    daily_as_of = daily_facts[-1].get("asOf")
-    a, b = timeutil.parse(as_of), timeutil.parse(daily_as_of)
-    return {"lagging": bool(a and b and a < b), "dailyAsOf": daily_as_of}
-
-
 def stock(symbol, level="daily", ctx=None, with_chanlun=True):
     """任意标的的序列。**唯一数据源是事实表**，不读 K 线、不重算。
 
     没有这只票任何周期的事实表 → unknown_symbol。
-    某周期没有事实 → bars 为空 + reason=not_ingested，**不画假图**。
+    某周期没有事实 → bars 为空，**不画假图**。
     """
     level = _main_level(level)
     ctx = ctx or _ctx()
@@ -983,40 +964,33 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
                 ctx.facts(lv, symbol) for lv in known):
             raise KeyError(symbol)
         return {"symbol": symbol, "level": level, "bars": [],
-                "reason": "not_ingested",
-                "asOf": None, "lastBarAt": None,
-                "lagging": False, "dailyAsOf": None}
+                "indicators": {}, "asOf": None}
 
     bars = [{"ts": f["asOf"], "o": f.get("open"), "h": f.get("high"),
              "l": f.get("low"), "c": f.get("close")}
             for f in facts if f.get("asOf")]
     as_of = facts[-1]["asOf"]
-    lag = _lag_vs_daily(ctx, symbol, level, as_of)
     fact_by_time = {f["asOf"]: f for f in facts}
     aligned = [fact_by_time.get(b["ts"], {}) for b in bars]
     # 缠论引擎一次 process_klines：同一次计算既出 MACD 序列（图表副图恒带）也出结构
     # （with_chanlun 才随载荷带回，见 PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
     # 必须在下面的末根实时价叠加之前算——缠论结构认收盘 Bar，实时价只归画 K 线。
     # 算不出不静默：返回 {"error": ...}，前端不画并报「算不出」。
-    chanlun_fields = {}
     chanlun_indicator = {}
-    zs_detail = None
     try:
-        chanlun_data, zs_detail, macd_data = chanlun.compute_with_zs(
+        chanlun_data, macd_data = chanlun.compute_with_zs(
             bars, ctx.chanlun_config)
     except Exception as exc:
         reason = "%s: %s" % (type(exc).__name__, exc)
         chanlun_data = {"error": reason}
         macd_data = {"error": reason}
     if with_chanlun:
-        chanlun_fields = {"zsDetail": zs_detail}
         if not chanlun_data.get("error"):
             # 图上与缠论同开关的 EMA50 线（L2 算，公式 owner: indicators.ema）
             chanlun_data = dict(chanlun_data, ema50=chanlun.ema50_series(bars))
         chanlun_indicator = {"chanlun": chanlun_data}
     return {
         "symbol": symbol, "level": level,
-        **chanlun_fields,
         "bars": bars,
         # 指标数据统一挂在 indicators 下，键 = 前端指标模块 id（PLAN-31）。
         # 拉模型不认识任何具体指标，只按 id 把数据交给对应模块。
@@ -1033,11 +1007,6 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
             **chanlun_indicator,
         },
         "asOf": as_of,
-        "lastBarAt": as_of,
-        "lagging": lag["lagging"],
-        "dailyAsOf": lag["dailyAsOf"],
-        # 数据唯一来源是事实表；来源列如实指向事实表文件。
-        "source": _source(symbol, level),
     }
 
 
@@ -1048,41 +1017,36 @@ def company_profile(symbol, ctx=None):
 
 @dataclass(frozen=True)
 class StockPage:
-    """个股详情页的完整读模型契约。
-
-    字段必填：少一个块（比如列表）构造时就 TypeError，
-    不可能再返回一份“只完成一半”的响应。
-    """
-    symbol: str
-    levels: list
+    """个股详情页 HTTP 契约：只剩前端实际读取的 5 块。"""
     series: dict
     quote: object
     profile: object
-    asOf: object
-    reason: object
     factsCard: object
-    recommendLevel: object = None
-    factsPrompt: object = None
+    factsPrompt: object
 
 
-def recommend_level(zs_by_lv, atr14):
-    """按展示优先级选择 L2 已计算的合格中枢周期。"""
-    return next((lv for lv in ("daily", "4h", "2h")
-                 if chanlun_screen.zs_qualified(zs_by_lv.get(lv), atr14)), None)
+_QUOTE_CARD_KEYS = ("name", "concepts", "close", "chg", "rs",
+                    "priceAsOf", "rsAsOf")
+_PROFILE_CARD_KEYS = ("name", "role", "oneLiner", "catalysts", "risks",
+                      "howToThink", "peers")
+
+
+def _project_profile(profile):
+    """个股页只展示公司业务 7 个字段；None 原样保留。"""
+    if not isinstance(profile, dict):
+        return profile
+    return {k: profile.get(k) for k in _PROFILE_CARD_KEYS}
 
 
 def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=False):
     """多周期序列：**一个 ctx、一次读盘、一次序列化**。
 
-    原来是前端按周期各发一次 `/api/stock`，每个请求各造 ctx、各读一遍事实表。
-    这里复用 `stock()` 做单周期组装（公式与来源只有一处），只把 ctx 提出来共用。
-
-    响应包含当前票 quote、多周期 series、profile。导航列表由 overview 单独提供。
-    缠论仅在显示图层或复制事实卡时计算。
+    响应只含前端 `web/stock.js` 读取的 5 块：
+    `series[{bars, indicators}]`、`quote`（7 字段）、`profile`（7 字段）、
+    `factsCard`、`factsPrompt`。导航列表由 overview 单独提供。
 
     `with_facts_card` 默认 False：纯事实卡片要逐根回放缠论（~3~7 s），只给
-    「复制缠论数据」按钮用，不能挂在每次打开个股页上；点按钮时才带
-    `?factsCard=1` 走同一套组装算一次。
+    「复制缠论数据」按钮用；点按钮时才带 `?factsCard=1` 走同一套组装算一次。
     """
     levels = list(levels or [])
     ctx = ctx or _ctx()
@@ -1095,27 +1059,20 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
         if lv not in known:
             raise ValueError("未知级别: %s（合法：%s）" % (lv, ", ".join(known)))
 
-    # 事实表里完全没有这个标的 → 404；在清单里只是没数据 → 200 + reason=no_data。
+    # 事实表里完全没有这个标的 → 404；在清单里只是没数据 → 200 + 空 series。
     if not any(ctx.facts(lv, symbol) for lv in levels):
         if symbol not in terminal_scope(ctx):
             raise KeyError(symbol)
-        empty = {lv: {"symbol": symbol, "level": lv, "bars": [],
-                      "reason": "no_data", "asOf": None, "lastBarAt": None,
-                      "lagging": False, "dailyAsOf": None}
-                 for lv in levels}
-        page = StockPage(symbol=symbol, levels=levels, series=empty,
-                         quote=None,
-                         profile=ctx.company_profile(symbol), asOf=None,
-                         reason="no_data", factsCard=None)
+        empty = {lv: {"bars": [], "indicators": {}} for lv in levels}
+        page = StockPage(series=empty, quote=None,
+                         profile=_project_profile(ctx.company_profile(symbol)),
+                         factsCard=None, factsPrompt=None)
         return asdict(page)
 
     series = {}
-    as_of = None
     for lv in levels:
-        data = stock(symbol, lv, ctx=ctx, with_chanlun=with_chanlun or with_facts_card)
-        series[lv] = data
-        if as_of is None and data.get("asOf"):
-            as_of = data["asOf"]
+        series[lv] = stock(symbol, lv, ctx=ctx,
+                           with_chanlun=with_chanlun or with_facts_card)
     # 抬头卡共用本次 build。
     b = ctx.build()
     if symbol not in ctx.fact_index_by_symbol(b["fact_index"]):
@@ -1127,19 +1084,13 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
         b = dict(b, fact_index=index)
     view = fact_view(ctx, b)
     q = quote(view, symbol, include_empty=True).to_dict()
-    # 主波段周期推荐：各周期活跃中枢明细（stock() 已随 series 算出，不重算）+ ATR14 绝对值
-    recommended_level = None
-    daily_facts = ctx.facts("daily", symbol) or []
-    daily_last = daily_facts[-1] if daily_facts else {}
-    atr_pct = daily_last.get("se_atr14_pct")
-    if with_chanlun or with_facts_card:
-        atr14 = chanlun_screen.atr14_abs(daily_last.get("close"), atr_pct)
-        zs_by_lv = {lv: (series.get(lv) or {}).get("zsDetail") for lv in series}
-        recommended_level = recommend_level(zs_by_lv, atr14)
     facts_card = None
     facts_prompt = None
     if with_facts_card:
         # 纯事实卡片：只投影本请求已算好的 series，不重算、不读盘（L2 纯函数）。
+        daily_facts = ctx.facts("daily", symbol) or []
+        daily_last = daily_facts[-1] if daily_facts else {}
+        atr_pct = daily_last.get("se_atr14_pct")
         rs_fact = None
         if q.get("rs") is not None or daily_facts:
             rs_fact = {k: q.get(k) for k in ("rs", "rs1m", "rs3m", "rs12m")}
@@ -1154,11 +1105,13 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
         facts_card = chanlun_screen.facts_card(series, symbol, rs=rs_fact,
                                                config=ctx.chanlun_config)
         facts_prompt = facts_prompt_text(ctx, [symbol])
-    page = StockPage(symbol=symbol, levels=levels, series=series,
-                     quote=q,
-                     profile=ctx.company_profile(symbol), asOf=as_of,
-                     reason=None, factsCard=facts_card,
-                     recommendLevel=recommended_level, factsPrompt=facts_prompt)
+    http_series = {lv: {"bars": d["bars"], "indicators": d["indicators"]}
+                   for lv, d in series.items()}
+    page = StockPage(
+        series=http_series,
+        quote={k: q.get(k) for k in _QUOTE_CARD_KEYS},
+        profile=_project_profile(ctx.company_profile(symbol)),
+        factsCard=facts_card, factsPrompt=facts_prompt)
     return asdict(page)
 
 

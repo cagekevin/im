@@ -121,7 +121,6 @@ class TestReadModelShape(unittest.TestCase):
         macd = s["indicators"]["macd"]
         for k in ("dif", "dea", "hist"):
             self.assertEqual(len(macd[k]), n, k)
-        self.assertEqual(s["lastBarAt"], s["bars"][-1]["ts"])
         cl = s["indicators"]["chanlun"]
         self.assertIn("bis", cl, "默认口径下至少要出笔；算不出必须是 error 而不是空 dict")
         for k in ("bis", "xds", "zsds", "bi_zss", "xd_zss", "bcs", "mmds"):
@@ -146,7 +145,7 @@ class TestReadModelShape(unittest.TestCase):
         with mock.patch.object(read_model, "_ctx", return_value=ctx):
             s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
-        self.assertEqual(s["reason"], "not_ingested")
+        self.assertEqual(s["indicators"], {})
         self.assertIsNone(s["asOf"])
 
 
@@ -368,7 +367,7 @@ class TestStockPageFactsCard(unittest.TestCase):
         ctx = self._ctx_with_row()
         macd = {"dif": [0.1], "dea": [0.0], "hist": [0.2]}
         with mock.patch.object(read_model.chanlun, "compute_with_zs",
-                               return_value=({"bis": []}, None, macd)) as compute, \
+                               return_value=({"bis": []}, macd)) as compute, \
                 mock.patch.object(read_model.chanlun_screen, "facts_card",
                                   return_value={}) as card:
             page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)

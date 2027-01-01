@@ -37,8 +37,20 @@ export function buildChanlunCopyText(card, levelLabels) {
   }
   lines.push("参考收盘 " + p2(meta.closeRef) + "；asOf " + (meta.asOfTs || "—") +
     (meta.tz ? " (tz " + meta.tz + ")" : "") +
+    "；ATR14 " + (isMissing(meta.atr14Abs) ? "—" : p2(meta.atr14Abs)) +
     "；来源 facts 表；configHash " + (meta.configHash || "—") +
     "；引擎 " + (meta.engineVersion || "—") + "。");
+  var mlevels = meta.levels || {};
+  var dataIssues = [];
+  Object.keys(card.timeframe_state || {}).forEach(function (lv) {
+    var m = mlevels[lv] || {};
+    var st = card.timeframe_state[lv] || {};
+    if (m.error) dataIssues.push(levelLabel(levelLabels, lv) + " 缠论算不出");
+    else if (st.status !== "ok") dataIssues.push(levelLabel(levelLabels, lv) + " 无K线");
+    else if (m.staleVsDaily) dataIssues.push(levelLabel(levelLabels, lv) + " 落后日线(" +
+      String((mlevels.daily || {}).asOfTs || "").slice(0, 10) + ")");
+  });
+  lines.push("数据完整性：" + (dataIssues.length ? dataIssues.join("；") : "各周期齐全，无落后"));
 
   // 1) 价位阶梯（按价格降序，距参考收盘的绝对差与百分比；默认展开 ±窗口内，远端折叠）
   var win = meta.ladderWindowPct;
@@ -100,6 +112,8 @@ export function buildChanlunCopyText(card, levelLabels) {
         (az.zd_locked === true ? " · ZD已锁死" :
           (az.zd_locked === false && az.zd_cap !== null && az.zd_cap !== undefined
             ? " · ZD未锁死 · L1/L2较高值 " + p2(az.zd_cap) : "")) +
+        (az.box_atr !== null && az.box_atr !== undefined
+          ? " · 箱宽 " + p2(az.box_atr) + "×ATR14" : "") +
         (st.close_zone ? " · 收盘位置 " + st.close_zone.enum +
           (st.close_zone.pos_in_zs_pct !== null && st.close_zone.pos_in_zs_pct !== undefined
             ? "(" + st.close_zone.pos_in_zs_pct + "%)" : "") +
