@@ -161,7 +161,7 @@ def append(event):
         if not event.get("recordedAt"):
             event["recordedAt"] = timeutil.now_iso()
 
-        # 追加与 fsync 的实现在 appendlog，和 notify 共用同一份。
+        # 追加与 fsync 的实现在 appendlog。
         appendlog.append_lines(events.EVENTS_PATH, [event])
 
         return {"appended": 1, "deduped": False,

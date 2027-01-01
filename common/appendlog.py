@@ -10,12 +10,9 @@
 
 谁在用：
   trading_system/ledger/writer.py   写 events.jsonl（唯一写入口）
-  trading_system/notify.py          写 messages.jsonl
 """
 import json
 import os
-
-import filelock
 
 
 def append_lines(path, rows, fsync=True):
