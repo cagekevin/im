@@ -497,11 +497,16 @@ def _replay_level(bars, config):
             "zs_detail": zs_detail, "last_diff": last_diff}
 
 
+_RS_KEYS = ("rs", "rs1m", "rs3m", "rs12m", "rsAsOf", "week52HighDist",
+            "week52LowDist", "week52AsOf", "marketCapUsd", "atr14Pct")
+
+
 def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
     """个股页 series → 纯事实卡片。
 
     series: {level: {"bars":[{ts,o,h,l,c}], "asOf":..., "indicators":{"chanlun":{9类}}}}
-    rs: 可选的 {"rs":int,"rs1m":..,"rs3m":..,"rs12m":..}（全市场百分位，外部事实）
+    rs: 可选的规范化 RS 事实字典，键固定为 _RS_KEYS（全市场百分位 + 52周/市值/ATR14；
+        缺失字段由本函数补 None，调用方不传原始英文列名）。
     config: 可选的 chanlun.json；给了才做逐根回放补 first_seen/evidence/zs_detail/diff
     返回固定 6 块：meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs。
     不做模糊聚类（只按精确相等合并同价位），不造"共振"结论，不写形容词。
@@ -768,7 +773,8 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
                                 "shared_price_anchors": shared_prices},
         "timeframe_state": tf_state,
         "recent_events_diff": recent_diff,
-        "rs": rs,
+        "rs": ({k: (rs or {}).get(k) for k in _RS_KEYS}
+               if rs is not None else None),
     }
     return card
 

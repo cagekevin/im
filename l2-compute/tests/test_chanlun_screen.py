@@ -292,6 +292,10 @@ class TestFactsCard(unittest.TestCase):
                          ["anchor_price_map", "cross_tf_equalities", "meta",
                           "recent_events_diff", "rs", "timeframe_state"])
         self.assertEqual(a["rs"]["rs"], 70)
+        self.assertEqual(set(a["rs"]), {
+            "rs", "rs1m", "rs3m", "rs12m", "rsAsOf", "week52HighDist",
+            "week52LowDist", "week52AsOf", "marketCapUsd", "atr14Pct"})
+        self.assertIsNone(a["rs"]["atr14Pct"])
         self.assertEqual(a["meta"]["closeRef"], 105.0)
         self.assertEqual(a["meta"]["source"], "facts")
         self.assertEqual(a["timeframe_state"]["daily"]["mmds"]["mode"], "batch")

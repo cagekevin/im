@@ -125,23 +125,21 @@ def _ev_text(o):
     return "；".join(out)
 
 
-def render(card, rs, levels):
+def render(card, levels):
     """6 块纯事实的固定模板渲染，零计算。"""
     L = []
     meta = card.get("meta") or {}
     L.append("== %s 缠论事实卡（纯事实，判定请自行给出）==" % meta.get("symbol"))
+    rs = card.get("rs")
     if rs:
         L.append("RS 相对强度（全市场百分位）: %s · 1月 %s · 3月 %s · 12月 %s" % (
-            _fmt(rs.get("rs_rating"), "", 0), _fmt(rs.get("rs_rating_1m"), "", 0),
-            _fmt(rs.get("rs_rating_3m"), "", 0), _fmt(rs.get("rs_rating_12m"), "", 0)))
+            _fmt(rs.get("rs"), "", 0), _fmt(rs.get("rs1m"), "", 0),
+            _fmt(rs.get("rs3m"), "", 0), _fmt(rs.get("rs12m"), "", 0)))
         L.append("  52周位置: 距52周高 %s%%（0=在最高，越大离高越远）· 高于52周低 %s%%" % (
-            _fmt(rs.get("week_52_high_distance")), _fmt(rs.get("week_52_low_distance"))))
-        cap = rs.get("market_cap_usd") or 0
-        atr14_pct = (card.get("rs") or {}).get("atr14Pct")
-        if atr14_pct is None:
-            atr14_pct = rs.get("se_atr14_pct")
+            _fmt(rs.get("week52HighDist")), _fmt(rs.get("week52LowDist"))))
+        cap = rs.get("marketCapUsd") or 0
         L.append("  市值 %.1f亿$ · ATR14日均波幅 %s%%（供 OCO 远端 Stop 留 1.5–2 倍）" % (
-            cap / 1e8, _fmt(atr14_pct)))
+            cap / 1e8, _fmt(rs.get("atr14Pct"))))
     else:
         L.append("RS 相对强度: N/A（RS 快照无此票）")
     L.append("参考收盘 %s；asOf %s；ATR14 %s；来源 K 线；configHash %s；引擎 %s。" % (
@@ -369,13 +367,18 @@ def main(argv=None):
                 [b["l"] for b in daily_bars],
                 [b["c"] for b in daily_bars], 14)
             atr14_pct = atr_values[-1] if atr_values else None
+        daily_series = series.get("daily") or {}
         rsd = {"rs": rs.get("rs_rating"), "rs1m": rs.get("rs_rating_1m"),
                "rs3m": rs.get("rs_rating_3m"), "rs12m": rs.get("rs_rating_12m"),
+               "rsAsOf": rs_asof if rs else None,
                "week52HighDist": rs.get("week_52_high_distance"),
                "week52LowDist": rs.get("week_52_low_distance"),
+               "week52AsOf": daily_series.get("asOf") if daily_series else None,
                "marketCapUsd": rs.get("market_cap_usd"), "atr14Pct": atr14_pct}
-        card = chanlun_screen.facts_card(series, code, rs=rsd, config=cfg, source="kline")
-        out += ["=" * 80, "", render(card, rs if rs else None, levels), ""]
+        has_rs = bool(rs) or bool(daily_series)
+        card = chanlun_screen.facts_card(series, code, rs=rsd if has_rs else None,
+                                         config=cfg, source="kline")
+        out += ["=" * 80, "", render(card, levels), ""]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8", newline="") as fh:
