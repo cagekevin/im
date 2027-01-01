@@ -23,8 +23,9 @@ cd l2-compute && python -m unittest discover -s tests
 | **改定时 / 补数据** | `agents/数据层守护者.md`「抓数幂等」章（按需抓数、抓过跳过）→ `l1-base/futu-rest/kline.mjs`（REST 补历史 K 线） |
 | **改概念/交易清单** | `l3-analysis/trading_system/config/watchlist-README.md` → `l3-analysis/trading_system/config/watchlist.json` |
 | **查某个数归谁** | `docs/CONVENTIONS.md` §4.2「概念单一实现（Owner 清单）」 |
+| **改接口 / 字段 / 命名前** | `docs/CONVENTIONS.md` §2.4「接口、字段与命名的收口规范」→ `docs/接口契约对照表.md` / `docs/数据流与前后端字段对照.md` / `docs/同物异名清单.md` |
 | **查接口请求/响应/错误契约、factsCard 模板字段对照** | `docs/接口契约对照表.md` |
-| **查同一个东西的多个名字（同物异名）** | `docs/同物异名清单.md` |
+| **查同一个东西的名字 / 跨层字段映射** | `docs/同物异名清单.md` |
 | **查路径该放哪** | `docs/CONVENTIONS.md` §5.2「目录布局与产物归属」 |
 | **加数据源** | `l1-base/futu-rest/README.md`（REST 抓数）/ `l1-base/futu-opend/README.md`（OpenD 抓数）→ `l1-base/l1_out.py` |
 | **数据长什么样 / 怎么接数据源** | `rules/数据规范.md`（5 字段契约、来源分级、缺口留痕、L1 落盘格式、富途两通道与凭据） |
