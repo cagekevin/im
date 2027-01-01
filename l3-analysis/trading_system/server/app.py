@@ -232,20 +232,16 @@ def api_stock(symbol: str, levels: str = None, factsCard: bool = False,
 
 
 @app.get("/api/overview")
-def api_overview(date: str = None, concept: str = None, sub: str = None,
-                 anomalies: bool = False, view: str = None, scope: str = None):
-    """**一屏一次请求**：观察台 + 某个概念详情，共用一轮 build。
-
-    前端概念页原来发两个请求（`Promise.all`），服务端就把同一轮算了两遍。
-    这里一次出两块——"一次页面加载只 build 一次"靠**接口形状**保证，不靠缓存。
-    """
+def api_overview(view: str, scope: str = None, concept: str = None,
+                 sub: str = None):
+    """四页按需读模型：一屏一个 view，一条请求一次 ctx。"""
     try:
-        if view:
-            return read_model.terminal_page(view, scope, concept, sub)
-        return read_model.overview(date, concept, sub, anomalies)
+        return read_model.terminal_page(view, scope, concept, sub)
     except KeyError:
         return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
                     {"concept": concept, "sub": sub})
+    except ValueError as exc:
+        return _err(422, "bad_view", str(exc))
 
 
 @app.get("/api/scanner")

@@ -731,97 +731,14 @@ def _source(symbol, level):
     return paths.rel(l2_out.facts_path(level, symbol))
 
 
-def _market(ctx, b):
-    """大盘成员：默认日线 + 6 周期可切。
-
-    成员来自清单的「大盘」概念，不是写死的四只。`byLevel` 的每个周期各有
-    自己的行情和 spark（CD 日起点按该周期自己的命中行），前端只做展示切换。
-    """
-    out = []
-    view = fact_view(ctx, b)
-    for sym in executor.indices(ctx):
-        q = quote(view, sym)
-        if q is None:
-            continue
-        f = view.index[(sym, "daily")]   # 显示索引（live），不读判定索引
-        row = q.to_dict()
-        row["level"] = "daily"
-        row["byLevel"] = _card_by_level(ctx, q)
-        row["blueOverYellow"] = bool(f.blueOverYellow)
-        row["source"] = _source(sym, "daily")
-        row["bars"] = f.bars
-        out.append(row)
-    return out
 
 
-def _starred_rows(ctx, b, starred):
-    """首页收藏区：每只已收藏的票一张卡，字段与大盘卡同构。
-
-    名单来自 `config/starred.json`（顺序即卡片顺序）；行情仍走
-    `quote` + `_card_by_level`——概念成员和大盘共用同一份，
-    这里不重算任何指标。没有事实表的票跳过，不填 0、不画假卡。
-    """
-    if not starred:
-        return []
-    view = fact_view(ctx, b)
-    out = []
-    watch = set(ctx.watch_symbols)
-    for sym in starred:
-        if sym not in watch:
-            continue
-        q = quote(view, sym)
-        if q is None:
-            continue
-        row = q.to_dict()
-        by_level = _card_by_level(ctx, q)
-        row["byLevel"] = by_level
-        row["source"] = _source(sym, q.level)
-        out.append(row)
-    return out
 
 
-def resonance_levels(b, symbol, direction="buy"):
-    """哪几个周期命中了 CD（buy/sell）。只翻译 executor 已有的结果，不重新算。
-
-    用户口径：显示"谁加谁"（日线 + 4小时），不显示"共振 N 级"——
-    级别数字没有信息量，周期组合才告诉你信号从哪来。
-    """
-    return (b.get("resonance") or {}).get((symbol, direction)) or []
 
 
-def _cd_mark(row):
-    """一根事实行的 CD 标记。只翻译 L2 已算好的 cdBuy/cdSell，不判断。"""
-    buy = bool(row.get("cdBuy"))
-    sell = bool(row.get("cdSell"))
-    if not buy and not sell:
-        return None
-    sig = "both" if buy and sell else ("buy" if buy else "sell")
-    return {"type": sig, "date": str(row.get("asOf") or "")[:10]}
 
 
-def _card_by_level(ctx, q):
-    """卡片投影：quote.periods 的数值原样 + spark/sparkCd。不重算任何指标。
-
-    spark 与 sparkCd 同一次算出，只在卡片组装时算，
-    不进 quote、不进 brief；没有数据不补假走势。
-
-    **窗口固定为最近 60 根，不按"有没有 CD"分叉**（2026-12-09 用户定）。
-
-    CD 标记由 `_cd_mark()` 逐根生成。
-    """
-    out = {}
-    for lv, v in q["periods"].items():
-        rows = ctx.facts(lv, q["symbol"])
-        tail = [r for r in rows[-60:] if r.get("close") is not None]
-        spark = {
-            "closes": [round(float(r["close"]), 4) for r in tail],
-            "cd": [_cd_mark(r) for r in tail],
-        }
-        # 迷你图末点跟实时价：和卡片上的价格同一个数，盘中不出现"数字动、线不动"。
-        if v.get("close") is not None and spark["closes"]:
-            spark["closes"][-1] = round(float(v["close"]), 4)
-        out[lv] = dict(v, spark=spark["closes"], sparkCd=spark["cd"])
-    return out
 
 
 def starred_doc(ctx=None):
@@ -915,152 +832,14 @@ def starred_opend(ctx=None):
     return out
 
 
-def _concepts(ctx=None):
-    """按**子类**分行统计每个周期窗口内的 CD 命中。
-
-    口径（2026-12-05 PRD 5.6 + 2026-12-06 全周期）：
-    1. 不跨子类合并。"比特币·挖矿"和"比特币·交易/持有"不是一件事。
-    2. **窗口 = 5 个交易日**，不是"今天这一根"。
-       CD 平均 65 根才出现一次，只看今天会漏掉 92%。
-    3. **每个周期独立统计**：共振早就按事实表里的全部周期数了，
-       概念卡原来只看 daily 一个周期，其它周期明明有 CD 却看不见。
-    4. 分母是**有数据的成员**，不是全部成员。
-       缺数据会压低比例导致永不触发，所以分母要诚实。
-
-    **数据从事实表数，不从 signals 反推。**
-    signals 只含"今天这一根"的 CD，用它算窗口必然错。
-    窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
-    """
-    ctx = ctx or _ctx()
-    levels = known_levels(ctx)
-    out = []
-    for cname, sub, syms in ctx.by_subconcept():
-        hits, have, avg_chg = _subconcept_stats(ctx, syms, levels)
-        out.append({
-            "concept": cname, "sub": sub,
-            "members": len(syms),
-            "haveData": have,
-            "cdByLevel": hits,
-            "chg": avg_chg,
-        })
-    return out
 
 
-def _subconcept_stats(ctx, syms, levels):
-    """单个子类：各周期 5 日 CD 命中 + 日线等权涨跌。
-
-    `cdByLevel` 只有有命中的周期才有值；CD 比例的分母是"有日线事实的成员"
-    （`have`）——只有快照、没有日线事实的成员不能算进去，否则稀释 CD 比例。
-    涨跌另用 `chg_n` 计数：快照优先（全标的实时），没有快照回 REST；
-    只有快照、没有日线事实的成员也计入涨跌分母。
-    窗口口径只有一份实现：`ctx.window_hits()`，这里不自己切窗口。
-    """
-    hits = {}
-    have = 0
-    chg_sum = 0.0
-    chg_n = 0
-    view = fact_view(ctx, {"fact_index": {}})
-    for sym in syms:
-        for lv in levels:
-            has_buy, has_sell = ctx.window_hits(lv, sym)
-            if not (has_buy or has_sell):
-                continue
-            cell = hits.setdefault(lv, {"buy": 0, "sell": 0})
-            if has_buy:
-                cell["buy"] += 1
-            if has_sell:
-                cell["sell"] += 1
-
-        rows = ctx.facts("daily", sym) or []
-        if rows:
-            have += 1
-        chg = quote(view, sym, include_empty=True).chg
-        if chg is not None:
-            chg_sum += float(chg)
-            chg_n += 1
-    return hits, have, (round(chg_sum / chg_n, 2) if chg_n else None)
 
 
-def _account(b):
-    """账户快照。
-
-    这三个数都是加总，不含判断（判断在 decide）。放在读模型里是因为
-    账本页和观察台都要看，但谁都不该自己再算一遍。
-
-    `openCost` 用成本不用市值：现金 = 本金 − 持仓成本 + 已实现，
-    这样四个数能对上（用市值的话，"占用 + 现金 ≠ 本金"）。
-    """
-    params = b["params"]
-    capital = params["capital"]
-    t = _account_totals(b["state"]["positions"], b["state"]["ledger"])
-    return {
-        "capital": capital,
-        "positionSize": params["positionSize"],
-        "openCost": t["openCost"],
-        "openFee": t["openFee"],
-        "realized": t["realized"],
-        "fees": t["fees"],
-        "cash": round(capital - t["openCostRaw"] - t["openFeeRaw"] + t["realizedRaw"], 2),
-        "openCount": t["openCount"],
-        "closedCount": t["closedCount"],
-    }
 
 
-def _account_totals(positions, ledger):
-    """账户加总：今日与历史各组装自己的 capital/cash，但加总只有这一份。
-
-    `openCost` 用成本不用市值：现金 = 本金 − 持仓成本 + 已实现。
-    持仓的买入佣金也算已花出去的钱（否则"现金 − 占用 = 本金"对不上）；
-    已平仓那部分佣金已经含在 pnl 里，不重复扣。
-    """
-    open_cost = sum((p.get("qty") or 0) * (p.get("entry") or 0) for p in positions)
-    open_fee = sum(p.get("fee") or 0 for p in positions)
-    realized = sum((r.get("pnl") or 0) for r in ledger)
-    fees = round(sum((r.get("fee") or 0) for r in ledger) + open_fee, 2)
-    return {
-        "openCost": round(open_cost, 2), "openCostRaw": open_cost,
-        "openFee": round(open_fee, 2), "openFeeRaw": open_fee,
-        "realized": round(realized, 2), "realizedRaw": realized,
-        "fees": fees,
-        "openCount": len(positions), "closedCount": len(ledger),
-    }
 
 
-def _actions(b):
-    """今天机器人想做什么。快照要回答"它干了什么、放弃了什么"。
-
-    只搬 Decision，不重新判。skip 分两层给：
-    - `skipped`：按原因汇总（扫一眼用）
-    - `skippedDetail`：逐只列（`reason + symbol + level + rank + quotaRemain`），
-      以 reason ∈ executor.SKIP_WRITE_REASONS（被放弃的那三个）为口径，
-      PRD「放弃了哪几只」靠它。
-    L3 / 快照页只渲染，不许在这里二次筛。
-    """
-    opens, closes, skip_by, skip_detail = [], [], {}, []
-    for d in b["decisions"]:
-        if d.action == "open":
-            opens.append({"symbol": d.symbol, "level": d.level,
-                          "price": d.price, "concept": d.concept,
-                          "detail": d.detail})
-        elif d.action == "close":
-            closes.append({"symbol": d.symbol, "level": d.level,
-                           "price": d.price, "tradeId": d.tradeId,
-                           "detail": d.detail})
-        else:
-            skip_by[d.reason] = skip_by.get(d.reason, 0) + 1
-            if d.reason in executor.SKIP_WRITE_REASONS:
-                skip_detail.append({
-                    "symbol": d.symbol, "level": d.level, "reason": d.reason,
-                    "rank": d.rank, "quotaRemain": d.quotaRemain,
-                    "concept": d.concept, "price": d.price, "detail": d.detail,
-                })
-    return {
-        "open": opens,
-        "close": closes,
-        "skipped": [{"reason": k, "count": v}
-                    for k, v in sorted(skip_by.items(), key=lambda kv: -kv[1])],
-        "skippedDetail": skip_detail,
-    }
 
 
 @dataclass(frozen=True)
@@ -1226,64 +1005,10 @@ def quote(view, sym, include_empty=False):
     )
 
 
-def brief(ctx, b, symbols=None):
-    """观察台简表 = quote 的列表投影，只负责挑选和排序。
-
-    **唯一列表投影**：全部标的摘要只从这里出；侧边栏/表格只做字段选择。
-    保持传入成员顺序。排序由页面显式选择。
-    """
-    symbols = symbols if symbols is not None else ctx.watch_symbols
-    view = fact_view(ctx, b)
-    rows = [r for sym in symbols for r in [quote(view, sym)] if r]
-
-    return [r.to_dict() for r in rows]
 
 
-def _anomalies(rows):
-    """补上 id / resolved。P4-a 只显示，不处理。"""
-    out = []
-    for i, a in enumerate(rows):
-        out.append({
-            "id": "an-%03d" % (i + 1),
-            "kind": a.get("kind"),
-            "symbol": a.get("symbol"),
-            "level": a.get("level"),
-            "symbols": a.get("symbols"),
-            "detail": a.get("detail"),
-            "resolved": False,
-        })
-    return out
 
 
-def _payload(ctx, b):
-    starred = starred_symbols(ctx)
-    return {
-        "date": b["today"],
-        "asOf": b["as_of"],
-        # 这一屏是什么时候生成的（美东）。前端拿它显示"已刷新 HH:MM:SS"。
-        "refreshedAt": b.get("observed_at"),
-        "paramsVersion": b["version"],
-        "runId": b["runId"],
-        "scope": b["scope"],
-        "archived": False,
-        "g3Passed": ctx.g3_passed,
-        "eventsCount": len(ctx.events),
-        "market": _market(ctx, b),
-        "starred": _starred_rows(ctx, b, starred),
-        "positions": [_with_text(p) for p in b["state"]["positions"]],
-        "ledger": [_with_text(x) for x in b["state"]["ledger"]],
-        "account": _account(b),
-        "concepts": _concepts(ctx),
-        "actions": _actions(b),
-        "anomalies": _anomalies(b["anomalies"]),
-        "brief": brief(ctx, b),
-        "gaps": _gaps(b),
-        # 全市场 CD 广度序列（展示用，不进判定）。事实表一更新下次请求就是新的。
-        "cdBreadth": ctx.cd_breadth,
-        # 日期条：最近 10 个交易日（最新在前）。前端据此渲染"回看"按钮。
-        "recentDates": recent_dates(ctx, 10),
-        "isToday": True,
-    }
 
 
 def _with_text(row):
@@ -1300,144 +1025,14 @@ def _with_text(row):
     return out
 
 
-def _gaps(b):
-    out = []
-    if b["gaps"]:
-        out.append("%d 只标的没算出（%s）"
-                   % (len(b["gaps"]), next(iter(b["gaps"].values()))))
-    # 周期过期由 anomaly 清单如实展示（哪个周期、停在哪、本周期不开不平）。
-    # 这里不再用整轮 latest 另拼一句"全市场…本轮不开不平"——它与事实矛盾
-    # （只有过期周期停摆，别的周期照常开平），且与 anomaly 重复。
-    return out
 
 
 # ---------------------------------------------------------------------------
 # 历史：只读落盘，不重算
 # ---------------------------------------------------------------------------
 
-def _events_until(ctx, date):
-    """截到某天（含）为止的事件。
-
-    `derive()` 不会自己按日期过滤，它只是拿 as_of 当"多少天"的基准。
-    要回看某天的持有状态，必须先把事件截断——这是"读当时的状态"，
-    和"用今天的代码重算当时的判断"是两件事，PRD 3.5.1 只禁止后者。
-    """
-    return ctx.events_until(date)
 
 
-def _payload_from_archive(ctx, date):
-    """历史读模型：**全部由事件流还原**，不依赖任何"按日期归档"的产物。
-
-    为什么这样改（2026-12-05）：
-    原来这里调 `store.load_facts(date)`——那个函数**从来不存在**，
-    历史分支从没跑通过，点任何历史日期都会 AttributeError。
-
-    而且"按日期归档 facts"这个设计本身是多余的：
-    交易状态由事件还原（watch_add / watch_remove / open / close）。
-    事件流已经按 `date` 记了每条，截断到某一天就能还原那天的状态，
-    不需要再存一份快照。
-
-    这里只做两件事：
-      1. `events.derive(截断后的事件, as_of=date)` → 那天的观察池/持仓/账本
-      2. 行情数字从**当前发布代的事实表**里取（历史 Bar 不会变，见下）
-
-    **行情数字可以取当前发布代的**：事实表是"一根 Bar 一行、只收已收盘 Bar"，
-    2026-12-01 那根日线的梯子今天算、明天算都一样。
-    所以历史页不需要"当天的快照文件"，直接读事实表里 asOf <= date 的最后一行。
-    本轮归档只认当前发布代，不承诺跨回收旧代/跨 schema 还原（PLAN-40 已明确边界）。
-
-    **判定（action/reason）留空**：那是当时的判断，当时没落盘，补就是编。
-    """
-    # 截断**一次**：derive 和 eventsCount 用的是同一份事件，读两遍只是白读。
-    evs = _events_until(ctx, date)
-    st = ctx.derive(evs, as_of=date)
-    t = _account_totals(st["positions"], st["ledger"])
-
-    # 每只票在 date 当天（或之前最近一根）的事实。
-    # 记下结果而不是重算：同一只票可能既是观察池成员又在 market 里查过。
-    # None 也要记住（"确认没有"也是结论）。
-    fact_index = {}
-    archive_gaps = []
-
-    def _fact_at(symbol, level):
-        key = (symbol, level)
-        if key in fact_index:
-            return fact_index[key]
-        rows = [r for r in ctx.facts(level, symbol)
-                if (r.get("asOf") or "")[:10] <= date]
-        row = rows[-1] if rows else None
-        fact = None
-        if row is not None:
-            try:
-                fact = ctx.as_fact(level, symbol, row)
-            except (TypeError, KeyError, ValueError):
-                # 老行缺字段：如实报缺口，不抛 500。
-                archive_gaps.append("%s %s 的事实行缺字段（%s）"
-                                    % (symbol, level, row.get("asOf") or "?"))
-        fact_index[key] = fact
-        return fact
-
-    # 历史页的 CD 当时没落盘：窗口来源明确返回空，不拿今天的信号冒充。
-    # 行情字段仍走唯一的 quote 实体，和今日页同口径。
-    view = FactView(index=fact_index,
-                    by_symbol=ctx.fact_index_by_symbol(fact_index),
-                    window_hits=lambda _lv, _sym: (False, False),
-                    name_of=ctx.symbol_name,
-                    concepts_of=ctx.concept_of,
-                    default_level="daily",
-                    ctx=None)   # 归档页恒 REST，不给实时价或今日数据
-
-    # 大盘：成员来自清单里配置的那个概念（名字在 intent.json）
-    market = []
-    for sym in executor.indices(ctx):
-        f = _fact_at(sym, "daily")
-        if not f:
-            continue
-        row = quote(view, sym).to_dict()
-        row.update({
-            "level": "daily",
-            "blueOverYellow": bool(f.blueOverYellow),
-            "source": _source(sym, "daily"),
-            "bars": f.bars,
-        })
-        market.append(row)
-
-    return {
-        "date": date,
-        "asOf": max((m["asOf"] for m in market), default=None),
-        "paramsVersion": None,
-        "runId": None,
-        "scope": "archive",
-        "archived": True,
-        "g3Passed": ctx.g3_passed,
-        "eventsCount": len(evs),
-        "market": market,
-        "positions": [_with_text(p) for p in st["positions"]],
-        "ledger": [_with_text(x) for x in st["ledger"]],
-        "account": {
-            "capital": None, "positionSize": None,
-            "openCost": t["openCost"],
-            "openFee": t["openFee"],
-            "realized": t["realized"],
-            # 口径与今日一致：平仓佣金在 pnl 里、持仓买入佣金另算。
-            "fees": t["fees"],
-            "cash": None,
-            "openCount": t["openCount"],
-            "closedCount": t["closedCount"],
-        },
-        "concepts": [],
-        "actions": {"open": [], "close": [], "skipped": []},
-        "anomalies": st.get("anomalies") or [],
-        "brief": [],
-        "gaps": archive_gaps + [
-            "历史页 = 截断到该日的事件流 + 事实表里 asOf ≤ 该日的最后一根",
-            "action/reason 当时未落盘，历史页留空，不补判",
-        ],
-        # 全市场 CD 广度是全历史统计，与回看哪天无关（前端可在图里竖线标当天）。
-        "cdBreadth": ctx.cd_breadth,
-        "recentDates": recent_dates(ctx, 10),
-        "isToday": False,
-    }
 
 
 def _resolve_concept_members(ctx, name, sub=None):
@@ -1451,158 +1046,18 @@ def _resolve_concept_members(ctx, name, sub=None):
     return all_members
 
 
-def _empty_member_row(sym):
-    """概念成员行只存**成员状态**；行情字段按 symbol 从 `daily.brief` 取。
-
-    没有数据的成员也要有一行（否则页面没法移除它），状态全为空。
-    """
-    return {
-        "symbol": sym, "haveData": False,
-        "inPool": False, "cdDate": None, "days": None,
-        "cdBuyLevels": [], "cdSellLevels": [], "byLevel": {},
-        "action": "none", "reason": None,
-        "reasonText": "仅观察", "canOpen": False,
-    }
 
 
-def _build_concept_member_row(ctx, b, view, dec, pool, sym, level):
-    """概念成员行 = 成员状态 + `byLevel` 卡片切片。
-
-    quote 只用来产出 `byLevel`（它带 spark）；行情摘要本身不再逐行内嵌，
-    前端按 symbol 从 `daily.brief` 查——同一个 quote 字段全屏只存一份。
-    """
-    row = _empty_member_row(sym)
-    q = quote(view, sym)
-    if q is None:
-        return row
-    w = pool.get((sym, level)) or {}
-    d = dec.get((sym, level))
-    by_level = _card_by_level(ctx, q)
-    row["haveData"] = True
-    row.update({
-        "inPool": bool(w), "cdDate": w.get("cdDate"), "days": w.get("days"),
-        "cdBuyLevels": resonance_levels(b, sym, "buy"),
-        "cdSellLevels": resonance_levels(b, sym, "sell"),
-        "byLevel": by_level,
-        "action": d.action if d else "none",
-        "reason": d.reason if d else None,
-        "reasonText": decide.REASONS.get(d.reason, "") if d else "仅观察",
-        "canOpen": bool(d and d.action == "open"),
-    })
-    return row
 
 
-def concept_detail(name, sub=None, days=10, ctx=None, brief_rows=None):
-    """概念详情页：**该概念最近 10 个交易日的 CD 信号 + 黄蓝梯子情况**。
-
-    为什么要这个页面（2026-12-05 用户定）：
-    首页的概念卡片只显示"现在有多少成员出 CD"——那是**一个数**。
-    点进去要看的是"这个板块最近十天在干什么"，那是**一条时间线**。
-
-    三块内容，各回答一个问题：
-
-    | 块 | 回答 | 数据 |
-    |---|---|---|
-    | 成员 × 日期 的 CD 矩阵 | 哪天有几只出信号 | 事实表 cdBuy/cdSell |
-    | 每只成员当前的梯子位置 | 站上 / 带内 / 跌破 | 事实表 position |
-    | 板块整体状态 | 今天几只站上、几只跌破 | 上一条的汇总 |
-
-    **口径**：
-    - 只看 daily 级别。概念是"板块级资金在动"，用日线看趋势；
-      30m 看的是盘中噪音，不适合判断"板块在不在动"。
-    - 子类不合并（挖矿和交易所不是一件事）。
-    - 分母是**有数据的成员**，不是全部成员。
-    """
-    ctx = ctx or _ctx()
-    level = "daily"
-    all_members = _resolve_concept_members(ctx, name, sub)
-
-    # CD 视图统一 5 日窗口、全周期，直接取 executor 已算好的 resonance_map。
-    # 不再单独算 10 日 daily 矩阵——那是重复计算，且口径和共振不一致。
-    b = ctx.build()
-    view = fact_view(ctx, b)
-    dec = {(d.symbol, d.level): d for d in b["decisions"]}
-    pool = {(w["symbol"], w["level"]): w for w in b["state"]["watchlist"]}
-    rows_out = [_build_concept_member_row(ctx, b, view, dec, pool, sym, level)
-                for sym in all_members]
-
-    # 成员行情只有 `daily.brief` 一份。调用方（overview / 快照）把本轮已经
-    # 算好的 brief 传进来，这里按成员过滤；独立调用时自己取一次，口径相同。
-    if brief_rows is None:
-        brief_rows = brief(ctx, b, all_members)
-    member_set = set(all_members)
-    member_brief = [r for r in brief_rows if r.get("symbol") in member_set]
-    brief_by_sym = {r["symbol"]: r for r in member_brief}
-
-    have = [r for r in rows_out if r["haveData"]]
-    # 板块整体：只数有数据的成员，分母诚实。
-    # buyHits/sellHits = 有 CD 的成员数（口径和共振一致，5日窗口全周期）。
-    # 位置来自 brief，成员状态里不再重复存 quote 字段。
-    summary = {
-        "members": len(all_members),
-        "haveData": len(have),
-        "above": sum(1 for r in have
-                     if (brief_by_sym.get(r["symbol"]) or {}).get("position") == 2),
-        "inside": sum(1 for r in have
-                      if (brief_by_sym.get(r["symbol"]) or {}).get("position") == 1),
-        "below": sum(1 for r in have
-                     if (brief_by_sym.get(r["symbol"]) or {}).get("position") == 0),
-        "buyHits": sum(1 for r in have if r["cdBuyLevels"]),
-        "sellHits": sum(1 for r in have if r["cdSellLevels"]),
-    }
-
-    # 每张成员卡自带周期 Tab，读自己的 byLevel；不需要板块级聚合字段
-    # （原 segByLevel 在改成每卡 Tab 后无人消费，已删）。
-    return {
-        "concept": name, "sub": sub, "level": level,
-        "summary": summary,
-        "members": rows_out,
-        "isToday": True,
-    }
 
 
-def recent_dates(ctx=None, n=10):
-    """最近 n 个**交易日**，最新在前。
-
-    为什么由事实表驱动、不是由事件驱动：
-    交易日是"行情有没有"的事实，事件是"那天有没有交易"的事实。
-    两者不同：一年 250 个交易日，但可能只有 20 天有事件。
-    用事件驱动日期条，会出现"昨天没有交易 → 昨天这个按钮不存在"，
-    人就没法回看昨天的行情。
-
-    **为什么不是"最近 10 个自然日"**：周末和节假日没有 Bar，
-    给一堆点了是空的日期只会让人以为系统坏了。
-    从事实表取真实存在的 asOf，每个都点得开。
-
-    数据来源：拿一只**必然有数据**的标的（大盘第一只）的日线 asOf。
-    不扫全表——那要读 82 个文件，而日期轴只需要一条序列。
-    """
-    ctx = ctx or _ctx()
-    idx = executor.indices(ctx)
-    if not idx:
-        return []
-    rows = ctx.facts("daily", idx[0])
-    ds = sorted({(r.get("asOf") or "")[:10] for r in rows if r.get("asOf")},
-                reverse=True)
-    return ds[:n]
 
 
 # ---------------------------------------------------------------------------
 # 对外
 # ---------------------------------------------------------------------------
 
-def daily(date=None, ctx=None):
-    """今日读模型。date 早于今天 → 读落盘，缺就 not_archived。
-
-    `ctx` 由调用方给（一次请求一个），不给就现造。
-    页面要观察台 + 异常 + 概念页三块时，传同一个 ctx 就只算一轮。
-    """
-    ctx = ctx or _ctx(date)
-    if date and date < timeutil.today():
-        return _payload_from_archive(ctx, date)
-
-    b = ctx.build()          # 判定/账本纯 REST；显示出口在 fact_view 里派生 live
-    return _payload(ctx, b)
 
 
 def _lag_vs_daily(ctx, symbol, level, as_of):
@@ -1818,43 +1273,6 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
     return asdict(page)
 
 
-def overview(date=None, concept=None, sub=None, anomalies=False):
-    """**一次页面加载 = 一次请求 = 一轮 build。**
-
-    概念页原来发两个请求：一个概念详情、一个观察台。两个请求各自造 ctx、
-    各自 build 一轮，同一屏把 6 个周期 × 85 只算两遍。
-    这不是"缓存没加"，是**边界挂错了层**——ctx 的寿命应该是"这次请求"，
-    而页面要的两块数据应该在同一次请求里出。
-
-    返回 {"daily": ..., "concept": ...}；概念不存在就抛 KeyError，
-    由 app 层翻成 404（判断留在这里，不搬到路由里）。
-    带 `concept` 时 daily 只保留概念页真正用的字段（asOf / g3Passed / brief）；
-    brief 是按成员过滤后的投影，成员行的行情字段靠它解析。
-    """
-    ctx = _ctx(date)
-    daily_payload = daily(date, ctx)
-    out = {}
-    if concept:
-        detail = concept_detail(concept, sub, ctx=ctx,
-                                brief_rows=daily_payload.get("brief"))
-        out["concept"] = detail
-        # 概念成员行只存状态 + byLevel；行情字段由前端按 symbol 从这份
-        # `daily.brief` 取。这里先按成员过滤，在线和静态快照看到的是同一份
-        # brief 投影，不另造列表。
-        member_set = {r.get("symbol") for r in detail["members"]}
-        out["daily"] = {
-            "asOf": daily_payload.get("asOf"),
-            "g3Passed": daily_payload.get("g3Passed"),
-            "brief": [r for r in (daily_payload.get("brief") or [])
-                      if r.get("symbol") in member_set],
-        }
-    else:
-        out["daily"] = daily_payload
-    if anomalies:
-        # 异常本来就在 daily 里；单独取一次只是为了不逼调用方从 daily 里挖，
-        # **复用同一个 ctx**，不会再算一轮。
-        out["anomalies"] = daily_payload["anomalies"]
-    return out
 
 
 def terminal_scope(ctx, scope=None, concept=None, sub=None):

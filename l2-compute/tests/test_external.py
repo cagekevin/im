@@ -231,45 +231,6 @@ class TestAdapterSelection(unittest.TestCase):
         self.assertEqual(got["full"], rows[0])
 
 
-class TestHomePayloadDoesNotMixRS(unittest.TestCase):
-
-    def test_daily_has_no_rs(self):
-        from unittest import mock
-        c = mock.MagicMock()
-        c.events = []
-        c.cd_breadth = []
-        c.watch_symbols = []
-        c.fact_levels = {}
-        c.quotes = {}
-        c.rs = None
-        c.market_health = None
-        c.facts.return_value = []
-        c.window_hits.return_value = (False, False)
-        c.by_subconcept.return_value = []
-        c.rs_of.return_value = None
-        c.concept_of.return_value = None
-        c.chanlun_screen.return_value = {}
-        c.symbol_name.return_value = "测试"
-        c.members.return_value = []
-        c.build.return_value = {
-            "today": "2026-12-04", "as_of": "2026-12-04T16:00:00-05:00",
-            "observed_at": "2026-12-04T16:00:00-05:00",
-            "version": "test", "runId": "run-test", "scope": "watchlist",
-            "state": {"watchlist": [], "positions": [], "ledger": []},
-            "decisions": [], "fact_index": {}, "fresh_cd": [],
-            "gaps": {}, "anomalies": [],
-            "params": {"capital": 100000.0, "positionSize": 10000.0},
-            "resonance": {},
-        }
-        with mock.patch.object(read_model, "_ctx", return_value=c):
-            d = read_model.daily()
-        self.assertNotIn("rs", d)
-        self.assertNotIn("marketHealth", d)
-        for row in d.get("brief") or []:
-            self.assertNotIn("rs", row)
-            self.assertNotIn("marketHealth", row)
-
-
 class TestScannerExpr(unittest.TestCase):
     """筛选器表达式求值：照搬对方口径，缺值策略与 any/all 组合。"""
 

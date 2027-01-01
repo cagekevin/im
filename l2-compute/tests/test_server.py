@@ -109,29 +109,7 @@ class TestScanScope(unittest.TestCase):
 @unittest.skipUnless("US.SPY" in l2_in.kline_symbols("daily"),
                      "本机没有 K 线数据")
 class TestReadModelShape(unittest.TestCase):
-    """读模型的结构契约。
-
-    **整个类共用一份 payload**：daily() 是 (事实表, 事件流, 清单) 的纯函数输出，
-    同一份数据下每条断言看到的都是同一个结果。原来 6 条用例各算一遍，
-    光这一项就是 10 秒——重复的是执行，不是覆盖。
-    需要**独立状态**的用例（换 EVENTS_PATH 的）自己算，不受这里影响。
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        cls.d = read_model.daily()
-
-    def test_daily_required_keys(self):
-        d = self.d
-        for k in ("date", "asOf", "market", "anomalies",
-                  "brief", "positions", "ledger",
-                  "g3Passed", "eventsCount", "scope"):
-            self.assertIn(k, d)
-        self.assertEqual(len(d["market"]), 4)
-        for m in d["market"]:
-            self.assertTrue(
-                m["source"].startswith("l2-compute/output/facts/"),
-                m["source"])
+    """读模型（个股/读模型）剩余的结构契约。"""
 
     def test_series_arrays_are_aligned(self):
         """四条梯子必须与 bars 等长；指标数据统一挂 indicators 下（PLAN-31 4.3）。"""
@@ -160,187 +138,16 @@ class TestReadModelShape(unittest.TestCase):
             read_model.stock("US.NOT_A_SYMBOL")
 
     def test_missing_level_is_not_ingested(self):
-        """标的在、周期没接 → 200 + not_ingested，不是 404，也不画假图。
-
-        契约是「事实表空 + 标的在」= not_ingested。
-        """
+        """标的在、周期没接 → 200 + not_ingested，不是 404，也不画假图。"""
         from unittest import mock
         sym = "US.TEST"
         ctx = _empty_ctx({})
         ctx.watch_symbols = [sym]
-        # 打数据源：这份 ctx 没有这个周期的事实表，没有原始 K 线兜底可走。
         with mock.patch.object(read_model, "_ctx", return_value=ctx):
             s = read_model.stock(sym, "30m")
         self.assertEqual(s["bars"], [])
         self.assertEqual(s["reason"], "not_ingested")
         self.assertIsNone(s["asOf"])
-
-    def test_concepts_split_by_sub(self):
-        """有子类的概念必须**按子类分行**，不能合成一行。
-
-        ⚠️ 不写死"比特币有 3 个子类"（2026-12-05 修）：
-        子类数量取决于清单内容（矿机那 3 只被流动性门槛筛掉了，从 3 变 2），
-        写死数量等于把测试绑在数据上，改清单就红，而代码没错。
-
-        要守的是**结构**：一个概念有几个子类，就出几行，且 sub 不为 None。
-        """
-        d = self.d
-        raw = concepts.load_raw()
-        for cname, body in raw.items():
-            want = len((body.get("subs") or {}))
-            got = [c["sub"] for c in d["concepts"] if c["concept"] == cname]
-            self.assertEqual(len(got), want,
-                             "%s 有 %d 个子类，却出了 %d 行" % (cname, want, len(got)))
-            if want > 1 or list((body.get("subs") or {}).keys()) != [""]:
-                self.assertNotIn(None, got, "%s 的子类不能塌成一个空值" % cname)
-
-    def test_concepts_cd_is_per_level(self):
-        """概念卡的 CD 命中按周期给，不再是日线单周期两个数。"""
-        d = self.d
-        for c in d["concepts"]:
-            self.assertIn("cdByLevel", c)
-            self.assertNotIn("buyHits", c)
-            self.assertNotIn("sellHits", c)
-            for lv, hit in c["cdByLevel"].items():
-                self.assertIn(lv, ("weekly", "daily", "4h", "2h", "60m", "30m"))
-                self.assertGreater(hit["buy"] + hit["sell"], 0,
-                                   "只有有命中的周期才写进来")
-        scope = {x["symbol"] for x in d["brief"]}
-        self.assertIsInstance(scope, set)
-
-    def test_account_adds_up(self):
-        """本金 = 持仓成本 + 持仓佣金 + 现金 − 已实现。五块钱必须能对上。
-
-        旧版本用 fee=0 的持仓，断言 `cash + openCost - realized == capital`——
-        那是个恒等式（cash 就是这么定义的），**永远为真**，
-        恰好把"持仓 fee 没进 cash"这个真 bug 盖住了。
-        现在持仓带 fee，等式必须把佣金算进去，fee 漏算/算重都会红。
-        """
-        b = {
-            "params": PARAMS,
-            "state": {
-                "positions": [{"qty": 100, "entry": 10.0, "fee": 1.0},
-                              {"qty": 50, "entry": 20.0, "fee": 1.0}],
-                "ledger": [{"pnl": -500.0, "fee": 2.0}, {"pnl": 200.0, "fee": 2.0}],
-            },
-        }
-        a = read_model._account(b)
-
-        self.assertEqual(a["openCost"], 2000.0)
-        self.assertEqual(a["openFee"], 2.0, "持仓佣金必须算进去")
-        self.assertEqual(a["realized"], -300.0)
-        self.assertEqual(a["cash"], 100000 - 2000 - 2 - 300)
-        self.assertEqual(a["fees"], 6.0, "已平仓 4 元 + 持仓 2 元")
-        # 含佣金才平衡；漏掉 openFee 时这里会差 2 元
-        self.assertEqual(a["cash"] + a["openCost"] + a["openFee"] - a["realized"],
-                         a["capital"])
-
-    def test_account_empty(self):
-        """账本为空时，四个数必须对得上。
-
-        ⚠️ 用**临时账本**，不读生产 events.jsonl（2026-12-05 修）。
-        原来直接读真实账本，等于假设"生产账本永远是空的"——
-        真开了一笔仓之后这个测试就红了，而代码没错。
-        测试不能依赖生产状态，否则它测的是"今天有没有交易"，不是"加法对不对"。
-        """
-        import tempfile
-        from unittest import mock
-        tmp = tempfile.mkdtemp()
-        old = events.EVENTS_PATH
-        events.EVENTS_PATH = os.path.join(tmp, "events.jsonl")
-        open(events.EVENTS_PATH, "w").close()
-        try:
-            a = read_model.daily()["account"]
-            self.assertEqual(a["openCost"], 0)
-            self.assertEqual(a["realized"], 0)
-            self.assertEqual(a["cash"], a["capital"])
-        finally:
-            events.EVENTS_PATH = old
-
-    def test_g3_defaults_to_false(self):
-        """没通过 G-3 就不能带灰条——横幅是"别拿它做决定"的最后一道闸。"""
-        self.assertFalse(read_model.g3_passed())
-
-    def test_scope_is_watchlist(self):
-        d = self.d
-        self.assertEqual(d["scope"], "watchlist")
-        # 只看 out_of_scope 这一条的 detail：清单外旧文件汇总成一条，不该逐只刷 stale。
-        # 清单内真正落后的票产生 stale_data 是正常的，不在这条断言范围内。
-        scope_text = " ".join((a["detail"] or "") for a in d["anomalies"]
-                              if a["kind"] == "out_of_scope")
-        self.assertNotIn("落后全市场", scope_text,
-                         "清单外的旧文件不该刷成逐只 stale 异常")
-
-
-class TestSpark(unittest.TestCase):
-    """卡片迷你走势：**固定最近 60 根，不按有没有 CD 分叉**。
-
-    2026-12-09 用户定：信号池的折线不能例外，要和普通股票一样。
-
-    原来按 CD 日起算，没 CD 才回退 60 根。后果是信号池里的票（必然有 CD）
-    只有 1-2 个点，看起来像"只有一个点"，而普通股票有 60 个点。
-    现在统一走固定窗口，CD 标记仍逐根画（_cd_mark），只是起点不跟 CD 走。
-    """
-
-    class Ctx(object):
-        def __init__(self, rows):
-            self.rows = rows
-
-        def facts(self, level, symbol):
-            return self.rows
-
-    def _make_quote(self, symbol="US.X"):
-        # quote 的最小形状：_card_by_level 只读 periods
-        return {"symbol": symbol, "periods": {"30m": {"close": 99.0}}}
-
-    def test_window_is_fixed_60_not_cd_date(self):
-        """有 CD 的票和无 CD 的票，点数必须一样——这是"不例外"的核心判据。"""
-        import read_model
-        # 200 根，其中第 3 根有 CD（很靠近起点）
-        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
-                 "close": float(i)} for i in range(200)]
-        rows[2]["cdBuy"] = True
-
-        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
-        spark = got["30m"]["spark"]
-
-        self.assertEqual(len(spark), 60,
-                         "固定 60 根；从 CD 日起算的话这里会是 198")
-
-    def test_no_cd_also_60(self):
-        """没有 CD 的票也是 60 根，两条路径长度一致。"""
-        import read_model
-        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
-                 "close": float(i)} for i in range(200)]
-
-        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
-        self.assertEqual(len(got["30m"]["spark"]), 60)
-
-    def test_cd_mark_still_drawn(self):
-        """窗口固定了，但 CD 标记仍要逐根画出来。"""
-        import read_model
-        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
-                 "close": float(i)} for i in range(200)]
-        # 最后一根打 CD，必然落在窗口内
-        rows[-1]["cdBuy"] = True
-
-        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
-        marks = got["30m"]["sparkCd"]
-
-        self.assertEqual(len(marks), 60)
-        hits = [m for m in marks if m]
-        self.assertEqual(len(hits), 1, "CD 标记不能被窗口裁掉")
-        self.assertEqual(hits[0]["type"], "buy")
-
-    def test_last_point_follows_quote_close(self):
-        """末点跟实时价：卡片上的数字和线尾必须是同一个数。"""
-        import read_model
-        rows = [{"asOf": "2026-12-%02dT10:00:00-05:00" % (1 + i // 2),
-                 "close": float(i)} for i in range(100)]
-
-        got = read_model._card_by_level(self.Ctx(rows), self._make_quote())
-        self.assertEqual(got["30m"]["spark"][-1], 99.0,
-                         "末点取 quote 的 close（99.0），不是事实表最后一行")
 
 
 class _QuoteContext:
@@ -453,18 +260,6 @@ class TestQuoteIsSingleSource(unittest.TestCase):
     def setUp(self):
         self.ctx, self.b, self.fact = _quote_fixture()
 
-    def test_brief_uses_quote_fields(self):
-        expected = {
-            "close": self.fact.close,
-            "blueUpper": self.fact.blueUpper,
-            "blueLower": self.fact.blueLower,
-            "position": self.fact.position,
-            "distBlueUpper": self.fact.distBlueUpper,
-        }
-        brief = read_model.brief(self.ctx, self.b, ["US.X"])[0]
-        for key, want in expected.items():
-            self.assertEqual(brief[key], want, "brief 行的 %s 不是 quote 的值" % key)
-
     def test_latest_daily_price_and_rs_have_one_owner(self):
         self.ctx.rs = {"date": "2026-12-03", "bySymbol": {"US.X": {"rs": 81}}}
         view = read_model.fact_view(self.ctx, self.b)
@@ -493,91 +288,6 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         self.assertTrue(q.periods["daily"]["cdBuyRecent"])
         self.assertFalse(self.ctx.facts("daily", "US.X")[-1]["cdBuy"])
         self.assertNotIn("cdBuy", q.periods["daily"])
-
-    def test_concept_member_row_references_brief_instead_of_copying_quote(self):
-        """成员行只能带状态 + byLevel；quote 字段不许再逐行内嵌。"""
-        member = read_model._build_concept_member_row(
-            self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
-            {}, {}, "US.X", "daily")
-        self.assertEqual(set(member), self.MEMBER_KEYS)
-        self.assertEqual(self.QUOTE_KEYS.intersection(member), set(),
-                         "概念成员行又内嵌了 quote 字段")
-        # byLevel 仍是 quote.periods 的卡片投影（含 spark），数值原样。
-        q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
-        self.assertEqual(set(member["byLevel"]), set(q["periods"]))
-        for lv, cell in member["byLevel"].items():
-            for key, want in q["periods"][lv].items():
-                self.assertEqual(cell[key], want,
-                                 "byLevel[%s].%s 不是 quote.periods 的原值" % (lv, key))
-
-    def test_no_second_implementation_behind_quote(self):
-        """quote 一挂，三个入口必须全挂；只挂一个说明还有另一份自己算的。"""
-        boom = RuntimeError("quote 被绕过")
-        with mock.patch.object(read_model, "quote", side_effect=boom):
-            with self.assertRaises(RuntimeError):
-                read_model.brief(self.ctx, self.b, ["US.X"])
-            with self.assertRaises(RuntimeError):
-                read_model._build_concept_member_row(
-                    self.ctx, self.b, read_model.fact_view(self.ctx, self.b),
-                    {}, {}, "US.X", "daily")
-
-    def test_card_slice_does_not_recompute(self):
-        """byLevel 除 spark/sparkCd 外必须原样来自 quote.periods，不许二次计算。"""
-        q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
-        cards = read_model._card_by_level(self.ctx, q)
-        self.assertEqual(set(cards), set(q["periods"]))
-        for lv, cell in cards.items():
-            for key, want in q["periods"][lv].items():
-                self.assertEqual(cell[key], want,
-                                 "byLevel[%s].%s 不是 quote.periods 的原值" % (lv, key))
-            self.assertIn("spark", cell)
-            self.assertIn("sparkCd", cell)
-            self.assertEqual(len(cell["spark"]), len(cell["sparkCd"]))
-
-    def test_brief_row_has_no_spark(self):
-        row = read_model.brief(self.ctx, self.b, ["US.X"])[0]
-        self.assertNotIn("spark", row, "spark 只能出现在卡片切片里")
-        self.assertNotIn("sparkCd", row, "sparkCd 只能出现在卡片切片里")
-
-
-@unittest.skipUnless("US.SPY" in l2_in.kline_symbols("daily"),
-                     "本机没有 K 线数据")
-class TestOneScreenOneRequest(unittest.TestCase):
-    """一屏 = 一次请求 = 一个 ctx = 一次 build。
-
-    概念页原来 `Promise.all` 两个请求，服务端把同一轮算两遍。
-    现在 `overview(concept=…)` 必须只造一个 ctx、只 build 一次。
-    """
-
-    def test_overview_concept_uses_one_ctx_and_one_build(self):
-        """一屏只造一个 ctx、只 build 一次；用最小内存 ctx 计数，不读真实盘。"""
-        import data_ctx
-
-        created = []
-        base = _empty_ctx()
-
-        def make_ctx(*a, **kw):
-            c = mock.MagicMock(wraps=base)
-            c.build_count = 0
-            c._built = None
-            def build(*_a, **_kw):
-                if c._built is None:   # 与真 RoundContext.build 同语义：缓存命中不重算
-                    c.build_count += 1
-                    c._built = base.build.return_value
-                return c._built
-            c.build.side_effect = build
-            created.append(c)
-            return c
-
-        name = next(iter(concepts.load_raw()))
-        with mock.patch.object(data_ctx, "RoundContext", make_ctx):
-            read_model.overview(concept=name)
-
-        self.assertEqual(len(created), 1,
-                         "一屏造了 %d 个 ctx" % len(created))
-        self.assertEqual(created[0].build_count, 1,
-                         "一屏 build 了 %d 次" % created[0].build_count)
-
 
 def _bucket(index):
     """{(sym, lv): Fact} → {sym: {lv: Fact}}，与 data_ctx.fact_index_by_symbol 同形。"""
@@ -635,25 +345,6 @@ def _empty_ctx(rows=None):
     return c
 
 
-class TestBriefIsSingleOwner(unittest.TestCase):
-    """`brief()` 是全部标的摘要的唯一 owner。
-
-    把唯一来源打成异常，所有消费方都必须跟着失败——
-    谁没失败，谁就藏了第二份列表实现。
-    """
-
-    def test_every_consumer_fails_when_brief_is_gone(self):
-        name = next(iter(concepts.load_raw()))
-        boom = RuntimeError("brief 被绕过")
-        with mock.patch.object(read_model, "_ctx", return_value=_empty_ctx()), \
-                mock.patch.object(read_model, "brief", side_effect=boom):
-            for label, call in (
-                    ("观察台", lambda: read_model.daily()),
-                    ("概念详情", lambda: read_model.concept_detail(name))):
-                with self.assertRaises(RuntimeError, msg="%s 没走 brief()" % label):
-                    call()
-
-
 class TestStockPageFactsCard(unittest.TestCase):
     """factsCard 按需：默认打开个股页不算，带 with_facts_card 才挂齐 6 块。"""
 
@@ -678,13 +369,10 @@ class TestStockPageFactsCard(unittest.TestCase):
         macd = {"dif": [0.1], "dea": [0.0], "hist": [0.2]}
         with mock.patch.object(read_model.chanlun, "compute_with_zs",
                                return_value=({"bis": []}, None, macd)) as compute, \
-                mock.patch.object(read_model, "brief") as brief, \
                 mock.patch.object(read_model.chanlun_screen, "facts_card",
                                   return_value={}) as card:
             page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
             compute.assert_called_once()
-            brief.assert_not_called()
-            self.assertNotIn("brief", page)
             ind = page["series"]["daily"]["indicators"]
             self.assertEqual(ind["macd"], macd)
             self.assertNotIn("chanlun", ind)
@@ -713,76 +401,6 @@ class TestStockPageFactsCard(unittest.TestCase):
                                          with_facts_card=True)
         self.assertEqual(page.get("factsCard"), six)
         fc.assert_called_once()
-
-
-class TestBriefSortByAboveCount(unittest.TestCase):
-    """brief 按站上蓝梯的周期数降序；同数保持清单顺序。
-
-    契约：返回行的顺序是读模型对外承诺的一部分。谁把排序键改回清单顺序，
-    这个测试必须红——否则页面全乱但测试全绿。
-    """
-
-    class _FakeQuote(dict):
-        def to_dict(self):
-            return {"symbol": self["symbol"], "periods": self["periods"]}
-
-    @classmethod
-    def _quote(cls, sym, positions):
-        return cls._FakeQuote(
-            symbol=sym,
-            periods={lv: {"position": p} for lv, p in positions.items()},
-        )
-
-    def test_brief_preserves_scope_order_without_ladder_sort(self):
-        ctx = SimpleNamespace(watch_symbols=["US.A", "US.B", "US.C", "US.D"])
-        # 周期梯子位置不同，列表仍保持传入范围顺序。
-        quotes = {
-            "US.A": self._quote("US.A", {"daily": 2, "4h": 2}),
-            "US.B": self._quote("US.B", {"daily": 2, "4h": 2}),
-            "US.C": self._quote("US.C", {"daily": 2, "4h": 2, "30m": 2}),
-            "US.D": self._quote("US.D", {"daily": 0}),
-        }
-        with mock.patch.object(read_model, "fact_view"), \
-                mock.patch.object(read_model, "quote", side_effect=lambda v, s: quotes[s]):
-            rows = read_model.brief(ctx, {})
-
-        self.assertEqual([r["symbol"] for r in rows],
-                         ["US.A", "US.B", "US.C", "US.D"])
-
-    def test_missing_period_data_is_not_counted_as_above(self):
-        """没有数据的周期（position 缺失/None）不计数，不假装站上。"""
-        ctx = SimpleNamespace(watch_symbols=["US.A", "US.B"])
-        quotes = {
-            "US.A": self._quote("US.A", {"daily": 2, "4h": None}),
-            "US.B": self._quote("US.B", {"daily": 2}),
-        }
-        with mock.patch.object(read_model, "fact_view"), \
-                mock.patch.object(read_model, "quote", side_effect=lambda v, s: quotes[s]):
-            rows = read_model.brief(ctx, {})
-
-        self.assertEqual([r["symbol"] for r in rows], ["US.A", "US.B"],
-                         "同为 1 个站上（None 不算），保持清单顺序")
-
-
-@unittest.skipUnless("US.SPY" in l2_in.kline_symbols("daily"),
-                     "本机没有 K 线数据")
-class TestArchiveRowsAlignWithQuote(unittest.TestCase):
-    """历史行与今日行同一套 quote 字段，不许手写第二套口径。"""
-
-    def _archive_date(self):
-        import timeutil
-        dates = sorted(d for d in read_model.recent_dates(n=10)
-                       if d < timeutil.today())
-        if not dates:
-            self.skipTest("最近交易日里没有可回看的日期")
-        return dates[0]
-
-    def test_archive_rows_go_through_quote(self):
-        date = self._archive_date()
-        with mock.patch.object(read_model, "quote",
-                               side_effect=RuntimeError("quote 被绕过")):
-            with self.assertRaises(RuntimeError):
-                read_model.daily(date)
 
 
 class TestScannerChanlun(unittest.TestCase):

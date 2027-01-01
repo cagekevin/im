@@ -207,18 +207,16 @@ class TestWritePathNeverSeesQuote(unittest.TestCase):
 
 
 class TestDataAssertionGuard(unittest.TestCase):
-    def test_quote_and_brief_use_snapshot_price(self):
+    def test_quote_uses_snapshot_price(self):
         b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
         with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
             with mock.patch.object(data_ctx.store, "read_facts",
                                    return_value=[_row(close=10.0)]):
                 ctx = data_ctx.RoundContext(with_quotes=True)
                 view = read_model.fact_view(ctx, b)
-                self.assertEqual(read_model.quote(view, "US.X").close, 99.0)
-                brief = read_model.brief(ctx, b, ["US.X"])
-                self.assertEqual(brief[0]["close"], 99.0, "brief 的价格必须是快照")
-                self.assertEqual(brief[0]["priceAsOf"],
-                                 "2026-12-09T10:15:00-05:00")
+                q = read_model.quote(view, "US.X")
+                self.assertEqual(q.close, 99.0)
+                self.assertEqual(q.priceAsOf, "2026-12-09T10:15:00-05:00")
 
 
 class TestKnownLevels(unittest.TestCase):
@@ -233,25 +231,6 @@ class TestKnownLevels(unittest.TestCase):
                          "K 线 live 不再撑周期表")
 
 
-class TestConceptAggregation(unittest.TestCase):
-    def test_snapshot_chg_counts_without_daily_row(self):
-        ctx = SimpleNamespace(
-            quotes={"US.SNAP": {"price": 10, "chgPct": 5.0},
-                    "US.BOTH": {"price": 10, "chgPct": 1.0}},
-            rs=None, rs_of=lambda _sym: None,
-            bars=lambda _lv, _sym: ([], None),
-            symbol_name=lambda _lv, sym: sym, concept_of=lambda _sym: [],
-            fact_index_by_symbol=lambda _index: {},
-            window_hits=lambda _lv, _sym: (False, False),
-            facts=lambda _lv, sym: ([_row(chg=2.0)] if sym == "US.BOTH" else []),
-        )
-        _hits, have, avg = read_model._subconcept_stats(
-            ctx, ["US.SNAP", "US.BOTH"], ["daily"])
-        self.assertEqual(have, 1, "have 只数有日线事实的成员")
-        self.assertEqual(avg, 3.0,
-                         "US.SNAP 只有快照也计入涨跌：(5+1)/2")
-
-
 class TestChartsFollowSnapshot(unittest.TestCase):
     def test_spark_and_chart_last_point(self):
         b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
@@ -261,9 +240,7 @@ class TestChartsFollowSnapshot(unittest.TestCase):
             with mock.patch.object(data_ctx.store, "read_facts", return_value=rows):
                 ctx = data_ctx.RoundContext(with_quotes=True)
                 q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-                card = read_model._card_by_level(ctx, q)
-                self.assertEqual(card["daily"]["spark"][-1], 99.0,
-                                 "迷你图末点跟实时价")
+                self.assertEqual(q.close, 99.0, "实时快照价覆盖显示价")
                 st = read_model.stock("US.X", "daily", ctx)
                 self.assertEqual(st["bars"][-1]["c"], 10.5, "K 线由 facts 投影")
                 self.assertEqual(st["bars"][-1]["ts"], "2026-12-02T16:00:00-05:00")
