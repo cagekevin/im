@@ -180,7 +180,7 @@
 | 事实表读写（平铺，PLAN-41 回退 + 单一追加入口） | `l2_out` 唯一 owner：唯一写入口 `append_facts(facts)`（只收 `Fact` 批次；盘上读旧表后只追加更大 asOf，同/旧位置抛 `FactWriteConflict`，整批校验通过才逐文件 tmp+`os.replace` 原子写 `output/facts/{level}/{symbol}.jsonl`）；行表写/合并为私有实现，没有 `write_facts`/`merge_fact_rows` 公开口、`replace`/`rebuild` 开关或基表注入；无代目录、指针、发布锁，更新期间刷新可能看到半套为已知限制 |
 | `Fact` 读取与追加 | `l2_out.read_fact_rows(level, symbol)` 解析（坏行报错、文件不存在才是空），`store.read_facts` 按 `(level, symbol)` 的 mtime/size 缓存；`data_ctx.RoundContext` 一轮内复用读取结果；缺 schema/短历史残表/周线旧行进 `gap` 报缺，不自动重建 |
 | 通用本地快照发布深模块（给未来实时行情，当前无业务调用方） | `common/snapshot_store.py`（`SnapshotStore.current()` / `publish(changes)` + `Snapshot` 只读句柄；内部隐藏暂存、跨进程锁、原子切指针、活跃句柄保护与旧版本回收；不接事实表、不接 OpenD、不改 HTTP） |
-| 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`market_health_labels`（marketHealth 中文词表 dict，供 `_market_health_payload`）、`intent`、`starred_doc`、`company_profile(symbol)`、`chanlun_config`、`facts_card_prompt`、`winner_pool`、`chanlun_screen(level)`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None；`read_model` 只消费 ctx |
+| 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`market_health_labels`（marketHealth 中文词表 dict，供 `_market_health_payload`）、`intent`、`starred_doc`、`company_profile(symbol)`、`chanlun_config`、`facts_card_prompt`、`chanlun_screen(level)`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None；`read_model` 只消费 ctx |
 | 事实表标的名单 | `l2_out.fact_symbols(level)`（只读目录）→ `data_ctx.RoundContext.fact_symbols(level)`；股票列表范围 owner 为 `read_model.terminal_scope()`（仅 Watchlist，事实表不决定成员） |
 | 个股 K 线图序列 | `read_model.stock()`：`bars` 由 `ctx.facts()` 的 `asOf/open/high/low/close` 投影，不含成交量；不得读原始 K 线 |
 | 标的中文名 | `data_ctx.RoundContext.symbol_name()`：外部 RS `bySymbol[sym].full.company_name` → 空（由调用方落 symbol）；不读 K 线文件 |
@@ -254,7 +254,7 @@ governance/    ADR 与债务账本
 4. **周期边界**：`l1-base/futu-rest/lib/periods.mjs` 的 `FUTU_KTYPE` 是 L1 数据源能力目录（可大于内部可用周期）；`l2-compute/periods.py` 是内部周期语法、`KNOWN`、中文名与窗口推导的 owner。能进入抓取、配置、展示、判定的周期必须是「L1 能抓 ∩ L2 能识别」；`starred extraPeriods` 按 `periods.minutes()` 过滤无效值，`/api/fetch` 只接受有效周期、无合法周期时返回错误；新增可用周期同步 `periods.py` 并登记 `docs/周期对照表.md`。
 5. **一个文件一个 owner**：路径从 `paths_l3` / `l1_out` / `l2_out` / `common` 对应路径入口取，不手拼；新增配置、状态路径或落盘产物先登记对应三张对照表；无读取方的配置、无生产读写的路径属于债务。
 6. **写入方式固定**：JSON 配置/状态走 `common/atomic_json.py`，`.env` 走 `common/envfile.py`，账本事件走 `ledger/writer.py`，追加日志走 `common/appendlog.py`；新增产物目录同步 `.gitignore`；运行态文件不纳入版本管理（说明性 README 除外，已跟踪的运行态文件按债务处理）；测试写状态必须设置 `TRADING_STATE_DIR`。
-7. **Agent 产物边界**：`output/` 只放离线分析产物；L3 运行时不得读取 `output/` 下的文件。当前 `paths_l3.winner_pool_path()` / `RoundContext.winner_pool` 对 `output/context/winner_pool.json` 的读取属于待收口债务，收口前不得新增同类反向依赖。
+7. **Agent 产物边界**：`output/` 只放离线分析产物；L3 运行时不得读取 `output/` 下的文件；Agent 产物只供独立 Agent 离线链路使用。
 
 ### 5.3 单只标的清理工具
 

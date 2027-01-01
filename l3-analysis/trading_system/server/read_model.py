@@ -170,7 +170,7 @@ def facts_prompt_text(ctx, syms):
 
     **唯一实现**：网页「复制缠论数据」（stock_page → factsPrompt）与离线
     agents/scripts/facts_card.py 都调用这里；模板来自 ctx.facts_card_prompt，
-    大盘/指数/候选池身份全部来自 ctx，不另读盘、不编数。
+    大盘/指数来自 ctx，不另读盘、不编数。
     """
     prompt = getattr(ctx, "facts_card_prompt", "")
     if not isinstance(prompt, str) or not prompt.strip():
@@ -181,41 +181,6 @@ def facts_prompt_text(ctx, syms):
     labels = _ctx_dict(getattr(ctx, "market_health_labels", None))
     stance = (labels.get("stance") or {}).get(mh.get("stance"), mh.get("stance"))
     trend = (labels.get("trend") or {}).get(mh.get("trend"), mh.get("trend"))
-
-    pool = _ctx_dict(getattr(ctx, "winner_pool", None))
-    pool_by_sym = {}
-    for row in (pool.get("stocks") if isinstance(pool.get("stocks"), list) else []):
-        if not isinstance(row, dict):
-            continue
-        code = str(row.get("symbol") or "")
-        if code:
-            pool_by_sym[code if "." in code else "US." + code] = row
-    try:
-        intent = _ctx_dict(ctx.intent)
-        market_concept = intent.get("marketConcept")
-        members = ctx.members(market_concept) if market_concept else []
-        broad_etfs = set(members) if isinstance(members, (list, tuple, set)) else set()
-    except Exception:
-        broad_etfs = set()
-
-    id_parts = []
-    for code in syms:
-        row = pool_by_sym.get(code)
-        if row:
-            tracks = row.get("track") if isinstance(row.get("track"), list) else []
-            identity = "留存" if "留存" in tracks else ("轨道 " + "+".join(str(x) for x in tracks) if tracks else "N/A")
-        else:
-            identity = "池外"
-        if code in broad_etfs:
-            concept = "宽基ETF"
-        elif row and "B" in (row.get("track") if isinstance(row.get("track"), list) else []):
-            concept = "真概念共振"
-        else:
-            concept = "N/A"
-        if len(syms) == 1:
-            id_parts.append("%s · 概念状态：%s" % (identity, concept))
-        else:
-            id_parts.append("%s %s/%s" % (code, identity, concept))
 
     mh_date = mh.get("date") if isinstance(mh.get("date"), str) else "—"
     mh_segs = []
@@ -270,15 +235,13 @@ def facts_prompt_text(ctx, syms):
     snapshot = "；".join(snap_parts) if snap_parts else "N/A（无本地大盘数据）"
 
     ctx_lines = [
-        "【前置上下文（由上游粗筛包/简报带入，缺项写 N/A）】",
+        "【前置上下文（由本机大盘数据带入，缺项写 N/A）】",
         "- 大盘开关：%s" % _prompt_market_switch(mh, br),
-        "- 标的身份：%s" % "；".join(id_parts),
         "- 大盘快照：%s" % snapshot,
     ]
     old = "\n".join([
-        "【前置上下文（由上游粗筛包/简报带入，缺项写 N/A）】",
+        "【前置上下文（由本机大盘数据带入，缺项写 N/A）】",
         "- 大盘开关：{休眠档 / 仅开主门 / 主副全开}",
-        "- 标的身份：{候选池轨道 A/B/C/D/留存/池外} · 概念状态：{真概念共振 / 孤狼独涨 / 概念走弱 / 宽基ETF}",
     ])
     new = "\n".join(ctx_lines)
     return prompt.replace(old, new, 1) if old in prompt else (new + "\n\n" + prompt)

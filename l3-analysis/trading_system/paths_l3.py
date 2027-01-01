@@ -104,11 +104,6 @@ def facts_card_prompt_path():
     return os.path.join(config_dir(), "facts_card_prompt.txt")
 
 
-def winner_pool_path():
-    """上游粗筛包生成的结构化候选池（仅用于事实卡前置上下文展示轨道身份）。"""
-    return os.path.join(ROOT, "output", "context", "winner_pool.json")
-
-
 def company_profiles_path():
     """标的业务简介：静态业务知识（谁干什么、催化剂、风险），不是行情事实。"""
     return os.path.join(config_dir(), "company_profiles.json")
