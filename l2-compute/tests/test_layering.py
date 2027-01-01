@@ -460,7 +460,7 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "concepts": ("load_raw", "members", "members_by_concept",
                      "by_subconcept", "symbol_index", "all_members"),
         "events": ("load_events", "derive"),
-        "l2_out": ("fact_levels", "fact_symbols", "last_asof"),
+        "l2_out": ("fact_levels", "fact_symbols"),
     }
 
     def scan(self):

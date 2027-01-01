@@ -324,35 +324,6 @@ class TestSchemaMismatchIsGap(unittest.TestCase):
         full.assert_not_called()
 
 
-class TestLastAsofTakesMax(unittest.TestCase):
-    """`last_asof` 必须取**最大值**，不是文件最后一行。
-
-    为什么（2026-12-05 踩过）：
-    回填顺序不保证时间顺序——先补旧数据、后来补新数据，最后一行可能更早。
-    取"最后一行"会让增量判断永远认为有缺口，每天把整段历史重算一遍，
-    而且从外面看"数据一直在更新"，看不出错。
-    """
-
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self._old_root = l2_out.FACTS_ROOT
-        l2_out.FACTS_ROOT = self.tmp
-        self.addCleanup(lambda: setattr(l2_out, "FACTS_ROOT", self._old_root))
-
-    def test_max_not_last_line(self):
-        path = l2_out.facts_path("daily", "US.X")
-        with _open_fact_write(path) as f:
-            # 故意乱序：最大值在中间
-            f.write('{"asOf": "2026-12-01T16:00:00-05:00"}\n')
-            f.write('{"asOf": "2026-12-04T16:00:00-05:00"}\n')
-            f.write('{"asOf": "2026-12-03T16:00:00-05:00"}\n')
-        self.assertEqual(l2_out.last_asof("daily", "US.X"),
-                         "2026-12-04T16:00:00-05:00")
-
-    def test_missing_file_is_none(self):
-        self.assertIsNone(l2_out.last_asof("daily", "US.NOPE"))
-
-
 class TestHistoryMatchesOneBar(unittest.TestCase):
     """**历史回填的第 i 根 == 只算第 i 根。**
 

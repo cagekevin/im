@@ -106,7 +106,7 @@ class TestScanScope(unittest.TestCase):
         self.assertNotIn("out_of_scope", kinds, "补扫进来的不算清单外")
 
 
-@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+@unittest.skipUnless("US.SPY" in l2_in.kline_symbols("daily"),
                      "本机没有 K 线数据")
 class TestReadModelShape(unittest.TestCase):
     """读模型的结构契约。
@@ -540,7 +540,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         self.assertNotIn("sparkCd", row, "sparkCd 只能出现在卡片切片里")
 
 
-@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+@unittest.skipUnless("US.SPY" in l2_in.kline_symbols("daily"),
                      "本机没有 K 线数据")
 class TestOneScreenOneRequest(unittest.TestCase):
     """一屏 = 一次请求 = 一个 ctx = 一次 build。
@@ -764,7 +764,7 @@ class TestBriefSortByAboveCount(unittest.TestCase):
                          "同为 1 个站上（None 不算），保持清单顺序")
 
 
-@unittest.skipUnless(l2_in.kline_exists("US.SPY", "daily"),
+@unittest.skipUnless("US.SPY" in l2_in.kline_symbols("daily"),
                      "本机没有 K 线数据")
 class TestArchiveRowsAlignWithQuote(unittest.TestCase):
     """历史行与今日行同一套 quote 字段，不许手写第二套口径。"""

@@ -227,11 +227,6 @@ def fact_symbols(level):
                   if f.endswith(".jsonl") and not f.startswith("_"))
 
 
-def last_asof(level, symbol):
-    rows = read_fact_rows(level, symbol)
-    return rows[-1].get("asOf") if rows else None
-
-
 def read_fact_rows(level, symbol):
     """读事实表全部行。
 

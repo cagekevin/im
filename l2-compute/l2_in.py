@@ -35,11 +35,6 @@ def kline_symbols(level):
     return l1_out.symbols(level)
 
 
-def kline_exists(symbol, level):
-    """L1 有没有这只票这个周期。"""
-    return l1_out.exists(symbol, level)
-
-
 def adapter_dir(name):
     """L1 某个数据源适配器的目录。L3 要跑 L1 脚本时用它，不自己拼 l1-base/。"""
     return l1_out.adapter_dir(name)

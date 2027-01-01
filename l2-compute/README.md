@@ -246,7 +246,6 @@ L2 提供读接口就是在替上层决定"该怎么查"，
 ```python
 kline_doc(symbol, level)      # 读一只票一个周期的原始 K 线
 kline_symbols(level)          # L1 在某个周期有哪些标的
-kline_exists(symbol, level)   # L1 有没有
 adapter_dir(name)             # L1 某个适配器的目录
 ```
 
