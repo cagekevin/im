@@ -31,7 +31,6 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 import alert_service  # noqa: E402
 import atomic_json    # noqa: E402
 import data_ctx    # noqa: E402
-import decide      # noqa: E402
 import events      # noqa: E402
 import executor    # noqa: E402
 import filelock    # noqa: E402
@@ -43,7 +42,6 @@ import scan        # noqa: E402
 import l2_in       # noqa: E402
 import periods as periods_mod  # noqa: E402
 import timeutil    # noqa: E402
-import writer      # noqa: E402
 
 WEB = os.path.join(HERE, "web")
 
@@ -103,23 +101,13 @@ def health():
     """
     path = events.EVENTS_PATH
     size = os.path.getsize(path) if os.path.exists(path) else 0
-    payload = read_model.health_payload()
     return {
-        # 诊断字段只出现在 live，不写进可分享的快照。
         "ok": True,
         "today": timeutil.today(),
         "eventsPath": _display_path(path),
         "eventsBytes": size,
         "stateIsolated": bool(os.environ.get("TRADING_STATE_DIR")),
-        # 前端公共字段只有 health_payload() 一处来源。
-        **payload,
     }
-
-
-@app.get("/api/alerts")
-def api_alerts():
-    """告警总开关当前状态（页面读它）。仅返回启用状态。"""
-    return alert_service.status()
 
 
 @app.post("/api/alerts")
@@ -244,20 +232,6 @@ def api_overview(view: str, scope: str = None, concept: str = None,
         return _err(422, "bad_view", str(exc))
 
 
-@app.get("/api/scanner")
-def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = None,
-                    level: str = None):
-    """筛选器 GET：预设快速查询（一屏一 ctx）。自定义条件走 POST。level=本地列周期。"""
-    try:
-        ctx = data_ctx.RoundContext()
-        return read_model.scanner_payload(ctx, preset_id=preset,
-                                          sort_by=sortBy, sort_order=sortOrder,
-                                          level=level or settings.default_level(),
-                                          symbols=read_model.terminal_scope(ctx))
-    except Exception as exc:                       # noqa: BLE001
-        return _err(400, "scanner_failed", str(exc))
-
-
 @app.post("/api/stocks/list")
 async def api_stocks_list(request: Request):
     """股票列表页唯一入口：合并基行 + 筛选器附加行，筛选/排序都归后端。"""
@@ -318,10 +292,6 @@ async def api_scanner_post(request: Request):
 # ---------------------------------------------------------------------------
 # 写入口（Plan6 P6-a）：只做路由和请求校验，判断一律在 decide
 # ---------------------------------------------------------------------------
-
-# 本阶段只收这两个动作。review 不做（只写不读，写进黑洞）。
-WRITE_TYPES = ("open", "watch_remove")
-
 
 @app.post("/api/run")
 async def api_run(request: Request):
@@ -1072,148 +1042,6 @@ def _save_watchlist(path, doc):
     会互相覆盖，掉电可能留下半个文件。现在归一到同一份实现。
     """
     atomic_json.write_json(path, doc)
-
-
-@app.get("/api/starred")
-def api_get_starred():
-    """只读星标清单。**写仍只有 POST 一条路**，这里只回答"哪些已收藏"。
-
-    解析只有一份，在 `read_model.starred_symbols()`——读模型排序和收藏区
-    用的是同一份，不在这里再 open 一遍。
-    """
-    return {"starredSymbols": read_model.starred_symbols()}
-
-
-@app.post("/api/starred")
-async def api_starred(request: Request):
-    """切星标。**只影响页面排序，不进判定、不产生事件。**
-
-    请求体：{"symbol": "US.NVDA", "starred": true/false}
-    `starred` 必须是 bool——不猜字符串。按 symbol 存（去重后一只票一个星）。
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        return _err(400, "bad_json", "请求体不是 JSON")
-    symbol = str(body.get("symbol") or "").strip().upper()
-    starred = body.get("starred")
-    if not symbol:
-        return _err(422, "no_symbol", "symbol 不能为空")
-    if not isinstance(starred, bool):
-        return _err(422, "bad_starred", "starred 必须是 true/false")
-
-    # **读原始文档再改，不能用 starred_symbols() 写回**：
-    # 那会把 `{"code":..., "extraPeriods":[...]}` 压成纯字符串，追加周期就丢了。
-    ctx = data_ctx.RoundContext()
-    doc = read_model.starred_doc(ctx)
-    have = symbol in read_model.starred_symbols(ctx)
-    if starred and not have:
-        # `useOpenD` 是 PLAN-13 的盘中 K 线抓取范围（`starred_opend()` 读它）；
-        # PLAN-20 当前不消费它，但保留写入——不然告警接回时不知道抓哪些票。
-        doc.append({"code": symbol, "useOpenD": True})
-    elif not starred and have:
-        # 删掉这个 code 的全部条目（字符串或对象都要删，可能不止一条）
-        doc = [it for it in doc if read_model.starred_code(it) != symbol]
-    # 老的字符串条目一并升级成对象，避免"有的收藏能盘中、有的不能"。
-    # 已有对象条目原样保留（extraPeriods / 用户手动设的 useOpenD 都不动）。
-    doc = [{"code": it, "useOpenD": True} if isinstance(it, str) else it
-           for it in doc]
-    _save_watchlist(paths.starred_path(), doc)
-    # 返回改动本身 + 全量星标顺序：前端据此局部重排卡片，不再整屏重取。
-    # 星标只影响页面排序，不进判定——顺序是这次写操作的直接结果，不是新真相。
-    return {"ok": True, "symbol": symbol, "starred": starred,
-            "starredSymbols": read_model.starred_symbols(ctx)}
-
-
-@app.post("/api/events")
-async def api_events(request: Request):
-    """写一条事件。**这是页面唯一的写入口，判断权仍然在 decide。**
-
-    请求体只收 {type, symbol, level}（watch_remove 另收 reason）：
-      - 收 `action` 而不收 `type` → 422（两个名字都收，前端永远猜不对该传哪个）
-      - 带 `price` → 422（价由后端按"最新已收盘 Bar"填，否则账本多一个想记多少记多少的入口）
-
-    ⚠️ 本端点只在 127.0.0.1 上安全。绑 0.0.0.0 前先看 Plan6 §六。
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        return _err(422, "schema_invalid", "请求体不是合法 JSON")
-    if not isinstance(body, dict):
-        return _err(422, "schema_invalid", "请求体必须是 JSON 对象")
-
-    # ---- 字段名与后门 ----
-    if "action" in body:
-        return _err(422, "schema_invalid",
-                    "字段名是 type，不是 action（action 是 Decision 的判定结果）",
-                    {"got": "action", "want": "type"})
-    if "price" in body:
-        return _err(422, "schema_invalid",
-                    "价由后端按该级别最新已收盘 Bar 填，请求体不接受 price")
-
-    t = body.get("type")
-    symbol = body.get("symbol")
-    level = body.get("level")
-
-    if t not in WRITE_TYPES:
-        return _err(422, "schema_invalid",
-                    "本阶段只收 %s" % " / ".join(WRITE_TYPES), {"got": t})
-    if not symbol or not level:
-        return _err(422, "schema_invalid", "symbol 和 level 必填")
-    if level not in periods_mod.order(periods_mod.KNOWN):
-        return _err(422, "schema_invalid", "未知级别 %r" % level,
-                    {"levels": list(periods_mod.order(periods_mod.KNOWN))})
-
-    # ---- 判断一律问 L3（Plan7 P7-e）----
-    # app.py 不许自己找 Decision、自己查池、自己决定"能不能开"。
-    # 它只做：校验请求字段 → 调 verdict → 按结果写事件或回 422。
-    #
-    # 一次 ctx 一次 build：Decision、观察池、事件流都从同一轮里拿。
-    # 原来这里 build 了两遍（复制粘贴留下的），且 verdict 各自再读一遍事件流。
-    ctx = data_ctx.RoundContext()
-    b = executor.build(level, ctx=ctx)
-    today = b["today"]
-
-    verdict = (decide.open_verdict(b, symbol, level, ctx.events) if t == "open"
-               else decide.remove_verdict(b, symbol, level, ctx.events))
-
-    if not verdict["ok"]:
-        return _err(422, verdict["code"], verdict["message"],
-                    verdict.get("detail") or {})
-
-    if verdict.get("deduped"):
-        old = verdict["event"]
-        out = {"ok": True, "appended": 0, "deduped": True,
-               "eventId": old.get("eventId", "")}
-        if t == "open":
-            out.update({"tradeId": old.get("tradeId"), "price": old.get("price"),
-                        "signalAt": old.get("signalAt"), "lagMin": old.get("lagMin")})
-        else:
-            out["reason"] = old.get("reason", "")
-        return out
-
-    # 写事件只有 executor.open_event 一个组装点；人机逐字段相同
-    if t == "open":
-        d = verdict["decision"]
-        ev = executor.open_event(b, d, source="user")
-        r = writer.append(ev)
-        return {
-            "ok": True, "appended": r["appended"], "deduped": r["deduped"],
-            "eventId": r["eventId"], "tradeId": r["tradeId"],
-            "price": ev["price"], "qty": ev["qty"], "fee": ev["fee"],
-            "signalAt": ev["signalAt"], "lagMin": ev["lagMin"],
-            "asOf": ev["asOf"],
-        }
-
-    # watch_remove
-    reason = (body.get("reason") or "").strip()
-    if not reason:
-        return _err(422, "schema_invalid",
-                    "人工移出必须填原因：三个月后只能靠这句话回忆为什么放弃")
-    r = writer.append(executor.watch_remove_event(today, symbol, level, reason))
-    return {"ok": True, "appended": r["appended"], "deduped": r["deduped"],
-            "eventId": r["eventId"], "symbol": symbol, "level": level,
-            "reason": reason}
 
 
 def _warm_facts_cache():

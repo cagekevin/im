@@ -66,12 +66,6 @@ def _ctx(date=None):
 
 
 
-def g3_passed(ctx=None):
-    """影子运行（G-3）是否已通过。读盘归 `RoundContext`（同请求读一次）。
-
-    文件缺失 = 未通过（False，不默认放行）；读失败 / 坏 JSON 原样抛错，不降级成 False。
-    """
-    return (ctx or _ctx()).g3_passed
 
 
 def _main_level(level):
@@ -116,32 +110,8 @@ def level_labels(levels):
     return {lv: periods.cn(lv) for lv in levels}
 
 
-def levels_view(ctx=None):
-    """给页面看的周期表：**名字合法 + 实际有多少只**。
-
-    可用 = 事实表有数据（唯一判断口径，不读原始 K 线目录）。
-
-    2026-12-07：遍历范围从 `KNOWN` 改为 `known_levels()`（含追加周期），
-    否则收藏票的 15m 抓了也不会出现在页面上。
-    """
-    ctx = ctx or _ctx()
-    facts = ctx.fact_levels
-    out = []
-    for key in known_levels(ctx):
-        n = facts.get(key, 0)
-        out.append({"key": key, "cn": periods.cn(key), "symbols": n})
-    return out
 
 
-def symbols_view(ctx=None):
-    """给搜索框的标的清单（只要 symbol，名字另算、这里不编）。
-
-    和 `levels_view` 一样属于启动数据：一次页面加载随 /api/health 下发。
-    成员来自 `ctx.watch_symbols` —— 清单唯一 owner 是 concepts.all_members()，
-    这里只透传，不另造一份、不从 brief 里挖（brief 是行情摘要，职责不同）。
-    """
-    ctx = ctx or _ctx()
-    return list(ctx.watch_symbols)
 
 
 def _market_health_payload(raw, ctx):
@@ -336,50 +306,8 @@ def facts_prompt_text(ctx, syms):
     return prompt.replace(old, new, 1) if old in prompt else (new + "\n\n" + prompt)
 
 
-def _rs_groups(ctx):
-    """每张概念/子类卡的 RS：本卡有 RS 成员的平均，缺的成员不计入。
-
-    组定义只认 `ctx.by_subconcept()`（与概念卡同一口径）：子类各算各的，
-    "比特币·挖矿"和"比特币·交易/持有"不共用父组分数。
-    成员全缺 → `rs=None`（不填 0）。按 RS 从高到低排，缺数据的排最后。
-    """
-    out = []
-    for name, sub, syms in ctx.by_subconcept():
-        vals = [v for v in (ctx.rs_of(sym) for sym in syms) if v is not None]
-        out.append({
-            "name": name,
-            "sub": sub,
-            "rs": int(round(sum(vals) / len(vals))) if vals else None,
-            "valid": len(vals),
-            "total": len(syms),
-        })
-    out.sort(key=lambda g: (g["rs"] is None, -(g["rs"] or 0)))
-    return out
 
 
-def _rs_payload(ctx):
-    """外部全市场 RS → 前端形状。`bySymbol` 投影整数 RS 及 1/3/12 月细分。"""
-    doc = ctx.rs
-    if not doc:
-        return None
-    by_symbol = {}
-    for sym, rec in (doc.get("bySymbol") or {}).items():
-        if not isinstance(rec, dict):
-            continue
-        v = rec.get("rs")
-        if v is not None:
-            by_symbol[sym] = {
-                "rs": v,
-                "rs1m": rec.get("rs1m"),
-                "rs3m": rec.get("rs3m"),
-                "rs12m": rec.get("rs12m"),
-            }
-    return {
-        "asOf": doc.get("date"),
-        "universe": doc.get("universe"),
-        "groups": _rs_groups(ctx),
-        "bySymbol": by_symbol,
-    }
 
 
 # 筛选器价格迷你走势图的窗口（自己的 daily 事实表，不用对方盘后快照）。
@@ -701,25 +629,6 @@ class _ReverseStr:
         return self.key > other.key
 
 
-def health_payload(ctx=None):
-    """**全站共享展示数据的唯一入口。** live 与静态快照共用这一份。
-
-    放"每个页面都要显示、且与具体某一屏无关"的全局/外部数据：
-    周期表、清单、UI 文案、大盘健康、全市场 RS。
-    单屏行情（价格/涨跌/梯子/CD）仍走 `brief` / `quote()`，不进这里。
-    诊断字段（路径/账本大小/是否隔离）只加在 live 路由里，不写进快照。
-    """
-    ctx = ctx or _ctx()
-    return {
-        "levels": levels_view(ctx),
-        "symbols": symbols_view(ctx),
-        "defaultLevel": settings.default_level(),
-        "ui": ctx.ui_text,
-        "discipline": ctx.discipline_items,
-        "g3Passed": ctx.g3_passed,
-        "marketHealth": _market_health_payload(ctx.market_health, ctx),
-        "rs": _rs_payload(ctx),
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -766,26 +675,6 @@ def starred_code(item):
     return None
 
 
-def starred_symbols(ctx=None):
-    """收藏清单（`config/starred.json`）的**唯一读取实现**。
-
-    收藏是展示意图：哪些票进首页收藏区。不进判定、不产生事件、**不置顶**
-    （2026-12-08 取消）。
-    `GET /api/starred`、`POST /api/starred` 的读取、
-    观察池排序、收藏区都从这里取，不各自 open 一遍。
-
-    **两种条目都认**（2026-12-07 改）：
-    原来这里是 `[s for s in doc if isinstance(s, str)]`，会把对象条目
-    静默丢掉——收藏了 `{"code": "US.LITE", ...}` 的票，页面上星标消失，
-    而且不报错。现在统一取 `code`，两种写法都能收藏。
-    """
-    doc = ctx.starred_doc if ctx is not None else starred_doc()
-    out = []
-    for item in doc:
-        code = starred_code(item)
-        if code and code not in out:
-            out.append(code)
-    return out
 
 
 def starred_extra_periods(ctx=None):

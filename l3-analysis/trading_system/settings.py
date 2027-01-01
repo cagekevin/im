@@ -79,17 +79,6 @@ def config_json(name, what):
     return doc
 
 
-def discipline_items(doc):
-    """六条纪律的文案。规则本身在执行手册里，这里只提供"给页面显示的那一份"。"""
-    return doc.get("items") or []
-
-
-def ui_text(doc):
-    """展示词：action / position 的中文名。只翻字，不做判断。"""
-    return {"decisionAction": doc.get("decisionAction") or {},
-            "position": doc.get("position") or {}}
-
-
 def market_health_labels(doc):
     """大盘健康外部枚举的中文展示名；原值仍保留，未收录的 key 原样显示。"""
     return doc.get("marketHealth") or {}

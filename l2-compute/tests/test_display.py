@@ -18,13 +18,46 @@ sys.path.insert(0, os.path.join(L3, "server"))
 sys.path.insert(0, L3)
 
 import data_ctx  # noqa: E402
+import decide    # noqa: E402
 import executor  # noqa: E402
 import l2_out  # noqa: E402
 import quote_state  # noqa: E402
 import read_model  # noqa: E402
 import scan  # noqa: E402
 
-from tests.test_events_api import make_b, open_decision  # 真 fixture，不猜字段
+PARAMS = {"capital": 100000, "positionSize": 10000, "maxPerConcept": 2,
+          "commission": {"perOrder": 1.0}}
+SYM = "US.TESTX"
+SIG = "2026-12-03T16:00:00-05:00"
+DAY = "2026-12-04"
+
+
+class Fact(object):
+    def __init__(self, symbol, level, as_of):
+        self.symbol, self.level, self.asOf = symbol, level, as_of
+
+
+def make_b(decisions, watchlist=None, positions=None, today=DAY,
+           observed_at="2026-12-04T16:05:00-05:00", as_of=SIG):
+    facts = [Fact(SYM, "daily", SIG)]
+    return {
+        "params": PARAMS, "version": "test", "concepts": {},
+        "facts": facts, "signals": [], "gaps": {},
+        "state": {"watchlist": watchlist or [], "positions": positions or [],
+                  "ledger": [], "anomalies": []},
+        "observed_at": observed_at, "today": today, "fresh_cd": [],
+        "decisions": decisions,
+        "fact_index": {(f.symbol, f.level): f for f in facts},
+        "as_of": as_of, "latest": as_of,
+        "runId": "run-test", "scope": "watchlist", "anomalies": [],
+    }
+
+
+def open_decision(signal_at=SIG, price=10.0):
+    return decide.Decision(date=DAY, symbol=SYM, level="daily", action="open",
+                           reason="cross_up", rank=1, resonance=3,
+                           price=price, signalAt=signal_at, concept="测试概念",
+                           detail="CD 2026-12-01 · 共振 3 级")
 
 
 def _fact(symbol="US.X", level="daily", close=10.0, **kw):
@@ -244,50 +277,6 @@ class TestChartsFollowSnapshot(unittest.TestCase):
                 st = read_model.stock("US.X", "daily", ctx)
                 self.assertEqual(st["bars"][-1]["c"], 10.5, "K 线由 facts 投影")
                 self.assertEqual(st["bars"][-1]["ts"], "2026-12-02T16:00:00-05:00")
-
-
-class TestStarredImpliesOpenD(unittest.TestCase):
-    def test_new_star_written_as_opend_object(self):
-        """点收藏写对象带 useOpenD，不写纯字符串。"""
-        import app as server_app
-
-        captured = {}
-
-        def fake_save(path, doc):
-            captured["doc"] = doc
-
-        old_save = server_app._save_watchlist
-        old_doc = read_model.starred_doc
-        old_syms = read_model.starred_symbols
-        server_app._save_watchlist = fake_save
-        read_model.starred_doc = lambda *a: ["US.OLD", {"code": "US.KEEP",
-                                                        "extraPeriods": ["15m"]}]
-        read_model.starred_symbols = lambda *a: ["US.OLD", "US.KEEP"]
-
-        import asyncio
-
-        class Req:
-            async def json(self):
-                return {"symbol": "US.NEW", "starred": True}
-
-        try:
-            # 不用 asyncio.run()——它会关闭并清除 loop，污染后面用
-            # get_event_loop() 的测试（test_events_api 全挂）。
-            out = asyncio.get_event_loop().run_until_complete(
-                server_app.api_starred(Req()))
-            self.assertTrue(out["ok"])
-            doc = captured["doc"]
-            self.assertEqual(doc[0], {"code": "US.OLD", "useOpenD": True},
-                             "老字符串条目必须升级")
-            self.assertEqual(doc[1], {"code": "US.KEEP",
-                                      "extraPeriods": ["15m"]},
-                             "已有对象条目原样保留")
-            self.assertEqual(doc[2], {"code": "US.NEW", "useOpenD": True},
-                             "新收藏必须是对象带 useOpenD")
-        finally:
-            server_app._save_watchlist = old_save
-            read_model.starred_doc = old_doc
-            read_model.starred_symbols = old_syms
 
 
 class TestWatchlistDeletion(unittest.TestCase):

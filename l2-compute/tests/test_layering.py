@@ -508,8 +508,7 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         """
         base = os.path.join(L3, "trading_system")
         banned_settings = {"config_json", "_config_json", "load_params",
-                           "intent", "ui_text", "discipline_items",
-                           "market_health_labels"}
+                           "intent", "market_health_labels"}
         banned_sx = {"fields", "load_fields"}
         bad = []
         for rel in ("server/read_model.py", "executor.py"):

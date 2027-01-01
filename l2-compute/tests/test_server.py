@@ -755,29 +755,24 @@ class TestConfigSnapshot(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             star = os.path.join(tmp, "starred.json")
             prof = os.path.join(tmp, "company_profiles.json")
-            shad = os.path.join(tmp, "shadow.json")
             with open(star, "w", encoding="utf-8") as f:
                 json.dump(["US.A"], f)
             with open(prof, "w", encoding="utf-8") as f:
                 json.dump({"US.A": {"name": "A"}}, f)
-            with open(shad, "w", encoding="utf-8") as f:
-                json.dump({"g3Passed": True}, f)
             with mock.patch.object(paths_l3, "starred_path", return_value=star), \
-                    mock.patch.object(paths_l3, "company_profiles_path", return_value=prof), \
-                    mock.patch.object(paths_l3, "trading_state_dir", return_value=tmp):
+                    mock.patch.object(paths_l3, "company_profiles_path", return_value=prof):
                 ctx = data_ctx.RoundContext()
                 self.assertEqual(ctx.starred_doc, ["US.A"])
                 self.assertIs(ctx.starred_doc, ctx.starred_doc)
                 self.assertEqual(ctx.company_profile("US.A"), {"name": "A"})
                 self.assertIs(ctx.company_profile("US.A"), ctx.company_profile("US.A"))
-                self.assertTrue(ctx.g3_passed)
                 # 即使文件在请求中途被改，本请求快照不变
                 with open(star, "w", encoding="utf-8") as f:
                     json.dump(["US.B"], f)
                 self.assertEqual(ctx.starred_doc, ["US.A"])
 
-                # 坏配置 / 读失败必须抛错，不当成"没有收藏/没有简介/未通过"。
-                for path, val in ((star, "{bad"), (prof, "{bad"), (shad, "{bad")):
+                # 坏配置 / 读失败必须抛错，不当成"没有收藏/没有简介"。
+                for path, val in ((star, "{bad"), (prof, "{bad")):
                     with open(path, "w", encoding="utf-8") as f:
                         f.write(val)
                 with mock.patch.object(paths_l3, "starred_path", return_value=star):
@@ -786,18 +781,13 @@ class TestConfigSnapshot(unittest.TestCase):
                 with mock.patch.object(paths_l3, "company_profiles_path", return_value=prof):
                     with self.assertRaises(json.JSONDecodeError):
                         data_ctx.RoundContext().company_profile("US.A")
-                with mock.patch.object(paths_l3, "trading_state_dir", return_value=tmp):
-                    with self.assertRaises(json.JSONDecodeError):
-                        data_ctx.RoundContext().g3_passed
-                # 缺文件 = 确实没有（未收藏 [] / 无简介 None / 未通过 False）
+                # 缺文件 = 确实没有（未收藏 [] / 无简介 None）
                 missing = os.path.join(tmp, "missing")
                 with mock.patch.object(paths_l3, "starred_path", return_value=missing), \
-                        mock.patch.object(paths_l3, "company_profiles_path", return_value=missing), \
-                        mock.patch.object(paths_l3, "trading_state_dir", return_value=missing):
+                        mock.patch.object(paths_l3, "company_profiles_path", return_value=missing):
                     ctx2 = data_ctx.RoundContext()
                     self.assertEqual(ctx2.starred_doc, [])
                     self.assertIsNone(ctx2.company_profile("US.A"))
-                    self.assertFalse(ctx2.g3_passed)
 
 
 class TestFactReadCache(unittest.TestCase):

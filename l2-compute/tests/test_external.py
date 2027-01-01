@@ -4,7 +4,6 @@
 - 路径归 l1_out，按日一个文件，同日覆盖；
 - 读不到就是 None，不抛、不填 0；
 - 外部快照永远取最新一期，历史日 ctx 也一样；
-- 全站展示字段只从 health_payload 出，首页 payload 不混入。
 """
 import importlib.util
 import os
@@ -152,59 +151,14 @@ class TestContext(TempData):
         l1_out.put_rs("2000-01-01", _rs("2000-01-01", {"US.A": {"rs": 10}}))
         l1_out.put_rs("2000-01-02", _rs("2000-01-02", {"US.A": {"rs": 20}}))
         ctx = data_ctx.RoundContext(timeutil.today())
-        payload = read_model.health_payload(ctx)
-        self.assertEqual(payload["rs"]["asOf"], "2000-01-02")
+        self.assertEqual(ctx.rs["date"], "2000-01-02")
 
-    def test_health_payload_always_latest(self):
+    def test_market_health_always_latest(self):
         l1_out.put_market_health("2000-01-01", _mh("2000-01-01", 11.0))
         l1_out.put_market_health("2000-01-02", _mh("2000-01-02", 22.0))
-        l1_out.put_rs("2000-01-01", _rs("2000-01-01", {"US.A": {"rs": 61}}))
-        l1_out.put_rs("2000-01-02", _rs("2000-01-02", {"US.A": {"rs": 99}}))
-
         ctx = data_ctx.RoundContext("2000-01-01")
-        payload = read_model.health_payload(ctx)
-        self.assertIn("marketHealth", payload)
-        self.assertIn("rs", payload)
-        self.assertEqual(payload["marketHealth"]["date"], "2000-01-02")
-        self.assertEqual(payload["marketHealth"]["distributionDays"], 3)
-        self.assertEqual(payload["marketHealth"]["history"][0]["exposureScore"], 22.0)
-        self.assertEqual(payload["rs"]["asOf"], "2000-01-02")
-        self.assertEqual(payload["rs"]["bySymbol"]["US.A"]["rs"], 99)
-
-
-class TestGroups(TempData):
-
-    def test_group_average_and_missing(self):
-        ctx = data_ctx.RoundContext("2000-01-01")
-        cards = {(n, s): syms for n, s, syms in ctx.by_subconcept()}
-        (name, sub), syms = next(
-            ((n, s), v) for (n, s), v in cards.items() if len(v) >= 2)
-        by_symbol = {
-            syms[0]: {"rs": 80, "rs1m": 70, "rs3m": 90, "rs12m": 85, "stage": 2},
-            syms[1]: {"rs": 60, "rs1m": 50, "rs3m": 70, "rs12m": 65, "stage": 2},
-        }
-        l1_out.put_rs("2000-01-01", _rs("2000-01-01", by_symbol))
-        groups = read_model._rs_groups(ctx)
-        g = next(x for x in groups if x["name"] == name and x["sub"] == sub)
-        self.assertEqual(g["rs"], 70)
-        self.assertEqual(g["valid"], 2)
-        self.assertEqual(g["total"], len(syms))
-
-        picked = set(by_symbol)
-        empty = next(x for x in groups
-                     if not (set(cards[(x["name"], x["sub"])]) & picked))
-        self.assertIsNone(empty["rs"])
-        self.assertEqual(empty["valid"], 0)
-
-    def test_groups_cover_all_cards(self):
-        ctx = data_ctx.RoundContext("2000-01-01")
-        l1_out.put_rs("2000-01-01", _rs("2000-01-01", {}))
-        groups = read_model._rs_groups(ctx)
-        cards = {(n, s) for n, s, _ in ctx.by_subconcept()}
-        got = {(g["name"], g["sub"]) for g in groups}
-        self.assertEqual(got, cards)
-        self.assertEqual(len(groups), len(cards))
-        self.assertTrue(any(g["sub"] for g in groups))
+        self.assertEqual(ctx.market_health["date"], "2000-01-02")
+        self.assertEqual(ctx.market_health["exposure_score"], 22.0)
 
 
 class TestAdapterSelection(unittest.TestCase):

@@ -141,60 +141,8 @@ def _open_by_signal(symbol, level, signal_at, evs):
     return None
 
 
-def open_verdict(b, symbol, level, evs):
-    """页面点"模拟开仓"时，**由 L3 回答**这笔能不能开。
-
-    返回：
-      {"ok": True,  "decision": d}                  → 可以开，交给执行层写事件
-      {"ok": True,  "deduped": True, "event": old}  → 同 Bar 重复提交，不是错误
-      {"ok": False, "code": ..., "message": ..., "detail": {...}} → 422 的原因
-    """
-    d = next((x for x in b["decisions"]
-              if x.symbol == symbol and x.level == level), None)
-
-    if d is None:
-        in_pool = any(w["symbol"] == symbol and w["level"] == level
-                      for w in b["state"]["watchlist"])
-        if not in_pool:
-            return {"ok": False, "code": "not_in_pool",
-                    "message": "该标的不在观察池：没有 CD 就没有资格"}
-        return {"ok": False, "code": "no_signal",
-                "message": "该标的在池，但本轮没有收盘穿出上沿"}
-
-    if d.action == "open":
-        return {"ok": True, "decision": d}
-
-    if d.reason == "already_open":
-        dup = _open_by_signal(symbol, level, d.signalAt or d.date, evs)
-        if dup:
-            return {"ok": True, "deduped": True, "event": dup}
-        return {"ok": False, "code": "already_open",
-                "message": "该级别已有持仓：不许叠仓",
-                "detail": {"tradeId": next(
-                    (p["tradeId"] for p in b["state"]["positions"]
-                     if p["symbol"] == symbol and p["level"] == level), None)}}
-
-    return {"ok": False, "code": d.reason,
-            "message": REASONS.get(d.reason, d.reason),
-            "detail": {"quotaRemain": d.quotaRemain, "rank": d.rank}}
 
 
-def remove_verdict(b, symbol, level, evs):
-    """页面点"人工移出"时，**由 L3 回答**这笔能不能移。
-
-    原来 app.py 自己查 in_pool，于是"移出不在池的票"会写一条
-    状态根本不变的事件，页面却说"已移出"。判断收回来之后，这事不会再发生。
-    """
-    in_pool = any(w["symbol"] == symbol and w["level"] == level
-                  for w in b["state"]["watchlist"])
-    if in_pool:
-        return {"ok": True}
-
-    hist = _events_in_key(symbol, level, evs)
-    if hist and hist[-1].get("type") == "watch_remove":
-        return {"ok": True, "deduped": True, "event": hist[-1]}
-    return {"ok": False, "code": "not_in_pool",
-            "message": "该标的不在观察池，没有可移出的对象"}
 
 
 def concepts_of(symbol, index, pos=None):

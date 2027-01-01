@@ -97,15 +97,12 @@ class RoundContext(object):
         # 不编数据版本。
         self._scanner_config = None
         self._ui_config = None
-        self._discipline_items = None
         self._intent = None
         self._intent_loaded = False
         self._starred_doc = None
         self._company_profiles = None
         self._facts_card_prompt = None
         self._winner_pool = None
-        self._g3 = False
-        self._g3_loaded = False
 
     # ------------------------------------------------------------------
     # 事件流 / 账户状态
@@ -182,29 +179,15 @@ class RoundContext(object):
 
     @property
     def ui_config(self):
-        """展示词 / 大盘健康词表，ui.json 同请求只读一次。"""
+        """大盘健康英文枚举的中文词表，ui.json 同请求只读一次。"""
         if self._ui_config is None:
-            doc = settings.config_json("ui.json", "展示词")
-            self._ui_config = {
-                "text": settings.ui_text(doc),
-                "marketHealth": settings.market_health_labels(doc),
-            }
+            self._ui_config = settings.market_health_labels(
+                settings.config_json("ui.json", "展示词"))
         return self._ui_config
 
     @property
-    def ui_text(self):
-        return self.ui_config["text"]
-
-    @property
     def market_health_labels(self):
-        return self.ui_config["marketHealth"]
-
-    @property
-    def discipline_items(self):
-        if self._discipline_items is None:
-            doc = settings.config_json("discipline.json", "纪律总表")
-            self._discipline_items = settings.discipline_items(doc)
-        return self._discipline_items
+        return self.ui_config
 
     @property
     def intent(self):
@@ -267,25 +250,6 @@ class RoundContext(object):
                 raise ValueError("company_profiles.json 格式错误（应为对象）：%s" % path)
             self._company_profiles = doc
         return self._company_profiles.get(symbol)
-
-    @property
-    def g3_passed(self):
-        """影子运行 G-3 是否通过：shadow.json 同请求读一次。
-        文件缺失 = 未通过 False；读失败 / 坏 JSON 原样抛错。"""
-        if not self._g3_loaded:
-            path = os.path.join(paths.trading_state_dir(), "shadow.json")
-            try:
-                with open(path, encoding="utf-8") as f:
-                    doc = json.load(f)
-            except FileNotFoundError:
-                value = False
-            else:
-                if not isinstance(doc, dict):
-                    raise ValueError("shadow.json 格式错误（应为对象）：%s" % path)
-                value = bool(doc.get("g3Passed"))
-            self._g3 = value
-            self._g3_loaded = True
-        return self._g3
 
     def chanlun_screen(self, level):
         """某周期的缠论选股快照（PLAN-32，L2 产物）。一屏只读一次。
