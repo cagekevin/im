@@ -1532,6 +1532,24 @@ def _line_zs_hl(self, _l):
 
 def _process_line_hl(self, line, line_type="bi"):
     """处理并计算线（笔、线段）实际高低点（黑盒 _process_line_hl）"""
+    if line_type == "bi" and not isinstance(line, XD) \
+            and self.config.get("bi_qj", "bi_qj_dd") == "bi_qj_dd" \
+            and self.config.get("zs_qj", "zs_qj_dd") == "zs_qj_dd":
+        # 默认 dd 口径下笔的 high/low 与中枢区间同值且直接由端点决定，避免重复算两遍区间与临时列表
+        if line.type == "up":
+            high = line.end.val
+            low = line.start.val
+        elif line.type == "down":
+            high = line.start.val
+            low = line.end.val
+        else:
+            high = line.start.val
+            low = line.start.val
+        line.high = high
+        line.low = low
+        line.zs_high = high
+        line.zs_low = low
+        return True
     if line_type == "bi":
         qj = self._line_qj(line, self.config.get("bi_qj", "bi_qj_dd"))
     elif line_type == "xd":
