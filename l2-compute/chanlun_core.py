@@ -691,6 +691,8 @@ class CL:
     # ---------- 逐根驱动（黑盒 9.1.7 process_klines 调用链） ----------
     def process_klines(self, df):
         # 黑盒先删除最后一根已处理的K线（增量重放最后一根）
+        bi_dd = (self.config.get("bi_qj", "bi_qj_dd") == "bi_qj_dd"
+                 and self.config.get("zs_qj", "zs_qj_dd") == "zs_qj_dd")
         if len(self.src_klines) > 0:
             del self.src_klines[-1]
         v13 = len(self.src_klines)
@@ -725,7 +727,21 @@ class CL:
             v20 = self.process_bi() if v19 else False
             # 重算所有笔的 high/low（黑盒 869 延伸/826 更新后端点已变）
             for _bi in self.bis:
-                self._process_line_hl(_bi, "bi")
+                if bi_dd:
+                    if _bi.type == "up":
+                        high = _bi.end.val
+                        low = _bi.start.val
+                    elif _bi.type == "down":
+                        high = _bi.start.val
+                        low = _bi.end.val
+                    else:
+                        high = low = _bi.start.val
+                    _bi.high = high
+                    _bi.low = low
+                    _bi.zs_high = high
+                    _bi.zs_low = low
+                else:
+                    self._process_line_hl(_bi, "bi")
             if self.config.get("__cal_xd", 1):
                 v21 = self.process_up_line("bi") if v20 else False
             else:
@@ -756,7 +772,21 @@ class CL:
                 self.process_mmd(["qsd"])
         # 统一重算笔的 high/low（端点极值，对齐黑盒）
         for bi in self.bis:
-            self._process_line_hl(bi, "bi")
+            if bi_dd:
+                if bi.type == "up":
+                    high = bi.end.val
+                    low = bi.start.val
+                elif bi.type == "down":
+                    high = bi.start.val
+                    low = bi.end.val
+                else:
+                    high = low = bi.start.val
+                bi.high = high
+                bi.low = low
+                bi.zs_high = high
+                bi.zs_low = low
+            else:
+                self._process_line_hl(bi, "bi")
         return self
 
 
