@@ -37,8 +37,6 @@ import l1_out
 from rs_projection import select_rows
 API = ("https://api.github.com/repos/xang1234/stock-screener/releases/"
        "tags/market-history-us-v1")
-DOWNLOAD = ("https://github.com/xang1234/stock-screener/releases/download/"
-            "market-history-us-v1/")
 PREFIX = "us-"
 SUFFIX = ".json.gz"
 NAME_LEN = len("us-2026-12-14.json.gz")

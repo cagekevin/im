@@ -19,7 +19,6 @@ import os
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, ".."))
 
 
 def data_root():
