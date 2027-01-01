@@ -476,6 +476,13 @@ tbody tr:hover {
   font-size: var(--font-size-sm);
 }
 
+.preset-sep {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  user-select: none;
+}
+
 .stock-workspace {
   --pane-left: 46%;
 }
@@ -672,6 +679,13 @@ tbody tr:hover {
   min-width: 0;
 }
 
+.stock-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .stock-detail-summary {
   display: flex;
   align-items: center;
@@ -773,6 +787,19 @@ tbody tr:hover {
 
 .chart-engine {
   position: relative;
+}
+
+/* 图表库内部用 table 排版 pane：页面全局的 td 高度/边框/内边距会渗进去把分隔行撑高，这里复位。 */
+.chart-engine table {
+  border-collapse: separate;
+}
+
+.chart-engine th,.chart-engine td {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: initial;
 }
 
 .chart-hover-info {

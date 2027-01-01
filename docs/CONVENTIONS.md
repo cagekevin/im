@@ -59,7 +59,7 @@
 | 依赖单向 | 附属工具可以 import 项目只读模块；L1/L2/L3 运行时不得 import `agents/scripts/`，不进判定/账本/调度/告警 | 运行时依赖离线脚本，链路反向耦合 |
 | 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/`、回测冻结快照等），不联网抓数、不写回源数据。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
 | 只出事实，不下结论 | 输出事实/统计/候选行，买卖判断、仓位、账本归 L3 模型按 SOP 做；工具里不写信号定性或账本写逻辑 | 判断被编译进代码，绕开 SOP |
-| 写类工具不适用 | `alarm.py`（写富途到价提醒）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
+| 写类工具不适用 | `alarm.py`（写富途到价提醒）、`watch_prices.py`（盘中 5m 刷数，只走 L1 既有抓数通道 `l1-base/futu-rest/kline.mjs`，非交易时段不拉）、`facts_card.py --fetch`（显式加 `--fetch` 时复用 L3 `executor.fetch` 调 L1 `kline.mjs` 补 K 线，默认不带该参数仍只读）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
 
 完成标准：新增或修改 `agents/scripts/` 下工具后，项目内被修改的文件只有分析产物（`output/`）；删掉该脚本不会影响任何运行时链路。
 
@@ -164,12 +164,12 @@
 | 公式（EMA / 梯子 / CD） | `l2-compute/indicators.py` |
 | 缠论算法本体（原样搬运，不改口径） | `l2-compute/chanlun_core.py`（来源 chanlun-pro-replica commit a0f49c0） |
 | 缠论结构→图表数据（原样搬运原仓库 `cl_data_to_tv_chart`，函数体不改） | `l2-compute/chanlun_chart.py`（9 类原生形状；分组/文字/显示开关都归它，本仓不重写） |
-| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs` 与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
+| 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs`（同一次引擎同时出 9 类结构 / 活跃中枢明细 / MACD 序列 `dif`·`dea`·`hist`）与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
 | 缠论多周期选股摘要/判据/快照（PLAN-32；照参考仓库 `xg_multiple_xd_bi_mmd` / `xg_multiple_low_level_12mmd`） | `l2-compute/chanlun_screen.py`（`level_state` / `pair_hits` / `triple_hits` / `single_hit` / `pair_signals` / `triple_signals` / `build_level`）；快照产物 `l2-compute/output/chanlun-screen/{level}.json`（可重建、不进 git、不在请求里现算）；L3 读取 `data_ctx.chanlun_screen(level)`；字段/胶囊 `config/scanner_fields.json`（`source=derived`）+ `read_model.scanner_payload(...)`；前端 `server/web/stocks.js` 列表胶囊 |
 | 买卖点中文名（表格胶囊/个股导航/复制事实卡） | `l2-compute/chanlun_screen.py::_TAG_CN`（经 `mmd_cn()` 查表）；`read_model.terminal_page(stocks)` 随 `buyPointLabels` 下发，前端查表不内嵌映射 |
 | 缠论纯事实卡片（个股页复制给 AI 分析，单一真源） | `l2-compute/chanlun_screen.py::facts_card(series, symbol, rs, config)`（L2 纯函数，读个股页已算好的 9 类结构投影出 `meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs` 6 块；给了 config 才逐根回放补 `first_seen_ts`/`lag_bars`/`bars_ago`/`is_done`/`evidence`(当前段 vs 对比段)/`ref_anchor`/DD·GG/`zg_locked`·`zg_cap`·`zd_locked`·`zd_cap`(ZG/ZD 锁死态与半静态封界，纯前三笔算术)/增量 diff；只出确定性事实、零形容词、分币级对齐（仅 ±0.01 噪声、禁 ±1% 共振聚类）、显式截断、原地翻译、`_r2` 拒绝 nan）；L3 `read_model.stock_page` 调一次挂 `StockPage.factsCard`；前端 `server/web/chanlun_copy.js::buildChanlunCopyText(card)` 只做固定模板渲染、零计算（复制按钮） |
-| 图表渲染器（蜡烛/网格/十字/浮窗 + 通用图元 + 指标注册表） | `server/web/chart.js`（唯一 owner：`mount/update/destroy/destroyAll/createLink` 与指标注册表；不认识具体指标；颜色只写 style.css 的 CSS 变量名） |
-| 指标模块（指标数据 → 通用图元） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
+| 图表渲染器（蜡烛/网格/十字/浮窗 + 通用图元 + 副图 pane + 指标注册表） | `server/web/chart.js`（唯一 owner：`mount/update/destroy/destroyAll/createLink` 与指标注册表；不认识具体指标；副图走 LWC 原生 `addPane`，规格 = 柱 + 线，开关只增删 pane；颜色只写 style.css 的 CSS 变量名） |
+| 指标模块（指标数据 → 通用图元 / 副图规格） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）出主图图元 `build(series)`；`macd.js`（MACD 副图）出 `pane(series)` 副图规格；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（计算；逐 Bar 指标逐列一次算并由 `optional_metrics` 写入 `Fact`，L3 不现算） |
 | 事实表读写（平铺，PLAN-41 回退 + 单一追加入口） | `l2_out` 唯一 owner：唯一写入口 `append_facts(facts)`（只收 `Fact` 批次；盘上读旧表后只追加更大 asOf，同/旧位置抛 `FactWriteConflict`，整批校验通过才逐文件 tmp+`os.replace` 原子写 `output/facts/{level}/{symbol}.jsonl`）；行表写/合并为私有实现，没有 `write_facts`/`merge_fact_rows` 公开口、`replace`/`rebuild` 开关或基表注入；无代目录、指针、发布锁，更新期间刷新可能看到半套为已知限制 |
 | `Fact` 读取与追加 | `l2_out.read_fact_rows(level, symbol)` 解析（坏行报错、文件不存在才是空），`store.read_facts` 按 `(level, symbol)` 的 mtime/size 缓存；`data_ctx.RoundContext` 一轮内复用读取结果；缺 schema/短历史残表/周线旧行进 `gap` 报缺，不自动重建 |

@@ -60,6 +60,44 @@ class TestLevelStateReal(unittest.TestCase):
         with self.assertRaises(ValueError):
             cs.level_state(bars, _cfg())
 
+    def test_empty_bars_position_keys_are_none(self):
+        st = cs.level_state([], _cfg())
+        for key in ("active_zs", "close_zone", "dist_zg_atr",
+                    "zs_qualified", "sell_recent5", "buy_recent3"):
+            self.assertIsNone(st[key], key)
+
+    def test_close_zone_of_enum_and_none(self):
+        zs = {"zd": 100.0, "zg": 115.0}
+        self.assertEqual(cs.close_zone_of(105.0, zs),
+                         {"enum": "inside", "pos_in_zs_pct": 33.33,
+                          "dist_to_zg_pct": -8.7})
+        self.assertEqual(cs.close_zone_of(120.0, zs)["enum"], "above_zg")
+        self.assertEqual(cs.close_zone_of(90.0, zs)["enum"], "below_zd")
+        self.assertIsNone(cs.close_zone_of(None, zs))
+        self.assertIsNone(cs.close_zone_of(105.0, None))
+
+    def test_level_state_position_facts_need_daily_anchors(self):
+        cfg = _cfg()
+        bars = _spy_bars("daily")
+        bare = cs.level_state(bars, cfg)
+        self.assertIsInstance(bare["active_zs"], dict)
+        for key in ("close_zone", "dist_zg_atr", "zs_qualified"):
+            self.assertIsNone(bare[key], key)
+        self.assertIsInstance(bare["sell_recent5"], bool)
+        self.assertIsInstance(bare["buy_recent3"], bool)
+
+        last = l2_out.read_fact_rows("daily", "US.SPY")[-1]
+        st = cs.level_state(bars, cfg, close_ref=last["close"],
+                            atr_pct=last["se_atr14_pct"])
+        self.assertIsInstance(st["active_zs"], dict)
+        self.assertIn(st["active_zs"]["zg_locked"], (True, False))
+        self.assertIn(st["close_zone"]["enum"], ("above_zg", "inside", "below_zd"))
+        self.assertEqual(st["dist_zg_atr"],
+                         cs._r2(st["close_zone"]["dist_to_zg_pct"] / last["se_atr14_pct"]))
+        self.assertEqual(st["zs_qualified"],
+                         cs.zs_qualified(st["active_zs"],
+                                         last["close"] * last["se_atr14_pct"] / 100))
+
 
 class TestPairHits(unittest.TestCase):
     def _high(self, **kw):
@@ -271,6 +309,9 @@ class TestBuildLevel(unittest.TestCase):
             for bi in st["bis"]:
                 self.assertIsInstance(bi["end_ts"], int)
                 self.assertIsInstance(bi["mmds"], list)
+            for key in ("active_zs", "close_zone", "dist_zg_atr",
+                        "zs_qualified", "sell_recent5", "buy_recent3"):
+                self.assertIn(key, st, key)
 
     def test_empty_symbol_written_as_empty_state(self):
         cfg = _cfg()
@@ -346,6 +387,20 @@ class TestFactsCard(unittest.TestCase):
         self.assertEqual(a["timeframe_state"]["daily"]["close_zone"]["enum"], "inside")
         self.assertEqual(a["timeframe_state"]["daily"]["mmds"]["items"][0]["rule_tag"],
                          "笔:2B（二买）")
+
+    def test_close_ref_and_close_zone_use_daily_close_not_stale_weekly(self):
+        """周线旧收盘不得污染参考收盘、各周期 close_zone 与价位阶梯距离。"""
+        s = self._series()
+        weekly_bars = [dict(b, c=120) for b in s["daily"]["bars"]]
+        s["weekly"] = {"asOf": s["daily"]["asOf"], "bars": weekly_bars,
+                       "indicators": {"chanlun": s["daily"]["indicators"]["chanlun"]}}
+        a = cs.facts_card(s, "US.T")
+        self.assertEqual(a["meta"]["closeRef"], 105.0)
+        self.assertEqual(a["meta"]["asOfTs"], s["daily"]["asOf"])
+        for lv in ("weekly", "daily", "4h"):
+            self.assertEqual(a["timeframe_state"][lv]["close_zone"]["enum"], "inside")
+            self.assertEqual(a["timeframe_state"][lv]["close_zone"]["pos_in_zs_pct"], 33.33)
+        self.assertEqual(a["anchor_price_map"][0]["dist_abs"], 15.0)
 
     def test_truncation_flag_explicit(self):
         s = self._series()

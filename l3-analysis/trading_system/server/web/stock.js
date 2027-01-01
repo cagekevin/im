@@ -1,5 +1,5 @@
 "use strict";
-// 个股工作区：详情、多周期图、左侧导航、上下键切股（stepStock 在 stocks.js）、复制缠论动作。
+// 个股工作区：详情、多周期图、左侧导航、上下键切股（stepStock 在 stocks.js）、复制缠论与截图动作。
 import { state } from "./state.js";
 import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel } from "./ui.js";
 import { overview, fetchStock, fetchSectorMembers, isAbortError } from "./api.js";
@@ -11,10 +11,11 @@ let stockNavCtx={rows:[],levels:[],levelLabels:{},buyPointLabels:{}};
 let detailContext=null;
 let stockActiveLevel="daily";
 let stockChartPreset=null;
-let stockLayers=["ladder"];
+let stockLayers=["chanlun"];
 let detailRequest=0;
 let detailAbort=null;
 let copyRequest=0, copyAbort=null;
+let shotRequest=0, shotAbort=null;
 let pageSignal=null;
 // 面板元数据（level / DOM / 当前 series）；实例创建、数据更新、销毁统一经 LadderChart.mount/update/destroy。
 const chartEntries=new Map();
@@ -31,8 +32,8 @@ export function stockNavRows() { return stockNavCtx.rows; }
 export function cancelDetail() {
   ++detailRequest;
   detailAbort?.abort();
-  ++copyRequest;
-  copyAbort?.abort();
+  cancelCopy();
+  cancelShot();
   ++chartSwitchRequest;
   chartSwitchAbort?.abort();
 }
@@ -86,10 +87,9 @@ async function copyChanlun() {
   const controller=new AbortController();
   copyAbort=controller;
   const signal=controller.signal;
-  const levels=displayedChartLevels();
-  const selection=chartSelectionKey();
+  const levels=stockLevels();
   const active=()=>request===copyRequest && copyAbort===controller &&
-    symbol===state.symbol && button.isConnected && selection===chartSelectionKey();
+    symbol===state.symbol && button.isConnected;
   button.disabled=true;button.textContent="生成中…";
   try {
     const d=await fetchStock(symbol, levels, true, false, {signal});
@@ -126,6 +126,83 @@ async function copyChanlun() {
     }
   }
 }
+function cancelShot() {
+  ++shotRequest;
+  shotAbort?.abort();
+  shotAbort=null;
+  const button=$("copy-shot");
+  if(button){button.disabled=false;button.textContent="复制截图";}
+}
+async function copyChartShot() {
+  const button=$("copy-shot"), symbol=state.symbol;
+  if(!button || button.disabled)return;
+  const request=++shotRequest;
+  shotAbort?.abort();
+  const controller=new AbortController();
+  shotAbort=controller;
+  const signal=controller.signal;
+  const active=()=>request===shotRequest && shotAbort===controller &&
+    symbol===state.symbol && button.isConnected;
+  button.disabled=true;button.textContent="生成中…";
+  let status="";
+  try {
+    const d=await fetchStock(symbol, ["daily","60m"], false, false, {signal});
+    if(!active())return;
+    const W=1000, H=260, HEAD=30, GAP=8;
+    const labels=detailContext?.levelLabels || stockNavCtx.levelLabels || {};
+    const charts=[];
+    for(const lv of ["daily","60m"]) {
+      const raw=d?.series?.[lv]?.bars;
+      const bars=Array.isArray(raw)?raw:[];
+      const slice=bars.slice(-200);
+      if(!slice.length)continue;
+      const canvas=window.LadderChart?.screenshot?.({bars:slice, level:lv, width:W, height:H});
+      if(!canvas)continue;
+      const last=slice[slice.length-1];
+      charts.push({
+        canvas,
+        title: symbol+" · "+levelLabel(labels,lv)+"（"+lv+"） · 最近 "+slice.length+
+          " 根 · 截至 "+String(last.ts||"").slice(0,10)
+      });
+    }
+    if(!charts.length)throw new Error("没有可复制的 K 线图");
+    if(!navigator.clipboard?.write || !window.ClipboardItem)throw new Error("当前浏览器不支持复制图片");
+    const out=document.createElement("canvas");
+    const unit=HEAD+H;
+    out.width=W;
+    out.height=charts.length*unit+(charts.length-1)*GAP;
+    const octx=out.getContext("2d");
+    const css=getComputedStyle(document.documentElement);
+    const bg=css.getPropertyValue("--surface").trim()||"#ffffff";
+    const ink=css.getPropertyValue("--ink").trim()||"#111827";
+    octx.fillStyle=bg;octx.fillRect(0,0,out.width,out.height);
+    charts.forEach((c,idx)=>{
+      const y=idx*(unit+GAP);
+      octx.fillStyle=bg;octx.fillRect(0,y,W,HEAD);
+      octx.fillStyle=ink;
+      octx.font='bold 14px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      octx.textAlign="left";octx.textBaseline="middle";
+      octx.fillText(c.title,12,y+HEAD/2);
+      octx.drawImage(c.canvas,0,y+HEAD,W,H);
+    });
+    const blob=await new Promise((resolve,reject)=>{
+      out.toBlob(b=>b?resolve(b):reject(new Error("生成图片失败")),"image/png");
+    });
+    await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
+    if(!active())return;
+    status="已复制";
+  } catch(e) {
+    if(isAbortError(e))return;
+    if(active()){status="复制失败";modal("复制截图",message(e));}
+  } finally {
+    if(shotAbort===controller)shotAbort=null;
+    if(request===shotRequest && symbol===state.symbol && button.isConnected) {
+      button.disabled=false;
+      button.textContent=status||"复制截图";
+      setTimeout(()=>{if(button.isConnected && request===shotRequest)button.textContent="复制截图";},1600);
+    }
+  }
+}
 function profileSection(p) {
   if(!p)return "";
   const list=(title,items)=>items?.length?'<div><h3>'+title+'</h3><ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':"";
@@ -149,9 +226,6 @@ function displayedChartLevels() {
   const levels=stockLevels();
   const selected=chartLevels().filter(l=>levels.includes(l));
   return selected.length?selected:[stockActiveLevel];
-}
-function chartSelectionKey() {
-  return [...displayedChartLevels()].sort().join(",");
 }
 function renderNav(options={}) {
   const host=$("nav-list");if(!host)return;
@@ -199,9 +273,11 @@ function presetOptionsHtml(labels) {
 }
 function bindDetailControls() {
   const preset=$("chart-preset");
-  if(preset)preset.onchange=e=>{stockChartPreset=e.target.value||null;cancelCopy();switchCharts();};
+  if(preset)preset.onchange=e=>{stockChartPreset=e.target.value||null;switchCharts();};
   const copy=$("copy-chanlun");
   if(copy)copy.onclick=copyChanlun;
+  const shot=$("copy-shot");
+  if(shot)shot.onclick=copyChartShot;
   document.querySelectorAll("[data-layer]").forEach(el=>el.onchange=()=>{
     const set=new Set(stockLayers);el.checked?set.add(el.dataset.layer):set.delete(el.dataset.layer);
     stockLayers=[...set];
@@ -217,6 +293,7 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
   const requestId=++detailRequest;
   detailAbort?.abort();
   cancelCopy();
+  cancelShot();
   ++chartSwitchRequest;chartSwitchAbort?.abort();
   const controller=new AbortController();
   detailAbort=controller;
@@ -271,12 +348,12 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
       '<div class="stock-nav" id="nav-list"></div></aside>'+
       '<div class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="拖动调整导航栏宽度" data-splitter="detail"></div>')+'<div class="detail-main"><section class="panel">'+
       '<div class="panel-head stock-detail-head"><div class="stock-detail-identity">'+identityHtml(symbol,displayName,q.concepts||[])+'</div>'+
-      '<button id="copy-chanlun">复制缠论数据</button></div>'+
+      '<div class="stock-detail-actions"><button id="copy-chanlun" type="button">复制缠论数据</button><button id="copy-shot" type="button" title="复制日线 + 60分钟各最近 200 根纯 K 线（含标的与周期标题），拼成一张图片">复制截图</button></div></div>'+
       '<div class="stock-detail-summary"><div id="detail-price">'+priceContentHtml(q)+'</div>'+
       '<div class="stock-detail-times">'+timesHtml(q)+'</div></div>'+
       '<div class="toolbar chart-tools"><div class="tf-picker">'+tfPickerHtml(levels,labels)+'</div>'+
       '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+presetOptionsHtml(labels)+'</select>'+
-      ["ladder","chanlun"].map((l,i)=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+["蓝黄梯 / CD","缠论"][i]+'</label>').join("")+
+      [["ladder","蓝黄梯 / CD"],["chanlun","缠论"],["macd","MACD"]].map(([l,text])=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+text+'</label>').join("")+
       '<span id="chart-switch-status" role="status" hidden></span></div>'+
       '<div class="stats chart-facts" '+(stockChartPreset||!last?'hidden':'')+'>'+barFacts(last)+'</div>'+
       '<div class="chart-grid '+(stockChartPreset?"multi":"")+'"></div></section>'+
@@ -336,7 +413,7 @@ function ensureChartEntry(level) {
 }
 function updateChartEntry(entry, sd, multi) {
   try {
-    window.LadderChart.update(entry.host,{bars:sd.bars||[],level:entry.level,link:chartLink,layers:chartLayers(sd),multi});
+    window.LadderChart.update(entry.host,{bars:sd.bars||[],level:entry.level,link:chartLink,layers:chartLayers(sd),panes:chartPanes(sd),multi});
     entry.series=sd;
     entry.multi=multi;
     entry.rendered=true;
@@ -443,7 +520,12 @@ async function switchCharts() {
 function chartLayers(series) {
   return (window.LadderChart?.listIndicators()||[]).filter(x=>stockLayers.includes(x.id)).flatMap(x=>x.build(series));
 }
+function chartPanes(series) {
+  return (window.LadderChart?.listIndicators()||[])
+    .filter(x=>stockLayers.includes(x.id) && typeof x.pane==="function")
+    .flatMap(x=>{const pane=x.pane(series);return pane?[pane]:[];});
+}
 export const dataActions = {
   navStock: d => go("stock", d.navStock),
-  chartLevel: d => { stockActiveLevel=d.chartLevel; stockChartPreset=null; cancelCopy(); switchCharts(); },
+  chartLevel: d => { stockActiveLevel=d.chartLevel; stockChartPreset=null; switchCharts(); },
 };

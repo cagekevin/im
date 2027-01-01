@@ -11,10 +11,13 @@ let rows=[], allCount=0, levels=[], levelLabels={}, buyPointLabels={}, scanner=n
 let filterMeta=null, draft=null, columnDraft=new Set(), pageSignal=null;
 // concept 不是展示列，但右键“移出概念清单”需要；由前端显式随列表请求，服务端不做暗留。
 function requestedColumns() { return [...new Set([...columns,"concept"])]; }
+function fieldKey(column) {
+  const found=Object.entries(scanner?.fields||{}).find(([,f])=>f.column===column);
+  return found?found[0]:column;
+}
 function fieldLabel(column) {
   const labels=scanner?.labels?.fields||{};
-  const found=Object.entries(scanner?.fields||{}).find(([,f])=>f.column===column);
-  return labels[column]||(found?labels[found[0]]||found[0]:column);
+  return labels[column]||labels[fieldKey(column)]||column;
 }
 export async function loadStocks(id, {signal}={}) {
   pageSignal=signal;
@@ -70,20 +73,30 @@ function toolbarHtml() {
   const presets=meta?.presets||[];
   const active=presets.find(p=>JSON.stringify(meta.presetExpressions[p.id])===JSON.stringify(expression));
   const presetName=p=>meta.labels?.preset?.[p.id]||p.name||p.id;
+  const presetItems=[];
+  let prevGroup=null;
+  presets.forEach((p,i)=>{
+    const g=p.group||null;
+    if(g&&(i===0||g!==prevGroup)) presetItems.push('<span class="preset-sep" aria-hidden="true">|</span>');
+    presetItems.push('<button data-preset="'+esc(p.id)+'" class="'+(active?.id===p.id?"active":"")+'">'+esc(presetName(p))+'</button>');
+    prevGroup=g;
+  });
   return '<div class="toolbar">'+
     '<button data-action="filters">筛选'+(expression?" · 已应用":"")+'</button>'+
     (expression?'<button data-action="clear-filter">清除筛选</button>':"")+
     '<button data-action="columns">列设置</button><span class="muted" id="stock-count"></span></div>'+
     (presets.length?'<div class="stock-presets"><span class="muted">快速筛选</span><div class="preset-strip">'+
       '<button data-preset="" class="'+(!expression?"active":"")+'">全部</button>'+
-      presets.map(p=>'<button data-preset="'+esc(p.id)+'" class="'+(active?.id===p.id?"active":"")+'">'+esc(presetName(p))+'</button>').join("")+
+      presetItems.join("")+
       '</div></div>':"")+
     (expression?'<div class="filter-summary muted">'+esc(describeExpression(expression))+'</div>':"");
 }
 function bindToolbar() {
   const meta=scanner;
   document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
-    expression=b.dataset.preset?structuredClone(meta.presetExpressions[b.dataset.preset]):null;
+    const p=b.dataset.preset?(meta.presets||[]).find(x=>x.id===b.dataset.preset):null;
+    expression=p?structuredClone(meta.presetExpressions[p.id]):null;
+    stockSort=p?.sort_by||null; stockDesc=(p?.sort_order||"desc")!=="asc";
     refreshPage();
   });
 }
@@ -159,13 +172,49 @@ function renderStockTable(options={}) {
     if(wrap){wrap.scrollTop=scrollTop;wrap.scrollLeft=scrollLeft;}
   }
 }
+function condValue(v) {
+  if(typeof v==="number")return Number.isInteger(v)?v.toLocaleString("en-US"):String(v);
+  return String(v);
+}
+function describeCondition(c) {
+  const labels=scanner?.labels||{};
+  const key=fieldKey(c.field);
+  const prefix=fieldLabel(c.field)+(c.level?"（"+levelLabel(levelLabels,c.level)+"）":"");
+  if(c.kind==="range"){
+    const min=c.min==null?null:condValue(c.min);
+    const max=c.max==null?null:condValue(c.max);
+    if(min!==null&&max!==null&&c.min===c.max){
+      const name=labels[key]?.[min];
+      return prefix+" = "+(name?name+"（"+min+"）":min);
+    }
+    const bounds=[min!==null?"≥"+min:"",max!==null?"≤"+max:""].filter(Boolean);
+    return prefix+(bounds.length?" "+bounds.join(" 且 "):"");
+  }
+  if(c.kind==="boolean")return prefix+(c.value?" 成立":" 不成立");
+  if(c.kind==="categorical"){
+    const names=(c.values||[]).map(v=>labels[key]?.[v]||v);
+    return prefix+" = "+names.join("、");
+  }
+  return prefix+" "+(c.pattern||(c.values||[]).join(","));
+}
+function conditionNotes(expr) {
+  const labels=scanner?.labels||{};
+  const notes=[];
+  const push=n=>{ if(n&&!notes.includes(n))notes.push(n); };
+  (expr?.required?.conditions||[]).forEach(c=>{
+    const key=fieldKey(c.field);
+    push(labels.fieldNotes?.[key]);
+    if(c.kind==="categorical")(c.values||[]).forEach(v=>push(labels.patternNotes?.[v]));
+    if(c.pattern)push(labels.patternNotes?.[c.pattern]);
+  });
+  return notes;
+}
 function describeExpression(expr) {
-  const label=fieldLabel;
-  const required=(expr?.required?.conditions||[]).map(c=>label(c.field)+
-    (c.level?"（"+levelLabel(levelLabels,c.level)+"）":"")+" "+
-    (c.kind==="range"?[c.min==null?"":("≥"+c.min),c.max==null?"":("≤"+c.max)].filter(Boolean).join(" "):
-      c.kind==="boolean"?(c.value?"是":"否"):c.pattern|| (c.values||[]).join(","))).join(" · ");
-  return [required,(expr?.groups||[]).length?expr.groups.length+" 个条件组":""].filter(Boolean).join(" · ")||"未设置条件";
+  const required=(expr?.required?.conditions||[]).map(describeCondition).join(" · ");
+  const groups=(expr?.groups||[]).length?expr.groups.length+" 个条件组":"";
+  const base=[required,groups].filter(Boolean).join(" · ")||"未设置条件";
+  const notes=conditionNotes(expr);
+  return base+(notes.length?" ｜ 注："+notes.join("；"):"");
 }
 async function getScanner() {
   if(!filterMeta) filterMeta=await fetchScanner(filterLevel,{required:{conditions:[]}},true,{signal:pageSignal});

@@ -249,7 +249,7 @@ def api_overview(date: str = None, concept: str = None, sub: str = None,
 
 
 @app.get("/api/scanner")
-def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = "desc",
+def api_scanner_get(preset: str = None, sortBy: str = None, sortOrder: str = None,
                     level: str = None):
     """筛选器 GET：预设快速查询（一屏一 ctx）。自定义条件走 POST。level=本地列周期。"""
     try:
@@ -307,7 +307,7 @@ async def api_scanner_post(request: Request):
             groups=body.get("groups"),
             group_join=body.get("groupJoin") or "any",
             sort_by=body.get("sortBy"),
-            sort_order=body.get("sortOrder") or "desc",
+            sort_order=body.get("sortOrder"),
             level=body.get("level") or settings.default_level(),
             symbols=read_model.terminal_scope(ctx),
             meta_only=bool(body.get("metaOnly")),

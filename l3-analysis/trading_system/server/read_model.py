@@ -406,6 +406,12 @@ _CHANLUN_KEYS = {
     "cl_single_sell": "cl_single_sell",
     "cl_three_buy": "cl_three_buy",
     "cl_second_buy": "cl_second_buy",
+    "cl_close_zone": "cl_close_zone",
+    "cl_pos_in_zs_pct": "cl_pos_in_zs_pct",
+    "cl_dist_zg_atr": "cl_dist_zg_atr",
+    "cl_zs_qualified": "cl_zs_qualified",
+    "cl_sell_recent5": "cl_sell_recent5",
+    "cl_buy_recent3": "cl_buy_recent3",
 }
 
 
@@ -468,10 +474,13 @@ def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
 
 
 def _chanlun_hits(st):
-    """单周期缠论快照里某票的 state → 四个布尔字段；没有 state 全 None（不猜）。"""
+    """单周期缠论快照里某票的 state → 派生字段（买卖点命中 + 位置事实）；没有 state 全 None（不猜）。"""
+    keys = ("cl_single_buy", "cl_single_sell", "cl_three_buy", "cl_second_buy",
+            "cl_close_zone", "cl_pos_in_zs_pct", "cl_dist_zg_atr",
+            "cl_zs_qualified", "cl_sell_recent5", "cl_buy_recent3")
     if not isinstance(st, dict):
-        return {"cl_single_buy": None, "cl_single_sell": None,
-                "cl_three_buy": None, "cl_second_buy": None}
+        return {k: None for k in keys}
+    cz = st.get("close_zone") or {}
     return {
         "cl_single_buy": chanlun_screen.single_hit(st, "buy"),
         "cl_single_sell": chanlun_screen.single_hit(st, "sell"),
@@ -479,11 +488,17 @@ def _chanlun_hits(st):
             st, "buy", mmds=chanlun_screen.THREE_BUY_MMDS, allow_bc=False),
         "cl_second_buy": chanlun_screen.single_hit(
             st, "buy", mmds=chanlun_screen.SECOND_BUY_MMDS, allow_bc=False),
+        "cl_close_zone": cz.get("enum"),
+        "cl_pos_in_zs_pct": cz.get("pos_in_zs_pct"),
+        "cl_dist_zg_atr": st.get("dist_zg_atr"),
+        "cl_zs_qualified": st.get("zs_qualified"),
+        "cl_sell_recent5": st.get("sell_recent5"),
+        "cl_buy_recent3": st.get("buy_recent3"),
     }
 
 
 def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
-                    group_join="any", sort_by=None, sort_order="desc",
+                    group_join="any", sort_by=None, sort_order=None,
                     expression=None, level=None, symbols=None, meta_only=False):
     """股票筛选器按指定标的或交易清单读取指标与评级。
 
@@ -1669,17 +1684,21 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
     lag = _lag_vs_daily(ctx, symbol, level, as_of)
     fact_by_time = {f["asOf"]: f for f in facts}
     aligned = [fact_by_time.get(b["ts"], {}) for b in bars]
-    # 缠论：L2 算、L3 搬运（PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
+    # 缠论引擎一次 process_klines：同一次计算既出 MACD 序列（图表副图恒带）也出结构
+    # （with_chanlun 才随载荷带回，见 PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
     # 必须在下面的末根实时价叠加之前算——缠论结构认收盘 Bar，实时价只归画 K 线。
     # 算不出不静默：返回 {"error": ...}，前端不画并报「算不出」。
     chanlun_fields = {}
     chanlun_indicator = {}
+    zs_detail = None
+    try:
+        chanlun_data, zs_detail, macd_data = chanlun.compute_with_zs(
+            bars, ctx.chanlun_config)
+    except Exception as exc:
+        reason = "%s: %s" % (type(exc).__name__, exc)
+        chanlun_data = {"error": reason}
+        macd_data = {"error": reason}
     if with_chanlun:
-        zs_detail = None
-        try:
-            chanlun_data, zs_detail = chanlun.compute_with_zs(bars, ctx.chanlun_config)
-        except Exception as exc:
-            chanlun_data = {"error": "%s: %s" % (type(exc).__name__, exc)}
         chanlun_fields = {"zsDetail": zs_detail}
         chanlun_indicator = {"chanlun": chanlun_data}
     return {
@@ -1697,6 +1716,7 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
                 "cdBuy": [f["asOf"] for f in aligned if f.get("cdBuy")],
                 "cdSell": [f["asOf"] for f in aligned if f.get("cdSell")],
             },
+            "macd": macd_data,
             **chanlun_indicator,
         },
         "asOf": as_of,

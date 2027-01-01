@@ -61,19 +61,35 @@ def inputs(bars, replay=False):
 
 
 
-def compute_with_zs(bars, config):
-    """同一次 process_klines 出 (9 类结构, 活跃中枢明细)，避免建两次 CL 对象。
+def _macd_series(cd, n):
+    """同一次引擎计算出的 MACD 序列（TA-Lib 12/26/9，柱 = 2×(DIF−DEA)），与 bars 等长。
 
-    交给 `read_model.stock()` 用：结构进 indicators.chanlun，中枢明细挂 zsDetail。
-    中枢明细由本模块的 zs_detail_from_cl 从同一个引擎结果提取。
+    引擎按最近 min(n, 500+慢线) 根收盘算，短于 n 时前面补 None 对齐 bar 下标；
+    预热期 NaN → None（不填 0，不造值）。
+    """
+    idx = cd.get_idx()["macd"]
+    series = {}
+    for key in ("dif", "dea", "hist"):
+        arr = [round(float(v), 4) if isfinite(v) else None for v in idx[key]]
+        if len(arr) < n:
+            arr = [None] * (n - len(arr)) + arr
+        series[key] = arr[-n:] if n else []
+    return series
+
+
+def compute_with_zs(bars, config):
+    """同一次 process_klines 出 (9 类结构, 活跃中枢明细, MACD 序列)，避免建两次 CL 对象。
+
+    交给 `read_model.stock()` 用：结构进 indicators.chanlun，中枢明细挂 zsDetail，
+    MACD 进 indicators.macd（副图）。三份同源同一次计算，不另跑第二次 MACD。
     """
     if not bars:
-        return {}, None
+        return {}, None, {"dif": [], "dea": [], "hist": []}
     cd = new_engine(config)
     cd.process_klines(inputs(bars))
     out = chanlun_chart.cl_data_to_tv_chart(cd, dict(config), to_frequency=None)
     struct = {k: out[k] for k in _STRUCT_KEYS if k in out} if out is not None else {}
-    return struct, zs_detail_from_cl(cd)
+    return struct, zs_detail_from_cl(cd), _macd_series(cd, len(bars))
 
 
 def compute(bars, config):
@@ -83,7 +99,7 @@ def compute(bars, config):
     config：config/chanlun.json 的完整 dict（算法键 + 显示键）。
     引擎/转换异常原样向上抛，由 L3 接住成 `{"error": ...}`，这里不吞。
     """
-    struct, _ = compute_with_zs(bars, config)
+    struct, _, _ = compute_with_zs(bars, config)
     return struct
 
 

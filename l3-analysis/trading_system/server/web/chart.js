@@ -217,6 +217,43 @@
     box.appendChild(empty);
   }
 
+  // 周期时间格式与通用图表配置只在这里维护；页面挂载与离屏截图共用同一套配色/刻度。
+  function levelFormat(level, byTime) {
+    const intraday = !["daily", "weekly", "monthly"].includes(level);
+    const label = t => {
+      const ts = byTime.get(t)?.ts;
+      return ts ? ts.slice(0, 10) + (intraday ? " " + ts.slice(11, 16) : "") : "";
+    };
+    const tickTypes = LightweightCharts.TickMarkType;
+    const tickLabel = (t, type) => {
+      const ts = byTime.get(t)?.ts;
+      if (!ts) return null;
+      if (type === tickTypes.Year) return ts.slice(0, 4);
+      if (type === tickTypes.Month) return ts.slice(0, 7);
+      if (type === tickTypes.DayOfMonth) return ts.slice(5, 10);
+      if (type === tickTypes.Time) return ts.slice(11, 16);
+      if (type === tickTypes.TimeWithSeconds) return ts.slice(11, 19);
+      return label(t) || null;
+    };
+    return { intraday, label, tickLabel };
+  }
+
+  function chartBaseOptions(level, byTime, size) {
+    const { intraday, label, tickLabel } = levelFormat(level, byTime);
+    return {
+      ...(size ? { width: size.width, height: size.height } : {}),
+      layout: { background: { type: "solid", color: color("--surface") },
+        textColor: color("--muted"), fontSize: 12, attributionLogo: false },
+      grid: { vertLines: { color: color("--line-soft") }, horzLines: { color: color("--line-soft") } },
+      rightPriceScale: { borderColor: color("--line"), scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: color("--line"), timeVisible: intraday, secondsVisible: false,
+        rightOffset: 4, tickMarkFormatter: (t, type) => tickLabel(t, type) },
+      localization: { timeFormatter: t => label(t) || "" },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      handleScroll: true, handleScale: true
+    };
+  }
+
   function mount(box, opts) {
     if (mounts.has(box)) destroy(box);
     box.textContent = "";
@@ -235,35 +272,9 @@
     try {
       if (typeof LightweightCharts === "undefined") throw new Error("图表引擎未加载");
       const level = opts.level || "daily";
-      const intraday = !["daily", "weekly", "monthly"].includes(level);
-      const label = t => {
-        const ts = byTime.get(t)?.ts;
-        return ts ? ts.slice(0, 10) + (intraday ? " " + ts.slice(11, 16) : "") : "";
-      };
-      const tickTypes = LightweightCharts.TickMarkType;
-      const tickLabel = (t, type) => {
-        const ts = byTime.get(t)?.ts;
-        if (!ts) return null;
-        if (type === tickTypes.Year) return ts.slice(0, 4);
-        if (type === tickTypes.Month) return ts.slice(0, 7);
-        if (type === tickTypes.DayOfMonth) return ts.slice(5, 10);
-        if (type === tickTypes.Time) return ts.slice(11, 16);
-        if (type === tickTypes.TimeWithSeconds) return ts.slice(11, 19);
-        return label(t) || null;
-      };
       const host = document.createElement("div");
       box.appendChild(host);
-      chart = LightweightCharts.createChart(host, {
-        layout: { background: { type: "solid", color: color("--surface") },
-          textColor: color("--muted"), fontSize: 12, attributionLogo: false },
-        grid: { vertLines: { color: color("--line-soft") }, horzLines: { color: color("--line-soft") } },
-        rightPriceScale: { borderColor: color("--line"), scaleMargins: { top: 0.12, bottom: 0.12 } },
-        timeScale: { borderColor: color("--line"), timeVisible: intraday, secondsVisible: false,
-          rightOffset: 4, tickMarkFormatter: (t, type) => tickLabel(t, type) },
-        localization: { timeFormatter: t => label(t) || "" },
-        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-        handleScroll: true, handleScale: true
-      });
+      chart = LightweightCharts.createChart(host, chartBaseOptions(level, byTime));
       const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
         upColor: color("--up"), downColor: color("--down"),
         wickUpColor: color("--up"), wickDownColor: color("--down"),
@@ -288,6 +299,72 @@
       const over = new Overlay("over", () => bars, () => layers);
       series.attachPrimitive(under);
       series.attachPrimitive(over);
+      // 副图：指标模块给出的 pane 规格（柱 + 线）挂主图下方独立 pane（LWC 原生 addPane），
+      // 同一张图共用时间轴、缩放与十字光标；开关只增删 pane，不另建图表实例。
+      const paneViews = new Map();
+      function syncPaneData(view) {
+        const spec = view.spec;
+        if (view.hist) {
+          const vals = (spec.hist && spec.hist.values) || [];
+          view.hist.setData(times.map((t, i) => {
+            const v = vals[i];
+            if (!Number.isFinite(v)) return null;
+            return { time: t, value: v,
+              color: color(v >= 0 ? spec.hist.upColor : spec.hist.downColor) };
+          }).filter(Boolean));
+        }
+        (spec.lines || []).forEach((line, k) => {
+          const vals = line.values || [];
+          view.lines[k]?.setData(times.map((t, i) =>
+            Number.isFinite(vals[i]) ? { time: t, value: vals[i] } : null).filter(Boolean));
+        });
+      }
+      function createPaneView(spec) {
+        const pane = chart.addPane();
+        const index = pane.paneIndex();
+        const view = { spec, pane, hist: null, lines: [] };
+        if (spec.hist) {
+          view.hist = chart.addSeries(LightweightCharts.HistogramSeries, {
+            lastValueVisible: false, priceLineVisible: false,
+            priceFormat: { type: "price", precision: 3, minMove: 0.001 }
+          }, index);
+          view.hist.createPriceLine({ price: 0, color: color("--line"), lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: false });
+        }
+        for (const line of spec.lines || []) {
+          view.lines.push(chart.addSeries(LightweightCharts.LineSeries, {
+            color: color(line.color), lineWidth: line.width || 1,
+            lastValueVisible: false, priceLineVisible: false,
+            crosshairMarkerVisible: false
+          }, index));
+        }
+        chart.panes()[0].setStretchFactor(3);
+        pane.setStretchFactor(1);
+        return view;
+      }
+      function destroyPaneView(view) {
+        for (const s of [...view.lines, ...(view.hist ? [view.hist] : [])]) {
+          try { chart.removeSeries(s); } catch (_) { /* 副图已随实例销毁 */ }
+        }
+        if (chart.panes().length > 1) {
+          try { chart.removePane(view.pane); } catch (_) { /* 空副图已被自动移除 */ }
+        }
+      }
+      function setPanes(next) {
+        const specs = Array.isArray(next) ? next.filter(Boolean) : [];
+        const wanted = new Set(specs.map(s => s.id));
+        for (const [id, view] of [...paneViews]) {
+          if (wanted.has(id)) continue;
+          destroyPaneView(view);
+          paneViews.delete(id);
+        }
+        for (const spec of specs) {
+          const view = paneViews.get(spec.id);
+          if (view) view.spec = spec;
+          else paneViews.set(spec.id, createPaneView(spec));
+        }
+        for (const view of paneViews.values()) syncPaneData(view);
+      }
       const scale = chart.timeScale();
       const link = opts.link || createLink();
       // 程序性改范围（接收联动、初值、resize、setData 复位）打标记：LWC 在下一帧 rAF 落地并同步回调
@@ -333,7 +410,8 @@
         const bar = byTime.get(param.time) || null;
         if (bar !== lastBar) { lastBar = bar; showBar(bar); }
         const time = typeof param.time === "number" ? param.time : null;
-        const price = series.coordinateToPrice(param.point.y);
+        // 光标落在副图 pane 时没有主图价格，只联动时间（联动图收到 null 用该根收盘价定位）。
+        const price = (param.paneIndex ?? 0) === 0 ? series.coordinateToPrice(param.point.y) : null;
         if (time === lastCrossTime && price === lastCrossPrice) return;
         lastCrossTime = time; lastCrossPrice = price;
         link.publish("cross", time == null ? null : { time, price }, receive);
@@ -364,6 +442,7 @@
       observer.observe(box);
       window.addEventListener("resize", resize);
       resize();
+      setPanes(opts.panes || []);
       let destroyed = false;
       function destroyInstance() {
         if (destroyed) return;
@@ -373,6 +452,7 @@
         window.removeEventListener("resize", resize);
         host.removeEventListener("pointerleave", leave);
         if (remoteFrame) cancelAnimationFrame(remoteFrame);
+        paneViews.clear();
         chart.remove();
         mounts.delete(box);
         if (box.firstChild === host) box.textContent = "";
@@ -390,6 +470,7 @@
           chart.clearCrosshairPosition();
           under.update?.();
           over.update?.();
+          for (const view of paneViews.values()) syncPaneData(view);
           return;
         }
         const nextTimes = next.map(b => Date.parse(b.ts) / 1000);
@@ -417,6 +498,7 @@
         }
         under.update?.();
         over.update?.();
+        for (const view of paneViews.values()) syncPaneData(view);
         if (link.cross) receive("cross", link.cross);
         else chart.clearCrosshairPosition();
       }
@@ -428,6 +510,7 @@
           under.update?.();
           over.update?.();
         },
+        setPanes,
         destroy: destroyInstance
       };
       mounts.set(box, handle);
@@ -438,6 +521,44 @@
       }
       box.textContent = "";
       throw error;
+    }
+  }
+
+  // 离屏纯 K 线截图：只渲染蜡烛与坐标轴，不叠页面指标、不读页面实例状态。
+  function screenshot(opts) {
+    const bars = opts.bars || [];
+    if (!bars.length || typeof LightweightCharts === "undefined") return null;
+    const level = opts.level || "daily";
+    const width = Math.max(1, Math.round(opts.width || 1000));
+    const height = Math.max(1, Math.round(opts.height || 260));
+    const times = bars.map(b => Date.parse(b.ts) / 1000);
+    if (times.some((t, i) => !Number.isFinite(t) || (i && t <= times[i - 1]))) return null;
+    const byTime = new Map(times.map((t, i) => [t, bars[i]]));
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:-99999px;top:0;width:" + width +
+      "px;height:" + height + "px;pointer-events:none;";
+    document.body.appendChild(host);
+    let chart = null;
+    try {
+      chart = LightweightCharts.createChart(host, {
+        ...chartBaseOptions(level, byTime, { width, height }),
+        handleScroll: false, handleScale: false
+      });
+      const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
+        upColor: color("--up"), downColor: color("--down"),
+        wickUpColor: color("--up"), wickDownColor: color("--down"),
+        borderVisible: false
+      });
+      series.setData(bars.map((b, i) => ({ time: times[i], open: b.o, high: b.h, low: b.l, close: b.c })));
+      chart.timeScale().fitContent();
+      return chart.takeScreenshot();
+    } catch (_) {
+      return null;
+    } finally {
+      if (chart) {
+        try { chart.remove(); } catch (_) { /* 离屏清理失败不影响返回截图 */ }
+      }
+      host.remove();
     }
   }
 
@@ -463,12 +584,13 @@
     }
     existing.setData(nextBars);
     existing.setLayers(opts.layers || []);
+    existing.setPanes(opts.panes || []);
     existing.setLayout(!!opts.multi);
     return existing;
   }
 
   window.LadderChart = {
-    mount, update, destroy, destroyAll, createLink, registerIndicator,
+    mount, update, destroy, destroyAll, createLink, screenshot, registerIndicator,
     listIndicators: () => indicators.slice()
   };
 })();

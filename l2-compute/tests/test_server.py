@@ -140,6 +140,9 @@ class TestReadModelShape(unittest.TestCase):
         ladder = s["indicators"]["ladder"]
         for k in ("blueUpper", "blueLower", "yellowUpper", "yellowLower"):
             self.assertEqual(len(ladder[k]), n, k)
+        macd = s["indicators"]["macd"]
+        for k in ("dif", "dea", "hist"):
+            self.assertEqual(len(macd[k]), n, k)
         self.assertEqual(s["lastBarAt"], s["bars"][-1]["ts"])
         cl = s["indicators"]["chanlun"]
         self.assertIn("bis", cl, "默认口径下至少要出笔；算不出必须是 error 而不是空 dict")
@@ -669,17 +672,23 @@ class TestStockPageFactsCard(unittest.TestCase):
         fc.assert_not_called()
 
     def test_stock_page_only_computes_requested_data(self):
+        """引擎每周期只跑一次：MACD 副图恒带（与结构同一次计算），结构只在 with_chanlun 时带回。"""
         ctx = self._ctx_with_row()
+        macd = {"dif": [0.1], "dea": [0.0], "hist": [0.2]}
         with mock.patch.object(read_model.chanlun, "compute_with_zs",
-                               return_value=({"bis": []}, None)) as compute, \
+                               return_value=({"bis": []}, None, macd)) as compute, \
                 mock.patch.object(read_model, "brief") as brief, \
                 mock.patch.object(read_model.chanlun_screen, "facts_card",
                                   return_value={}) as card:
             page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx)
-            compute.assert_not_called()
+            compute.assert_called_once()
             brief.assert_not_called()
             self.assertNotIn("brief", page)
-            self.assertNotIn("chanlun", page["series"]["daily"]["indicators"])
+            ind = page["series"]["daily"]["indicators"]
+            self.assertEqual(ind["macd"], macd)
+            self.assertNotIn("chanlun", ind)
+            self.assertNotIn("zsDetail", page["series"]["daily"])
+            compute.reset_mock()
             page = read_model.stock_page("US.SPY", ["daily"], ctx=ctx, with_chanlun=True)
             compute.assert_called_once()
             self.assertIn("chanlun", page["series"]["daily"]["indicators"])
@@ -984,6 +993,64 @@ class TestScannerChanlun(unittest.TestCase):
         p = read_model.scanner_payload(ctx=ctx, level="daily")
         self.assertTrue(all(r["cl_single_buy"] is None for r in p["rows"]))
         self.assertTrue(all(r["cl_single_sell"] is None for r in p["rows"]))
+        for col in ("cl_close_zone", "cl_pos_in_zs_pct", "cl_dist_zg_atr",
+                    "cl_zs_qualified", "cl_sell_recent5", "cl_buy_recent3"):
+            self.assertTrue(all(r[col] is None for r in p["rows"]), col)
+
+    def test_chanlun_position_fields_read_from_snapshot(self):
+        st = self._state(xd=self._line("down"), bi=self._line("down"))
+        st.update({"close_zone": {"enum": "above_zg", "pos_in_zs_pct": None,
+                                  "dist_to_zg_pct": 1.6},
+                   "dist_zg_atr": 0.8, "zs_qualified": True,
+                   "sell_recent5": False, "buy_recent3": True})
+        ctx = self.Ctx(["US.A"], {
+            "daily": self._snap("daily", "2026-12-31", {"US.A": st})})
+        p = read_model.scanner_payload(ctx=ctx, level="daily")
+        row = p["rows"][0]
+        self.assertEqual(row["cl_close_zone"], "above_zg")
+        self.assertEqual(row["cl_dist_zg_atr"], 0.8)
+        self.assertTrue(row["cl_zs_qualified"])
+        self.assertFalse(row["cl_sell_recent5"])
+        self.assertTrue(row["cl_buy_recent3"])
+        # 旧快照（只有买卖点键、没有位置键）→ None，不崩、不猜
+        old = self._state(xd=self._line("down"), bi=self._line("down"))
+        ctx = self.Ctx(["US.A"], {
+            "daily": self._snap("daily", "2026-12-31", {"US.A": old})})
+        row = read_model.scanner_payload(ctx=ctx, level="daily")["rows"][0]
+        self.assertIsNone(row["cl_close_zone"])
+        self.assertIsNone(row["cl_dist_zg_atr"])
+
+    def test_local_preset_pullback_zg_filters_leveled_fields(self):
+        class Ctx(self.Ctx):
+            def __init__(self, syms, snaps):
+                super().__init__(syms, snaps)
+                self.rs = {"date": "2026-12-31", "universe": "测试",
+                           "bySymbol": {s: {"full": {"symbol": s, "rs_rating": 90},
+                                            "rs": 90} for s in syms}}
+
+            def facts(self, level, symbol):
+                if level == "daily":
+                    return [{"asOf": "2026-12-31", "close": 10,
+                             "week_52_high_distance": -10}]
+                return []
+
+        hit = self._state(xd=self._line("down"), bi=self._line("down"))
+        hit.update({"close_zone": {"enum": "above_zg", "pos_in_zs_pct": None,
+                                   "dist_to_zg_pct": 1.2},
+                    "dist_zg_atr": 0.6, "zs_qualified": True,
+                    "sell_recent5": False, "buy_recent3": False})
+        hit_near = dict(hit, dist_zg_atr=0.3)
+        miss = dict(hit, dist_zg_atr=1.5)
+        ctx = Ctx(["US.H", "US.N", "US.M"], {
+            "daily": self._snap("daily", "2026-12-31",
+                                {"US.H": hit, "US.N": hit_near, "US.M": miss})})
+        p = read_model.scanner_payload(ctx=ctx, preset_id="cl_pullback_zg",
+                                       level="daily")
+        # 预设 sort_order=asc 生效（未显式传 sort_order 时按预设排）
+        self.assertEqual([r["symbol"] for r in p["rows"]], ["US.N", "US.H"])
+        for key in ("clCloseZone", "clPosInZs", "clDistZgAtr",
+                    "clZsQualified", "clSellRecent5", "clBuyRecent3"):
+            self.assertIn(key, p["fields"], key)
 
     def test_scanner_meta_only_omits_rows_and_available(self):
         p = read_model.scanner_payload(ctx=self._ctx(), meta_only=True)

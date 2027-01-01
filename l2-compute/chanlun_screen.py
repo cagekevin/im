@@ -6,13 +6,16 @@
 - 方向/买卖点集合：`direction_types` / `mmd_types` / `get_opt_types`（xuangu.py:21-35）
 
 本模块做四件事：
-1. `level_state(bars, config)`：把某票某周期的事实 bars 喂 `chanlun_core.CL`，提取
-   选股要用的最新线段/最新笔 + 全部笔摘要（时间统一换算成 epoch 秒，跨周期可比）。
+1. `level_state(bars, config, close_ref=None, atr_pct=None)`：把某票某周期的事实 bars 喂
+   `chanlun_core.CL`，提取选股要用的最新线段/最新笔 + 全部笔摘要（时间统一换算成 epoch 秒，
+   跨周期可比）；同一次引擎运行顺带出活跃中枢、close_zone（`close_zone_of`，与 facts_card 共用）、
+   距 ZG 的日线 ATR 倍数、`zs_qualified` 与近端买卖点标记（PLAN-43，供筛选器派生字段）。
 2. `pair_hits(high, low)` / `triple_hits(high, low1, low2)` / `single_hit(state, side)`：
    纯函数按上面两个任务判据返回 `{"buy": bool, "sell": bool}`；单周期复用 pair_hits 低档口径。
 3. `pair_signals` / `triple_signals`：扫全部高→低周期对/三元组，供置顶区常驻展示。
 4. `build_level(level, symbols, config)`：写快照 `output/chanlun-screen/{level}.json`
-   （供 L3 scanner 读；不写 facts/账本，可删可重建）。
+   （供 L3 scanner 读；不写 facts/账本，可删可重建）。日线锚点（参考收盘 / ATR14%）从日线事实
+   末行取；`level=="daily"` 直接复用本周期事实行。
 
 不做什么：不重写缠论引擎/公式、不读 L3、不缓存引擎对象、不强制 done。
 """
@@ -76,13 +79,39 @@ def _empty_state():
         "xd": _EMPTY_LINE,
         "bi": _EMPTY_LINE,
         "bis": [],
+        "active_zs": None,
+        "close_zone": None,
+        "dist_zg_atr": None,
+        "zs_qualified": None,
+        "sell_recent5": None,
+        "buy_recent3": None,
     }
 
 
-def level_state(bars, config):
+def close_zone_of(close_ref, zs):
+    """收盘相对活跃中枢的位置（close_zone 唯一实现，facts_card 与选股快照共用）。
+
+    返回 {"enum": above_zg|below_zd|inside, "pos_in_zs_pct": 中枢内分位,
+    "dist_to_zg_pct": 距 ZG 的 %}；没有中枢、缺 zd/zg 或没有参考收盘返回 None（不猜）。
+    """
+    if not zs or close_ref is None:
+        return None
+    zd, zg = zs.get("zd"), zs.get("zg")
+    if zd is None or zg is None:
+        return None
+    enum = "above_zg" if close_ref > zg else ("below_zd" if close_ref < zd else "inside")
+    pos = _r2((close_ref - zd) / (zg - zd) * 100) if zg > zd else None
+    dist_zg = _r2((close_ref - zg) / zg * 100) if zg else None
+    return {"enum": enum, "pos_in_zs_pct": pos, "dist_to_zg_pct": dist_zg}
+
+
+def level_state(bars, config, close_ref=None, atr_pct=None):
     """单周期缠论选股摘要（同一份图上 facts bars + config；末根实时价叠加之前）。
 
     bars 元素：{ts, o, h, l, c}（与 chanlun.compute 输入同形）。
+    close_ref / atr_pct：日线参考收盘与日线 ATR14%（build_level 从日线事实取）。
+    给了才出 close_zone / dist_zg_atr / zs_qualified（口径与 facts_card、recommend_level
+    一致）；不给就为 None（不猜）。
     """
     if not bars:
         return _empty_state()
@@ -96,11 +125,14 @@ def level_state(bars, config):
     last_xd = xds[-1] if xds else None
     last_bi = bis[-1] if bis else None
 
-    def _end_ts(line):
+    def _end_idx(line):
         idx = line.end.k.date                    # 引擎里 date = 原始 bar 下标
         if not isinstance(idx, int) or not (0 <= idx < len(bars)):
             raise ValueError("笔/段端点下标越界：%r" % (idx,))
-        return epochs[idx]
+        return idx
+
+    def _end_ts(line):
+        return epochs[_end_idx(line)]
 
     def _fx_start_ts(line):
         # high_bi.end.klines[0].date（xuangu.py:248）：终点分型三根合并K的第一根
@@ -115,10 +147,29 @@ def level_state(bars, config):
         bi_summary = _line_summary(last_bi)
         bi_summary["end_fx_start_ts"] = _fx_start_ts(last_bi)
 
-    bis_summary = [
-        {"end_ts": _end_ts(bi), "mmds": sorted(bi.line_mmds("|"))}
-        for bi in bis
-    ]
+    last_idx = len(bars) - 1
+    bis_summary = []
+    sell_recent5 = False
+    buy_recent3 = False
+    for bi in bis:
+        idx = _end_idx(bi)
+        mmds = sorted(bi.line_mmds("|"))
+        bis_summary.append({"end_ts": epochs[idx], "mmds": mmds})
+        ago = last_idx - idx
+        if ago <= 5 and set(mmds) & set(SELL_MMDS):
+            sell_recent5 = True
+        if ago <= 3 and set(mmds) & (set(SECOND_BUY_MMDS) | set(THREE_BUY_MMDS)):
+            buy_recent3 = True
+
+    zs = chanlun.zs_detail_from_cl(cd)
+    close_zone = close_zone_of(close_ref, zs)
+    dist_zg_atr = None
+    if close_zone and close_zone.get("dist_to_zg_pct") is not None and atr_pct:
+        dist_zg_atr = _r2(close_zone["dist_to_zg_pct"] / atr_pct)
+    zs_qual = None
+    if close_ref is not None and atr_pct:
+        # 与 read_model.recommend_level 同算式：框宽按绝对价 ATR14（日线 close×ATR14%）量
+        zs_qual = zs_qualified(zs, close_ref * atr_pct / 100)
 
     return {
         "asOf": bars[-1]["ts"],
@@ -128,6 +179,12 @@ def level_state(bars, config):
         "xd": _line_summary(last_xd) if last_xd is not None else _EMPTY_LINE,
         "bi": bi_summary,
         "bis": bis_summary,
+        "active_zs": zs,
+        "close_zone": close_zone,
+        "dist_zg_atr": dist_zg_atr,
+        "zs_qualified": zs_qual,
+        "sell_recent5": sell_recent5,
+        "buy_recent3": buy_recent3,
     }
 
 
@@ -549,7 +606,14 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
     tf_state = {}
     zs_by_level = {}      # level -> (zd, zg) 活跃中枢，用于同构识别
     recent_diff = {}
-    close_ref = None
+    # 参考收盘取日线最新 close（每日收盘是卡片基准）；没有日线时退到最短可用周期。
+    # 不能取周期排序的第一个（周线可能是上周已收盘旧值），否则全卡 close_zone 和阶梯距离都会套旧价。
+    ref_lv = ("daily" if "daily" in levels and (series.get("daily") or {}).get("bars")
+              else next((lv for lv in reversed(levels) if (series.get(lv) or {}).get("bars")), None))
+    if ref_lv is None and levels:
+        ref_lv = levels[-1]
+    ref_bars = ((series.get(ref_lv) or {}).get("bars") or []) if ref_lv else []
+    close_ref = _r2(ref_bars[-1]["c"]) if ref_bars else None
 
     def _ts_of(idx, bars):
         if 0 <= idx < len(bars) and bars[idx].get("ts"):
@@ -561,8 +625,6 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
         bars = sd.get("bars") or []
         cl = (sd.get("indicators") or {}).get("chanlun") or {}
         n = len(bars)
-        if n and close_ref is None:
-            close_ref = _r2(bars[-1]["c"])
         as_of_ts = sd.get("asOf")
         tz = as_of_ts[-6:] if isinstance(as_of_ts, str) and len(as_of_ts) >= 6 else None
         meta["levels"][lv] = {
@@ -659,13 +721,7 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
             anchors.setdefault(xd_zg, []).append(lv + ".active_xd_zs.zg")
 
         # close_zone：有限枚举 + 中枢内分位 + 距 ZG 百分比（纯算术，窄中枢高分位不视觉放大）
-        close_zone = None
-        if active_zs and close_ref is not None:
-            zd, zg = active_zs["zd"], active_zs["zg"]
-            enum = "above_zg" if close_ref > zg else ("below_zd" if close_ref < zd else "inside")
-            pos = _r2((close_ref - zd) / (zg - zd) * 100) if zg > zd else None
-            dist_zg = _r2((close_ref - zg) / zg * 100) if zg else None
-            close_zone = {"enum": enum, "pos_in_zs_pct": pos, "dist_to_zg_pct": dist_zg}
+        close_zone = close_zone_of(close_ref, active_zs)
 
         # 规则文本前缀 → 回放线的 kind（与 chanlun_chart 的 line_type_map 反查）
         _PT_KIND = {"笔": "bi", "段": "xd", "走": "zsd", "趋": "zsd"}
@@ -782,7 +838,6 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
                      if len({x.split(".")[0] for x in s}) > 1]
 
     meta["closeRef"] = close_ref
-    ref_lv = "daily" if "daily" in meta["levels"] else (levels[-1] if levels else None)
     ref_meta = (meta["levels"].get(ref_lv) or {}) if ref_lv else {}
     meta["asOfTs"] = ref_meta.get("asOfTs")
     meta["tz"] = ref_meta.get("tz")
@@ -810,7 +865,11 @@ def build_level(level, symbols, config):
     for sym in symbols:
         rows = l2_out.read_fact_rows(level, sym)
         bars = bar_io.chart_bars(rows, time_key="asOf")
-        st = level_state(bars, config)
+        daily_rows = rows if level == "daily" else l2_out.read_fact_rows("daily", sym)
+        daily_last = daily_rows[-1] if daily_rows else {}
+        st = level_state(bars, config,
+                         close_ref=daily_last.get("close"),
+                         atr_pct=daily_last.get("se_atr14_pct"))
         symbols_doc[sym] = st
         if st.get("asOf") and (latest is None or st["asOf"] > latest):
             latest = st["asOf"]

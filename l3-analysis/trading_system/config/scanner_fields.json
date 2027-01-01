@@ -797,6 +797,54 @@
       "shape": "scalar",
       "leveled": true
     },
+    "clCloseZone": {
+      "column": "cl_close_zone",
+      "kind": "categorical",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar",
+      "leveled": true
+    },
+    "clPosInZs": {
+      "column": "cl_pos_in_zs_pct",
+      "kind": "range",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar",
+      "leveled": true
+    },
+    "clDistZgAtr": {
+      "column": "cl_dist_zg_atr",
+      "kind": "range",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar",
+      "leveled": true
+    },
+    "clZsQualified": {
+      "column": "cl_zs_qualified",
+      "kind": "boolean",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar",
+      "leveled": true
+    },
+    "clSellRecent5": {
+      "column": "cl_sell_recent5",
+      "kind": "boolean",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar",
+      "leveled": true
+    },
+    "clBuyRecent3": {
+      "column": "cl_buy_recent3",
+      "kind": "boolean",
+      "source": "derived",
+      "group": "chanlun",
+      "shape": "scalar",
+      "leveled": true
+    },
     "cdBuy": {
       "column": "cdBuy",
       "kind": "boolean",
