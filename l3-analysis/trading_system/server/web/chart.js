@@ -68,9 +68,10 @@
   }
   const dashes = { solid: [], dotted: [2, 3], dashed: [4, 3] };
   // 布局尺寸唯一 owner：调用方只传 multi 布尔，不再重抄数字。
+  // 高度都按视口剩余高度算：单图占满；多周期 2×2 网格按「网格顶到视口底」对半分两行（填满）。
   const layouts = {
-    single: { fitViewport: true, minHeight: 250, maxHeight: 1000 },
-    multi: { heightRatio: 0.35, minHeight: 190, maxHeight: 350 }
+    single: { minHeight: 250, maxHeight: 1000 },
+    multi: { rows: 2, minHeight: 190, maxHeight: 1000 }
   };
 
   // 系列扩展只绘制指标图元。蜡烛、价格轴、时间轴和交互由图表库负责。
@@ -290,8 +291,7 @@
       function showBar(bar) {
         readout.hidden = !bar;
         if (!bar) return;
-        readout.textContent = bar.ts.slice(0, 16).replace("T", " ") +
-          "  开 " + fmtPrice(bar.o) + "  高 " + fmtPrice(bar.h) +
+        readout.textContent = "开 " + fmtPrice(bar.o) + "  高 " + fmtPrice(bar.h) +
           "  低 " + fmtPrice(bar.l) + "  收 " + fmtPrice(bar.c);
       }
       let layers = opts.layers || [];
@@ -429,10 +429,18 @@
       function resize() {
         const spec = layouts[multi ? "multi" : "single"];
         const nextWidth = Math.max(1, box.clientWidth);
-        const desired = spec.fitViewport
-          ? window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24
-          : Math.round(nextWidth * spec.heightRatio);
-        const nextHeight = Math.max(spec.minHeight, Math.min(spec.maxHeight, desired));
+        let desired;
+        if (multi) {
+          const grid = box.closest(".chart-grid");
+          const css = grid ? getComputedStyle(grid) : null;
+          const gap = css ? parseFloat(css.rowGap) || 0 : 0;
+          const pad = css ? (parseFloat(css.paddingTop) || 0) + (parseFloat(css.paddingBottom) || 0) : 0;
+          const top = (grid || box).getBoundingClientRect().top;
+          desired = (window.innerHeight - Math.max(top, 100) - 24 - pad - gap * (spec.rows - 1)) / spec.rows;
+        } else {
+          desired = window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24;
+        }
+        const nextHeight = Math.max(spec.minHeight, Math.min(spec.maxHeight, Math.round(desired)));
         if (nextWidth === width && nextHeight === height) return;
         width = nextWidth; height = nextHeight;
         host.style.height = height + "px";

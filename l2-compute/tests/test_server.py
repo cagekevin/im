@@ -148,6 +148,7 @@ class TestReadModelShape(unittest.TestCase):
         self.assertIn("bis", cl, "默认口径下至少要出笔；算不出必须是 error 而不是空 dict")
         for k in ("bis", "xds", "zsds", "bi_zss", "xd_zss", "bcs", "mmds"):
             self.assertIn(k, cl, k)
+        self.assertEqual(len(cl["ema50"]), n, "ema50 与 bars 等长（前端按 bar 下标画线）")
         for b in cl["bis"]:
             self.assertIn(b["linestyle"], ("0", "1"))
             for pt in b["points"]:

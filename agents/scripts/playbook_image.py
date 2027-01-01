@@ -16,7 +16,6 @@ import io
 import json
 import math
 import os
-import re
 import sys
 import urllib.error
 import urllib.request
@@ -166,10 +165,70 @@ _PICK_CACHE = {}
 _FONT_CACHE = {}
 
 # 仅纯 ASCII 字母/数字/常用符号/空格切给西文字体；其余（中文、×、≈、–、—、≥、≤、·、→、…）走 CJK
-_SEG = re.compile(r"([A-Za-z0-9.,:%+\-/$<>=\[\]()_ ]+)")
+_WESTERN_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:%+-/$<>=([])_ ")
 # 折行保护 token：保持价格、百分比、英文缩写、带小数/负号区间不被拆成两行
-_TOKEN = re.compile(r"[A-Za-z0-9.,:%+\-~≈×−–/$<>=\[\]_]+|\s+|.")
+_TOKEN_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:%+-~≈×−–/$<>=([])_")
 _NO_LINE_START = set(".,:%):；，。！？、】）》]")
+
+
+def _split_western(txt):
+    """按「西文字符段（含空格）/ 其它」切段 → [(段, 是否西文), ...]。"""
+    out, cur, cur_w = [], "", None
+    for ch in txt:
+        w = ch in _WESTERN_CHARS
+        if cur and w != cur_w:
+            out.append((cur, cur_w))
+            cur = ""
+        cur += ch
+        cur_w = w
+    if cur:
+        out.append((cur, cur_w))
+    return out
+
+
+def _tokens(text):
+    """折行 token：token 字符块 / 空白块 / 其它单字符。"""
+    out, cur, kind = [], "", None
+    for ch in text:
+        if ch in _TOKEN_CHARS:
+            k = "t"
+        elif ch.isspace():
+            k = "s"
+        else:
+            k = "c"
+        if k == "c":
+            if cur:
+                out.append(cur)
+                cur, kind = "", None
+            out.append(ch)
+            continue
+        if cur and k != kind:
+            out.append(cur)
+            cur = ""
+        cur += ch
+        kind = k
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _numbers(text):
+    """抽字符串里的数字（含小数）→ [float, ...]。"""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text[i].isdigit():
+            j = i + 1
+            while j < n and text[j].isdigit():
+                j += 1
+            if j + 1 < n and text[j] == "." and text[j + 1].isdigit():
+                j += 2
+                while j < n and text[j].isdigit():
+                    j += 1
+            out.append(float(text[i:j]))
+            i = j
+        else:
+            i += 1
+    return out
 
 
 def _pick(cands):
@@ -273,10 +332,8 @@ class _ScaledDraw:
         if not getattr(nf, "_is_ft", False) or nf is font:
             return [(txt, font)]
         out = []
-        for seg in _SEG.split(txt):
-            if not seg:
-                continue
-            out.append((seg, nf if _SEG.fullmatch(seg) else font))
+        for seg, is_western in _split_western(txt):
+            out.append((seg, nf if is_western else font))
         return out
 
     def textlength(self, text, font=None):
@@ -403,7 +460,7 @@ def _wrap(d, text, font, max_w):
             lines.append("")
             continue
         cur = ""
-        for tk in _TOKEN.findall(raw_para):
+        for tk in _tokens(raw_para):
             if not cur and tk.isspace():
                 continue
             trial = cur + tk
@@ -489,7 +546,7 @@ def _fmt_price(v):
 
 
 def _norm_date(raw):
-    digits = re.sub(r"\D", "", str(raw or ""))
+    digits = "".join(ch for ch in str(raw or "") if ch.isdecimal())
     return digits[:8] if len(digits) >= 8 else str(raw or "")
 
 
@@ -545,9 +602,9 @@ def _extract_chart_levels(pb):
         tf = str(it.get("tf", ""))
         if tf not in ("daily", "4h", "60m"):
             continue
-        m = re.findall(r"\d+(?:\.\d+)?", str(it.get("box", "")))
+        m = _numbers(str(it.get("box", "")))
         if len(m) >= 2:
-            lo, hi = float(m[0]), float(m[1])
+            lo, hi = m[0], m[1]
             pos = it.get("pos", "in")
             inferred.append({"price": hi, "side": "up", "group": tf + "_hi", "tag": tf + " ZG"})
             inferred.append({"price": lo, "side": "down" if pos != "below" else "mid",

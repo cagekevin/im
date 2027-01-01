@@ -444,9 +444,44 @@ window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTim
 """
 
 
+def _split_md_blocks(md):
+    """按行首 "### " 标题切块。"""
+    blocks, cur = [], []
+    for line in md.split("\n"):
+        if line.startswith("###") and len(line) > 3 and line[3].isspace():
+            if cur:
+                blocks.append("\n".join(cur))
+            cur = [line[3:].lstrip()]
+        else:
+            cur.append(line)
+    blocks.append("\n".join(cur))
+    return blocks
+
+
+def _strip_dash(text):
+    """去掉行首的 "- " 列表标记。"""
+    s = text.lstrip()
+    return s[1:].lstrip() if s.startswith("-") else s
+
+
+def _bold(text):
+    """把成对的 **…** 换成 <b>…</b>。"""
+    parts = text.split("**")
+    if len(parts) < 3:
+        return text
+    out = parts[0]
+    i = 1
+    while i + 1 < len(parts):
+        out += ("<b>" + parts[i] + "</b>") if parts[i] else "****"
+        out += parts[i + 1]
+        i += 2
+    if i < len(parts):
+        out += "**" + parts[i]
+    return out
+
+
 def build_html(data, analysis_md, raw_txt):
     import html as H
-    import re
     p = ['<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
          '<title>大盘背景 · 趋势看板</title>', '<style>' + CSS + '</style></head><body><div class="wrap">']
@@ -555,7 +590,7 @@ def build_html(data, analysis_md, raw_txt):
     if analysis_md:
         p.append('<section class="panel judge" id="judge"><h2>收口判断 <span class="tag j">JUDGE · AI 推演</span></h2>'
                  '<div class="sub" style="color:#fcd34d;font-size:12px;margin-bottom:12px">每条判断附"错了会怎样"；不构成买卖指令</div>')
-        for block in re.split(r'\n###\s+', analysis_md):
+        for block in _split_md_blocks(analysis_md):
             if not block.strip():
                 continue
             lines = block.strip().split('\n')
@@ -565,8 +600,8 @@ def build_html(data, analysis_md, raw_txt):
                 para = para.strip()
                 if not para:
                     continue
-                para = H.escape(re.sub(r'^-\s*', '', para))
-                para = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', para)
+                para = H.escape(_strip_dash(para))
+                para = _bold(para)
                 bh += f'<p>{para}</p>'
             p.append(f'<div class="jcard"><h3>{H.escape(title)}</h3>{bh}</div>')
         p.append('</section>')

@@ -770,13 +770,39 @@ tbody tr:hover {
   overflow: hidden;
 }
 
-.chart-caption {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: var(--font-size-sm);
+/* 全屏按钮放在图表工具栏这一行的最右端（在 K 线图外面，不额外占行）。 */
+.chart-tools .chart-fullscreen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  margin-left: auto;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.chart-tools .chart-fullscreen:hover {
+  border-color: transparent;
+  color: var(--text);
+}
+
+.chart-tools .chart-fullscreen svg {
+  display: block;
+}
+
+/* 图表全屏：只铺满个股详情面板（工具栏 + K 线图，不含下方公司业务）；ESC 由浏览器原生退出。 */
+.detail-main>section.panel:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: var(--surface);
 }
 
 .chart-host {

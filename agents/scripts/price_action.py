@@ -52,7 +52,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 import _boot_agents  # noqa: E402,F401
-import indicators  # noqa: E402  复用 L2 的 EMA
+import indicators  # noqa: E402  复用 L2 公式
 import l2_in       # noqa: E402  L2 总输入口
 
 from ledger import concepts  # noqa: E402  清单成员唯一入口
@@ -94,10 +94,7 @@ def group_of(cfg, symbol):
 
 
 # --------------------------------------------------------------------------- 计算（事实，非判断）
-def dif_series(bars):
-    """DIF = EMA12 - EMA26。背驰比较用的动能序列。"""
-    closes = [b["close"] for b in bars]
-    return [a - b for a, b in zip(indicators.ema(closes, 12), indicators.ema(closes, 26))]
+# DIF 公式 owner 在 indicators.dif_series（EMA12 - EMA26），这里只按 bars 取收盘价调它。
 
 
 def swings(bars, k):
@@ -374,7 +371,7 @@ def print_symbol(symbol, level):
     if gap:
         print("  [%s] 缺数据: %s" % (level, gap))
         return
-    dif = dif_series(bars)
+    dif = indicators.dif_series([b["close"] for b in bars])
     sw = swings(bars, SWING_K)
     last = bars[-1]
     print("  === %s %s 收%g DIF%+.2f (%d根, 截至 %s) ===" % (
@@ -425,7 +422,7 @@ def cmd_market():
         if gap:
             print("  %s 缺数据: %s" % (s, gap))
             continue
-        dif, sw = dif_series(bars), swings(bars, SWING_K)
+        dif, sw = indicators.dif_series([b["close"] for b in bars]), swings(bars, SWING_K)
         print("  %-7s 收%-8g %s | %s | 距高%s" % (
             s[3:], bars[-1]["close"], summarize(sw, dif, "高"),
             summarize(sw, dif, "低"), pct(dist_high(bars), 1)))
@@ -454,7 +451,7 @@ def cmd_sector(group):
         if gap:
             print("  %-8s 缺数据: %s" % (s, gap))
             continue
-        dif, sw = dif_series(bars), swings(bars, SWING_K)
+        dif, sw = indicators.dif_series([b["close"] for b in bars]), swings(bars, SWING_K)
         print("  %-8s 收%-9g %s | %s | 距高%s 20d=%s" % (
             s[3:], bars[-1]["close"], summarize(sw, dif, "高"),
             summarize(sw, dif, "低"), pct(dist_high(bars), 1), pct(ret(bars, 20))))

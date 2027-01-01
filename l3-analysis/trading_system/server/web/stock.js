@@ -278,6 +278,8 @@ function bindDetailControls() {
   if(copy)copy.onclick=copyChanlun;
   const shot=$("copy-shot");
   if(shot)shot.onclick=copyChartShot;
+  const fullscreen=document.querySelector(".chart-fullscreen");
+  if(fullscreen)fullscreen.onclick=()=>toggleChartFullscreen(fullscreen);
   document.querySelectorAll("[data-layer]").forEach(el=>el.onchange=()=>{
     const set=new Set(stockLayers);el.checked?set.add(el.dataset.layer):set.delete(el.dataset.layer);
     stockLayers=[...set];
@@ -354,7 +356,8 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
       '<div class="toolbar chart-tools"><div class="tf-picker">'+tfPickerHtml(levels,labels)+'</div>'+
       '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+presetOptionsHtml(labels)+'</select>'+
       [["ladder","蓝黄梯 / CD"],["chanlun","缠论"],["macd","MACD"]].map(([l,text])=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+text+'</label>').join("")+
-      '<span id="chart-switch-status" role="status" hidden></span></div>'+
+      '<span id="chart-switch-status" role="status" hidden></span>'+
+      '<button type="button" class="chart-fullscreen" aria-label="全屏" title="全屏">'+FULLSCREEN_ICON+'</button></div>'+
       '<div class="stats chart-facts" '+(stockChartPreset||!last?'hidden':'')+'>'+barFacts(last)+'</div>'+
       '<div class="chart-grid '+(stockChartPreset?"multi":"")+'"></div></section>'+
       '<div id="profile-slot">'+profileSection(d.profile)+'</div></div></div>';
@@ -390,10 +393,31 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
     if(navHost)renderNav({ensureSelected:false});
     if(navHost)navHost.scrollTop=navScroll;
   }
-  syncChartPanels(ctx, wanted, !!stockChartPreset, preserve);
+  syncChartPanels(wanted, !!stockChartPreset, preserve);
   if(!inline && window.scrollY!==scrollY)window.scrollTo(0,scrollY);
   attachSectorContext(q.concepts||[], symbol, requestId, controller.signal);
 }
+// K 线图全屏：全屏的是图表所在的 section.panel（标题/价格/工具栏/K线图，不含下方公司业务）。
+// 走浏览器原生 Fullscreen API，ESC 由浏览器原生退出；fullscreenchange 同步按钮图标。
+const FULLSCREEN_ICON='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+const EXIT_FULLSCREEN_ICON='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+function toggleChartFullscreen(button) {
+  if(document.fullscreenElement){document.exitFullscreen?.();return;}
+  const target=button.closest("section.panel");
+  if(!target?.requestFullscreen)return;
+  target.requestFullscreen().catch(error=>console.warn("[chart] 无法进入全屏",error));
+}
+function syncChartFullscreenButtons() {
+  const active=document.fullscreenElement;
+  document.querySelectorAll(".chart-fullscreen").forEach(button=>{
+    const on=!!active && button.closest("section.panel")===active;
+    button.innerHTML=on?EXIT_FULLSCREEN_ICON:FULLSCREEN_ICON;
+    const label=on?"退出全屏":"全屏";
+    button.title=label;
+    button.setAttribute("aria-label",label);
+  });
+}
+document.addEventListener("fullscreenchange",syncChartFullscreenButtons);
 function ensureChartEntry(level) {
   let entry=chartEntries.get(level);
   if(entry && entry.host?.isConnected)return entry;
@@ -404,7 +428,7 @@ function ensureChartEntry(level) {
   }
   const panel=document.createElement("section");
   panel.className="chart-panel";
-  panel.innerHTML='<div class="chart-caption"><b></b><span class="muted"></span></div><div class="chart-host"></div>';
+  panel.innerHTML='<div class="chart-host"></div>';
   const host=panel.querySelector(".chart-host");
   host.dataset.chartHost=level;
   entry={level,host,panel,series:null,multi:null,rendered:false};
@@ -426,7 +450,7 @@ function updateChartEntry(entry, sd, multi) {
     entry.rendered=false;
   }
 }
-function syncChartPanels(ctx, wanted, multi, forceData=false) {
+function syncChartPanels(wanted, multi, forceData=false) {
   const grid=document.querySelector(".detail-main .chart-grid");
   if(!grid)return;
   grid.classList.toggle("multi",multi);
@@ -439,10 +463,6 @@ function syncChartPanels(ctx, wanted, multi, forceData=false) {
   for(const level of wanted) {
     const entry=ensureChartEntry(level);
     const sd=chartSeries[level]||{};
-    const caption=entry.panel.querySelector(".chart-caption");
-    const title=caption?.querySelector("b"), stamp=caption?.querySelector(".muted");
-    if(title)title.textContent=levelLabel(ctx.levelLabels||{},level);
-    if(stamp)stamp.textContent=sd.asOf?displayTime(sd.asOf):"无数据";
     grid.appendChild(entry.panel);
     const changed=entry.series!==sd;
     if(changed || entry.multi!==multi || forceData || !entry.rendered) {
@@ -494,7 +514,6 @@ async function switchCharts() {
   chartSwitchAbort=controller;
   linkSignals(controller, [pageSignal]);
   const request=++chartSwitchRequest;
-  const ctx=detailContext||stockNavCtx;
   const wanted=displayedChartLevels();
   const withChanlun=stockLayers.includes("chanlun");
   const missing=wanted.filter(l=>!Object.hasOwn(chartSeries,l) ||
@@ -508,7 +527,7 @@ async function switchCharts() {
       chartSeries=Object.assign({},chartSeries,d.series||{});
     }
     if(request!==chartSwitchRequest || !grid.isConnected)return;
-    syncChartPanels(ctx, wanted, !!stockChartPreset, false);
+    syncChartPanels(wanted, !!stockChartPreset, false);
     status.hidden=true;
   } catch(error) {
     if(isAbortError(error))return;

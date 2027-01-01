@@ -976,7 +976,7 @@ def cmd_all(events=False):
         c = closes[-1]
         pos = "站上蓝上沿" if c > bu else ("跌破蓝下沿" if c < bl else "蓝梯内")
         dist = (c / bu - 1) * 100 if bu else None
-        dif = pa.dif_series(idxbars)
+        dif = indicators.dif_series(closes)
         sw = pa.swings(idxbars, pa.SWING_K)
         print("%-11s %.3f  [%.3f/%.3f]   [%.3f/%.3f]   %-7s  %s"
               % (g, c, bu, bl, yu, yl, pos, _fmt(dist)))

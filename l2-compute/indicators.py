@@ -11,7 +11,8 @@
   蓝梯下沿 = EMA(Low, 23)
   黄梯上沿 = EMA(High, 89)
   黄梯下沿 = EMA(Low, 90)
-  注：通达信里的 EMA40/EMA50 用户确认无用，不实现。
+  注：通达信梯子公式里的 EMA40/EMA50 不参与梯子（用户确认无用）；
+      EMA50 只作缠论图上的叠加均线（chanlun.ema50_series 调 ema()，不另写公式）。
 
 【CD 指标】
   完整通达信公式实现，见 cd_signals() 的 docstring。
@@ -91,6 +92,16 @@ def _llv(arr, n_arr):
     return out
 
 
+def dif_series(closes):
+    """DIF = EMA(12) - EMA(26)，逐 Bar 列（通达信 MACD 口径）。
+
+    CD 公式的 D 与背驰比较（agents/scripts 的 price_action / sector_action）共用这一份。
+    注意：缠论引擎（chanlun_core）的 MACD 走 TA-Lib、种子口径不同（原样搬运不改），
+    不与这里合并。
+    """
+    return [a - b for a, b in zip(ema(closes, 12), ema(closes, 26))]
+
+
 def cd_signals(closes, highs, lows):
     """CD 指标（通达信原公式实现）。
 
@@ -108,7 +119,7 @@ def cd_signals(closes, highs, lows):
     if n < 30:
         return {"buy": [False] * n, "sell": [False] * n}
 
-    D = [a - b for a, b in zip(ema(closes, 12), ema(closes, 26))]
+    D = dif_series(closes)
     A = ema(D, 9)
     M = [(d - a) * 2 for d, a in zip(D, A)]
     Mprev = [None] + M[:-1]

@@ -7,6 +7,7 @@
   2. 输出裁剪：丢掉原函数顺带返回的 t/c/o/h/l/v（OHLC 只认 payload 里那份 bars，不重复），
      只保留 9 类结构。
 - 指定区间与假设收盘路径的 MACD 力度复用引擎，独立于上述结构输出。
+- 图上叠加的 EMA50 线（`ema50_series`）只调 `indicators.ema`，不是缠论结构、不进 9 类键。
 - 输入就是 `read_model.stock()` 图上那份 `bars` 对象本身；`date` = bar 序号（0..n-1）。
   `fun.datetime_to_int` 因此是恒等，原函数输出里的 time 直接就是 bar 下标。
 - `volume` 在 `chanlun_core.py` 里只存进 CK.a 和同时间去重（不参与任何结构判定），固定传 0.0。
@@ -21,6 +22,7 @@ import _boot_l2  # noqa: E402,F401  sys.path 只在这里设一次
 
 import chanlun_core
 import chanlun_chart
+import indicators  # noqa: E402  复用 L2 公式（EMA 唯一 owner）
 
 # 本仓载荷只留结构；t/c/o/h/l/v 与 bars 重复，丢掉。
 _STRUCT_KEYS = ("fxs", "bis", "xds", "zsds",
@@ -101,6 +103,14 @@ def compute(bars, config):
     """
     struct, _, _ = compute_with_zs(bars, config)
     return struct
+
+
+def ema50_series(bars):
+    """图上跟缠论一起开关的 EMA50 叠加线：收盘价 EMA(50)，逐根对齐 bars（4 位小数，与 MACD 同）。
+
+    只是展示叠加线，不是缠论结构，不进 compute() 的 9 类键；公式只走 indicators.ema。
+    """
+    return [round(v, 4) for v in indicators.ema([float(b["c"]) for b in bars], 50)]
 
 
 def new_engine(config):

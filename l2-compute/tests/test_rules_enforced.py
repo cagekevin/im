@@ -18,6 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 L1 = os.path.join(ROOT, "l1-base")
 L2 = os.path.join(ROOT, "l2-compute")
 L3 = os.path.join(ROOT, "l3-analysis")
+AGENTS = os.path.join(ROOT, "agents")
 
 
 def py_files(base, skip_tests=True):
@@ -54,7 +55,7 @@ class TestNoRegex(unittest.TestCase):
 
     def test_no_re_import(self):
         bad = []
-        for rel, full in py_files(L1) + py_files(L2) + py_files(L3):
+        for rel, full in py_files(L1) + py_files(L2) + py_files(L3) + py_files(AGENTS):
             tree = tree_of(full)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -69,7 +70,7 @@ class TestNoRegex(unittest.TestCase):
     def test_no_regex_literals(self):
         """不许用 `import re` 的替代品：`regex` 模块、`re.compile` 字符串。"""
         bad = []
-        for rel, full in py_files(L1) + py_files(L2) + py_files(L3):
+        for rel, full in py_files(L1) + py_files(L2) + py_files(L3) + py_files(AGENTS):
             tree = tree_of(full)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Attribute) and node.attr == "compile":

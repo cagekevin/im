@@ -7,16 +7,73 @@
 import argparse
 import html
 import os
-import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _bold(s):
+    """把成对的 **…** 换成 <b>…</b>。"""
+    parts = s.split("**")
+    if len(parts) < 3:
+        return s
+    out = parts[0]
+    i = 1
+    while i + 1 < len(parts):
+        out += ("<b>" + parts[i] + "</b>") if parts[i] else "****"
+        out += parts[i + 1]
+        i += 2
+    if i < len(parts):
+        out += "**" + parts[i]
+    return out
+
+
+def _code(s):
+    """把成对的 `…` 换成 <code>…</code>。"""
+    parts = s.split("`")
+    if len(parts) < 3:
+        return s
+    out = parts[0]
+    i = 1
+    while i + 1 < len(parts):
+        out += ("<code>" + parts[i] + "</code>") if parts[i] else "``"
+        out += parts[i + 1]
+        i += 2
+    if i < len(parts):
+        out += "`" + parts[i]
+    return out
+
+
+def _heading(ln):
+    """行首 1–3 个 # 加空白 → (级别, 标题文字)；不是标题返回 None。"""
+    i = 0
+    while i < len(ln) and i < 4 and ln[i] == "#":
+        i += 1
+    if i == 0 or i > 3 or i >= len(ln) or not ln[i].isspace():
+        return None
+    return i, ln[i:].strip()
+
+
+def _table_sep(ln):
+    """表格分隔行（如 | --- | :---: |）。"""
+    t = ln.strip()
+    if len(t) < 3 or not t.startswith("|") or not t.endswith("|"):
+        return False
+    return "-" in t and all(c in "|-: \t" for c in t)
+
+
+def _list_item(ln):
+    """列表项 "- xxx" / "* xxx" → 去掉标记后的文本；不是列表项返回 None。"""
+    s = ln.lstrip()
+    if len(s) >= 2 and s[0] in "-*" and s[1].isspace():
+        return s[1:].lstrip()
+    return None
 
 
 def inline(s):
     """行内 markdown：加粗 + 代码，其余转义。"""
     s = html.escape(s)
-    s = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', s)
-    s = re.sub(r'`([^`]+)`', r'<code>\1</code>', s)
+    s = _bold(s)
+    s = _code(s)
     return s
 
 
@@ -31,10 +88,10 @@ def md_to_html(lines):
             i += 1
             continue
         # 标题
-        m = re.match(r'^(#{1,3})\s+(.*)$', ln)
-        if m:
-            lvl = len(m.group(1))
-            out.append(f'<h{lvl}>{inline(m.group(2))}</h{lvl}>')
+        h = _heading(ln)
+        if h:
+            lvl, title = h
+            out.append(f'<h{lvl}>{inline(title)}</h{lvl}>')
             i += 1
             continue
         # 引用
@@ -43,7 +100,7 @@ def md_to_html(lines):
             i += 1
             continue
         # 表格：当前行以 | 开头，且下一行是分隔行
-        if ln.lstrip().startswith('|') and i + 1 < n and re.match(r'^\s*\|[\s\-:|]+\|\s*$', lines[i + 1]):
+        if ln.lstrip().startswith('|') and i + 1 < n and _table_sep(lines[i + 1]):
             header = [c.strip() for c in ln.strip().strip('|').split('|')]
             i += 2  # 跳过表头 + 分隔行
             rows = []
@@ -55,17 +112,17 @@ def md_to_html(lines):
             out.append(f'<table><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table>')
             continue
         # 列表
-        if re.match(r'^\s*[-*]\s+', ln):
+        if _list_item(ln) is not None:
             items = []
-            while i < n and re.match(r'^\s*[-*]\s+', lines[i]):
-                items.append(re.sub(r'^\s*[-*]\s+', '', lines[i].rstrip('\n')))
+            while i < n and _list_item(lines[i]) is not None:
+                items.append(_list_item(lines[i]))
                 i += 1
             out.append('<ul>' + ''.join(f'<li>{inline(x)}</li>' for x in items) + '</ul>')
             continue
         # 普通段落（连续非空行合并）
         para = [ln.strip()]
         i += 1
-        while i < n and lines[i].strip() and not re.match(r'^(#{1,3})\s|^\s*[-*]\s|^\s*\|', lines[i]) and not lines[i].startswith('>'):
+        while i < n and lines[i].strip() and _heading(lines[i]) is None and _list_item(lines[i]) is None and not lines[i].lstrip().startswith('|') and not lines[i].startswith('>'):
             para.append(lines[i].strip())
             i += 1
         out.append(f'<p>{inline(" ".join(para))}</p>')

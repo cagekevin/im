@@ -1700,6 +1700,9 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
         macd_data = {"error": reason}
     if with_chanlun:
         chanlun_fields = {"zsDetail": zs_detail}
+        if not chanlun_data.get("error"):
+            # 图上与缠论同开关的 EMA50 线（L2 算，公式 owner: indicators.ema）
+            chanlun_data = dict(chanlun_data, ema50=chanlun.ema50_series(bars))
         chanlun_indicator = {"chanlun": chanlun_data}
     return {
         "symbol": symbol, "level": level,
