@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""任意股票的完整缠论事实卡导出（离线只读，不联网、不下买卖结论）。
+"""任意股票的完整缠论事实卡导出（默认离线只读；--fetch 先抓六周期 K 线，不下买卖结论）。
 
 复用 L2 唯一 owner `chanlun_screen.facts_card` 生成 6 块纯事实，固定模板渲染成文本；
 股票清单、输出路径、周期均由命令行指定，零硬编码标的。
@@ -8,8 +8,10 @@
   python3 agents/scripts/facts_card.py --symbols MU,MRVL,FSLY,HPE,EXTR
   python3 agents/scripts/facts_card.py --symbols US.MU,US.SPY --out output/context/foo.txt
   python3 agents/scripts/facts_card.py --symbols MU --levels weekly,daily,4h,60m
-  python3 agents/scripts/facts_card.py --symbols MU --send     # 落盘并把文档发到 Discord
+  python3 agents/scripts/facts_card.py --symbols SOXX --fetch   # 自动抓六周期 K 线再生成
+  python3 agents/scripts/facts_card.py --symbols MU --send      # 落盘并把文档发到 Discord
 
+--fetch 复用 L3 executor.fetch 调 L1 kline.mjs（每个周期一次，默认六周期全抓）；
 --send 时凭据读仓库根 .env（DISCORD_TOKEN / DISCORD_CHANNEL_ID），只写不回显。
 """
 import argparse
@@ -135,8 +137,11 @@ def render(card, rs, levels):
         L.append("  52周位置: 距52周高 %s%%（0=在最高，越大离高越远）· 高于52周低 %s%%" % (
             _fmt(rs.get("week_52_high_distance")), _fmt(rs.get("week_52_low_distance"))))
         cap = rs.get("market_cap_usd") or 0
+        atr14_pct = (card.get("rs") or {}).get("atr14Pct")
+        if atr14_pct is None:
+            atr14_pct = rs.get("se_atr14_pct")
         L.append("  市值 %.1f亿$ · ATR14日均波幅 %s%%（供 OCO 远端 Stop 留 1.5–2 倍）" % (
-            cap / 1e8, _fmt(rs.get("se_atr14_pct"))))
+            cap / 1e8, _fmt(atr14_pct)))
     else:
         L.append("RS 相对强度: N/A（RS 快照无此票）")
     L.append("参考收盘 %s；asOf %s；来源 K 线；configHash %s；引擎 %s。" % (
@@ -274,6 +279,7 @@ def main(argv=None):
     ap.add_argument("--symbols", required=True, help="股票代码，逗号分隔，如 MU,MRVL 或 US.MU,US.MRVL")
     ap.add_argument("--out", default=DEFAULT_OUT, help="输出文件路径（默认 output/context/facts_cards.txt）")
     ap.add_argument("--levels", default=",".join(ALL_LEVELS), help="周期，逗号分隔（默认六周期全量）")
+    ap.add_argument("--fetch", action="store_true", help="先经 L1 kline.mjs 抓取所选周期 K 线，再生成事实卡")
     ap.add_argument("--send", action="store_true", help="落盘后把文档发到 Discord（凭据读 .env）")
     args = ap.parse_args(argv)
 
@@ -292,6 +298,15 @@ def main(argv=None):
             syms.append(code)
     if not syms:
         raise SystemExit("--symbols 不能为空")
+
+    if args.fetch:
+        import executor
+        result = executor.fetch(syms, levels)
+        if not result.get("ok"):
+            failed = ", ".join(str(x.get("level") if isinstance(x, dict) else x)
+                               for x in (result.get("failed") or []))
+            raise SystemExit("K 线抓取失败：%s（未生成事实卡）" % (failed or "未知周期"))
+        print("K 线已抓取：%s（%d 个周期）" % ("/".join(levels), len(levels)))
 
     imp = _l2_imports()
     if imp is None:
@@ -326,11 +341,20 @@ def main(argv=None):
             out += ["=" * 80, "", "== %s 无本地 K 线（无法生成事实卡，需先抓数）==" % code, ""]
             continue
         rs = rs_idx.get(bare) or {}
+        atr14_pct = rs.get("se_atr14_pct")
+        if atr14_pct is None and "daily" in series:
+            from indicators import atr_pct_series
+            daily_bars = series["daily"]["bars"]
+            atr_values = atr_pct_series(
+                [b["h"] for b in daily_bars],
+                [b["l"] for b in daily_bars],
+                [b["c"] for b in daily_bars], 14)
+            atr14_pct = atr_values[-1] if atr_values else None
         rsd = {"rs": rs.get("rs_rating"), "rs1m": rs.get("rs_rating_1m"),
                "rs3m": rs.get("rs_rating_3m"), "rs12m": rs.get("rs_rating_12m"),
                "week52HighDist": rs.get("week_52_high_distance"),
                "week52LowDist": rs.get("week_52_low_distance"),
-               "marketCapUsd": rs.get("market_cap_usd"), "atr14Pct": rs.get("se_atr14_pct")}
+               "marketCapUsd": rs.get("market_cap_usd"), "atr14Pct": atr14_pct}
         card = chanlun_screen.facts_card(series, code, rs=rsd, config=cfg, source="kline")
         out += ["=" * 80, "", render(card, rs if rs else None, levels), ""]
 
