@@ -182,19 +182,13 @@ def cd_signals(closes, highs, lows):
 # ---------------------------------------------------------------------------
 
 def return_over_n(closes, n):
-    """N 日涨跌(%) = (今收 / N 日前收 - 1) × 100。历史不够返回 None。"""
-    if len(closes) <= n:
-        return None
-    prev = closes[-n - 1]
-    return (closes[-1] / prev - 1) * 100 if prev else None
+    """N 日涨跌(%)：取 `return_series` 最后一根（唯一公式）。"""
+    return return_series(closes, n)[-1] if closes else None
 
 
 def distance_from_high(closes, n=250):
-    """距 N 日高点(%) = (今收 / N 日最高 - 1) × 100（负数 = 低于高点）。"""
-    if len(closes) < 2:
-        return None
-    hi = max(closes[-n:])
-    return (closes[-1] / hi - 1) * 100 if hi else None
+    """距 N 日高点(%)：取 `distance_from_high_series` 最后一根（唯一公式）。"""
+    return distance_from_high_series(closes, n)[-1] if closes else None
 
 
 def wilder_mean(values, n):
