@@ -90,10 +90,13 @@ def market_health_labels(doc):
 # ---------------------------------------------------------------------------
 
 def read():
-    """设置屏要的东西。一次出齐。**不 build、不读事实表。**"""
+    """设置屏实际读取的字段。一次出齐。**不 build、不读事实表。**"""
+    notify = _read_notify()
+    opend = _read_opend()
     return {
-        "notify": _read_notify(),
-        "opend": _read_opend(),
+        "notify": {"tokenConfigured": notify["tokenConfigured"],
+                   "channelId": notify["channelId"]},
+        "opend": {"periods": opend["periods"]},
         "alerts": alert_service.status(),
     }
 

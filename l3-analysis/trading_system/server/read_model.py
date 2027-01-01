@@ -115,13 +115,7 @@ def level_labels(levels):
 
 
 def _market_health_payload(raw, ctx):
-    """外部大盘健康 → 屏幕可直接渲染的形状。
-
-    原始英文值保留在 `ctx.market_health` / L1 快照；这里是唯一展示投影，
-    直接把 stance/trend/components 翻成中文（词表 owner 是 `config/ui.json`，
-    经 `ctx.market_health_labels` 同请求读一次），
-    未收录的 key 原样回显不丢项，前端不再做 label 查表。`history` 全量下发。
-    """
+    """外部大盘健康 → 大盘页实际渲染的字段（唯一展示投影）。"""
     if not raw:
         return None
     labels = ctx.market_health_labels
@@ -131,31 +125,15 @@ def _market_health_payload(raw, ctx):
     comp_labels = labels.get("components") or {}
     return {
         "date": raw.get("date"),
-        "benchmarkSymbol": raw.get("benchmark_symbol"),
         "exposureScore": raw.get("exposure_score"),
         "stance": (labels.get("stance") or {}).get(stance, stance) or "—",
         "distributionDays": raw.get("distribution_day_count"),
         "trend": (labels.get("trend") or {}).get(trend, trend) or "—",
-        "cycleState": raw.get("cycle_state"),
-        "rallyDay": raw.get("rally_day"),
-        "followThroughDate": raw.get("follow_through_date"),
         "vix": raw.get("vix"),
-        "breadthDivergence": raw.get("breadth_divergence"),
-        "ftdQuality": raw.get("ftd_quality"),
-        "components": [{"key": k, "label": comp_labels.get(k, k), "value": v}
+        "components": [{"label": comp_labels.get(k, k), "value": v}
                        for k, v in components.items()],
-        "history": [
-            {
-                "date": p.get("date"),
-                "exposureScore": p.get("exposure_score"),
-                "stance": p.get("stance"),
-                "cycleState": p.get("cycle_state"),
-                "rallyDay": p.get("rally_day"),
-                "followThrough": p.get("follow_through"),
-                "failedFtd": p.get("failed_ftd"),
-            }
-            for p in (raw.get("history") or [])
-        ],
+        "history": [{"date": p.get("date"), "exposureScore": p.get("exposure_score")}
+                    for p in (raw.get("history") or [])],
     }
 
 
@@ -489,21 +467,13 @@ def scanner_payload(ctx=None, preset_id=None, filters=None, groups=None,
             column_fields.append({"key": name, "column": col, "group": rec.get("group")})
 
     if meta_only:
+        # 只回前端筛选器/列设置弹窗实际读的元数据。
         return {
-            "asOf": (doc or {}).get("date"),   # 外部 RS 快照日期
-            "level": level,                    # 当前选中周期（前端元信息条显示）
-            "universe": (doc or {}).get("universe"),
-            "labels": labels,                  # 展示文案唯一来源，前端零内嵌
-            "defaultSort": SCANNER_DEFAULT_SORT,
-            "presetId": preset_id or "custom",
-            "presetName": (preset or {}).get("name") if preset else "自定义筛选",
+            "labels": labels,
             "presets": presets,
             "presetExpressions": preset_expressions,
-            "expression": expression if use_expression else None,
-            "fields": {name: dict(rec) for name, rec in fields.items()},
             "filterFields": filter_fields,
             "columnFields": column_fields,
-            "scanned": len(members),
         }
 
     # 单周期缠论快照（用户选的 level）：一次请求读一次，供单周期胶囊判定
@@ -1136,64 +1106,86 @@ def _terminal_row(view, symbol):
     last = daily[-1] if daily else {}
     return {"symbol": q.symbol, "name": q.name, "price": q.close, "change": q.chg,
             "chg20": last.get("chg20"),
-            "asOf": q.priceAsOf or q.restAsOf, "priceSource": q.priceSource,
-            "rs": q.rs, "rsAsOf": q.rsAsOf,
+            "asOf": q.priceAsOf or q.restAsOf,
+            "rs": q.rs,
             "spark": [f["close"] for f in daily[-60:] if f.get("close") is not None]}
 
 
+def _pick(row, keys):
+    return {k: row.get(k) for k in keys}
+
+
+_MARKET_INDEX_KEYS = ("symbol", "name", "price", "change", "spark", "asOf")
+_STOCK_ROW_KEYS = ("symbol", "name", "price", "change", "spark", "rs",
+                   "clBuyPoints", "asOf")
+_SECTOR_MEMBER_KEYS = ("symbol", "name", "change", "rs", "chg20")
+_BREADTH_KEYS = ("date", "advancing_count", "declining_count",
+                 "unchanged_count", "new_high_52week_count",
+                 "new_low_52week_count", "advance_decline_eligible_count",
+                 "above_sma50_pct", "sma50_eligible_count",
+                 "above_sma200_pct", "sma200_eligible_count")
+_LEDGER_ROW_KEYS = ("symbol", "level", "openDate", "entry", "closeReasonText")
+
+
 def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
-    """四页的按需读模型。每次请求共享一个显示上下文。"""
+    """四页的按需读模型：每个 view 只回 `web/` 对应页面实际读取的字段。"""
     ctx = ctx or _ctx()
     view_of_quotes = fact_view(ctx, {"fact_index": {}}) if view in ("market", "stocks") else None
     if view == "market":
-        indices = [_terminal_row(view_of_quotes, s) for s in ctx.members(ctx.intent["marketConcept"])]
+        indices = [_pick(_terminal_row(view_of_quotes, s), _MARKET_INDEX_KEYS)
+                   for s in ctx.members(ctx.intent["marketConcept"])]
         breadth = ctx.market_breadth
         benchmark = BENCHMARK
         spy = [{"date": f["asOf"][:10], "close": f.get("close")}
                for f in (ctx.facts("daily", benchmark) or []) if f.get("asOf")]
         return {"indices": indices, "health": _market_health_payload(ctx.market_health, ctx),
-                "breadth": {"history": breadth.get("history_90d") or []},
+                "breadth": {"history": [_pick(p, _BREADTH_KEYS)
+                                        for p in (breadth.get("history_90d") or [])]},
                 "benchmark": {"symbol": benchmark, "points": spy},
                 "localBreadth": ctx.cd_breadth, "refreshedAt": ctx.observed_at}
     if view == "sectors":
         import sector_metrics
         market = ctx.intent["marketConcept"]
-        # 大盘不参与板块比较（它会作为基准单独给出，见下方 benchmark）。
         groups = {name: ctx.members(name) for name in ctx.members_by_concept() if name != market}
         members = set().union(*(set(syms) for syms in groups.values()))
         facts = {s: ctx.facts("daily", s) or [] for s in members}
         benchmark_rows = ctx.facts("daily", BENCHMARK) or []
         rows = sector_metrics.compare(groups, ctx.rs_history, facts, benchmark_rows)
         return {"rows": rows, "subgroups": [
-            {"concept": n, "sub": subname, "members": syms}
-            for n, subname, syms in ctx.by_subconcept()],
+            {"concept": n, "sub": subname}
+            for n, subname, _ in ctx.by_subconcept()],
             "benchmark": {"symbol": BENCHMARK,
                           **sector_metrics.benchmark_snapshot(facts, benchmark_rows)},
-            "levelLabels": level_labels(known_levels(ctx)),
-            "refreshedAt": ctx.observed_at}
+            "levelLabels": level_labels(known_levels(ctx))}
     if view == "stocks":
         members = terminal_scope(ctx, scope, concept, sub)
-        rows = [_terminal_row(view_of_quotes, s) for s in members]
         levels = known_levels(ctx)
+        labels = level_labels(levels)
+        if scope == "sector":
+            rows = [_pick(_terminal_row(view_of_quotes, s), _SECTOR_MEMBER_KEYS)
+                    for s in members]
+            return {"rows": rows, "levels": levels, "levelLabels": labels,
+                    "buyPointLabels": {m: chanlun_screen.mmd_cn(m)
+                                       for m in chanlun_screen.BUY_MMDS}}
         snaps = {}
         for lv in levels:
             snapshot = ctx.chanlun_screen(lv) or {}
-            states = snapshot.get("symbols") or {}
-            # 缠论快照是 L2 落盘产物，直接用其 symbols（与 scanner 单周期胶囊同一消费方式）；
-            # 不再为校验 asOf 逐只周期读完整 K 线。
-            snaps[lv] = {"symbols": states}
+            snaps[lv] = {"symbols": snapshot.get("symbols") or {}}
         buy_points = chanlun_screen.buy_points_by_level(snaps, members)
-        for row in rows:
+        rows = []
+        for s in members:
+            row = _terminal_row(view_of_quotes, s)
             row["clBuyPoints"] = buy_points[row["symbol"]]
+            rows.append(_pick(row, _STOCK_ROW_KEYS))
         return {"rows": rows,
                 "levels": levels,
-                "levelLabels": level_labels(levels),
+                "levelLabels": labels,
                 "buyPointLabels": {m: chanlun_screen.mmd_cn(m)
-                                   for m in chanlun_screen.BUY_MMDS},
-                "refreshedAt": ctx.observed_at}
+                                   for m in chanlun_screen.BUY_MMDS}}
     if view == "ledger":
-        return {"positions": [_with_text(p) for p in ctx.state["positions"]],
-                "ledger": [_with_text(p) for p in ctx.state["ledger"]],
+        ledger = [_pick(_with_text(p), _LEDGER_ROW_KEYS) for p in ctx.state["ledger"]]
+        return {"positionsCount": len(ctx.state["positions"]),
+                "ledger": ledger,
                 "levelLabels": level_labels(known_levels(ctx))}
     raise ValueError("未知页面")
 
@@ -1234,7 +1226,7 @@ def _project_stock_extra(extra, columns):
         if col in extra:
             projected[col] = extra[col]
         if col in sources:
-            kept_sources[col] = sources[col]
+            kept_sources[col] = {"asOf": sources[col].get("asOf")}
     if kept_sources:
         projected["fieldSources"] = kept_sources
     return projected
@@ -1271,17 +1263,15 @@ def stocks_list(level=None, expression=None, sort_by=None, sort_order="desc",
     rows.sort(key=lambda r: sort_key(_stock_list_sort_value(r, key), desc))
     rows = [dict(r, extra=_project_stock_extra(r.get("extra"), requested))
             for r in rows]
-    scan = {k: v for k, v in scan.items()
-            if k not in ("rows", "filterFields", "columnFields")}
+    scanner = {k: scan.get(k) for k in
+               ("presets", "presetExpressions", "labels", "fields")}
     return {
         "rows": rows,
         "allCount": len(base["rows"]),
         "levels": base.get("levels") or [],
         "levelLabels": base.get("levelLabels") or {},
         "buyPointLabels": base.get("buyPointLabels") or {},
-        "scanner": scan,
-        "evaluable": scan.get("evaluable"),
+        "scanner": scanner,
         "sortBy": key,
         "sortOrder": "desc" if desc else "asc",
-        "refreshedAt": base.get("refreshedAt"),
     }

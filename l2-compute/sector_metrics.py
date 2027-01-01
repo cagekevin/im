@@ -115,15 +115,14 @@ def compare(groups, snapshots, facts, benchmark_rows=None):
             shared = [s for s in symbols if s in other_set]
             if shared:
                 overlaps.append({"name": other, "shared": len(shared), "members": shared})
-        result.append({"name": name, "members": symbols, "total": len(symbols),
-                       "rs": current.get("value"), "rsN": current.get("n"),
+        result.append({"name": name, "total": len(symbols),
+                       "rs": current.get("value"),
                        "rsDate": current.get("date"), "changes": changes,
                        "rank": rank,
-                       "curveN": len(maps), "curveReason": None if len(curve) >= 2 else
+                       "curveReason": None if len(curve) >= 2 else
                            ("缺少当日日线" if not maps else "成员共同交易日不足"),
                        "curveBenchmark": curve_benchmark,
                        "rankChange": old_rank - rank if old_rank is not None and rank is not None else None,
-                       "rankCounts": [len(ranks[-21]), len(ranks[-1])] if len(ranks) > 20 else None,
                        "returns": returns, "up": sum(v > 0 for v in daily),
                        "down": sum(v < 0 for v in daily), "dailyN": len(daily),
                        "dailyAvg": _average(daily),

@@ -21,8 +21,9 @@ class TerminalMetricsTest(unittest.TestCase):
         facts = {"A": [{"asOf": day, "close": 10 + i, "chg": 1}
                        for i, day in enumerate(days)]}
         row = sector_metrics.compare({"group": ["A"]}, snapshots, facts)[0]
-        self.assertEqual(row["curveN"], 1)
         self.assertEqual(row["curve"][-1]["n"], 1)
+        for dropped in ("members", "rsN", "curveN", "rankCounts"):
+            self.assertNotIn(dropped, row)
 
     def test_missing_dates_and_deduplicated_members(self):
         facts = {"A": [{"asOf": "2026-12-01", "close": 10, "chg": 0},

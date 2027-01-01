@@ -16,7 +16,7 @@ async function showLedger() {
     const d=await fetchLedger();
     if(token!==dialogToken() || !$("dialog").open)return;
     const rows=(d.ledger||[]).map(r=>'<tr><td>'+esc(r.symbol)+'</td><td>'+esc(levelLabel(d.levelLabels||{},r.level))+'</td><td>'+esc(r.openDate??"—")+'</td><td>'+esc(r.entry??"—")+'</td><td>'+esc(r.closeReasonText||"—")+'</td></tr>');
-    modalContent("账本",'<div class="dialog-summary"><div><span>持仓</span><strong>'+d.positions.length+'</strong></div>'+
+    modalContent("账本",'<div class="dialog-summary"><div><span>持仓</span><strong>'+d.positionsCount+'</strong></div>'+
       '<div><span>已完成记录</span><strong>'+d.ledger.length+'</strong></div></div>'+
       '<h3>交易记录</h3><section class="dialog-workspace">'+table(["股票","周期","日期","价格","说明"],rows)+'</section>',"",token);
   }catch(e){

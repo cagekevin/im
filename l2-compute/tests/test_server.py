@@ -664,10 +664,9 @@ class TestScannerChanlun(unittest.TestCase):
 
     def test_scanner_meta_only_omits_rows_and_available(self):
         p = read_model.scanner_payload(ctx=self._ctx(), meta_only=True)
-        for key in ("rows", "total", "evaluable", "localAsOf"):
+        for key in ("rows", "total", "evaluable", "localAsOf", "fields"):
             self.assertNotIn(key, p)
-        self.assertNotIn("available", p["fields"]["clSingleBuy"])
-        for key in ("labels", "presets", "presetExpressions", "fields",
+        for key in ("labels", "presets", "presetExpressions",
                     "filterFields", "columnFields"):
             self.assertIn(key, p)
 
@@ -691,12 +690,14 @@ class TestScannerChanlun(unittest.TestCase):
             with_concept = read_model.stocks_list(columns=["concept"], ctx=kctx)
         self.assertEqual(out["rows"][0]["extra"], {
             "perf_week": 5,
-            "fieldSources": {"perf_week": {"source": "local", "asOf": "2026-12-30"}},
+            "fieldSources": {"perf_week": {"asOf": "2026-12-30"}},
         })
         self.assertEqual(empty["rows"][0]["extra"], {})
         self.assertEqual(with_concept["rows"][0]["extra"], {"concept": ["AI"]})
-        self.assertNotIn("filterFields", out["scanner"])
-        self.assertNotIn("columnFields", out["scanner"])
+        self.assertEqual(set(out["scanner"]),
+                         {"presets", "presetExpressions", "labels", "fields"})
+        self.assertNotIn("evaluable", out)
+        self.assertNotIn("refreshedAt", out)
 
     def test_data_ctx_snapshot_missing_and_corrupt(self):
         import data_ctx
