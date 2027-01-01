@@ -1144,12 +1144,17 @@ def _levels_panel_mobile(d, x, y, w, levels, min_h=0, do=True):
         d.text((tx + 10, cy + 10), tf, fill=INK, font=f_tf)
         bx = tx + 64
         d.text((bx, cy + 10), _fit(d, box_txt, f_box, 170), fill=INK2, font=f_box)
+        pill_x = None
         if pos_label:
             pw_p, ph_p = _pill_metrics(d, pos_label, f_pill, 6, 2)
-            _pill(d, tx + iw - 10 - pw_p, cy + 9, pos_label, f_pill, fg, bg, bd, 6, 2, r=5)
+            pill_x = tx + iw - 10 - pw_p
+            _pill(d, pill_x, cy + 9, pos_label, f_pill, fg, bg, bd, 6, 2, r=5)
         dot_col = LONG if "双锁" in lock_txt else WARN_ACCENT
-        d.ellipse([tx + iw - 105, cy + 16, tx + iw - 99, cy + 22], fill=dot_col)
-        d.text((tx + iw - 94, cy + 11), _fit(d, lock_txt, f_note, 70), fill=MUTED, font=f_note)
+        lock_right = (pill_x - 8) if pill_x is not None else (tx + iw - 10)
+        lock_w = d.textlength(lock_txt, font=f_note)
+        lock_x = lock_right - lock_w
+        d.ellipse([lock_x - 12, cy + 16, lock_x - 6, cy + 22], fill=dot_col)
+        d.text((lock_x, cy + 11), lock_txt, fill=MUTED, font=f_note)
         ny = cy + 34
         for ln in note_lines:
             d.text((tx + 10, ny), ln, fill=INK2, font=f_note)
@@ -1539,7 +1544,7 @@ def _draw_chart(d, y0, bars, ema20, lv, levels, groups, pb):
             continue
         anchors.append((clamp_y(anc), it))
     placed = _layout_capsules(anchors, pill_h, plot_top, plot_bot, gap=4.0)
-    # 移动端 CAP_W=0：价位标签改画在图内右侧，防重叠 + 半透明白底避免压住 K 线
+    # 移动端 CAP_W=0：价位标签改画在图内左侧，防重叠 + 半透明白底避免压住 K 线
     in_cap_max_w = min(180.0, plot_w * 0.5)
     for ty, it, anc in placed:
         col = it["color"]
@@ -1550,12 +1555,12 @@ def _draw_chart(d, y0, bars, ema20, lv, levels, groups, pb):
         if MOBILE:
             lbl = _fit(d, it["label"], f_lbl, in_cap_max_w - 10)
             tw = d.textlength(lbl, font=f_lbl)
-            px0 = x1 - tw - 12
+            px0 = x0 + 12
             d.rounded_rectangle([px0, ty, px0 + tw + 10, ty + pill_h],
                                 radius=4, fill=_blend(SURFACE, pill_bg, 0.45),
                                 outline=pill_bd, width=1)
             d.text((px0 + 5, ty + pill_h / 2.0), lbl, fill=txt_col, font=f_lbl, anchor="lm")
-            d.line([(px0 - 5, anc), (px0, ty + pill_h / 2.0)],
+            d.line([(px0 + tw + 15, anc), (px0 + tw + 10, ty + pill_h / 2.0)],
                    fill=_blend(col, SURFACE, 0.45), width=1)
         else:
             lbl = _fit(d, it["label"], f_lbl, CAP_W - 10)
