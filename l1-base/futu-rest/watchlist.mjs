@@ -9,12 +9,10 @@
 //   by-group.json  分组 → 代码数组
 //   symbols.json   并集去重（含 stock_type 分类），供拉 K 线使用
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { apiGet, syncTime } from './lib/futu-client.mjs';
 import { DATA_ROOT } from '../paths.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 // 落盘位置从 L1 的路径 owner 取。这是 L1 的**抓取产物**（富途自选里有什么），
 // 不是交易清单——交易清单在 L3 的 config/watchlist.json，手写维护。
 const OUT_DIR = join(DATA_ROOT, 'futu-watchlist');

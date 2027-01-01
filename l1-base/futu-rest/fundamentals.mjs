@@ -20,13 +20,10 @@
 // 产物：data/fundamentals/<SYMBOL>.json
 //   { symbol, name, stock_type, fetched_at, results: { <key>: { ok, data | error } } }
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { apiGet, syncTime } from './lib/futu-client.mjs';
 import { DATA_ROOT } from '../paths.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, '..', '..');
 const OUT_DIR = join(DATA_ROOT, 'fundamentals');
 mkdirSync(OUT_DIR, { recursive: true });
 

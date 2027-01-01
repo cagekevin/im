@@ -159,13 +159,6 @@ export async function apiPost(path, bodyObj, { retries = 4 } = {}) {
   }
 }
 
-/** 修改自选股。op: ADD=加入分组 / MOVE_OUT=仅从该分组移出 / DEL=从所有分组彻底删除 */
-export function modifyUserSecurity(op, codeList, groupName) {
-  const body = { op, code_list: codeList };
-  if (groupName) body.group_name = groupName;
-  return apiPost('/api/v1.0/quote/modify-user-security', body);
-}
-
 // ---------------------------------------------------------------- CLI
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const [cmd, ...args] = process.argv.slice(2);

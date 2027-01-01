@@ -6,9 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-// l1-base/ 根（paths.mjs 所在目录）
-export const L1_ROOT = HERE;
-
 // 工作区根（l1-base 的上一级）
 export const ROOT = join(HERE, '..');
 

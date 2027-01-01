@@ -69,8 +69,6 @@ export const PERIODS = Object.fromEntries(
   Object.keys(FUTU_KTYPE).map((name) => [name, describe(name)])
 );
 
-export const PERIOD_NAMES = Object.keys(PERIODS);
-
 /**
  * 去重 / 排序键。
  *
