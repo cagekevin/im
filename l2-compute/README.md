@@ -47,7 +47,7 @@ Bar（价格） → [公式] → Fact（梯子 + CD + 位置 + 距离）
 | `paths.py` | 项目根 + 路径显示口径 |
 | `l2_in.py` | **总输入口**：读 L1 |
 | `l2_out.py` | **总输出口**：写事实（不提供数据查询） |
-| `sector_metrics.py` | 板块/概念层聚合指标（复用 indicators 公式） |
+| `concept_metrics.py` | 板块/概念层聚合指标（复用 indicators 公式） |
 | `chanlun.py` | 缠论引擎的唯一调用入口（输入桥梁 + 输出裁剪） |
 | `chanlun_core.py` | 缠论引擎本体（原样搬运，不改口径） |
 | `chanlun_chart.py` | 缠论结构 → 图表数据（原样搬运） |

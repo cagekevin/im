@@ -458,7 +458,7 @@ class TestDataComesFromOnePlace(unittest.TestCase):
         "store": ("read_facts",),
         "l2_in": ("market_health_doc", "rs_doc"),
         "concepts": ("load_raw", "members", "members_by_concept",
-                     "by_subconcept", "symbol_index", "all_members"),
+                     "by_sub", "symbol_index", "all_members"),
         "events": ("load_events", "derive"),
         "l2_out": ("fact_levels", "fact_symbols"),
     }

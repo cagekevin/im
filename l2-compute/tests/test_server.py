@@ -291,9 +291,9 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         "action", "reason", "reasonText", "canOpen",
     }
     QUOTE_KEYS = {
-        "close", "chg", "chg20", "chg60", "distHigh", "pct250",
+        "price", "change", "chg20", "chg60", "distHigh", "pct250",
         "blueUpper", "blueLower", "yellowUpper", "yellowLower",
-        "position", "distBlueUpper", "asOf", "periods", "name", "concepts",
+        "position", "distBlueUpper", "asOf", "levels", "name", "concepts",
     }
 
     def setUp(self):
@@ -306,7 +306,7 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         q = read_model.quote(view, "US.X")
         row = read_model._terminal_row(summary, "US.X")
         scanner = read_model.scanner_row(self.ctx, "US.X", {}, view=summary)
-        self.assertEqual((q.close, q.chg, q.rs), (row["price"], row["change"], row["rs"]))
+        self.assertEqual((q.price, q.change, q.rs), (row["price"], row["change"], row["rs"]))
         self.assertEqual((q.restClose, q.restChg, q.rs),
                          (scanner["current_price"], scanner["price_change_1d"], scanner["rs"]))
         self.assertEqual(scanner["close"], q.restClose)
@@ -319,14 +319,14 @@ class TestQuoteIsSingleSource(unittest.TestCase):
         view = read_model.fact_view(self.ctx, self.b)
         q = read_model.quote(view, "US.X")
         scanner = read_model.scanner_row(self.ctx, "US.X", {}, view=view)
-        self.assertEqual((q.close, q.priceAsOf), (18, "live"))
+        self.assertEqual((q.price, q.priceAsOf), (18, "live"))
         self.assertEqual(scanner["current_price"], 12.34)
 
     def test_recent_cd_is_distinct_from_the_last_bar_event(self):
         q = read_model.quote(read_model.fact_view(self.ctx, self.b), "US.X")
-        self.assertTrue(q.periods["daily"]["cdBuyRecent"])
+        self.assertTrue(q.levels["daily"]["cdBuyRecent"])
         self.assertFalse(self.ctx.facts("daily", "US.X")[-1]["cdBuy"])
-        self.assertNotIn("cdBuy", q.periods["daily"])
+        self.assertNotIn("cdBuy", q.levels["daily"])
 
 def _bucket(index):
     """{(sym, lv): Fact} → {sym: {lv: Fact}}，与 data_ctx.fact_index_by_symbol 同形。"""
@@ -361,7 +361,7 @@ def _empty_ctx(rows=None):
     c.fact_index_by_symbol.side_effect = lambda index: _bucket(index)
     c.window_hits.return_value = (False, False)
     c.window.return_value = (None, None)
-    c.by_subconcept.return_value = []
+    c.by_sub.return_value = []
     c.rs_of.return_value = None
     c.concept_of.return_value = None
     c.chanlun_screen.return_value = {}
@@ -460,8 +460,9 @@ class TestScannerChanlun(unittest.TestCase):
     def test_listing_fields_use_source_identity_and_mode(self):
         import scanner_expr as sx
         ctx = self._ctx()
+        ctx.symbol_name = lambda level, symbol: "Example Inc"
         row = read_model.scanner_row(ctx, "US.A", {
-            "company_name": "Example Inc", "scan_mode": "listing_only", "volume": 100})
+            "scan_mode": "listing_only", "volume": 100})
         self.assertEqual(sx.row_value(row, "listing_search"), "US.A Example Inc")
         self.assertEqual(sx.row_value(row, "listing_aware_volume"), float("inf"))
 

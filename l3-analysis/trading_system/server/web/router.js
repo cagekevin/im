@@ -45,7 +45,7 @@ export function route() {
   if(previousPage) state.scroll[previousPage]=window.scrollY;
   const [raw, symbol] = location.hash.slice(2).split("/");
   const keepStockView=state.page==="stock" && raw==="stock" && !!symbol && !!document.querySelector(".detail-layout");
-  state.page = ["market","sectors","stocks","stock"].includes(raw) ? raw : "market";
+  state.page = ["market","concepts","stocks","stock"].includes(raw) ? raw : "market";
   previousPage=state.page;
   if (symbol) state.symbol = decodeURIComponent(symbol);
   $("current-symbol").textContent = state.symbol || "";

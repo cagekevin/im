@@ -96,7 +96,7 @@ class RoundContext(object):
         # 配置 / 静态文档快照（PLAN-40 I4）：同请求各读一次，彼此同版；
         # 不编数据版本。
         self._scanner_config = None
-        self._ui_config = None
+        self._market_health_labels = None
         self._intent = None
         self._intent_loaded = False
         self._starred_doc = None
@@ -178,16 +178,12 @@ class RoundContext(object):
         return self._scanner_config
 
     @property
-    def ui_config(self):
-        """大盘健康英文枚举的中文词表，ui.json 同请求只读一次。"""
-        if self._ui_config is None:
-            self._ui_config = settings.market_health_labels(
-                settings.config_json("ui.json", "展示词"))
-        return self._ui_config
-
-    @property
     def market_health_labels(self):
-        return self.ui_config
+        """大盘健康英文枚举的中文词表，ui.json 同请求只读一次。"""
+        if self._market_health_labels is None:
+            self._market_health_labels = settings.market_health_labels(
+                settings.config_json("ui.json", "展示词"))
+        return self._market_health_labels
 
     @property
     def intent(self):
@@ -289,9 +285,9 @@ class RoundContext(object):
             self._by_concept = concepts.members_by_concept(raw=self.watchlist_raw)
         return self._by_concept
 
-    def by_subconcept(self):
+    def by_sub(self):
         if self._by_sub is None:
-            self._by_sub = concepts.by_subconcept(raw=self.watchlist_raw)
+            self._by_sub = concepts.by_sub(raw=self.watchlist_raw)
         return self._by_sub
 
     def members(self, concept):

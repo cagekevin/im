@@ -2,10 +2,10 @@
 // 个股工作区：详情、多周期图、左侧导航、上下键切股（stepStock 在 stocks.js）、复制缠论与截图动作。
 import { state } from "./state.js";
 import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, panel } from "./ui.js";
-import { overview, fetchStock, fetchSectorMembers, isAbortError } from "./api.js";
+import { overview, fetchStock, fetchConceptMembers, isAbortError } from "./api.js";
 import { go, currentRequest, isCurrentRequest, isCurrentRefresh } from "./router.js";
 import { buildChanlunCopyText } from "./chanlun_copy.js";
-import { sortedSectorMembers } from "./sectors.js";
+import { sortedConceptMembers } from "./concepts.js";
 import { applySplitWidths } from "./splitter.js";
 let stockNavCtx={rows:[],levels:[],levelLabels:{},buyPointLabels:{}};
 let detailContext=null;
@@ -253,12 +253,12 @@ function renderNav(options={}) {
 function identityHtml(symbol, displayName, concepts) {
   return '<h1 id="detail-title">'+esc(symbol)+
     (displayName && displayName!==symbol?' <small>'+esc(displayName)+'</small>':"")+'</h1>'+
-    ((concepts||[]).length?'<div class="stock-detail-sectors" aria-label="所属板块">'+
-      concepts.map(c=>'<button data-go-sector="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>':"");
+    ((concepts||[]).length?'<div class="stock-detail-concepts" aria-label="所属板块">'+
+      concepts.map(c=>'<button data-go-concept="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>':"");
 }
 function priceContentHtml(q) {
-  return '<span class="detail-metric"><small>最新价</small> '+fmt(q.close)+'</span> '+
-    '<span class="detail-metric"><small>涨跌</small> <b class="'+tone(q.chg)+'">'+pct(q.chg)+'</b></span> '+
+  return '<span class="detail-metric"><small>最新价</small> '+fmt(q.price)+'</span> '+
+    '<span class="detail-metric"><small>涨跌</small> <b class="'+tone(q.change)+'">'+pct(q.change)+'</b></span> '+
     '<span class="detail-metric"><small>RS</small> '+fmt(q.rs,0)+'</span>';
 }
 function timesHtml(q) {
@@ -395,7 +395,7 @@ export async function loadDetail(id, inline=false, context=null, signals=null, o
   }
   syncChartPanels(wanted, !!stockChartPreset, preserve);
   if(!inline && window.scrollY!==scrollY)window.scrollTo(0,scrollY);
-  attachSectorContext(q.concepts||[], symbol, requestId, controller.signal);
+  attachConceptContext(q.concepts||[], symbol, requestId, controller.signal);
 }
 // K 线图全屏：全屏的是图表所在的 section.panel（标题/价格/工具栏/K线图，不含下方公司业务）。
 // 走浏览器原生 Fullscreen API，ESC 由浏览器原生退出；fullscreenchange 同步按钮图标。
@@ -478,26 +478,26 @@ function syncChartPanels(wanted, multi, forceData=false) {
   const presetSel=$("chart-preset");
   if(presetSel)presetSel.value=stockChartPreset||"";
 }
-// 个股页所属板块上下文：板块名次取自同一份 overview("sectors")，组内名次按成员行已给的 RS 枚举位置。
-async function attachSectorContext(concepts, symbol, requestId, signal) {
-  const buttons=[...document.querySelectorAll(".stock-detail-sectors button")];
+// 个股页所属板块上下文：板块名次取自同一份 overview("concepts")，组内名次按成员行已给的 RS 枚举位置。
+async function attachConceptContext(concepts, symbol, requestId, signal) {
+  const buttons=[...document.querySelectorAll(".stock-detail-concepts button")];
   if(!buttons.length)return;
-  let sectors;
-  try {sectors=await overview("sectors", {}, {signal});} catch(e) {return;}
+  let concepts;
+  try {concepts=await overview("concepts", {}, {signal});} catch(e) {return;}
   if(requestId!==detailRequest || signal.aborted)return;
-  const rows=sectors.rows||[];
+  const rows=concepts.rows||[];
   for(const btn of buttons) {
-    const name=btn.dataset.goSector;
+    const name=btn.dataset.goConcept;
     const row=rows.find(r=>r.name===name);
     if(!row || row.rank==null)continue;
     btn.textContent=name+" #"+row.rank+"/"+rows.length;
     let members;
-    try {members=await fetchSectorMembers(name,undefined,{signal});} catch(e) {
+    try {members=await fetchConceptMembers(name,undefined,{signal});} catch(e) {
       if(isAbortError(e)||signal.aborted)return;
       continue;
     }
     if(requestId!==detailRequest || signal.aborted)return;
-    const scored=sortedSectorMembers(members.rows||[]).filter(r=>r.rs!=null);
+    const scored=sortedConceptMembers(members.rows||[]).filter(r=>r.rs!=null);
     const idx=scored.findIndex(r=>r.symbol===symbol);
     if(idx<0)continue;
     btn.textContent=name+" #"+row.rank+"/"+rows.length+" · 组内 "+(idx+1)+"/"+scored.length;

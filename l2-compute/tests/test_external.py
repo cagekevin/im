@@ -247,9 +247,9 @@ class TestScannerExpr(unittest.TestCase):
         """listingSearch / listingAwareVolume 是计算字段，不在快照列里。"""
         sx = self.sx
         self.assertTrue(sx.evaluate_flat(
-            {"symbol": "AAPL", "company_name": "Apple Inc"}, {"listingSearch": "apple"}))
+            {"symbol": "AAPL", "name": "Apple Inc"}, {"listingSearch": "apple"}))
         self.assertFalse(sx.evaluate_flat(
-            {"symbol": "AAPL", "company_name": "Apple Inc"}, {"listingSearch": "MSFT"}))
+            {"symbol": "AAPL", "name": "Apple Inc"}, {"listingSearch": "MSFT"}))
         self.assertTrue(sx.evaluate_flat(
             {"volume": 200000000, "scan_mode": "full"}, {"minVolume": 100000000}))
         self.assertTrue(sx.evaluate_flat(

@@ -59,8 +59,8 @@ export function fetchStock(symbol, levels, factsCard=false, chanlun=false, optio
   const qs = "levels="+encodeURIComponent(levels.join(","))+(factsCard?"&factsCard=1":"")+(chanlun?"&chanlun=1":"");
   return api("/api/stock/"+encodeURIComponent(symbol)+"?"+qs, undefined, options);
 }
-export function fetchSectorMembers(concept, sub, options) {
-  return overview("stocks", {scope:"sector", concept, sub}, options);
+export function fetchConceptMembers(concept, sub, options) {
+  return overview("stocks", {scope:"concept", concept, sub}, options);
 }
 export function fetchLedger(options) {
   return overview("ledger", {}, options);

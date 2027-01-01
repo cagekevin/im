@@ -6,7 +6,7 @@ import { overview } from "./api.js";
 import { startRouter, openStock, refreshPage, retryPage } from "./router.js";
 import { bindSplitters } from "./splitter.js";
 import { loadMarket, refreshMarket } from "./market.js";
-import * as sectors from "./sectors.js";
+import * as concepts from "./concepts.js";
 import * as stocks from "./stocks.js";
 import * as stock from "./stock.js";
 import { bindTools, opendStatus, polling, dataActions as toolsDataActions, clickActions as toolsClickActions } from "./tools.js";
@@ -46,11 +46,11 @@ function buildActionTable(label, groups) {
   return table;
 }
 const dataActions=buildActionTable("数据",[
-  ["app",appDataActions],["sectors",sectors.dataActions],["stocks",stocks.dataActions],
+  ["app",appDataActions],["concepts",concepts.dataActions],["stocks",stocks.dataActions],
   ["stock",stock.dataActions],["tools",toolsDataActions],
 ]);
 const clickActions=buildActionTable("点击",[
-  ["app",appClickActions],["sectors",sectors.clickActions],["stocks",stocks.clickActions],
+  ["app",appClickActions],["concepts",concepts.clickActions],["stocks",stocks.clickActions],
   ["tools",toolsClickActions],
 ]);
 const dataAttrKeys=new Map();
@@ -96,8 +96,8 @@ function bindClickDelegation() {
     if(!el) {
       const stockRow=e.target.closest("[data-stock-row]");
       if(stockRow){stocks.selectInlineStock(stockRow.dataset.stockRow);return;}
-      const sectorRow=e.target.closest("[data-sector]");
-      if(sectorRow)sectors.selectSector(sectorRow.dataset.sector);
+      const conceptRow=e.target.closest("[data-concept]");
+      if(conceptRow)concepts.selectConcept(conceptRow.dataset.concept);
       return;
     }
     try {
@@ -140,7 +140,7 @@ function boot() {
     document.querySelector(".topbar").getBoundingClientRect().height+"px")).observe(document.querySelector(".topbar"));
   startRouter({
     market: {load:loadMarket, refresh:refreshMarket},
-    sectors: {load:sectors.loadSectors, refresh:sectors.refreshSectors},
+    concepts: {load:concepts.loadConcepts, refresh:concepts.refreshConcepts},
     stocks: {load:stocks.loadStocks, refresh:stocks.refreshStocks},
     stock: {load:stock.loadStockPage, refresh:stock.refreshStockPage},
   });

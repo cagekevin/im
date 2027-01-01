@@ -148,8 +148,8 @@ class TestQuoteOverlay(unittest.TestCase):
         with mock.patch.object(quote_state, "snapshot", return_value=_snap()):
             ctx = data_ctx.RoundContext(with_quotes=True)
             q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-        self.assertEqual(q.close, 99.0)
-        self.assertEqual(q.chg, 2.5)
+        self.assertEqual(q.price, 99.0)
+        self.assertEqual(q.change, 2.5)
         self.assertEqual(q.priceAsOf, "2026-12-09T10:15:00-05:00")
         # 位置与距离**用快照价 + REST 梯沿重算**（位置是判断、距离是派生算术，归 L3）；
         # 梯沿本身是 L2 指标，恒 REST；周期 bar 的 asOf 也恒 REST。
@@ -158,8 +158,8 @@ class TestQuoteOverlay(unittest.TestCase):
         self.assertAlmostEqual(q.distBlueUpper, 725.0, places=2,
                                msg="(99-12)/12*100，基准按位置选上沿")
         self.assertEqual(q.asOf, "2026-12-04T16:00:00-05:00")
-        self.assertEqual(q.periods["daily"]["position"], 2)
-        self.assertEqual(q.periods["daily"]["asOf"], "2026-12-04T16:00:00-05:00")
+        self.assertEqual(q.levels["daily"]["position"], 2)
+        self.assertEqual(q.levels["daily"]["asOf"], "2026-12-04T16:00:00-05:00")
 
     def test_all_periods_same_price(self):
         b = {"fact_index": {
@@ -169,8 +169,8 @@ class TestQuoteOverlay(unittest.TestCase):
         with mock.patch.object(quote_state, "snapshot", return_value=_snap(price=99.0)):
             ctx = data_ctx.RoundContext(with_quotes=True)
             q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-        self.assertEqual(q.periods["daily"]["close"], 99.0)
-        self.assertEqual(q.periods["30m"]["close"], 99.0,
+        self.assertEqual(q.levels["daily"]["price"], 99.0)
+        self.assertEqual(q.levels["30m"]["price"], 99.0,
                          "切周期不出现第二个价")
 
 
@@ -180,8 +180,8 @@ class TestQuoteNoSnapshot(unittest.TestCase):
         with mock.patch.object(quote_state, "snapshot", return_value={}):
             ctx = data_ctx.RoundContext(with_quotes=True)
             q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-        self.assertEqual(q.close, 10.0)
-        self.assertEqual(q.chg, 1.5)
+        self.assertEqual(q.price, 10.0)
+        self.assertEqual(q.change, 1.5)
         self.assertEqual(q.priceAsOf, "2026-12-04T16:00:00-05:00")
 
     def test_with_quotes_false_returns_rest(self):
@@ -190,7 +190,7 @@ class TestQuoteNoSnapshot(unittest.TestCase):
             self.assertEqual(ctx.quotes, {})
             b = {"fact_index": {("US.X", "daily"): _fact(close=10.0)}}
             q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-            self.assertEqual(q.close, 10.0)
+            self.assertEqual(q.price, 10.0)
             self.assertEqual(q.priceAsOf, "2026-12-04T16:00:00-05:00")
 
 
@@ -216,7 +216,7 @@ class TestCDStaysRest(unittest.TestCase):
                 self.assertFalse(ctx.window_hits("daily", "US.X")[0],
                                  "window_hits 恒 REST")
                 q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-                self.assertFalse(q.periods["daily"]["cdBuyRecent"],
+                self.assertFalse(q.levels["daily"]["cdBuyRecent"],
                                  "快照不提供 CD，CD 恒 REST")
 
 
@@ -248,7 +248,7 @@ class TestDataAssertionGuard(unittest.TestCase):
                 ctx = data_ctx.RoundContext(with_quotes=True)
                 view = read_model.fact_view(ctx, b)
                 q = read_model.quote(view, "US.X")
-                self.assertEqual(q.close, 99.0)
+                self.assertEqual(q.price, 99.0)
                 self.assertEqual(q.priceAsOf, "2026-12-09T10:15:00-05:00")
 
 
@@ -273,7 +273,7 @@ class TestChartsFollowSnapshot(unittest.TestCase):
             with mock.patch.object(data_ctx.store, "read_facts", return_value=rows):
                 ctx = data_ctx.RoundContext(with_quotes=True)
                 q = read_model.quote(read_model.fact_view(ctx, b), "US.X")
-                self.assertEqual(q.close, 99.0, "实时快照价覆盖显示价")
+                self.assertEqual(q.price, 99.0, "实时快照价覆盖显示价")
                 st = read_model.stock("US.X", "daily", ctx)
                 self.assertEqual(st["bars"][-1]["c"], 10.5, "K 线由 facts 投影")
                 self.assertEqual(st["bars"][-1]["ts"], "2026-12-02T16:00:00-05:00")

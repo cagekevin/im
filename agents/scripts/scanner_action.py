@@ -518,8 +518,6 @@ def _build_expression(args, presets):
 # --------------------------------------------------------------------------- 列 / 排序
 def _resolve_column_spec(token):
     t = token.strip()
-    if t == "company_name":
-        t = "name"                      # 身份列 name 的别名
     if t in IDENTITY_KEYS:
         return t, t
     _camel, rec = sx.resolve_field(t)
@@ -547,8 +545,6 @@ def _resolve_columns(arg, universe):
 
 
 def _resolve_sort_column(field):
-    if field == "company_name":
-        field = "name"
     if field in IDENTITY_KEYS:
         return field
     _camel, rec = sx.resolve_field(field)

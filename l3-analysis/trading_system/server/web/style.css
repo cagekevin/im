@@ -703,14 +703,14 @@ tbody tr:hover {
   font-size: var(--font-size-sm);
 }
 
-.stock-detail-sectors {
+.stock-detail-concepts {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.stock-detail-sectors button {
+.stock-detail-concepts button {
   min-height: var(--control-xs);
   padding: 2px 8px;
   font-size: var(--font-size-sm);
@@ -719,7 +719,7 @@ tbody tr:hover {
   border-color: var(--blue-border);
 }
 
-.stock-detail-sectors button:hover {
+.stock-detail-concepts button:hover {
   border-color: var(--blue);
 }
 
@@ -885,161 +885,161 @@ tbody tr:hover {
    9. 板块工作区
    ========================================================================== */
 
-.sector-workspace {
+.concept-workspace {
   min-width: 0;
 }
 
-.sector-split {
+.concept-split {
   --pane-left: fit-content(65%);
   align-items: stretch;
 }
 
-.sector-split>.panel {
+.concept-split>.panel {
   margin: 0;
   min-width: 0;
 }
 
-.sector-split>.panel:first-child {
+.concept-split>.panel:first-child {
   display: flex;
   flex-direction: column;
 }
 
-.sector-split>.panel:first-child>.table-wrap {
+.concept-split>.panel:first-child>.table-wrap {
   flex: 1;
   overflow: auto;
 }
 
-.sector-split>.panel:first-child table {
+.concept-split>.panel:first-child table {
   height: 100%;
 }
 
-.sector-split table th {
+.concept-split table th {
   z-index: 1;
 }
 
-.sector-split table th,.sector-split table td {
+.concept-split table th,.concept-split table td {
   padding: 5px 7px;
 }
 
-.sector-inspector {
+.concept-inspector {
   align-self: start;
 }
 
-.sector-inspector .sector-detail-inner {
+.concept-inspector .concept-detail-inner {
   border: 0;
   padding: var(--block-pad-y);
 }
 
-.sector-inspector .sector-detail-title {
+.concept-inspector .concept-detail-title {
   align-items: center;
 }
 
-.sector-inspector .sector-detail-title .muted {
+.concept-inspector .concept-detail-title .muted {
   width: 100%;
   order: 2;
 }
 
-.sector-inspector .plot-grid {
+.concept-inspector .plot-grid {
   grid-template-columns: 1fr;
   gap: var(--block-gap);
 }
 
-.sector-inspector .plot-wrap svg {
+.concept-inspector .plot-wrap svg {
   height: 150px;
 }
 
-.sector-inspector .plot-wrap {
+.concept-inspector .plot-wrap {
   padding: 3px 5px;
 }
 
-.sector-detail td {
+.concept-detail td {
   padding: 0;
   text-align: left;
   white-space: normal;
   background: var(--surface-subtle);
 }
 
-.sector-detail-inner {
+.concept-detail-inner {
   padding: var(--block-pad-y) var(--block-pad-x);
   border-block: 1px solid var(--blue-border);
 }
 
-.sector-detail-title {
+.concept-detail-title {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.sector-detail-title button {
+.concept-detail-title button {
   margin-left: auto;
 }
 
-.sector-detail .plot-grid {
+.concept-detail .plot-grid {
   padding: 6px 0;
   gap: var(--block-gap);
 }
 
-.sector-detail .plot-wrap {
+.concept-detail .plot-wrap {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
 
-.sector-detail .toolbar {
+.concept-detail .toolbar {
   padding: 5px 0;
 }
 
-.sector-status:empty {
+.concept-status:empty {
   display: none;
 }
 
-tr[data-sector] {
+tr[data-concept] {
   cursor: pointer;
 }
 
-.sector-sort-control,.sector-figures {
+.concept-sort-control,.concept-figures {
   display: none;
 }
 
-.sector-benchmark {
+.concept-benchmark {
   padding: 6px 2px 0;
   font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
-.sector-note {
+.concept-note {
   padding-top: 4px;
   font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
-.sector-members .toolbar #sector-extremes {
+.concept-members .toolbar #concept-extremes {
   margin-right: auto;
   padding-left: 8px;
   font-size: var(--font-size-sm);
 }
 
-.sector-member-list button > span:last-child {
+.concept-member-list button > span:last-child {
   font-size: var(--font-size-sm);
   text-align: right;
 }
 
-.sector-members {
+.concept-members {
   border-top: 1px solid var(--line-soft);
   margin-top: var(--block-gap);
 }
 
-.sector-members .toolbar {
+.concept-members .toolbar {
   justify-content: space-between;
 }
 
-.sector-member-list {
+.concept-member-list {
   max-height: 220px;
   overflow: auto;
 }
 
-.sector-member-list button {
+.concept-member-list button {
   width: 100%;
   display: flex;
   justify-content: space-between;
@@ -1051,7 +1051,7 @@ tr[data-sector] {
   text-align: left;
 }
 
-.sector-member-list button:hover {
+.concept-member-list button:hover {
   background: var(--row-hover);
 }
 
@@ -1061,13 +1061,13 @@ tr[data-sector] {
 
 /* <1200：板块表收列，详情数字行承接隐藏列 */
 @media(max-width:1199px) {
-  .sector-sort-control {
+  .concept-sort-control {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: var(--font-size-sm);
   }
-  .sector-figures {
+  .concept-figures {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
@@ -1075,59 +1075,59 @@ tr[data-sector] {
     color: var(--muted);
     font-size: var(--font-size-sm);
   }
-  .sector-figures b {
+  .concept-figures b {
     color: var(--text);
   }
-  .sector-figures b.up {
+  .concept-figures b.up {
     color: var(--up);
   }
-  .sector-figures b.down {
+  .concept-figures b.down {
     color: var(--down);
   }
-  .sector-workspace table :is(th,td):nth-child(3), .sector-workspace table :is(th,td):nth-child(5), .sector-workspace table :is(th,td):nth-child(6), .sector-workspace table :is(th,td):nth-child(7) {
+  .concept-workspace table :is(th,td):nth-child(3), .concept-workspace table :is(th,td):nth-child(5), .concept-workspace table :is(th,td):nth-child(6), .concept-workspace table :is(th,td):nth-child(7) {
     display: none;
   }
-  .sector-workspace table {
+  .concept-workspace table {
     font-size: var(--font-size-sm);
   }
-  .sector-workspace table th,.sector-workspace table td {
+  .concept-workspace table th,.concept-workspace table td {
     padding: 4px 5px;
   }
-  .sector-workspace .head-button {
+  .concept-workspace .head-button {
     padding: 2px;
   }
-  .sector-workspace .panel-head .inline {
+  .concept-workspace .panel-head .inline {
     gap: 4px;
   }
-  .sector-workspace .sector-detail td {
+  .concept-workspace .concept-detail td {
     padding: 0;
   }
 }
 
 /* 900–1199：分栏紧凑档 */
 @media(min-width:900px) and (max-width:1199px) {
-  .sector-split {
+  .concept-split {
     --pane-left: fit-content(55%);
   }
-  .sector-split .panel-head {
+  .concept-split .panel-head {
     padding: 6px 8px;
   }
-  .sector-split .panel-head h2 {
+  .concept-split .panel-head h2 {
     font-size: var(--font-size-base);
   }
-  .sector-inspector .sector-detail-inner {
+  .concept-inspector .concept-detail-inner {
     padding: 8px;
   }
-  .sector-inspector .plot-wrap svg {
+  .concept-inspector .plot-wrap svg {
     height: 125px;
   }
-  .sector-inspector .sector-detail-title .muted {
+  .concept-inspector .concept-detail-title .muted {
     font-size: var(--font-size-xs);
   }
 }
 
 @media(min-width:1200px) {
-  .sector-workspace .panel-head .inline:empty {
+  .concept-workspace .panel-head .inline:empty {
     display: none;
   }
 }
@@ -1153,7 +1153,7 @@ tr[data-sector] {
   .stock-results .table-wrap {
     max-height: var(--pane-h);
   }
-  .sector-inspector {
+  .concept-inspector {
     position: sticky;
     top: var(--sticky-top);
   }

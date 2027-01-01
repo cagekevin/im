@@ -117,7 +117,7 @@ def compare(groups, snapshots, facts, benchmark_rows=None):
                 overlaps.append({"name": other, "shared": len(shared), "members": shared})
         result.append({"name": name, "total": len(symbols),
                        "rs": current.get("value"),
-                       "rsDate": current.get("date"), "changes": changes,
+                       "rsAsOf": current.get("date"), "changes": changes,
                        "rank": rank,
                        "curveReason": None if len(curve) >= 2 else
                            ("缺少当日日线" if not maps else "成员共同交易日不足"),

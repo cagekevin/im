@@ -64,7 +64,7 @@ def symbol_index(path=None, raw=None):
     return out
 
 
-def by_subconcept(path=None, raw=None):
+def by_sub(path=None, raw=None):
     """[(概念, 子类, [成员...])]，按 watchlist.json 里的书写顺序返回。子类为空时给 None。
 
     PRD 5.6 要求**不跨子类统计**："比特币"下的挖矿、交易/持有、矿机是三件事，

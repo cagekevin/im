@@ -68,7 +68,7 @@ def row_value(row, column):
             return math.inf
         return row.get("volume")
     if column == "listing_search":
-        return ("%s %s" % (row.get("symbol", ""), row.get("company_name") or row.get("name") or "")).strip()
+        return ("%s %s" % (row.get("symbol", ""), row.get("name") or "")).strip()
     if column == "price":
         return row.get("price", row.get("current_price"))
     return row.get(column)

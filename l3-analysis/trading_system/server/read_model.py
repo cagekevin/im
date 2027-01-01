@@ -371,7 +371,6 @@ def scanner_row(ctx, sym, full, level="daily", derived=None, view=None):
                                   "asOf": external_date if row[col] is not None else None}
     row["symbol"] = sym
     row["name"] = q.name
-    row["company_name"] = full.get("company_name")
     row["scan_mode"] = full.get("scan_mode")
     row["concept"] = q.concepts
     row["rs"] = q.rs
@@ -612,7 +611,7 @@ def starred_doc(ctx=None):
     条目有两种写法：
 
         "US.ISRG"                                   收藏，抓默认周期集
-        {"code": "US.LITE", "extraPeriods": ["15m"]} 收藏 + 多看一层
+        {"symbol": "US.LITE", "extraPeriods": ["15m"]} 收藏 + 多看一层
 
     **写操作要拿这一份再存回去**，不能把对象条目压成纯字符串写回——
     那会把 `extraPeriods` 丢掉。
@@ -620,13 +619,13 @@ def starred_doc(ctx=None):
     return (ctx or _ctx()).starred_doc
 
 
-def starred_code(item):
-    """收藏条目 → 代码。字符串直接返回，对象取 code，认不出返回 None。"""
+def starred_symbol(item):
+    """收藏条目 → 标的。字符串直接返回，对象取 symbol，认不出返回 None。"""
     if isinstance(item, str):
         return item
     if isinstance(item, dict):
-        code = item.get("code")
-        return code if isinstance(code, str) else None
+        symbol = item.get("symbol")
+        return symbol if isinstance(symbol, str) else None
     return None
 
 
@@ -646,13 +645,13 @@ def starred_extra_periods(ctx=None):
     for item in doc:
         if not isinstance(item, dict):
             continue
-        code = starred_code(item)
+        symbol = starred_symbol(item)
         extra = item.get("extraPeriods")
-        if not code or not isinstance(extra, list):
+        if not symbol or not isinstance(extra, list):
             continue
         got = [p for p in extra if isinstance(p, str)]
         if got:
-            out[code] = got
+            out[symbol] = got
     return out
 
 
@@ -667,9 +666,9 @@ def starred_opend(ctx=None):
     for item in doc:
         if not isinstance(item, dict) or not item.get("useOpenD"):
             continue
-        code = starred_code(item)
-        if code and code not in out:
-            out.append(code)
+        symbol = starred_symbol(item)
+        if symbol and symbol not in out:
+            out.append(symbol)
     return out
 
 
@@ -724,8 +723,8 @@ class Quote:
     name: str
     concepts: Any
     level: str
-    close: Any
-    chg: Any
+    price: Any
+    change: Any
     chg20: Any
     chg60: Any
     distHigh: Any
@@ -737,7 +736,7 @@ class Quote:
     position: Any
     distBlueUpper: Any
     asOf: Any
-    periods: dict
+    levels: dict
     priceAsOf: Any = None
     priceSource: Any = None
     restClose: Any = None
@@ -752,7 +751,7 @@ class Quote:
     def to_dict(self):
         return asdict(self)
 
-    # 只读的 dict 兼容：老代码可以继续 q["periods"]，但 q["x"] = ... 会直接报错。
+    # 只读的 dict 兼容：老代码可以继续 q["levels"]，但 q["x"] = ... 会直接报错。
     def __getitem__(self, key):
         return getattr(self, key)
 
@@ -816,7 +815,7 @@ def quote(view, sym, include_empty=False):
                      else (f.position, f.distBlueUpper))
         per[lv] = {
             "asOf": f.asOf,
-            "close": price,
+            "price": price,
             "blueUpper": f.blueUpper, "blueLower": f.blueLower,
             "position": pos, "distBlueUpper": dist,
             # 近五个交易日的状态，与 Fact 上单根 Bar 的事件区分。
@@ -829,15 +828,15 @@ def quote(view, sym, include_empty=False):
     return Quote(
         symbol=sym, name=view.name_of("daily" if ctx else main_level, sym) or sym,
         concepts=view.concepts_of(sym), level=main_level,
-        close=main_price,
-        chg=main_chg,
+        price=main_price,
+        change=main_chg,
         chg20=getattr(main, "chg20", None), chg60=getattr(main, "chg60", None),
         distHigh=getattr(main, "distHigh", None), pct250=getattr(main, "pct250", None),
         blueUpper=getattr(main, "blueUpper", None), blueLower=getattr(main, "blueLower", None),
         yellowUpper=getattr(main, "yellowUpper", None),
         yellowLower=getattr(main, "yellowLower", None),
         position=main_pos, distBlueUpper=main_dist,
-        asOf=getattr(main, "asOf", None), periods=per,
+        asOf=getattr(main, "asOf", None), levels=per,
         priceAsOf=price_as_of if price_source else None,
         priceSource=price_source,
         restClose=rest_close, restChg=rest_chg, restAsOf=rest_as_of,
@@ -980,7 +979,7 @@ class StockPage:
     factsPrompt: object
 
 
-_QUOTE_CARD_KEYS = ("name", "concepts", "close", "chg", "rs",
+_QUOTE_CARD_KEYS = ("name", "concepts", "price", "change", "rs",
                     "priceAsOf", "rsAsOf")
 _PROFILE_CARD_KEYS = ("name", "role", "oneLiner", "catalysts", "risks",
                       "howToThink", "peers")
@@ -1080,7 +1079,7 @@ def terminal_scope(ctx, scope=None, concept=None, sub=None):
     """
     if not scope:
         return list(ctx.watch_symbols)
-    if scope == "sector":
+    if scope == "concept":
         return list(dict.fromkeys(_resolve_concept_members(ctx, concept, sub)))
     raise ValueError("未知股票范围")
 
@@ -1089,7 +1088,7 @@ def _terminal_row(view, symbol):
     q = quote(view, symbol, include_empty=True)
     daily = view.ctx.facts("daily", symbol) or []
     last = daily[-1] if daily else {}
-    return {"symbol": q.symbol, "name": q.name, "price": q.close, "change": q.chg,
+    return {"symbol": q.symbol, "name": q.name, "price": q.price, "change": q.change,
             "chg20": last.get("chg20"),
             "asOf": q.priceAsOf or q.restAsOf,
             "rs": q.rs,
@@ -1103,7 +1102,7 @@ def _pick(row, keys):
 _MARKET_INDEX_KEYS = ("symbol", "name", "price", "change", "spark", "asOf")
 _STOCK_ROW_KEYS = ("symbol", "name", "price", "change", "spark", "rs",
                    "clBuyPoints", "asOf")
-_SECTOR_MEMBER_KEYS = ("symbol", "name", "change", "rs", "chg20")
+_CONCEPT_MEMBER_KEYS = ("symbol", "name", "change", "rs", "chg20")
 _BREADTH_KEYS = ("date", "advancing_count", "declining_count",
                  "unchanged_count", "new_high_52week_count",
                  "new_low_52week_count", "advance_decline_eligible_count",
@@ -1128,26 +1127,26 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
                                         for p in (breadth.get("history_90d") or [])]},
                 "benchmark": {"symbol": benchmark, "points": spy},
                 "localBreadth": ctx.cd_breadth, "refreshedAt": ctx.observed_at}
-    if view == "sectors":
-        import sector_metrics
+    if view == "concepts":
+        import concept_metrics
         market = ctx.intent["marketConcept"]
         groups = {name: ctx.members(name) for name in ctx.members_by_concept() if name != market}
         members = set().union(*(set(syms) for syms in groups.values()))
         facts = {s: ctx.facts("daily", s) or [] for s in members}
         benchmark_rows = ctx.facts("daily", BENCHMARK) or []
-        rows = sector_metrics.compare(groups, ctx.rs_history, facts, benchmark_rows)
-        return {"rows": rows, "subgroups": [
+        rows = concept_metrics.compare(groups, ctx.rs_history, facts, benchmark_rows)
+        return {"rows": rows, "subs": [
             {"concept": n, "sub": subname}
-            for n, subname, _ in ctx.by_subconcept()],
+            for n, subname, _ in ctx.by_sub()],
             "benchmark": {"symbol": BENCHMARK,
-                          **sector_metrics.benchmark_snapshot(facts, benchmark_rows)},
+                          **concept_metrics.benchmark_snapshot(facts, benchmark_rows)},
             "levelLabels": level_labels(known_levels(ctx))}
     if view == "stocks":
         members = terminal_scope(ctx, scope, concept, sub)
         levels = known_levels(ctx)
         labels = level_labels(levels)
-        if scope == "sector":
-            rows = [_pick(_terminal_row(view_of_quotes, s), _SECTOR_MEMBER_KEYS)
+        if scope == "concept":
+            rows = [_pick(_terminal_row(view_of_quotes, s), _CONCEPT_MEMBER_KEYS)
                     for s in members]
             return {"rows": rows, "levels": levels, "levelLabels": labels,
                     "buyPointLabels": {m: chanlun_screen.mmd_cn(m)

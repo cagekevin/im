@@ -1,90 +1,90 @@
 [
   {
-    "code": "US.META",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.META"
   },
   {
-    "code": "US.NVDA",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.NVDA"
   },
   {
-    "code": "US.GOOGL",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.GOOGL"
   },
   {
-    "code": "US.PLTR",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.PLTR"
   },
   {
-    "code": "US.PL",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.PL"
   },
   {
-    "code": "US.RKLB",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.RKLB"
   },
   {
-    "code": "US.KTOS",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.KTOS"
   },
   {
-    "code": "US.ACHR",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.ACHR"
   },
   {
-    "code": "US.ONDS",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.ONDS"
   },
   {
-    "code": "US.CLSK",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.CLSK"
   },
   {
-    "code": "US.SPCX",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.SPCX"
   },
   {
-    "code": "US.COIN",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.COIN"
   },
   {
-    "code": "US.MSTR",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.MSTR"
   },
   {
-    "code": "US.HOOD",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.HOOD"
   },
   {
-    "code": "US.DIA",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.DIA"
   },
   {
-    "code": "US.QQQ",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.QQQ"
   },
   {
-    "code": "US.SPY",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.SPY"
   },
   {
-    "code": "US.IWM",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.IWM"
   },
   {
-    "code": "US.NFLX",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.NFLX"
   },
   {
-    "code": "US.ATEN",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.ATEN"
   },
   {
-    "code": "US.AVAV",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.AVAV"
   },
   {
-    "code": "US.RMBS",
-    "useOpenD": true
+    "useOpenD": true,
+    "symbol": "US.RMBS"
   }
 ]

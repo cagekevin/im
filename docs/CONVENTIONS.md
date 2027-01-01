@@ -105,7 +105,7 @@
   * 独立 agent 自己的脚本（`agents/` 目录）若要读原始 K 线，只能在自己的脚本/小圈子内使用，不得被网页读模型、`server/` 或 `data_ctx` 引入；需要进入网页的数字必须先经 L2 写入事实表。
   * 成交量：facts 没有 volume，L3 K 线图不再画量柱、统计栏量显示 `—`；要恢复成交量只能把 volume 加进 L2 `Fact` schema，不在 L3 另读原始 K 线。
 * **单屏单上下文**：一次页面请求对应一个 `ctx` 与一轮 `build`。所需多块数据在单次请求中齐备构建，并将同一 `ctx` 传入各组装函数（如 `read_model.terminal_page`、`read_model.stock_page`、`read_model.stocks_list`、`executor.build_levels`）。
-* **跨屏独立不缓存**：四页 `/api/overview?view=market|sectors|stocks|ledger`、股票列表 `/api/stocks/list`、个股详情 `/api/stock/{symbol}` 为独立请求，各自构造 `ctx`。**跨屏不共享 `ctx`，也不做缓存**；同口径统一走 owner 函数（如列表排序投影走 `read_model.stocks_list`、行投影走 `read_model._terminal_row`）。请求内复用 `ctx` 已消除重复计算，缓存会引入算法分叉风险。
+* **跨屏独立不缓存**：四页 `/api/overview?view=market|concepts|stocks|ledger`、股票列表 `/api/stocks/list`、个股详情 `/api/stock/{symbol}` 为独立请求，各自构造 `ctx`。**跨屏不共享 `ctx`，也不做缓存**；同口径统一走 owner 函数（如列表排序投影走 `read_model.stocks_list`、行投影走 `read_model._terminal_row`）。请求内复用 `ctx` 已消除重复计算，缓存会引入算法分叉风险。
 
 ### 3.2 数据层核心准则
 
@@ -170,7 +170,7 @@
 | 事实表读写（平铺，PLAN-41 回退 + 单一追加入口） | `l2_out` 唯一 owner：唯一写入口 `append_facts(facts)`（只收 `Fact` 批次；盘上读旧表后只追加更大 asOf，同/旧位置抛 `FactWriteConflict`，整批校验通过才逐文件 tmp+`os.replace` 原子写 `output/facts/{level}/{symbol}.jsonl`）；行表写/合并为私有实现，没有 `write_facts`/`merge_fact_rows` 公开口、`replace`/`rebuild` 开关或基表注入；无代目录、指针、发布锁，更新期间刷新可能看到半套为已知限制 |
 | `Fact` 读取与追加 | `l2_out.read_fact_rows(level, symbol)` 解析（坏行报错、文件不存在才是空），`store.read_facts` 按 `(level, symbol)` 的 mtime/size 缓存；`data_ctx.RoundContext` 一轮内复用读取结果；缺 schema/短历史残表/周线旧行进 `gap` 报缺，不自动重建 |
 | 通用本地快照发布深模块（给未来实时行情，当前无业务调用方） | `common/snapshot_store.py`（`SnapshotStore.current()` / `publish(changes)` + `Snapshot` 只读句柄；内部隐藏暂存、跨进程锁、原子切指针、活跃句柄保护与旧版本回收；不接事实表、不接 OpenD、不改 HTTP） |
-| 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`ui_config`（marketHealth 中文词表 dict，供 `_market_health_payload`）、`intent`、`starred_doc`、`company_profile(symbol)`、`chanlun_config`、`facts_card_prompt`、`winner_pool`、`chanlun_screen(level)`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None；`read_model` 只消费 ctx |
+| 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`market_health_labels`（marketHealth 中文词表 dict，供 `_market_health_payload`）、`intent`、`starred_doc`、`company_profile(symbol)`、`chanlun_config`、`facts_card_prompt`、`winner_pool`、`chanlun_screen(level)`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None；`read_model` 只消费 ctx |
 | 事实表标的名单 | `l2_out.fact_symbols(level)`（只读目录）→ `data_ctx.RoundContext.fact_symbols(level)`；股票列表范围 owner 为 `read_model.terminal_scope()`（仅 Watchlist，事实表不决定成员） |
 | 个股 K 线图序列 | `read_model.stock()`：`bars` 由 `ctx.facts()` 的 `asOf/open/high/low/close` 投影，不含成交量；不得读原始 K 线 |
 | 标的中文名 | `data_ctx.RoundContext.symbol_name()`：外部 RS `bySymbol[sym].full.company_name` → 空（由调用方落 symbol）；不读 K 线文件 |
@@ -305,7 +305,7 @@ python3 governance/tools/purge_symbol.py US.ANT
 | 页面展示哪些周期 | `read_model.known_levels()`（`KNOWN` ∪ 事实表周期） | 无需修改，事实表有数据即展示 |
 | 仅给收藏标的增加周期 | `starred.json` 的 `extraPeriods` | 无需修改代码 |
 
-* **高频场景**：`5m`、`15m`、`1m`、`120m`、`monthly` 均已在 `FUTU_KTYPE` 枚举中，为单票增加周期可直接配置 `{"code":"US.LITE","extraPeriods":["5m"]}`。
+* **高频场景**：`5m`、`15m`、`1m`、`120m`、`monthly` 均已在 `FUTU_KTYPE` 枚举中，为单票增加周期可直接配置 `{"symbol":"US.LITE","extraPeriods":["5m"]}`。
 * **抓取清单**：默认周期抓全部成员；追加周期只抓在 `extraPeriods` 里声明它的收藏票。"谁该抓哪个周期"在 L3 拼清单时一次算完，L1 收到什么抓什么、不做判断。用户在 `extraPeriods` 里写了默认周期（如 `["30m"]`）是冗余，忽略——不能因此把 30m 变成"只抓收藏的票"。
 * **禁止重复白名单**：不在 `periods.py` 另建周期白名单；语法层识别任意 `<数字>m` / `<数字>h`，“富途支持哪些”以 `FUTU_KTYPE` 为唯一准绳。
 * **周期派生量从时段推导、不查表**：`bars_per_day` / `bars_per_5_days` 只由交易时段（`US_EQUITY_*`）和周期长度（`minutes()`）算出，不另存"每天几根"的表——曾因硬编码表让 `1h` 与 `60m` 同种周期算出两个值。同义周期必须同值。
