@@ -5,8 +5,8 @@
 只读已落盘 K 线（l2_in.kline_doc），支持单图或 --split 双图发送（Discord Bot API multipart）。
 
 用法：
-    python3 agents/scripts/playbook_image.py --data output/playbook/US_AVAV.json
-    python3 agents/scripts/playbook_image.py --data output/playbook/US_AVAV.json --split
+    python3 agents/scripts/playbook_image.py --data agents/output/playbook/US_AVAV.json
+    python3 agents/scripts/playbook_image.py --data agents/output/playbook/US_AVAV.json --split
     python3 agents/scripts/playbook_image.py --data <json> --no-send --out /tmp/x.png
     cat <json> | python3 agents/scripts/playbook_image.py --data -
 """
@@ -1828,7 +1828,7 @@ def main():
     images = render(pb, split=args.split)
 
     suffix = "_mobile" if args.mobile else ""
-    base_out = args.out or os.path.join(_REPO, "output", "playbook",
+    base_out = args.out or os.path.join(_REPO, "agents", "output", "playbook",
                                         pb["symbol"].replace(".", "_") + suffix + ".png")
     root, ext = os.path.splitext(base_out)
     ext = ext or ".png"

@@ -3,7 +3,7 @@
 
 只服务盘中盯盘：美东周一至周五 09:30–16:00 才调用 L1 抓数通道
 `l1-base/futu-rest/kline.mjs --period 5m`（370 根一页拉满、含当天全部），
-把 `output/playbook/US_*.json` 对应标的的 5m K 线刷到本地，再逐根打印当日 5m
+把 `agents/output/playbook/US_*.json` 对应标的的 5m K 线刷到本地，再逐根打印当日 5m
 （O/H/L/C/V）。它只把当天 5m 摆出来，不判断、不下结论。
 
 非交易时段（盘前盘后 / 收盘后 / 周末）直接退出、不拉数——收盘后的剧本验证
@@ -24,7 +24,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PLAYBOOK_DIR = os.path.join(ROOT, "output", "playbook")
+import _boot_agents
+PLAYBOOK_DIR = os.path.join(_boot_agents.OUTPUT_DIR, "playbook")
 KLINE_MJS = os.path.join(ROOT, "l1-base", "futu-rest", "kline.mjs")
 ET = ZoneInfo("America/New_York")
 
@@ -38,7 +39,7 @@ def _session_state(now):
 
 
 def _playbook_symbols():
-    """output/playbook/US_*.json 的标的（剧本目录即盯盘清单）。"""
+    """agents/output/playbook/US_*.json 的标的（剧本目录即盯盘清单）。"""
     symbols = []
     for name in sorted(os.listdir(PLAYBOOK_DIR)):
         if name.startswith("US_") and name.endswith(".json"):
@@ -88,13 +89,13 @@ def main():
 
     symbols = _playbook_symbols()
     if not symbols:
-        print("output/playbook 下没有 US_*.json 剧本标的，拒绝空跑。", file=sys.stderr)
+        print("agents/output/playbook 下没有 US_*.json 剧本标的，拒绝空跑。", file=sys.stderr)
         return 1
     only = None
     if args.symbol:
         only = _normalize(args.symbol)
         if only not in symbols:
-            print(f"{only} 不在剧本标的里（output/playbook/US_*.json）：{' '.join(symbols)}", file=sys.stderr)
+            print(f"{only} 不在剧本标的里（agents/output/playbook/US_*.json）：{' '.join(symbols)}", file=sys.stderr)
             return 1
     targets = [only] if only else symbols
 

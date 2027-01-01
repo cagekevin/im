@@ -54,14 +54,14 @@
 
 | 约定 | 具体要求 | 违反的后果 |
 | --- | --- | --- |
-| 不动项目文件 | 不修改 L1/L2/L3 源码、`config/`、账本、`state/`、`snapshots/`，不写 `l1-base/data/`、`l2-compute/output/`。唯一允许写盘的是分析产物 `output/`（已 gitignore） | 工具变成第二套数据生产者，项目状态被旁路改写 |
+| 不动项目文件 | 不修改 L1/L2/L3 源码、`config/`、账本、`state/`、`snapshots/`，不写 `l1-base/data/`、`l2-compute/output/`。唯一允许写盘的是分析产物 `agents/output/`（已 gitignore） | 工具变成第二套数据生产者，项目状态被旁路改写 |
 | 只调用，不复制 | 公式复用 `l2-compute/indicators.py`；本地数据走 `l2_in`；路径走 `l1_out`；筛选器口径复用 `scanner_expr.py` 与 `config/scanner_fields.json` / `scanner_presets.json` / `scanner_labels.json`。不另抄一份公式/字段映射/预设/清单 | 同一口径两处实现，改一处漏一处 |
 | 依赖单向 | 附属工具可以 import 项目只读模块；L1/L2/L3 运行时不得 import `agents/scripts/`，不进判定/账本/调度/告警 | 运行时依赖离线脚本，链路反向耦合 |
 | 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/`、回测冻结快照等），不联网抓数、不写回源数据。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
 | 只出事实，不下结论 | 输出事实/统计/候选行，买卖判断、仓位、账本归 L3 模型按 SOP 做；工具里不写信号定性或账本写逻辑 | 判断被编译进代码，绕开 SOP |
 | 写类工具不适用 | `alarm.py`（写富途到价提醒）、`watch_prices.py`（盘中 5m 刷数，只走 L1 既有抓数通道 `l1-base/futu-rest/kline.mjs`，非交易时段不拉）、`facts_card.py --fetch`（显式加 `--fetch` 时复用 L3 `executor.fetch` 调 L1 `kline.mjs` 补 K 线，默认不带该参数仍只读）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
 
-完成标准：新增或修改 `agents/scripts/` 下工具后，项目内被修改的文件只有分析产物（`output/`）；删掉该脚本不会影响任何运行时链路。
+完成标准：新增或修改 `agents/scripts/` 下工具后，项目内被修改的文件只有分析产物（`agents/output/`）；删掉该脚本不会影响任何运行时链路。
 
 ---
 
@@ -240,7 +240,7 @@ l3-analysis/trading_system/
   state/       交易线运行态（events.jsonl、alerts.json、日志、锁；TRADING_STATE_DIR 可隔离）
   server/      页面读模型与 server/web
 agents/config/ Agent 专属静态词表/映射
-output/        Agent 离线分析产物（context/、playbook/、各分析脚本 --out）
+agents/output/ 独立 Agent 离线分析产物（context/、playbook/、各分析脚本 --out）
 rules/         业务数据规范与经验教训
 docs/          约定、对照表、审计报告与归档
 governance/    ADR 与债务账本
@@ -248,13 +248,13 @@ governance/    ADR 与债务账本
 
 归属判定顺序：
 
-1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；Agent 离线分析产物放仓库根 `output/`。
+1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；Agent 离线分析产物放独立 Agent 区 `agents/output/`。
 2. **配置跟随读取层**：L3 配置只放 `l3-analysis/trading_system/config/`，Agent 专属配置只放 `agents/config/`；L1/L2 不读 L3 配置，L3 不直接读 `agents/config/`，独立 Agent 工具按 §1.4 只读复用 L3 配置；本地凭据只放仓库根 `.env`，由 `common/envfile.py` 唯一读写。
 3. **真相源与派生分层**：`rs-history/` 是 RS 真相源、`rs/` 是其确定性投影；`events.jsonl` 是账本真相源，`facts/`、`chanlun-screen/` 是可重算产物；派生缓存不得写回成源数据，运行态不得放进 `config/` 或代码目录。
 4. **周期边界**：`l1-base/futu-rest/lib/periods.mjs` 的 `FUTU_KTYPE` 是 L1 数据源能力目录（可大于内部可用周期）；`l2-compute/periods.py` 是内部周期语法、`KNOWN`、中文名与窗口推导的 owner。能进入抓取、配置、展示、判定的周期必须是「L1 能抓 ∩ L2 能识别」；`starred extraPeriods` 按 `periods.minutes()` 过滤无效值，`/api/fetch` 只接受有效周期、无合法周期时返回错误；新增可用周期同步 `periods.py` 并登记 `docs/周期对照表.md`。
 5. **一个文件一个 owner**：路径从 `paths_l3` / `l1_out` / `l2_out` / `common` 对应路径入口取，不手拼；新增配置、状态路径或落盘产物先登记对应三张对照表；无读取方的配置、无生产读写的路径属于债务。
 6. **写入方式固定**：JSON 配置/状态走 `common/atomic_json.py`，`.env` 走 `common/envfile.py`，账本事件走 `ledger/writer.py`，追加日志走 `common/appendlog.py`；新增产物目录同步 `.gitignore`；运行态文件不纳入版本管理（说明性 README 除外，已跟踪的运行态文件按债务处理）；测试写状态必须设置 `TRADING_STATE_DIR`。
-7. **Agent 产物边界**：`output/` 只放离线分析产物；L3 运行时不得读取 `output/` 下的文件；Agent 产物只供独立 Agent 离线链路使用。
+7. **Agent 产物边界**：`agents/output/` 只放独立 Agent 离线分析产物；L3 运行时不得读取 `agents/output/` 下的文件；Agent 产物只供独立 Agent 离线链路使用。
 
 ### 5.3 单只标的清理工具
 

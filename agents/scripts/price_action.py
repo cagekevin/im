@@ -25,7 +25,7 @@ git 根目录自动定位，从任意目录都能跑。
     python3 agents/scripts/price_action.py symbol US.COHR
     python3 agents/scripts/price_action.py symbol US.COHR daily 4h
     python3 agents/scripts/price_action.py full US.COHR
-    python3 agents/scripts/price_action.py full US.COHR --out output/price_action/US.COHR.txt
+    python3 agents/scripts/price_action.py full US.COHR --out agents/output/price_action/US.COHR.txt
     python3 agents/scripts/price_action.py levels US.COHR
     python3 agents/scripts/price_action.py plan US.COHR --entry 100 --stop 95 --target 112 --target2 120
     python3 agents/scripts/price_action.py verify <symbol> --spec -
@@ -586,9 +586,9 @@ def main():
 
         if args.out:
             destination = os.path.realpath(args.out)
-            output_root = os.path.realpath(os.path.join(_ROOT, "output"))
+            output_root = os.path.realpath(_boot_agents.OUTPUT_DIR)
             if destination == output_root or os.path.commonpath([destination, output_root]) != output_root:
-                p_verify.error("验算产物只能写入本项目 output/ 目录")
+                p_verify.error("验算产物只能写入本项目 agents/output/ 目录")
         try:
             if args.spec == "-":
                 spec = json.load(sys.stdin)

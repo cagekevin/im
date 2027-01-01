@@ -1,6 +1,6 @@
 """把 background.py 生成的 background.txt 机械渲染成 HTML（上半部分：纯事实）。
 
-数据源：output/context/background.txt（由 background.py 从原始 JSON 生成）。
+数据源：agents/output/context/background.txt（由 background.py 从原始 JSON 生成）。
 本脚本只做格式转换，不读取、不新增、不改写任何数据——TXT 里是什么，HTML 上半部分就是什么。
 下半部分（AI 分析）由 --analysis <file> 传入，明确标注为【判断】，与事实隔离。
 """
@@ -9,6 +9,7 @@ import html
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _boot_agents
 
 
 def _bold(s):
@@ -154,9 +155,9 @@ p{margin:6px 0}
 
 def main():
     ap = argparse.ArgumentParser(description="background.txt → HTML（上半事实 + 下半判断）")
-    ap.add_argument("--txt", default=os.path.join(ROOT, "output", "context", "background.txt"))
+    ap.add_argument("--txt", default=os.path.join(_boot_agents.OUTPUT_DIR, "context", "background.txt"))
     ap.add_argument("--analysis", help="AI 判断输入的 markdown 文件（可选）")
-    ap.add_argument("--out", default=os.path.join(ROOT, "output", "context", "report.html"))
+    ap.add_argument("--out", default=os.path.join(_boot_agents.OUTPUT_DIR, "context", "report.html"))
     args = ap.parse_args()
 
     lines = open(args.txt, encoding='utf-8').read().splitlines()

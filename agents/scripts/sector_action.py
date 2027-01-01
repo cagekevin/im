@@ -20,7 +20,7 @@
 
 用法：
   python3 agents/scripts/sector_action.py
-  python3 agents/scripts/sector_action.py --out output/sector/analysis.txt
+  python3 agents/scripts/sector_action.py --out agents/output/sector/analysis.txt
 """
 import argparse
 import contextlib

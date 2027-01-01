@@ -18,7 +18,7 @@ payload 含 current（当天全部宽度列）+ history_90d（64天，倒序）+
 
 用法：
   python3 agents/scripts/breadth_action.py
-  python3 agents/scripts/breadth_action.py --days 20 --out output/breadth/analysis.txt
+  python3 agents/scripts/breadth_action.py --days 20 --out agents/output/breadth/analysis.txt
 """
 import argparse
 import contextlib

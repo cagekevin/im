@@ -13,6 +13,7 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'l1-base'))
+import _boot_agents
 import background as bg
 import l1_out
 
@@ -272,7 +273,7 @@ def build_html(data):
 
 def main():
     ap = argparse.ArgumentParser(description='主题三栏浏览器（大类→tag→详情）')
-    ap.add_argument('--out', default=os.path.join(ROOT, 'output', 'context', 'theme_browser.html'))
+    ap.add_argument('--out', default=os.path.join(_boot_agents.OUTPUT_DIR, 'context', 'theme_browser.html'))
     args = ap.parse_args()
     data = build_data()
     out = build_html(data)

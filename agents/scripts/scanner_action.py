@@ -17,7 +17,7 @@ local → `data_ctx.RoundContext().facts(level, sym)`；身份列 symbol/name/co
   核心观察池：外部字段 + 本地价格/概念/本地指标齐全；进入 Watchlist 后才观察其他周期。
 
 脚本只负责读快照、调 owner、按 `scanner_expr` 求值、排序、输出；不联网、不写回源数据，
-唯一写盘是 `--out` 指定路径（如 `output/scanner/...`）。只出事实与候选行，不下买卖结论。
+唯一写盘是 `--out` 指定路径（如 `agents/output/scanner/...`）。只出事实与候选行，不下买卖结论。
 
 用法：
   python3 agents/scripts/scanner_action.py --fields
@@ -31,7 +31,7 @@ local → `data_ctx.RoundContext().facts(level, sym)`；身份列 symbol/name/co
   python3 agents/scripts/scanner_action.py --where 'gicsSector=Technology' --sort perf_3m --limit 30
   python3 agents/scripts/scanner_action.py --symbols AAPL,NVDA --columns symbol,name,concept,rs_rating,localPrice
   python3 agents/scripts/scanner_action.py --expr '{"required":{"conditions":[{"kind":"range","field":"rs_rating","min":90}]}}'
-  python3 agents/scripts/scanner_action.py --preset minervini --out output/scanner/minervini.txt
+  python3 agents/scripts/scanner_action.py --preset minervini --out agents/output/scanner/minervini.txt
   python3 agents/scripts/scanner_action.py --where 'rsRating>=90' --json
 
 --where 语法（可重复，全部 AND；shell 里含 >= / <= 请加引号）：

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """第二层（持续跟踪增量）+ 第三层（好位置当天触发提醒）简报，人工触发。
 
-只读 output/context/winner_pool.json（background.py 的结构化候选池 list）与已落盘 K 线，
+只读 agents/output/context/winner_pool.json（background.py 的结构化候选池 list）与已落盘 K 线，
 不解析 TXT、不落跨日状态文件、不联网、不自动跑、不下买卖结论。昨日状态由本地 K 线重放得到，
 每天幂等自洽。触发时机由人决定（盘后手动跑一次）。
 
@@ -20,8 +20,9 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_POOL = os.path.join(ROOT, "output", "context", "winner_pool.json")
-DEFAULT_OUT = os.path.join(ROOT, "output", "context", "daily_watch.txt")
+import _boot_agents
+DEFAULT_POOL = os.path.join(_boot_agents.OUTPUT_DIR, "context", "winner_pool.json")
+DEFAULT_OUT = os.path.join(_boot_agents.OUTPUT_DIR, "context", "daily_watch.txt")
 
 
 def _full_sym(sym):
@@ -114,8 +115,8 @@ def _fmt_num(v, suf="", d=2):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="第二层增量 + 第三层当天触发提醒（人工触发，读结构化 list）")
-    ap.add_argument("--pool", default=DEFAULT_POOL, help="候选池结构化 list（默认 output/context/winner_pool.json）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help="简报输出路径（默认 output/context/daily_watch.txt）")
+    ap.add_argument("--pool", default=DEFAULT_POOL, help="候选池结构化 list（默认 agents/output/context/winner_pool.json）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help="简报输出路径（默认 agents/output/context/daily_watch.txt）")
     ap.add_argument("--switch", choices=("休眠档", "仅开主门", "主副全开"), help="覆盖大盘开关档位")
     args = ap.parse_args(argv)
 

@@ -6,7 +6,7 @@
 
 用法：
   python3 agents/scripts/facts_card.py --symbols MU,MRVL,FSLY,HPE,EXTR
-  python3 agents/scripts/facts_card.py --symbols US.MU,US.SPY --out output/context/foo.txt
+  python3 agents/scripts/facts_card.py --symbols US.MU,US.SPY --out agents/output/context/foo.txt
   python3 agents/scripts/facts_card.py --symbols MU --levels weekly,daily,4h,60m
   python3 agents/scripts/facts_card.py --symbols SOXX --fetch   # 自动抓六周期 K 线再生成
   python3 agents/scripts/facts_card.py --symbols MU --send      # 落盘并把文档发到 Discord
@@ -29,7 +29,7 @@ import _boot_agents
 import periods
 
 ALL_LEVELS = tuple(periods.order(periods.KNOWN))
-DEFAULT_OUT = os.path.join(ROOT, "output", "context", "facts_cards.txt")
+DEFAULT_OUT = os.path.join(_boot_agents.OUTPUT_DIR, "context", "facts_cards.txt")
 
 
 def _l2_imports():
@@ -294,7 +294,7 @@ def _send(path, symbols, rs_asof):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="任意股票的完整缠论事实卡（chanlun-pro-replica）→ 文档")
     ap.add_argument("--symbols", required=True, help="股票代码，逗号分隔，如 MU,MRVL 或 US.MU,US.MRVL")
-    ap.add_argument("--out", default=DEFAULT_OUT, help="输出文件路径（默认 output/context/facts_cards.txt）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help="输出文件路径（默认 agents/output/context/facts_cards.txt）")
     ap.add_argument("--levels", default=",".join(ALL_LEVELS), help="周期，逗号分隔（默认六周期全量）")
     ap.add_argument("--fetch", action="store_true", help="先经 L1 kline.mjs 抓取所选周期 K 线，再生成事实卡")
     ap.add_argument("--send", action="store_true", help="落盘后把文档发到 Discord（凭据读 .env）")

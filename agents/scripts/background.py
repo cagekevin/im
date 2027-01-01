@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """大盘背景分析材料：读所有已落盘数据，出一个给 AI 读的 txt。
 
-只读、不联网；唯一写盘是 output/context/background.txt（分析产物，§1.4 允许）。
+只读、不联网；唯一写盘是 agents/output/context/background.txt（分析产物，§1.4 允许）。
 一个 agent 一个 py：背景分析只读这一个文件出结论，不用翻 7 个 JSON、不用自己算三口径。
 
 输入（全部已落盘，缺哪个就标缺口、不补数据）：
@@ -15,8 +15,8 @@
   l1-base/data/context/cot/                    COT 逐品种
   l1-base/data/context/options.json            期权
 
-输出：output/context/background.txt —— 中文、带数字、带数据日期与缺口、带使用红线。
-（数据在 l1-base/data/ 大本营，output/ 只放分析产物。）
+输出：agents/output/context/background.txt —— 中文、带数字、带数据日期与缺口、带使用红线。
+（数据在 l1-base/data/ 大本营，agents/output/ 只放分析产物。）
 不下买卖结论：那是 L3 模型按 agents/技术分析师.md §3.4 做的事。
 
 用法：
@@ -37,7 +37,7 @@ import l1_out
 
 CONTRIB_DIR = os.path.join(l1_out.context_dir(), "breadth_contrib")
 EXT = l1_out.context_dir()
-OUT = os.path.join(ROOT, "output", "context", "background.txt")
+OUT = os.path.join(_boot_agents.OUTPUT_DIR, "context", "background.txt")
 ENTER_STREAK = 3  # 连正进榜门槛（连正热度，非「持续」）
 BOARD_LBL_ENTER = f"连正{ENTER_STREAK}天"
 BOARD_LBL_MORE = f"连正≥{ENTER_STREAK + 1}天"
@@ -843,7 +843,7 @@ def _winner_tracks(idx, sym2themes, top_concepts):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="大盘环境三层粗筛包 v1.0+v1.1 → output/context/background.txt")
+    ap = argparse.ArgumentParser(description="大盘环境三层粗筛包 v1.0+v1.1 → agents/output/context/background.txt")
     ap.add_argument("--for-prompt", action="store_true", help="剥掉末尾溯源说明")
     args = ap.parse_args(argv)
     mh = _load(_latest(l1_out.market_health_dir()))

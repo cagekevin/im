@@ -90,30 +90,11 @@ l3-analysis/trading_system/state/scheduler.json
 # Discord 机器人凭据（含 token）
 l3-analysis/trading_system/config/discord.json
 
-# 价格行为工具完整输出：可重算，落盘仅为避免长输出被终端/工具截断
-output/price_action/
-
-# 板块层分析输出：可重算（sector_action.py --out），不入库
-output/sector/
-
-# 大盘宽度分析输出：可重算（breadth_action.py --out），不入库
-output/breadth/
-
-# 大盘层（四指数）分析输出：可重算（price_action.py market/symbol/levels --out），不入库
-output/market/
-
-# 股票筛选器输出：可重算（scanner_action.py --out），不入库
-output/scanner/
-
-# 回测输出：可重算（backtest.py 各模式），不入库
-output/backtest/
-
-# 剧本图产物：playbook_image.py 出图 + 剧本 JSON，可重算，不入库
-output/playbook/
-
-# 大盘背景分析：数据在 l1-base/data/context/（跟 K线/RS 同大本营，可重算不入库），产物在 output/context/
+# 大盘背景分析原始快照：l1-base/data/context/（跟 K线/RS 同大本营，可重算不入库）
 l1-base/data/context/
-output/context/
+
+# 独立 Agent 离线分析产物：可重算，不入库
+agents/output/
 
 # futu skill 运行产物：SDK 日志目录重定向 + 环境检查缓存戳，都是本机临时态
 .tmp-appdata/

@@ -2,7 +2,7 @@
 
 数据源与 background.py 完全同源：l1-base/data/context/ 的原始 JSON + theme_members.json。
 本脚本只做"数值 → 图形"的机械映射，每个图表下方标注其数值来源 section，
-可与 output/context/background.txt 逐项核对。不含任何判断层。
+可与 agents/output/context/background.txt 逐项核对。不含任何判断层。
 """
 import argparse
 import html
@@ -13,6 +13,7 @@ from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _boot_agents
 import background as bg
 import l1_out
 
@@ -380,7 +381,7 @@ def build():
 
 def main():
     ap = argparse.ArgumentParser(description="background 事实数据 → 图形化 HTML")
-    ap.add_argument('--out', default=os.path.join(ROOT, 'output', 'context', 'facts_charts.html'))
+    ap.add_argument('--out', default=os.path.join(_boot_agents.OUTPUT_DIR, 'context', 'facts_charts.html'))
     args = ap.parse_args()
     html_text = build()
     open(args.out, 'w', encoding='utf-8').write(html_text)

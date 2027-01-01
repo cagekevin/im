@@ -12,6 +12,7 @@ from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _boot_agents
 import background as bg
 import l1_out
 
@@ -618,8 +619,8 @@ def build_html(data, analysis_md, raw_txt):
 def main():
     ap = argparse.ArgumentParser(description='大盘背景趋势看板（数据从原始JSON注入）')
     ap.add_argument('--analysis', help='AI 判断 markdown 文件')
-    ap.add_argument('--txt', default=os.path.join(ROOT, 'output', 'context', 'background.txt'))
-    ap.add_argument('--out', default=os.path.join(ROOT, 'output', 'context', 'trend_dashboard.html'))
+    ap.add_argument('--txt', default=os.path.join(_boot_agents.OUTPUT_DIR, 'context', 'background.txt'))
+    ap.add_argument('--out', default=os.path.join(_boot_agents.OUTPUT_DIR, 'context', 'trend_dashboard.html'))
     args = ap.parse_args()
     data = build_data()
     analysis = open(args.analysis, encoding='utf-8').read() if args.analysis and os.path.exists(args.analysis) else None
