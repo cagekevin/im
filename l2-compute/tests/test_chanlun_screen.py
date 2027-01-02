@@ -545,6 +545,16 @@ class TestFactsCard(unittest.TestCase):
         self.assertIn("active_xd_zs", st)
         self.assertIn("xd_strokes", st)
         self.assertIn("xd_zss", st["counts"])
+        for path_key in ("strokes", "xd_strokes"):
+            for item in st[path_key]["items"]:
+                for key in ("bars", "chg_pct", "speed_pct_per_bar"):
+                    self.assertIn(key, item)
+                self.assertIsInstance(item["bars"], int)
+                if item["dir"] == "up":
+                    self.assertGreater(item["chg_pct"], 0)
+                else:
+                    self.assertLess(item["chg_pct"], 0)
+                self.assertAlmostEqual(item["speed_pct_per_bar"], item["chg_pct"] / item["bars"], delta=0.02)
         ev = st["mmds"]["items"][-1]
         self.assertIn("bars_ago", ev)
         self.assertIsInstance(ev["bars_ago"], int)

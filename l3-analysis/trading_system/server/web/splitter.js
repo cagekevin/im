@@ -2,7 +2,6 @@
 // 分栏拖拽：左右两栏之间的分隔条可拖动调宽，双击复位；宽度只落 localStorage，不改其它模块状态。
 // 统一只写所在分栏容器的 --pane-left；默认值由各分栏类的 CSS 给出。
 const SPLITTERS = {
-  detail: { grid: ".detail-layout", min: 140, minRight: 360, maxFrac: 0.45 },
   stocks: { grid: ".stock-workspace", min: 200, minRight: 360, maxFrac: 0.6 },
 };
 const STORAGE_KEY = "split-width:";

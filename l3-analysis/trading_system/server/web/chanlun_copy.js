@@ -9,6 +9,15 @@ export function buildChanlunCopyText(card, levelLabels) {
   var meta = card.meta || {};
   var p2 = function (v) { return v === null || v === undefined ? "—" : Number(v).toFixed(2); };
   var trunc = function (o) { return o && o.truncated ? "（共 " + o.total + " 条，列最近 " + o.shown + " 条）" : ""; };
+  var pathStats = function (b) {
+    var parts = [];
+    if (b.chg_pct !== null && b.chg_pct !== undefined) parts.push((b.chg_pct >= 0 ? "+" : "") + p2(b.chg_pct) + "%");
+    if (b.bars !== null && b.bars !== undefined) parts.push(b.bars + "根");
+    if (b.speed_pct_per_bar !== null && b.speed_pct_per_bar !== undefined) {
+      parts.push("均速" + (b.speed_pct_per_bar >= 0 ? "+" : "") + p2(b.speed_pct_per_bar) + "%/根");
+    }
+    return parts.length ? " (" + parts.join("，") + ")" : "";
+  };
   lines.push("== " + meta.symbol + " 缠论事实卡（纯事实，判定请自行给出）==");
   if (card.rs) {
     var r = card.rs, rsDate = r.rsAsOf ? String(r.rsAsOf).slice(0, 10) : "—";
@@ -129,14 +138,14 @@ export function buildChanlunCopyText(card, levelLabels) {
     var sk = st.strokes || { items: [] };
     lines.push("  笔路径" + trunc(sk) + ":");
     (sk.items || []).forEach(function (b) {
-      lines.push("    " + (b.dir === "up" ? "↑" : "↓") + p2(b.from) + "->" + p2(b.to) +
+      lines.push("    " + (b.dir === "up" ? "↑" : "↓") + p2(b.from) + "->" + p2(b.to) + pathStats(b) +
         " (" + b.fromDate + "->" + b.toDate + ") " + (b.done ? "完成" : "未完成"));
     });
     var xdsk = st.xd_strokes || { items: [] };
     if ((xdsk.items || []).length) {
       lines.push("  段路径" + trunc(xdsk) + ":");
       (xdsk.items || []).forEach(function (b) {
-        lines.push("    " + (b.dir === "up" ? "↑" : "↓") + p2(b.from) + "->" + p2(b.to) +
+        lines.push("    " + (b.dir === "up" ? "↑" : "↓") + p2(b.from) + "->" + p2(b.to) + pathStats(b) +
           " (" + b.fromDate + "->" + b.toDate + ") " + (b.done ? "完成" : "未完成"));
       });
     }

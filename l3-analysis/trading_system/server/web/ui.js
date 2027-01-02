@@ -7,7 +7,10 @@ export const pct = v => v == null ? "—" : (Number(v)>0?"+":"")+fmt(v)+"%";
 export const tone = v => v > 0 ? "up" : v < 0 ? "down" : "";
 export const signed = v => v == null ? "—" : (v>0?"+":"")+fmt(v,1);
 // 展示用股票代码：只去开头的市场前缀，原始 symbol 仍用于接口、路由与数据属性。
-export const symbolLabel = v => String(v ?? "").replace(/^US\./, "");
+export const symbolLabel = v => {
+  const s=String(v ?? "");
+  return s.startsWith("US.")?s.slice(3):s;
+};
 // 周期中文名 / 买点中文名不在这里定义：分别由服务端 periods.cn() / chanlun_screen.mmd_cn() 下发。
 export const levelLabel = (labels, l) => labels?.[l] || l;
 export function displayTime(value) {
@@ -18,7 +21,47 @@ export function displayTime(value) {
   const tz=(off.length===6 && (off[0]==="+"||off[0]==="-") && off[5]===":")?" UTC"+off:"";
   return s.slice(0,10)+" "+s.slice(11,16)+tz;
 }
-export function message(error) { return '<div class="error" role="alert">'+esc(error.message || error)+'</div>'; }
+export function asOfDate(value) {
+  const s=value?String(value).slice(0,10):"";
+  return /^\d{4}-\d{2}-\d{2}$/.test(s)?s:"";
+}
+export function consensusAsOfDate(rows, key="asOf") {
+  const counts=new Map();
+  for(const r of rows||[]) {
+    const d=asOfDate(r?.[key]);
+    if(d)counts.set(d,(counts.get(d)||0)+1);
+  }
+  let best="", bestCount=0;
+  for(const [date,count] of counts) {
+    if(count>bestCount || (count===bestCount && date>best)){best=date;bestCount=count;}
+  }
+  return best;
+}
+export function message(error) { return '<div class="error" role="alert"><strong>操作未完成</strong><span>'+esc(error.message || error)+'</span></div>'; }
+let toastTimer=0;
+export function toast(text, type="success", duration=2200) {
+  let root=$("toast-root");
+  if(!root) {
+    root=document.createElement("div");
+    root.id="toast-root";
+    root.className="toast-root";
+    root.setAttribute("role","status");
+    root.setAttribute("aria-live","polite");
+    root.setAttribute("aria-atomic","true");
+    document.body.appendChild(root);
+  }
+  let el=root.querySelector(".toast");
+  if(!el) {
+    el=document.createElement("div");
+    el.className="toast";
+    root.appendChild(el);
+  }
+  el.className="toast "+(type||"success")+" show";
+  el.textContent=text;
+  el.hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{el.classList.remove("show");el.hidden=true;},duration);
+}
 export function modalActions(actions="") {
   const footer=$("dialog-footer");
   footer.innerHTML=actions;
@@ -32,11 +75,14 @@ export function modalContent(title, html, actions="", token) {
   $("dialog-body").innerHTML='<div class="dialog-content">'+html+'</div>';
   $("dialog-body").scrollTop=0;
   modalActions(actions);
+  $("dialog-body").querySelector("[data-dialog-focus]")?.focus({preventScroll:true});
 }
-export function modal(title, html, actions="", cls="") {
+export function modal(title, html, actions="", cls="", description="") {
   dialogSession++;
   $("dialog").className=cls;
   $("dialog-title").textContent=title;
+  $("dialog-description").textContent=description;
+  $("dialog-description").hidden=!description;
   if (!$("dialog").open) $("dialog").showModal();
   modalContent(title,html,actions,dialogSession);
   return dialogSession;

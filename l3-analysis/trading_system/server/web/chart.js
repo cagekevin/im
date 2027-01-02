@@ -471,14 +471,22 @@
       function resize() {
         const spec = layouts[multi ? "multi" : "single"];
         const nextWidth = Math.max(1, box.clientWidth);
+        const grid = box.closest(".chart-grid");
+        const panel = box.closest(".chart-panel");
+        const chrome = panel ? Math.max(0, panel.offsetHeight - panel.clientHeight) : 0;
         let desired;
         if (multi) {
-          const grid = box.closest(".chart-grid");
           const css = grid ? getComputedStyle(grid) : null;
           const gap = css ? parseFloat(css.rowGap) || 0 : 0;
           const pad = css ? (parseFloat(css.paddingTop) || 0) + (parseFloat(css.paddingBottom) || 0) : 0;
-          const top = (grid || box).getBoundingClientRect().top;
-          desired = (window.innerHeight - Math.max(top, 100) - 24 - pad - gap * (spec.rows - 1)) / spec.rows;
+          if (grid && grid.clientHeight) {
+            desired = (grid.clientHeight - pad - gap * (spec.rows - 1)) / spec.rows - chrome;
+          } else {
+            const top = (grid || box).getBoundingClientRect().top;
+            desired = (window.innerHeight - Math.max(top, 100) - 24 - pad - gap * (spec.rows - 1)) / spec.rows;
+          }
+        } else if (grid && grid.clientHeight) {
+          desired = grid.clientHeight - chrome;
         } else {
           desired = window.innerHeight - Math.max(box.getBoundingClientRect().top, 100) - 24;
         }
@@ -552,7 +560,24 @@
         if (link.cross) receive("cross", link.cross);
         else chart.clearCrosshairPosition();
       }
+      const priceLines = new Map();
+      function setPriceLines(next) {
+        const ids = new Set(next.map(item=>item.id));
+        for (const [id, line] of priceLines) {
+          if(!ids.has(id)){series.removePriceLine(line);priceLines.delete(id);}
+        }
+        for (const item of next) {
+          const options={price:item.price,title:item.title,color:color(item.color),
+                         axisLabelTextColor:color("--surface"),
+                         lineWidth:item.lineWidth??1,lineStyle:item.lineStyle??2,axisLabelVisible:true};
+          const line=priceLines.get(item.id);
+          if(line)line.applyOptions(options);
+          else priceLines.set(item.id,series.createPriceLine(options));
+        }
+      }
+      setPriceLines(opts.priceLines||[]);
       const handle = {
+        setPriceLines,
         setData,
         setLayout(next) { multi = !!next; resize(); },
         setLayers(next) {
@@ -634,6 +659,7 @@
     }
     existing.setData(nextBars);
     existing.setLayers(opts.layers || []);
+    existing.setPriceLines(opts.priceLines || []);
     existing.setPanes(opts.panes || []);
     existing.setLayout(!!opts.multi);
     return existing;

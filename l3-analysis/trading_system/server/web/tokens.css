@@ -63,7 +63,7 @@
   --block-pad-x: var(--space-3);
   --block-pad-y: var(--space-2);
   --splitter-w: var(--space-1);
-  --topbar-min-h: 48px;
+  --topbar-min-h: 36px;
   --topbar-h: var(--topbar-min-h);
   --sticky-top: calc(var(--topbar-h) + var(--block-gap));
   --pane-h: calc(100dvh - var(--topbar-h) - var(--page-pad-x) - var(--block-gap));
@@ -86,7 +86,6 @@
   --font-size-base: 14px;
   --font-size-lg: 15px;
   --font-size-xl: 16px;
-  --font-size-2xl: 22px;
   --shadow-popover: 0 6px 18px rgba(29,29,31,.14);
   --shadow-dialog: 0 24px 64px rgba(29,29,31,.24);
 
@@ -108,4 +107,12 @@
   --macd-dif: #2b6fd6;
   --macd-dea: #b17932;
   --ema50: #16a34a;
+  --plan-long: #0088a4;
+  --plan-long-entry: #00536b;
+  --plan-long-target: #8fd3e1;
+  --plan-short: #bf3b91;
+  --plan-short-entry: #821451;
+  --plan-short-target: #e5a6cf;
+  --plan-neutral: #64748b;
+  --plan-neutral-target: #b9c2cc;
 }

@@ -70,6 +70,7 @@ class RoundContext(object):
         self._state = None
         self._params = None
         self._version = None
+        self._trade_plans = None
         self._watchlist_raw = None
         self._build = None
 
@@ -248,6 +249,13 @@ class RoundContext(object):
     # ------------------------------------------------------------------
     # 清单（概念表）
     # ------------------------------------------------------------------
+
+    @property
+    def trade_plans(self):
+        if self._trade_plans is None:
+            import trade_plans
+            self._trade_plans = trade_plans.read()
+        return self._trade_plans
 
     @property
     def watchlist_raw(self):

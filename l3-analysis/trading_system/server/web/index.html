@@ -22,16 +22,18 @@
 <body>
 <header class="topbar">
   <div class="page-frame topbar-inner">
-    <strong class="brand">复盘终端</strong>
+    <strong class="brand" title="美股复盘终端" aria-label="美股复盘终端"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16" style="display:block" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#007aff"/><path d="M7 21l6-6 4 4 8-9" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></strong>
     <nav aria-label="页面导航" id="navigation">
       <a href="#/market" data-page="market">大盘</a>
       <a href="#/concepts" data-page="concepts">板块</a>
       <a href="#/stocks" data-page="stocks">股票</a>
-      <a href="#/stock" data-page="stock">个股 <span id="current-symbol"></span></a>
+      <a href="#/plans" data-page="plans">剧本中心</a>
     </nav>
     <div class="top-actions">
       <div class="search-wrap"><input id="global-search" placeholder="搜索股票代码" autocomplete="off" aria-label="搜索股票代码"><div id="search-results" class="popover" hidden></div></div>
-      <button id="ledger-button">账本</button><button id="settings-button">设置</button><button id="tools-button">数据工具</button>
+      <button id="ledger-button" class="icon-button" type="button" title="账本" aria-label="账本"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z"/><path d="M5 17h14M9 8h6"/></svg></button>
+      <button id="settings-button" class="icon-button" type="button" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v5M6 15v5M12 4v2M12 10v10M18 4v10M18 18v2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="16" r="2"/></svg></button>
+      <button id="tools-button" class="icon-button" type="button" title="数据工具" aria-label="数据工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"/><path d="M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/><path d="M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5"/></svg></button>
       <button id="task-status" class="task-status" hidden></button>
       <label class="switch"><input type="checkbox" id="opend-switch"> OpenD 盘中</label>
     </div>
@@ -39,7 +41,10 @@
 </header>
 <main id="view" class="page-frame" aria-live="polite"></main>
 <dialog id="dialog" aria-labelledby="dialog-title">
-  <header class="dialog-header"><h2 id="dialog-title"></h2><button type="button" data-action="close-dialog" aria-label="关闭" class="dialog-close">×</button></header>
+  <header class="dialog-header">
+    <div><h2 id="dialog-title"></h2><p id="dialog-description" hidden></p></div>
+    <button type="button" data-action="close-dialog" aria-label="关闭" class="dialog-close">×</button>
+  </header>
   <div id="dialog-body" class="dialog-body"></div>
   <footer id="dialog-footer" class="dialog-footer" hidden></footer>
 </dialog>

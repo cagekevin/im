@@ -690,11 +690,18 @@ def fill_facts(ctx, symbols=None):
     # 把标的加入 Watchlist，也不会让后续默认扫描自动跟踪它。
     syms = list(symbols) if symbols is not None else ctx.watch_symbols
     # 清单全部成员（跨概念去重）——和抓数据用同一批；单票补齐时只处理指定几只。
+    # Plan-only 5m formal history: the same REST fill path, no broader scan or screening.
+    import trade_plans
+    plan_symbols = sorted(set(syms).intersection(trade_plans.enabled(ctx)))
+    targets = {lv: syms for lv in want}
+    for lv in trade_plans.EXTRA_PERIODS:
+        if plan_symbols and lv not in targets:
+            targets[lv] = plan_symbols
     results = {}
-    for lv in want:
-        if not syms:
+    for lv, members in targets.items():
+        if not members:
             continue
-        r = scan.fill(lv, syms)
+        r = scan.fill(lv, members)
         results[lv] = r
         written += r["written"]
         changed = bool(r["full"] or r["incr"])
@@ -708,6 +715,8 @@ def fill_facts(ctx, symbols=None):
                   % (lv, len(items), sample, " …" if len(items) > 5 else ""))
     # 全部周期的 scan.fill 都写完后，再逐周期建缠论快照。
     for lv, r in results.items():
+        if lv not in want:
+            continue  # 5m display only; no formal screening snapshot outside default scope.
         changed = bool(r["full"] or r["incr"])
         snapshot = ctx.chanlun_screen(lv) or {}
         if (changed

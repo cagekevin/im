@@ -11,8 +11,6 @@ import os
 
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
-import alert_service
-import atomic_json
 import envfile
 import paths_l3 as paths
 import periods
@@ -92,12 +90,9 @@ def market_health_labels(doc):
 def read():
     """设置屏实际读取的字段。一次出齐。**不 build、不读事实表。**"""
     notify = _read_notify()
-    opend = _read_opend()
     return {
         "notify": {"tokenConfigured": notify["tokenConfigured"],
                    "channelId": notify["channelId"]},
-        "opend": {"periods": opend["periods"]},
-        "alerts": alert_service.status(),
     }
 
 
@@ -126,47 +121,11 @@ def write(section, payload):
         raise ValueError("请求体必须是对象")
     if section == "notify":
         return _write_notify(payload)
-    if section == "opend":
-        return _write_opend(payload)
-    if section == "alerts":
-        return _write_alerts(payload)
-    raise ValueError("没有这个 section：%r（可选 notify / opend / alerts）" % (section,))
-
-
-def _read_opend():
-    """OpenD 盘中配置。读原样，不派生、不碰事实表。"""
-    import opend_config
-    return opend_config.read()
-
-
-def _write_opend(payload):
-    """写 OpenD 盘中配置（周期数组 + lookback）。只写 config/opend.json。"""
-    import opend_config
-    ps = payload.get("periods")
-    if not isinstance(ps, list) or not ps or any(not isinstance(p, str) for p in ps):
-        raise ValueError("periods 必须是非空字符串数组")
-    path = paths.opend_path()
-    old = opend_config.read()
-    doc = {"periods": ps, "lookback": old["lookback"]}
-    if doc == old:
-        return {"ok": True, "diff": []}
-    atomic_json.write_json(path, doc)
-    return {"ok": True, "diff": [{"field": k, "from": old[k], "to": doc[k]}
-                                 for k in doc if old[k] != doc[k]]}
-
-
-def _write_alerts(payload):
-    """切告警总开关。只接受 bool——"false" 字符串不许当成开。"""
-    enabled = payload.get("enabled")
-    if not isinstance(enabled, bool):
-        raise ValueError('需要 {"enabled": true} 或 {"enabled": false}')
-    old = alert_service.status()
-    now = alert_service.set_enabled(enabled)
-    diff = []
-    if old.get("enabled") != now.get("enabled"):
-        diff.append({"field": "enabled", "from": old.get("enabled"),
-                     "to": now.get("enabled")})
-    return {"ok": True, "diff": diff, "enabled": now.get("enabled")}
+    if section == "trade_plans":
+        import data_ctx
+        import trade_plans
+        return trade_plans.write(payload, data_ctx.RoundContext().watch_symbols)
+    raise ValueError("没有这个 section：%r（可选 notify / trade_plans）" % (section,))
 
 
 def _write_notify(payload):

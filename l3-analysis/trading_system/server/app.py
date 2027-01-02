@@ -29,7 +29,6 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-import alert_service  # noqa: E402
 import atomic_json    # noqa: E402
 import data_ctx    # noqa: E402
 import events      # noqa: E402
@@ -184,7 +183,7 @@ def api_log(name: str = "server", lines: int = 200):
 
 @app.get("/api/stock/{symbol}")
 def api_stock(symbol: str, levels: str = None, factsCard: bool = False,
-              chanlun: bool = False):
+              chanlun: bool = False, view: str = None):
     """Watchlist 内的标的可打开；多周期一次给全，共用 ctx。
 
     参数要么全用、要么报错：`levels=daily,30m,4h` 全拿；含未知周期 → 422，
@@ -196,8 +195,8 @@ def api_stock(symbol: str, levels: str = None, factsCard: bool = False,
     """
     raw = (levels or settings.default_level()).split(",")
     lv_list = [x.strip() for x in raw if x.strip()]
-    ctx = data_ctx.RoundContext()
-    known = read_model.known_levels(ctx)
+    ctx = data_ctx.RoundContext(with_quotes=True)
+    known = read_model.known_levels(ctx, plans=view == "plans")
     if not lv_list:
         return _err(422, "bad_levels", "levels 至少给一个周期",
                     {"levels": known})
@@ -208,7 +207,7 @@ def api_stock(symbol: str, levels: str = None, factsCard: bool = False,
     try:
         return read_model.stock_page(symbol, lv_list, ctx=ctx,
                                      with_facts_card=bool(factsCard),
-                                     with_chanlun=bool(chanlun))
+                                     with_chanlun=bool(chanlun), plans=view == "plans")
     except KeyError:
         return _err(404, "unknown_symbol", "该标的不在 Watchlist",
                     {"symbol": symbol})
@@ -219,10 +218,11 @@ def api_stock(symbol: str, levels: str = None, factsCard: bool = False,
 
 @app.get("/api/overview")
 def api_overview(view: str, scope: str = None, concept: str = None,
-                 sub: str = None):
+                 sub: str = None, sortBy: str = None, sortOrder: str = None):
     """四页按需读模型：一屏一个 view，一条请求一次 ctx。"""
     try:
-        return read_model.terminal_page(view, scope, concept, sub)
+        return read_model.terminal_page(view, scope, concept, sub,
+                                        sort_by=sortBy, sort_order=sortOrder)
     except KeyError:
         return _err(404, "unknown_concept", "清单里没有这个概念（或该子类为空）",
                     {"concept": concept, "sub": sub})
@@ -245,7 +245,12 @@ async def api_stocks_list(request: Request):
             sort_by=body.get("sortBy"),
             sort_order=body.get("sortOrder") or "desc",
             columns=body.get("columns"),
+            scope=body.get("scope"),
+            concept=body.get("concept"),
         )
+    except KeyError:
+        return _err(404, "unknown_concept", "清单里没有这个概念",
+                    {"concept": body.get("concept")})
     except Exception as exc:                       # noqa: BLE001
         return _err(400, "stocks_list_failed", str(exc))
 
@@ -371,6 +376,16 @@ def _watchlist_symbols():
     return data_ctx.RoundContext().watch_symbols
 
 
+def _rest_extra_periods():
+    """Same formal REST sync, with plan-only extra 5m baseline; never all Watchlist."""
+    ctx = data_ctx.RoundContext()
+    extra = {s: set(ps) for s, ps in read_model.starred_extra_periods(ctx).items()
+             if s in ctx.watch_symbols}
+    for s in trade_plans.enabled(ctx):
+        extra.setdefault(s, set()).update(trade_plans.EXTRA_PERIODS)
+    return extra
+
+
 def _run_kline(periods, jid, symbols=None, make_ready=False):
     """真的去跑 kline.mjs。跑在后台线程里，日志写进 job。
 
@@ -401,7 +416,7 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
     # 15m 只给收藏的票，不给全清单——否则加一个短周期就是全市场翻倍请求。
     #
     # **"谁该抓哪个周期"在这里一次算完**，L1 收到什么抓什么、不做判断。
-    extra = {s: ps for s, ps in read_model.starred_extra_periods().items() if s in watch}
+    extra = _rest_extra_periods()
     # 只把**不在默认集里**的周期当追加。用户在 extraPeriods 里写了默认周期
     # （如 ["30m"]）是冗余，不能因此把 30m 变成"只抓收藏的票"。
     default_periods = set(periods_mod.KNOWN)
@@ -442,7 +457,7 @@ def _run_kline(periods, jid, symbols=None, make_ready=False):
             if not n:
                 continue
             if n != len(syms):
-                _job_log(jid, "   （%d 只为该周期的收藏成员）" % n)
+                _job_log(jid, "   （%d 只为该周期的指定成员）" % n)
             # 所有周期同一个命令行：不给任何周期单独设定。
             # 窗口参数（--years/--months）不在这里分叉——L1 的 periods.mjs
             # 已经按周期声明了自己的窗口，L3 再按周期名挑一次，就成了两处判断。
@@ -569,24 +584,25 @@ def _run_external(jid, symbols):
 import json as _json  # noqa: E402
 import subprocess as _subprocess  # noqa: E402
 import tempfile as _tempfile  # noqa: E402
-import dataclasses as _dc  # noqa: E402
+import queue as _queue  # noqa: E402
+import time as _time  # noqa: E402
+import trade_plans  # noqa: E402
 
-import live_state  # noqa: E402  K 线 LiveFact 内存 store（PLAN-13 告警用，本 Plan 不写）
+import live_state  # noqa: E402  K 线临时事实内存 store
 import quote_state  # noqa: E402  全标的实时快照 store（页面显示用，PLAN-20）
 
 _opend_timer = None
 _opend_lock = threading.Lock()
+_opend_worker_lock = threading.Lock()  # a restarted generation waits for old SDK worker cleanup
 OPEND_INTERVAL = 60  # 秒，写死（用户口径：不做多档频率）
 
 
-def _poll_periods():
-    """轮询周期来自设置与 Watchlist 内收藏票的 extraPeriods。"""
-    import opend_config
-    watch = set(_watchlist_symbols())
-    return list(dict.fromkeys(
-        opend_config.read()["periods"]
-        + [p for s, ps in read_model.starred_extra_periods().items()
-           if s in watch for p in ps]))
+def _opend_subscription_plan(ctx=None):
+    """仅订阅剧本注册表中已开启盘中关注的股票。"""
+    ctx = ctx or data_ctx.RoundContext()
+    extra = read_model.starred_extra_periods(ctx)
+    return {(s, lv) for s in trade_plans.enabled(ctx)
+            for lv in [*periods_mod.KNOWN, *trade_plans.EXTRA_PERIODS, "quote", *extra.get(s, [])]}
 
 
 def _market_closed_reason():
@@ -604,7 +620,7 @@ def _market_closed_reason():
     return None
 
 
-def _opend_quotes_tick():
+def _opend_quotes_tick(gen=None):
     """全标的快照一轮。失败只记日志；拉到才换，一只都没解析出来就保留上一轮。"""
     try:
         syms = _watchlist_symbols()
@@ -637,7 +653,9 @@ def _opend_quotes_tick():
                     continue
                 nxt[sym] = rec
             if nxt:
-                quote_state.set_snapshot(nxt)
+                with _opend_lock:
+                    if gen is None or gen == _opend_gen:
+                        quote_state.merge(nxt, symbols=set(syms))
         finally:
             try:
                 import shutil
@@ -648,97 +666,140 @@ def _opend_quotes_tick():
         _log_opend("快照轮询异常: %s" % e)
 
 
-def _opend_tick():
-    """一轮：快照 + K 线。K 线结果写进 live_state，供 PLAN-13 告警求值。"""
-    if _market_closed_reason():
-        return
-    _opend_quotes_tick()
-    _opend_kline_tick()
+def _opend_tick(gen=None):
+    """每 60s 广覆盖报价；计划 K 线由常驻 worker 更新。"""
+    if not _market_closed_reason():
+        _opend_quotes_tick(gen)
 
 
-def _opend_kline_tick():
-    """（PLAN-13 用）一轮：抓所有 (票,周期) K 线，算 LiveFact 进 live_state。
-
-    由 `_opend_tick()` 每 60s 调用（盘内有行情时段）；live_state 的消费者是
-    `alert_service.evaluate(ctx, codes)`（盘中告警），页面显示价走 `quote_state`。
-    """
+def _read_opend_events(proc, events):
     try:
-        watch = set(_watchlist_symbols())
-        codes = [s for s in read_model.starred_opend() if s in watch]
-        periods = _poll_periods()
+        for line in proc.stdout:
+            try:
+                events.put(_json.loads(line))
+            except ValueError:
+                _log_opend("无效 worker 记录: " + line[:200])
+    finally:
+        events.put({"type": "eof"})
 
-        # **先按当前收藏/周期裁剪 live，再判盘外**。
-        # 取消收藏就得让那票的盘中价立刻消失，不管现在是不是盘中——
-        # 否则盘后/周末取消收藏，旧 live 会残留到下一个交易日开盘。
-        nxt = {(sym, lv): v for (sym, lv), v in live_state.snapshot().items()
-               if sym in codes and lv in periods}
-        live_state.set_snapshot(nxt)
-        if not codes or not periods:
-            return
 
-        # 盘外不抓新数据：与外壳共用同一闸门，不在两处各写一套钟点判断。
-        if _market_closed_reason():
-            return
-
-        tmpdir = _tempfile.mkdtemp(prefix="opend-list-")
+def _opend_worker_session(gen):
+    script = os.path.join(l2_in.adapter_dir("futu-opend"), "adapter.py")
+    cmd = ["uv", "run", "--with", "futu-api", "python", script, "--mode", "kline"]
+    proc = _subprocess.Popen(cmd, stdin=_subprocess.PIPE, stdout=_subprocess.PIPE,
+                             text=True, bufsize=1,
+                             cwd=os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
+    events = _queue.Queue()
+    threading.Thread(target=_read_opend_events, args=(proc, events), daemon=True).start()
+    desired = set()
+    raw, entries, dirty, statuses, received = {}, {}, set(), {}, {}
+    last_plan, last_compute = 0, 0
+    sent = None
+    try:
+        while gen == _opend_gen:
+            now = _time.monotonic()
+            if now - last_plan >= 5:
+                desired = _opend_subscription_plan()
+                if desired != sent:
+                    proc.stdin.write(_json.dumps({"pairs": sorted(desired)}) + "\n")
+                    proc.stdin.flush()
+                    sent = desired.copy()
+                    raw = {p: v for p, v in raw.items() if p in desired}
+                    entries = {p: v for p, v in entries.items() if p in desired}
+                    statuses = {p: v for p, v in statuses.items() if p in desired}
+                    received = {p: v for p, v in received.items() if p in desired}
+                    dirty.intersection_update(desired)
+                last_plan = now
+            try:
+                event = events.get(timeout=0.1)
+            except _queue.Empty:
+                event = None
+            if event:
+                kind = event.get("type")
+                pair = (event.get("symbol"), event.get("period"))
+                if kind == "eof":
+                    raise RuntimeError("实时订阅进程退出")
+                if kind in ("seed", "bars") and pair in desired:
+                    working = raw.setdefault(pair, {})
+                    for b in event.get("bars", []):
+                        key = b.get("time_key")
+                        if key is not None and (kind != "seed" or key not in working):
+                            working[key] = b
+                    raw[pair] = {k: working[k] for k in sorted(working)[-370:]}
+                    received[pair] = event.get("fetched_at")
+                    dirty.add(pair)
+                elif event.get("source") == "futu_push" and (event.get("symbol"), "quote") in desired:
+                    with _opend_lock:
+                        if gen == _opend_gen:
+                            quote_state.merge({event["symbol"]: event})
+                elif kind == "status" and pair in desired:
+                    statuses[pair] = {"state": event.get("state"), "reason": event.get("reason")}
+                elif kind == "capacity":
+                    _log_opend("订阅占用 %s，可用 %s" % (event.get("used"), event.get("remain")))
+            if now - last_compute >= 3:
+                # Coalesce continuous updates, publish one immutable generation per batch.
+                for pair in dirty:
+                    sym, lv = pair
+                    try:
+                        facts, gap = scan.live_facts(sym, lv, list(raw[pair].values()))
+                        if facts:
+                            entries[pair] = {"facts": facts, "fetched_at": received.get(pair),
+                                             "barsCount": len(raw[pair]),
+                                             "coverage": gap}
+                        else:
+                            entries.pop(pair, None)
+                            statuses[pair] = {"state": "error", "reason": gap}
+                    except Exception as exc:
+                        entries.pop(pair, None)
+                        statuses[pair] = {"state": "error", "reason": str(exc)}
+                dirty.clear()
+                snapshot = {p: {**entries.get(p, {}), **statuses.get(p, {"state": "pending"})}
+                            for p in desired if p[1] != "quote"}
+                # Stop/restart invalidates this worker before it may publish again.
+                with _opend_lock:
+                    if gen == _opend_gen:
+                        live_state.set_snapshot(snapshot)
+                last_compute = now
+    finally:
         try:
-            lpath = os.path.join(tmpdir, "list.json")
-            with open(lpath, "w", encoding="utf-8") as f:
-                _json.dump({"symbols": [{"code": c} for c in codes]}, f)
-            script = os.path.join(l2_in.adapter_dir("futu-opend"), "adapter.py")
-            cmd = ["uv", "run", "--with", "futu-api", "python", script,
-                   "--list", lpath, "--periods", ",".join(periods)]
-            proc = _subprocess.run(cmd, capture_output=True, text=True,
-                                   cwd=os.path.dirname(os.path.dirname(os.path.dirname(HERE))),
-                                   timeout=120)
-            if proc.returncode != 0:
-                _log_opend("adapter 失败: " + proc.stderr[-300:])
-                return
-
-            # `nxt` 已在闸门之前按当前收藏/周期裁剪过，这里直接往里写新数据。
-            for line in proc.stdout.splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    rec = _json.loads(line)
-                except ValueError:
-                    continue
-                sym, lv = rec.get("symbol"), rec.get("period")
-                if sym not in codes or lv not in periods:
-                    continue
-                cur = dict(nxt.get((sym, lv), {}))
-                raw_bars = dict(cur.get("raw") or {})
-                # merge：按 time_key 去重，同 key 覆盖
-                for b in rec.get("bars") or []:
-                    if b.get("time_key") is not None:
-                        raw_bars[b["time_key"]] = b
-                bars_l1 = sorted(raw_bars.values(), key=lambda x: x["time_key"])[-370:]
-                import bars as bars_mod
-                internal = bars_mod.normalize_bars(bars_l1, lv)
-                if not internal:
-                    continue
-                fact, _signals, gap = scan.scan_one(sym, lv, bars=internal)
-                if gap or fact is None:
-                    continue
-                fact = _dc.replace(fact, asOf=rec.get("fetched_at") or fact.asOf)
-                nxt[(sym, lv)] = {"raw": raw_bars, "fact": fact,
-                                  "fetched_at": rec.get("fetched_at")}
-            live_state.set_snapshot(nxt)
-
-            # 告警（PLAN-13）：live 写完就求值，作用域 = 有 live 的收藏票。
-            # 数据驱动，没有自己的 timer。独立 try——告警失败不影响盘中轮询。
+            proc.stdin.write('{"stop":true}\n')
+            proc.stdin.flush()
+            proc.wait(timeout=10)
+        except (OSError, _subprocess.TimeoutExpired):
+            proc.terminate()
             try:
-                alert_service.evaluate(data_ctx.RoundContext(), codes)
-            except Exception as exc:  # noqa: BLE001
-                _log_opend("告警求值异常: %s" % exc)
+                proc.wait(timeout=5)
+            except _subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
         finally:
+            proc.stdin.close()
+            proc.stdout.close()
+
+
+def _opend_worker_loop(gen):
+    with _opend_worker_lock:
+        while gen == _opend_gen:
+            reason = "实时订阅连接已结束"
             try:
-                import shutil
-                shutil.rmtree(tmpdir, ignore_errors=True)
-            except OSError:
-                pass
-    except Exception as e:
-        _log_opend("轮询异常: %s" % e)
+                _opend_worker_session(gen)
+            except Exception as exc:
+                reason = str(exc)
+                _log_opend("实时订阅异常: %s" % reason)
+            try:
+                pairs = _opend_subscription_plan()
+            except Exception:
+                pairs = set()
+            with _opend_lock:
+                if gen != _opend_gen:
+                    return
+                live_state.set_snapshot({p: {"state": "error", "reason": reason}
+                                         for p in pairs if p[1] != "quote"})
+                quote_state.clear()
+            for _ in range(10):
+                if gen != _opend_gen:
+                    return
+                _time.sleep(1)
 
 
 def _log_opend(msg):
@@ -758,7 +819,9 @@ def _opend_start():
         _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop, args=(gen,))
         _opend_timer.daemon = True
         _opend_timer.start()
-    _opend_tick()   # 首轮立即跑，在锁外（tick 可能耗时几秒）
+    threading.Thread(target=_opend_worker_loop, args=(gen,), daemon=True).start()
+    # Start request returns without waiting for broad quote I/O.
+    threading.Thread(target=_opend_tick, args=(gen,), daemon=True).start()
 
 
 def _opend_loop(gen):
@@ -766,7 +829,7 @@ def _opend_loop(gen):
     with _opend_lock:
         if gen != _opend_gen or _opend_timer is None:
             return   # 已被 stop 或重启，旧回调作废
-    _opend_tick()
+    _opend_tick(gen)
     with _opend_lock:
         if gen != _opend_gen or _opend_timer is None:
             return
@@ -782,8 +845,8 @@ def _opend_stop():
         if _opend_timer is not None:
             _opend_timer.cancel()
             _opend_timer = None
-    live_state.clear()
-    quote_state.clear()
+        live_state.clear()
+        quote_state.clear()
 
 
 def _opend_status():
@@ -828,7 +891,7 @@ async def api_fetch(request: Request):
 
     # 收藏追加的周期（如 15m）不在 periods_mod.order(periods_mod.KNOWN) 里——那是 L2 认识的**默认**周期。
     # 追加周期由 L1 的 periods.mjs 声明能抓，所以合法性要两边都认。
-    extra_periods = {p for ps in read_model.starred_extra_periods().values() for p in ps}
+    extra_periods = {p for ps in _rest_extra_periods().values() for p in ps}
     known = set(periods_mod.order(periods_mod.KNOWN)) | extra_periods
     periods = body.get("periods") or (list(DEFAULT_FETCH) + sorted(extra_periods))
     periods = [p for p in periods if p in known]
@@ -1008,7 +1071,12 @@ def _save_watchlist(path, doc):
     这里原来自己写了一份 tmp + replace，**缺锁也缺 fsync** —— 页面连点两下
     会互相覆盖，掉电可能留下半个文件。现在归一到同一份实现。
     """
+    import concepts as membership
+    before = set(membership.all_members(path=path))
+    after = set(membership.all_members(raw={k: v for k, v in doc.items() if not k.startswith("_")}))
+    # 移出一处概念但仍在其他概念时保留；整票移出后删除，不能靠重新添加恢复旧剧本。
     atomic_json.write_json(path, doc)
+    trade_plans.prune(before & after)
 
 
 def _warm_facts_cache():
@@ -1037,6 +1105,8 @@ def main():
           % ("TRADING_STATE_DIR=" + os.environ["TRADING_STATE_DIR"]
              if os.environ.get("TRADING_STATE_DIR") else "否（写真账本）"))
     print("=" * 60)
+    # 手工编辑 Watchlist 后启动服务，也清掉已经不在清单的注册记录。
+    trade_plans.prune(data_ctx.RoundContext().watch_symbols)
     threading.Thread(target=_warm_facts_cache, daemon=True,
                      name="warm-facts").start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

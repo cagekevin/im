@@ -32,3 +32,13 @@ def sell(params, orders=1):
     return round(per_order(params) * orders, 2)
 
 
+def unrealized(position, price, params):
+    """按展示价估算平仓净收益，含已付买入费和预计卖出费。"""
+    entry, qty, fee = position.get("entry"), position.get("qty"), position.get("fee")
+    if price is None or entry is None or not qty or fee is None:
+        return {"pnl": None, "ret": None}
+    cost = entry * qty + fee
+    pnl = round((price - entry) * qty - fee - sell(params), 2)
+    return {"pnl": pnl, "ret": round(pnl / cost * 100, 2) if cost else None}
+
+

@@ -25,10 +25,13 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 import settings
+import live_state
+import trade_plans
 
 import decide     # noqa: E402
 import chanlun    # noqa: E402,F401  L2 缠论适配器（唯一入口，只调用不重算）
 import chanlun_screen  # noqa: E402   L2 缠论多周期选股判据（PLAN-32）
+import concept_metrics  # noqa: E402   L2 板块比较纯计算
 import relspy       # noqa: E402   L2 相对SPY指标适配器
 import executor   # noqa: E402
 import l2_out     # noqa: E402
@@ -36,6 +39,7 @@ import paths_l3 as paths  # noqa: E402
 import periods    # noqa: E402
 import scan       # noqa: E402
 import timeutil   # noqa: E402
+import money      # noqa: E402  账本交易成本与预估盈亏
 
 # 比较基准：首页大盘广度与板块相对收益共用这一个常量，两处引用它。
 BENCHMARK = "US.SPY"
@@ -74,7 +78,7 @@ def _main_level(level):
     return level or settings.default_level()
 
 
-def known_levels(ctx=None):
+def known_levels(ctx=None, plans=False):
     """**页面该认哪些周期** = 默认集 ∪ 事实表里实际有数据的周期。
 
     为什么不是只有 `periods.KNOWN`（2026-12-07 改）：
@@ -90,11 +94,12 @@ def known_levels(ctx=None):
     """
     ctx = ctx or _ctx()
     names = set(periods.KNOWN)
+    if plans:
+        names.update(trade_plans.EXTRA_PERIODS)
     # `fact_levels` 是"事实表里有哪些周期"。取不到就退回默认集——
     # 这是展示层的兜底，不是判断，缺了不影响对错，只是少显示几个周期。
     names.update(getattr(ctx, "fact_levels", None) or {})
-    # 周期只由事实表决定：K 线 live 不在显示链路里（PLAN-20），
-    # 收藏票的 extraPeriods 抓了 REST 才出现，没抓不显示。
+    # 普通视图依正式事实表周期；计划视图明确支持 5m 临时 seed/push。
     # 只保留能认出名字的（事实表目录是磁盘来的，防一手脏目录名）
     ok = []
     for name in names:
@@ -628,33 +633,6 @@ def starred_extra_periods(ctx=None):
     return out
 
 
-def starred_opend(ctx=None):
-    """（**PLAN-13 专用**）要抓盘中 K 线的收藏票 code 列表（`useOpenD: true`）。
-
-    跟 `starred_extra_periods()` 同一模具：收藏清单是唯一来源。
-    只挂收藏——没收藏的票不许开 OpenD。由 `_opend_kline_tick()` 读取决定抓哪些票。
-    """
-    doc = ctx.starred_doc if ctx is not None else starred_doc()
-    out = []
-    for item in doc:
-        if not isinstance(item, dict) or not item.get("useOpenD"):
-            continue
-        symbol = starred_symbol(item)
-        if symbol and symbol not in out:
-            out.append(symbol)
-    return out
-
-
-
-
-
-
-
-
-
-
-
-
 @dataclass(frozen=True)
 class FactView:
     """quote 的唯一输入：某时点的事实索引与取值来源。
@@ -773,7 +751,7 @@ def quote(view, sym, include_empty=False):
     snap = (ctx.quotes or {}).get(sym) if ctx else None
     live_price = snap.get("price") if snap else None
     if live_price is not None:
-        main_price, main_chg, price_as_of, price_source = live_price, snap.get("chgPct"), snap.get("asOf"), "futu_snapshot"
+        main_price, main_chg, price_as_of, price_source = live_price, snap.get("chgPct"), snap.get("asOf"), snap.get("source") or "futu_snapshot"
     else:
         main_price, main_chg, price_as_of = rest_close, rest_chg, rest_as_of
         price_source = "local" if rest_close is not None else None
@@ -873,19 +851,21 @@ def _resolve_concept_members(ctx, name, sub=None):
 
 
 
-def stock(symbol, level="daily", ctx=None, with_chanlun=True):
-    """任意标的的序列。**唯一数据源是事实表**，不读 K 线、不重算。
+def stock(symbol, level="daily", ctx=None, with_chanlun=True, live=None, plans=False):
+    """任意标的的序列。默认正式 facts；显式传入 live 快照时合并显示。不读原始 K 线。
 
     没有这只票任何周期的事实表 → unknown_symbol。
     某周期没有事实 → bars 为空，**不画假图**。
     """
     level = _main_level(level)
     ctx = ctx or _ctx()
-    known = known_levels(ctx)
+    known = known_levels(ctx, plans=plans)
     if level not in known:
         raise ValueError("未知级别: %s（合法：%s）" % (level, ", ".join(known)))
 
     facts = ctx.facts(level, symbol) or []
+    if live is not None:
+        facts, _ = live_state.merge_facts(live, symbol, level, facts)
     if not facts:
         if symbol not in ctx.watch_symbols and not any(
                 ctx.facts(lv, symbol) for lv in known):
@@ -901,7 +881,7 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
     aligned = [fact_by_time.get(b["ts"], {}) for b in bars]
     # 缠论引擎一次 process_klines：同一次计算既出 MACD 序列（图表副图恒带）也出结构
     # （with_chanlun 才随载荷带回，见 PLAN-31）。输入就是上面这份 bars 对象本身（不另拼一份），
-    # 必须在下面的末根实时价叠加之前算——缠论结构认收盘 Bar，实时价只归画 K 线。
+    # 显示请求使用合并 bars（含进行中的临时 bar），正式复制请求不传 live。
     # 算不出不静默：返回 {"error": ...}，前端不画并报「算不出」。
     chanlun_indicator = {}
     try:
@@ -928,8 +908,11 @@ def stock(symbol, level="daily", ctx=None, with_chanlun=True):
         "macd": macd_data,
         **chanlun_indicator,
     }
+    bench_facts = ctx.facts(level, BENCHMARK) or []
+    if live is not None:
+        bench_facts, _ = live_state.merge_facts(live, BENCHMARK, level, bench_facts)
     bench_bars = [{"ts": f["asOf"], "c": f.get("close")}
-                  for f in (ctx.facts(level, BENCHMARK) or []) if f.get("asOf")]
+                  for f in bench_facts if f.get("asOf")]
     indicators_payload["relspy"] = relspy.compute(bars, bench_bars)
     return {
         "symbol": symbol, "level": level,
@@ -959,21 +942,21 @@ class StockPage:
 _QUOTE_CARD_KEYS = ("name", "concepts", "price", "change", "rs",
                     "priceAsOf", "rsAsOf")
 _PROFILE_CARD_KEYS = ("name", "role", "oneLiner", "catalysts", "risks",
-                      "howToThink", "peers")
+                      "howToThink")
 
 
 def _project_profile(profile):
-    """个股页只展示公司业务 7 个字段；None 原样保留。"""
+    """股票页详情只展示公司业务 6 个字段；None 原样保留。"""
     if not isinstance(profile, dict):
         return profile
     return {k: profile.get(k) for k in _PROFILE_CARD_KEYS}
 
 
-def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=False):
+def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=False, plans=False):
     """多周期序列：**一个 ctx、一次读盘、一次序列化**。
 
     响应只含前端 `web/stock.js` 读取的 5 块：
-    `series[{bars, indicators}]`、`quote`（7 字段）、`profile`（7 字段）、
+    `series[{bars, indicators}]`、`quote`（7 字段）、`profile`（6 字段）、
     `factsCard`、`factsPrompt`。导航列表由 overview 单独提供。
 
     `with_facts_card` 默认 False：纯事实卡片要逐根回放缠论（~3~7 s），只给
@@ -985,13 +968,15 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
     # 不代表加入 Watchlist；页面不能据此开放个股详情。
     if symbol not in ctx.watch_symbols:
         raise KeyError(symbol)
-    known = known_levels(ctx)
+    known = known_levels(ctx, plans=plans)
     for lv in levels:
         if lv not in known:
             raise ValueError("未知级别: %s（合法：%s）" % (lv, ", ".join(known)))
 
+    # Copy/AI fact card remains entirely formal; display requests use the live snapshot.
+    live = {} if with_facts_card else live_state.snapshot()
     # 事实表里完全没有这个标的 → 404；在清单里只是没数据 → 200 + 空 series。
-    if not any(ctx.facts(lv, symbol) for lv in levels):
+    if not plans and not any(ctx.facts(lv, symbol) or live.get((symbol, lv), {}).get("facts") for lv in levels):
         if symbol not in terminal_scope(ctx):
             raise KeyError(symbol)
         empty = {lv: {"bars": [], "indicators": {}} for lv in levels}
@@ -1003,10 +988,10 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
     series = {}
     for lv in levels:
         series[lv] = stock(symbol, lv, ctx=ctx,
-                           with_chanlun=with_chanlun or with_facts_card)
+                           with_chanlun=with_chanlun or with_facts_card, live=live, plans=plans)
     # 抬头卡共用本次 build。
-    b = ctx.build()
-    if symbol not in ctx.fact_index_by_symbol(b["fact_index"]):
+    b = {"fact_index": {}} if plans else ctx.build()
+    if not plans and symbol not in ctx.fact_index_by_symbol(b["fact_index"]):
         index = dict(b["fact_index"])
         for lv in known_levels(ctx):
             pairs, _ = ctx.latest_facts(lv, [symbol])
@@ -1043,9 +1028,42 @@ def stock_page(symbol, levels, ctx=None, with_facts_card=False, with_chanlun=Fal
         quote={k: q.get(k) for k in _QUOTE_CARD_KEYS},
         profile=_project_profile(ctx.company_profile(symbol)),
         factsCard=facts_card, factsPrompt=facts_prompt)
-    return asdict(page)
+    out = asdict(page)
+    if plans:
+        record = ctx.trade_plans.get(symbol, {})
+        current = q.get("price") if q.get("priceSource") in ("futu_push", "futu_snapshot") else None
+        out["playbook"] = trade_plans.project(record.get("playbook"), current)
+        out["liveStatus"] = {lv: {k: v for k, v in live.get((symbol, lv), {}).items()
+                                  if k in ("state", "reason", "barsCount", "fetched_at", "coverage")}
+                             for lv in levels}
+        out["quote"]["priceSource"] = q.get("priceSource")
+    return out
 
 
+
+
+
+def _visible_concepts(ctx):
+    """股票页概念行与板块页共用的概念清单：排除市场总概念和空概念，保持清单顺序。"""
+    market = ctx.intent["marketConcept"]
+    return [name for name, members in ctx.members_by_concept().items()
+            if name != market and members]
+
+
+def _concept_board(ctx):
+    """板块比较的唯一组装：板块页与股票页概念行共用同一份对比结果。"""
+    groups = {name: ctx.members(name) for name in _visible_concepts(ctx)}
+    members = set().union(*(set(syms) for syms in groups.values()))
+    facts = {s: ctx.facts("daily", s) or [] for s in members}
+    benchmark_rows = ctx.facts("daily", BENCHMARK) or []
+    rows = concept_metrics.compare(groups, ctx.rs_history, facts, benchmark_rows)
+    return rows, facts, benchmark_rows
+
+
+def _concept_names_by_rs(rows):
+    """概念行按板块页默认顺序（RS 降序，缺 RS 末尾）取名；同值保持清单顺序。"""
+    return [r["name"] for r in sorted(
+        rows, key=lambda r: (r.get("rank") is None, r.get("rank") or 0))]
 
 
 def terminal_scope(ctx, scope=None, concept=None, sub=None):
@@ -1096,7 +1114,9 @@ _BREADTH_CURRENT_KEYS = (
     "atr_extension_eligible_count", "broad_universe_count",
 )
 _BREADTH_CHART_KEYS = ("date", "stocks_up_4pct", "stocks_down_4pct")
-_LEDGER_ROW_KEYS = ("symbol", "level", "openDate", "entry", "closeReasonText")
+_LEDGER_ROW_KEYS = ("symbol", "level", "openDate", "closeDate", "days", "qty",
+                    "entry", "exit", "pnl", "ret", "closeReasonText")
+_POSITION_ROW_KEYS = ("symbol", "level", "openDate", "qty", "entry")
 
 
 def _earnings_calendar_payload(raw):
@@ -1139,10 +1159,29 @@ def _earnings_calendar_payload(raw):
     return {"weeks": weeks}
 
 
-def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
+def terminal_page(view, scope=None, concept=None, sub=None, ctx=None,
+                  sort_by=None, sort_order=None):
     """四页的按需读模型：每个 view 只回 `web/` 对应页面实际读取的字段。"""
     ctx = ctx or _ctx()
     view_of_quotes = fact_view(ctx, {"fact_index": {}}) if view in ("market", "stocks") else None
+    if view == "plans":
+        quote_view = fact_view(ctx, {"fact_index": {}})
+        levels = known_levels(ctx, plans=True)
+        rows = []
+        for symbol in trade_plans.enabled(ctx):
+            row = _terminal_row(quote_view, symbol)
+            rows.append(_pick(row, ("symbol", "name", "price", "change", "rs", "asOf")))
+        key = _stock_sort_display_key(sort_by or SCANNER_DEFAULT_SORT,
+                                      ctx.scanner_config["fields"])
+        desc = (sort_order or "desc") == "desc"
+        rows.sort(key=lambda r: sort_key(r.get(key), desc))
+        watch = set(ctx.watch_symbols)
+        registered = [{"symbol": s, "asOf": record["playbook"]["asOf"]}
+                      for s, record in sorted(ctx.trade_plans.items())
+                      if record.get("playbook") and s in watch]
+        return {"rows": rows, "registered": registered, "levels": levels,
+                "levelLabels": level_labels(levels),
+                "sortBy": key, "sortOrder": "desc" if desc else "asc"}
     if view == "market":
         indices = []
         for s in ctx.members(ctx.intent["marketConcept"]):
@@ -1170,13 +1209,7 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
                     _ctx_dict(getattr(ctx, "earnings_calendar", None))),
                 "refreshedAt": ctx.observed_at}
     if view == "concepts":
-        import concept_metrics
-        market = ctx.intent["marketConcept"]
-        groups = {name: ctx.members(name) for name in ctx.members_by_concept() if name != market}
-        members = set().union(*(set(syms) for syms in groups.values()))
-        facts = {s: ctx.facts("daily", s) or [] for s in members}
-        benchmark_rows = ctx.facts("daily", BENCHMARK) or []
-        rows = concept_metrics.compare(groups, ctx.rs_history, facts, benchmark_rows)
+        rows, facts, benchmark_rows = _concept_board(ctx)
         return {"rows": rows, "subs": [
             {"concept": n, "sub": subname}
             for n, subname, _ in ctx.by_sub()],
@@ -1185,14 +1218,12 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
             "levelLabels": level_labels(known_levels(ctx))}
     if view == "stocks":
         members = terminal_scope(ctx, scope, concept, sub)
-        levels = known_levels(ctx)
-        labels = level_labels(levels)
         if scope == "concept":
             rows = [_pick(_terminal_row(view_of_quotes, s), _CONCEPT_MEMBER_KEYS)
                     for s in members]
-            return {"rows": rows, "levels": levels, "levelLabels": labels,
-                    "buyPointLabels": {m: chanlun_screen.mmd_cn(m)
-                                       for m in chanlun_screen.BUY_MMDS}}
+            return {"rows": rows}
+        levels = known_levels(ctx)
+        labels = level_labels(levels)
         snaps = {}
         for lv in levels:
             snapshot = ctx.chanlun_screen(lv) or {}
@@ -1210,8 +1241,20 @@ def terminal_page(view, scope=None, concept=None, sub=None, ctx=None):
                                    for m in chanlun_screen.BUY_MMDS}}
     if view == "ledger":
         ledger = [_pick(_with_text(p), _LEDGER_ROW_KEYS) for p in ctx.state["ledger"]]
-        return {"positionsCount": len(ctx.state["positions"]),
-                "ledger": ledger,
+        quote_view = fact_view(ctx, {"fact_index": {}})
+        today = timeutil.today()
+        prices, positions = {}, []
+        for p in ctx.state["positions"]:
+            symbol = p["symbol"]
+            if symbol not in prices:
+                prices[symbol] = quote(quote_view, symbol, include_empty=True)
+            q = prices[symbol]
+            row = _pick(p, _POSITION_ROW_KEYS)
+            row.update(price=q.price, priceAsOf=q.priceAsOf, priceSource=q.priceSource,
+                       days=timeutil.days_between(p.get("openDate"), today))
+            row.update(money.unrealized(p, q.price, ctx.params))
+            positions.append(row)
+        return {"positions": positions, "ledger": ledger,
                 "levelLabels": level_labels(known_levels(ctx))}
     raise ValueError("未知页面")
 
@@ -1259,7 +1302,7 @@ def _project_stock_extra(extra, columns):
 
 
 def stocks_list(level=None, expression=None, sort_by=None, sort_order="desc",
-                columns=None, ctx=None):
+                columns=None, scope=None, concept=None, ctx=None):
     """股票列表页唯一读模型：基行 + 筛选器附加行 → 一次 join + 一次排序。
 
     固定展示列（price/change/rs 等）来自 terminal_page 的 quote 投影，
@@ -1267,18 +1310,24 @@ def stocks_list(level=None, expression=None, sort_by=None, sort_order="desc",
     前端只渲染结果，不再二次排序或复制比较器或维护排序键别名。
     columns 是当前展示列集合：行内 extra 只保留这些列（含 fieldSources），
     不把未展示的 100+ 字段随列表下发；concept 等右键菜单所需的非展示列由前端显式请求。
+    scope="concept" 时先按 terminal_scope 收窄基行（allCount 随范围），再走同一套 join/排序；
+    concepts 下发股票页第二行可选概念（复用板块对比结果，按板块页默认 RS 顺序，缺 RS 末尾）。
     """
     ctx = ctx or _ctx()
     level = level or settings.default_level()
     requested = list(dict.fromkeys(c for c in (columns or [])
                                    if isinstance(c, str) and c))
     base = terminal_page("stocks", ctx=ctx)
-    members = [r["symbol"] for r in base["rows"]]
+    base_rows = base["rows"]
+    if scope:
+        member_set = set(terminal_scope(ctx, scope, concept))
+        base_rows = [r for r in base_rows if r["symbol"] in member_set]
+    symbols = [r["symbol"] for r in base_rows]
     scan = scanner_payload(ctx, expression=expression, level=level,
-                           symbols=members)
+                           symbols=symbols)
     by = {r["symbol"]: r for r in scan.get("rows") or []}
     rows = []
-    for r in base["rows"]:
+    for r in base_rows:
         extra = by.get(r["symbol"])
         if expression and extra is None:
             continue
@@ -1292,9 +1341,11 @@ def stocks_list(level=None, expression=None, sort_by=None, sort_order="desc",
     scanner = {k: scan.get(k) for k in
                ("presets", "presetExpressions", "labels", "fields",
                 "filterFields", "columnFields")}
+    concept_rows, _, _ = _concept_board(ctx)
     return {
         "rows": rows,
-        "allCount": len(base["rows"]),
+        "allCount": len(base_rows),
+        "concepts": _concept_names_by_rs(concept_rows),
         "levels": base.get("levels") or [],
         "levelLabels": base.get("levelLabels") or {},
         "buyPointLabels": base.get("buyPointLabels") or {},

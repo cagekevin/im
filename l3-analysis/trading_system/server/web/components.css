@@ -152,3 +152,38 @@ button.active {
 .text-button.link:hover {
   color: var(--blue);
 }
+#plan-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--line);
+}
+#plan-scenarios button {
+  min-height: 24px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  border-right: 1px solid var(--line-soft);
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--font-size-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#plan-scenarios button.active { background: var(--blue-soft); color: var(--blue-strong); }
+#plan-scene-info { padding: 3px 8px; font-size: var(--font-size-sm); }
+
+.stock-results .plan-focus-table { table-layout: fixed; }
+.stock-results .plan-focus-table th:nth-child(1) { width: 26%; }
+.stock-results .plan-focus-table th:nth-child(2) { width: 28%; }
+.stock-results .plan-focus-table th:nth-child(3) { width: 20%; }
+.stock-results .plan-focus-table th:nth-child(4) { width: 18%; }
+.stock-results .plan-focus-table th:last-child, .stock-results .plan-focus-table td:last-child {
+  width: 8%;
+  padding-left: 0;
+  padding-right: 4px;
+  text-align: center;
+}
+.stock-results .plan-focus-table .icon-button { margin: 0 auto; }
+.stock-results .plan-focus-table .icon-button svg { width: 12px; height: 12px; }

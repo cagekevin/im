@@ -75,6 +75,17 @@ def _trunc(o):
     return "（共 %s 条，列最近 %s 条）" % (o.get("total"), o.get("shown")) if o and o.get("truncated") else ""
 
 
+def _path_stats(b):
+    parts = []
+    if b.get("chg_pct") is not None:
+        parts.append("%+.2f%%" % b["chg_pct"])
+    if b.get("bars") is not None:
+        parts.append("%d根" % b["bars"])
+    if b.get("speed_pct_per_bar") is not None:
+        parts.append("均速%+.2f%%/根" % b["speed_pct_per_bar"])
+    return (" (" + "，".join(parts) + ")") if parts else ""
+
+
 def _ev_text(o):
     items = (o or {}).get("items") or []
     if not items:
@@ -216,16 +227,18 @@ def render(card, levels):
         sk = st.get("strokes") or {}
         L.append("  笔路径" + _trunc(sk) + ":")
         for b in (sk.get("items") or []):
-            L.append("    %s%s->%s (%s->%s) %s" % (
+            L.append("    %s%s->%s%s (%s->%s) %s" % (
                 "↑" if b.get("dir") == "up" else "↓", _p2(b.get("from")), _p2(b.get("to")),
-                b.get("fromDate"), b.get("toDate"), "完成" if b.get("done") else "未完成"))
+                _path_stats(b), b.get("fromDate"), b.get("toDate"),
+                "完成" if b.get("done") else "未完成"))
         xdsk = st.get("xd_strokes") or {}
         if xdsk.get("items"):
             L.append("  段路径" + _trunc(xdsk) + ":")
             for b in xdsk["items"]:
-                L.append("    %s%s->%s (%s->%s) %s" % (
+                L.append("    %s%s->%s%s (%s->%s) %s" % (
                     "↑" if b.get("dir") == "up" else "↓", _p2(b.get("from")), _p2(b.get("to")),
-                    b.get("fromDate"), b.get("toDate"), "完成" if b.get("done") else "未完成"))
+                    _path_stats(b), b.get("fromDate"), b.get("toDate"),
+                    "完成" if b.get("done") else "未完成"))
         L.append("  买卖点" + _trunc(st.get("mmds")) + ": " + _ev_text(st.get("mmds")))
         L.append("  背驰" + _trunc(st.get("bcs")) + ": " + _ev_text(st.get("bcs")))
     rd = card.get("recent_events_diff") or {}

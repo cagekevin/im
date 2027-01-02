@@ -5,6 +5,7 @@ import { $, esc, fmt, pct, tone, signed, levelLabel, panel, table, linePlot, bin
 import { overview, fetchConceptMembers, postConcepts, isAbortError } from "./api.js";
 import { go, openStock, isCurrentRequest, isCurrentRefresh } from "./router.js";
 const conceptSplit=window.matchMedia("(min-width: 900px)");
+const MANAGE_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>';
 const sortLabels={rs:"RS",d5:"5 日 RS 变化",d20:"20 日 RS 变化",rankChange:"排名变化",r20:"20 日超额",r60:"60 日超额",daily:"当日"};
 let tableScroll={top:0,left:0};
 let conceptData=null, conceptLevelLabels={};
@@ -87,7 +88,7 @@ export function renderConcepts(options={}) {
   const bench=d.benchmark||{};
   const benchNote=bench.date?'<div class="concept-benchmark muted">基准 '+esc(symbolLabel(bench.symbol||""))+'：20 日 '+pct(bench.returns?.["20"])+' · 60 日 '+pct(bench.returns?.["60"])+'（'+esc(bench.date)+'）</div>':"";
   $("view").innerHTML='<div class="concept-workspace '+(conceptSplit.matches?'concept-split split':'')+'">'+
-    panel("板块比较",table(["板块",sort(sortLabels.rs,"rs"),sort(sortLabels.d5,"d5"),sort(sortLabels.d20,"d20"),sort(sortLabels.rankChange,"rankChange"),sort(sortLabels.r20,"r20"),sort(sortLabels.r60,"r60"),sort(sortLabels.daily,"daily")],body)+benchNote,'<div class="inline"><button data-action="manage-concepts">维护板块</button>'+sortControl+'</div>')+
+    panel("板块比较",table(["板块",sort(sortLabels.rs,"rs"),sort(sortLabels.d5,"d5"),sort(sortLabels.d20,"d20"),sort(sortLabels.rankChange,"rankChange"),sort(sortLabels.r20,"r20"),sort(sortLabels.r60,"r60"),sort(sortLabels.daily,"daily")],body)+benchNote,'<div class="inline"><button type="button" class="icon-button" data-action="manage-concepts" title="维护板块" aria-label="维护板块">'+MANAGE_ICON+'</button>'+sortControl+'</div>')+
     (conceptSplit.matches?'<div class="splitter splitter-static" aria-hidden="true"></div><section class="panel concept-inspector">'+(detail||'<div class="empty">暂无板块</div>')+'</section>':"")+'</div>';
   bindPlots(plots);
   if(selected) {
@@ -155,8 +156,6 @@ export async function loadConceptMembers(concept,sub,options={}) {
     const d=await fetchConceptMembers(concept,sub,{signal:controller.signal});
     if(!host.isConnected || request!==host._request)return;
     const rows=sortedConceptMembers(d.rows);
-    host._rows=rows;
-    host._meta={levels:d.levels||[],levelLabels:d.levelLabels||{},buyPointLabels:d.buyPointLabels||{}};
     const scored=rows.filter(r=>r.rs!=null);
     const extremes=$("concept-extremes");
     if(extremes && scored.length)extremes.textContent="RS 最高 "+symbolLabel(scored[0].symbol)+" "+fmt(scored[0].rs,0)+" · 最低 "+symbolLabel(scored[scored.length-1].symbol)+" "+fmt(scored[scored.length-1].rs,0);
@@ -182,11 +181,11 @@ function manageSymbolInput() {
 }
 function openManageConcepts() {
   pendingRemoval=null;
-  modal("维护板块",'<div class="dialog-form dialog-section"><h3>创建板块</h3>'+
+  modal("维护板块",'<div class="dialog-form dialog-section"><div class="section-heading"><h3>创建板块</h3><p>输入名称，建立新的板块。</p></div>'+
       '<div class="dialog-fields"><label for="new-concept">板块名称</label><div class="dialog-actions">'+
       '<input id="new-concept" placeholder="输入新板块名称" autocomplete="off">'+
       '<button class="primary" data-action="new-concept">新建</button></div></div></div>'+
-    '<div class="dialog-form dialog-section"><h3>管理成员</h3>'+
+    '<div class="dialog-form dialog-section"><div class="section-heading"><h3>管理成员</h3><p>选择板块并填写股票代码。移除前会再次确认。</p></div>'+
       '<div class="dialog-fields">'+
       '<label for="manage-concept">板块</label><select id="manage-concept">'+
         (conceptData?.rows||[]).map(r=>'<option>'+esc(r.name)+'</option>').join("")+'</select>'+
@@ -195,8 +194,15 @@ function openManageConcepts() {
       '<div class="dialog-actions"><button class="primary" data-action="add-member">添加成员</button>'+
       '<button data-action="remove-member">移除成员</button></div>'+
     '<p id="manage-result" role="status" aria-live="polite"></p></div>');
+  for(const id of ["manage-concept","manage-sub","manage-symbol"]) {
+    $(id).addEventListener("input",()=>{if(pendingRemoval)cancelMemberRemoval();});
+  }
 }
 function requestMemberRemoval() {
+  if(!$("manage-concept").value || !manageSymbolInput()) {
+    $("manage-result").textContent="请先选择板块并填写股票代码。";
+    return;
+  }
   pendingRemoval={action:"remove",concept:$("manage-concept").value,sub:$("manage-sub").value.trim(),symbol:manageSymbolInput()};
   const {concept,sub,symbol}=pendingRemoval;
   $("manage-result").textContent='确认移除 '+concept+(sub?" / "+sub:"")+" · "+symbolLabel(symbol)+'？';
@@ -238,7 +244,7 @@ export const dataActions = {
     try {
       const members=await fetchConceptMembers(concept,sub,{signal:pageSignal});
       const rows=sortedConceptMembers(members.rows);
-      if(rows[0])openStock(rows[0].symbol,{rows,levels:members.levels||[],levelLabels:members.levelLabels||{},buyPointLabels:members.buyPointLabels||{}});
+      if(rows[0])openStock(rows[0].symbol);
     } catch(e) {
       if(!isAbortError(e))modal("读取成员失败",message(e));
     }
@@ -246,12 +252,10 @@ export const dataActions = {
   goConcept: d => { conceptView.name=d.goConcept; conceptView.sub=null; go("concepts"); },
   selectConcept: d => selectConcept(d.selectConcept),
   conceptSort: d => setConceptSort(d.conceptSort),
-  memberStock: (d, el) => {
+  memberStock: d => {
     const wrap=document.querySelector(".concept-workspace .table-wrap");
     if(wrap)tableScroll={top:wrap.scrollTop,left:wrap.scrollLeft};
-    const list=el.closest(".concept-member-list");
-    const rows=list?._rows;
-    if(rows)openStock(d.memberStock,{rows,...(list._meta||{})});
+    openStock(d.memberStock);
   },
 };
 export const clickActions = {

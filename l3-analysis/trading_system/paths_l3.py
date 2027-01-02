@@ -94,9 +94,8 @@ def starred_path():
     return os.path.join(config_dir(), "starred.json")
 
 
-def opend_path():
-    """OpenD 盘中抓取配置：哪些周期轮询、merge 回看根数。只影响显示，不进判定。"""
-    return os.path.join(config_dir(), "opend.json")
+def trade_plans_path():
+    return os.path.join(config_dir(), "trade_plans.json")
 
 
 def facts_card_prompt_path():
@@ -127,23 +126,6 @@ def watchlist_path():
     return os.path.join(config_dir(), "watchlist.json")
 
 
-# ---------- 告警（PLAN-13） ----------
-
-def alerts_config_path():
-    """告警规则（用户手写）。模板是 config/alerts.example.json，不入库的是本文件。"""
-    return os.path.join(config_dir(), "alerts.json")
-
-
 def advice_path():
     """交易纪律提示（纯文本，用户常年维护）。每次推送前先读它、先发它。"""
     return os.path.join(config_dir(), "advice.txt")
-
-
-def alerts_state_path():
-    """告警状态：总开关 + 已推过的信号（seen）。
-
-    跟着 TRADING_STATE_DIR 走——测试指向临时目录，不会往真状态里写假信号。
-    """
-    return os.path.join(trading_state_dir(), "alerts.json")
-
-

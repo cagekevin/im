@@ -120,19 +120,11 @@ class TestSettings(unittest.TestCase):
         r = settings.write("notify", {"token": "SECRET-TOKEN"})
         self.assertNotIn("SECRET-TOKEN", json.dumps(r, ensure_ascii=False))
 
-    def test_alerts_section_toggles_switch(self):
-        with mock.patch.object(settings.alert_service, "status",
-                               return_value={"enabled": False}), \
-                mock.patch.object(settings.alert_service, "set_enabled",
-                                  return_value={"enabled": True}) as set_enabled:
-            r = settings.write("alerts", {"enabled": True})
-        self.assertTrue(r["enabled"])
-        self.assertEqual(r["diff"], [{"field": "enabled", "from": False, "to": True}])
-        set_enabled.assert_called_once_with(True)
-        with self.assertRaises(ValueError):
-            settings.write("alerts", {"enabled": "true"})
-        with self.assertRaises(ValueError):
-            settings.write("alerts", {})
+    def test_retired_settings_are_refused(self):
+        self.assertEqual(set(settings.read()), {"notify"})
+        for section in ("alerts", "opend"):
+            with self.assertRaises(ValueError):
+                settings.write(section, {})
 
     def test_empty_token_is_refused(self):
         self._write_discord({"channelId": "111"})

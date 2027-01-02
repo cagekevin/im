@@ -5,8 +5,9 @@
 只读已落盘 K 线（l2_in.kline_doc），支持单图或 --split 双图发送（Discord Bot API multipart）。
 
 用法：
-    python3 agents/scripts/playbook_image.py --data agents/output/playbook/US_AVAV.json
-    python3 agents/scripts/playbook_image.py --data agents/output/playbook/US_AVAV.json --split
+    python3 agents/scripts/playbook_image.py --data <单票注册剧本JSON>
+    python3 agents/scripts/playbook_image.py --symbol US.XXX --no-send
+    python3 agents/scripts/playbook_image.py --data <单票注册剧本JSON> --split
     python3 agents/scripts/playbook_image.py --data <json> --no-send --out /tmp/x.png
     cat <json> | python3 agents/scripts/playbook_image.py --data -
 """
@@ -629,7 +630,7 @@ def _normalize(pb):
     out["symbol"] = symbol
     out["asOf"] = as_of
     out["meta"] = meta
-    out["plans"] = list(out.get("plans") or [])[:4]
+    out["scenes"] = list(out.get("scenes") or [])[:4]
     out["levels"] = [r for r in (out.get("levels") or []) if isinstance(r, dict) and "tf" in r]
     out["chart_levels"] = _extract_chart_levels(out)
     out["groups"] = dict(out.get("groups") or {})
@@ -791,7 +792,10 @@ def _target_pills(d, x, y, w, targets, do=True):
         if isinstance(t, str):
             txt, good = t, False
         else:
-            txt = ("%s %s" % (t.get("label", ""), t.get("rr", ""))).strip()
+            price = ("~" if t.get("approximate") else "") + str(t.get("price", ""))
+            if t.get("high") is not None:
+                price += "–" + str(t["high"])
+            txt = ("%s %s %s" % (t.get("label", ""), price, t.get("proof", ""))).strip()
             good = bool(t.get("good", False))
         pw, ph = _pill_metrics(d, txt, f, 7, 2)
         row_h = max(row_h, ph)
@@ -829,7 +833,7 @@ def _plan_card(d, x, y, w, h, p, do=True):
     rows = [("触发条件", "text",  p.get("trigger", ""), False)]
     if tgt_h:
         rows.append(("目标赔率", "pills", None, False))
-    rows += [("主防守",   "text", p.get("stop", ""), True),
+    rows += [("主防守",   "text", (p.get("stop") or {}).get("note", "") or str((p.get("stop") or {}).get("price", "")), True),
              ("远端 OCO", "text", p.get("oco", ""),  False)]
 
     # 若仅测高（h is None），返回精确所需高度
@@ -1244,7 +1248,7 @@ def _dash(d, x, y, pw, pb, do=True, charts_cb=None):
         cy += vh + GAP
 
     # 4 剧本 2x2 网格
-    plans = pb.get("plans", [])
+    plans = pb.get("scenes", [])
     if plans:
         sh = _sec_head(d, x, cy, pw, "可等待剧本（赔率优先 · 最多 4 档）",
                        "赔率 名义 / 含滑点（以含滑点为准）；紫框 ≥ 2:1", do)
@@ -1806,12 +1810,16 @@ def _load_playbook(data):
         raise SystemExit("[ERROR] 读剧本失败 %s：%s" % (data, exc))
     if not isinstance(pb, dict) or not (pb.get("symbol") or (pb.get("meta") or {}).get("ticker")):
         raise SystemExit("[ERROR] 剧本 JSON 缺 symbol / meta.ticker")
+    if not pb.get("scenes"):
+        raise SystemExit("[ERROR] 需要 L3 单票注册剧本 scenes；旧研究 JSON 已归档")
     return pb
 
 
 def main():
     ap = argparse.ArgumentParser(description="剧本 JSON → 结构化卡片图 → Discord")
-    ap.add_argument("--data", required=True, help="剧本 JSON 文件路径，'-' 表示 stdin")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--data", help="单票剧本 JSON 文件路径，'-' 表示 stdin")
+    source.add_argument("--symbol", help="从 L3 注册表读取已发布的单票剧本，如 US.XXX")
     ap.add_argument("--no-send", action="store_true", help="只出图不发送")
     ap.add_argument("--split", action="store_true", help="拆成决策卡 + K线图两张同发（Discord 预览更清晰）")
     ap.add_argument("--mobile", dest="mobile", action="store_true", default=True,
@@ -1824,7 +1832,16 @@ def main():
     if args.mobile:
         _apply_mobile_tokens()
 
-    pb = _normalize(_load_playbook(args.data))
+    if args.symbol:
+        import _boot_agents  # noqa: F401 复用项目模块路径
+        import trade_plans
+        try:
+            data = trade_plans.playbook_for(args.symbol)
+        except (ValueError, OSError) as exc:
+            ap.error(str(exc))
+    else:
+        data = _load_playbook(args.data)
+    pb = _normalize(data)
     images = render(pb, split=args.split)
 
     suffix = "_mobile" if args.mobile else ""

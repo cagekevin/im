@@ -1,9 +1,4 @@
-"""PLAN-13 前置契约：`_opend_kline_tick()` 当前不调用，但不许腐坏。
-
-PLAN-20 停掉了它的调用、把代码留给告警（PLAN-13）。没有测试守着，
-下次接回时可能已经跑不通——这条证明它还能抓一轮、算出 LiveFact 写进 live_state。
-"""
-import json
+"""PLAN-42: plan-only subscription, stable bar time and official priority."""
 import os
 import sys
 import unittest
@@ -32,53 +27,103 @@ def _fact(symbol="US.X", level="daily", close=10.0):
         distBlueUpper=-5.0)
 
 
-class TestOpendKlineTickSurvives(unittest.TestCase):
-    def setUp(self):
-        live_state.clear()
-
+class TestOpendLive(unittest.TestCase):
     def tearDown(self):
         live_state.clear()
 
-    def test_one_round_writes_live_fact(self):
+    def test_subscription_only_enabled_registered_watchlist_symbols(self):
         import app as server_app
+        ctx = mock.Mock(watch_symbols=["US.X", "US.Y", "US.Z", "US.EMPTY"])
+        ctx.trade_plans = {"US.X": {"enabled": True, "playbook": {"scenes": [1]}},
+                           "US.Y": {"enabled": False, "playbook": {"scenes": [1]}},
+                           "US.EMPTY": {"enabled": True, "playbook": None},
+                           "US.OUT": {"enabled": True, "playbook": {"scenes": [1]}}}
+        with mock.patch.object(server_app.read_model, "starred_extra_periods", return_value={"US.X": ["15m"], "US.Z": ["15m"]}):
+            pairs = server_app._opend_subscription_plan(ctx)
+        self.assertEqual({s for s, _ in pairs}, {"US.X"})
+        self.assertEqual(len(pairs), 9)
+        self.assertIn(("US.X", "5m"), pairs)
+        self.assertIn(("US.X", "15m"), pairs)
 
+    def test_plan_overview_registry_contains_only_published_watchlist_symbols(self):
+        import read_model
+        from types import SimpleNamespace
+        date = "2026-12-31T16:00:00-05:00"
+        ctx = mock.Mock(watch_symbols=["US.X", "US.Y", "US.EMPTY", "US.NEW"])
+        ctx.scanner_config = {"fields": {}}
+        ctx.trade_plans = {
+            "US.X": {"enabled": True, "playbook": {"asOf": date}},
+            "US.Y": {"enabled": False, "playbook": {"asOf": date}},
+            "US.EMPTY": {"enabled": True, "playbook": None},
+            "US.OUT": {"enabled": True, "playbook": {"asOf": date}},
+        }
+        quote = SimpleNamespace(symbol="US.X", name="X", price=100, change=1, priceAsOf=date, rs=88)
+        with mock.patch.object(read_model, "fact_view"), \
+             mock.patch.object(read_model, "quote", return_value=quote), \
+             mock.patch.object(read_model, "known_levels", return_value=["daily", "5m"]):
+            result = read_model.terminal_page("plans", ctx=ctx)
+        self.assertEqual(set(result), {"rows", "registered", "levels", "levelLabels", "sortBy", "sortOrder"})
+        self.assertEqual([r["symbol"] for r in result["rows"]], ["US.X"])
+        self.assertEqual(result["registered"], [
+            {"symbol": "US.X", "asOf": date},
+            {"symbol": "US.Y", "asOf": date},
+        ])
+
+    def test_formal_bar_wins_over_same_live_bar(self):
         fact = _fact(close=11.0)
-        bar = {"time_key": 1765039200000, "open": 10.0, "high": 12.0,
-               "low": 9.0, "close": 11.0}
-        line = json.dumps({
-            "symbol": "US.X", "period": "daily",
-            "fetched_at": "2026-12-09T15:00:00Z",
-            "source": "futu_opend", "bars": [bar],
-        })
+        official = [{"asOf": fact.asOf, "close": 10.0}]
+        state = {("US.X", "daily"): {"facts": [fact], "state": "active"}}
+        rows, ts = live_state.merge_facts(state, "US.X", "daily", official)
+        self.assertEqual(rows, official)
+        self.assertIsNone(ts)
+        rows, ts = live_state.merge_facts(state, "US.X", "daily", [])
+        self.assertEqual(rows[0]["close"], 11.0)
+        self.assertEqual(ts, fact.asOf)
 
-        class Proc:
-            returncode = 0
-            stdout = line
-            stderr = ""
+    def test_plan_publish_enable_disable_preserves_independent_fields(self):
+        import tempfile
+        import trade_plans
+        import paths_l3
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(paths_l3, "trade_plans_path", return_value=os.path.join(tmp,"plans.json")):
+            payload = {"symbol":"US.X", "action":"publish", "playbook":{"asOf":"2026-12-31T16:00:00-05:00", "scenes":[{"rank":1,"dir":"long","title":"sample","entry":100,"stop":{"price":95},"stop_buffer":1,"targets":[{"label":"T1","price":112}]}]}}
+            trade_plans.write(payload,["US.X"])
+            self.assertFalse(trade_plans.read()["US.X"]["enabled"])
+            trade_plans.write({"symbol":"US.X","action":"enable"}, ["US.X"])
+            trade_plans.write({"symbol":"US.X","action":"disable"}, ["US.X"])
+            record=trade_plans.read()["US.X"]
+            target=trade_plans.project(record["playbook"],101)["scenes"][0]["targets"][0]
+            self.assertAlmostEqual(target["planR"],2)
+            self.assertAlmostEqual(target["remainingR"],11/7)
+            self.assertFalse(record["enabled"])
+            trade_plans.write({"symbol":"US.X","action":"enable"}, ["US.X"])
+            self.assertTrue(trade_plans.read()["US.X"]["enabled"])
+            trade_plans.write({"symbol":"US.X","action":"clear"}, ["US.X"])
+            self.assertNotIn("US.X", trade_plans.read())
+            with self.assertRaises(ValueError):
+                trade_plans.write({"symbol":"US.X","action":"enable"}, ["US.X"])
 
-        seen = {}
+    def test_seed_without_formal_5m_can_display(self):
+        import datetime
+        import scan
+        from unittest.mock import patch
+        start=datetime.datetime(2026,12,31,15,tzinfo=datetime.timezone.utc)
+        raw=[{"time_key":int((start+datetime.timedelta(minutes=i*5)).timestamp()*1000),
+              "open":100+i/20,"close":100+i/20,"high":101+i/20,"low":99+i/20} for i in range(60)]
+        with patch.object(scan.bar_io,"load_bars",return_value=([],"no_file")):
+            facts,gap=scan.live_facts("US.X","5m",raw)
+        self.assertIsNone(gap)
+        self.assertEqual(len(facts),60)
+        self.assertEqual(facts[-1].asOf,scan.bar_io.bar_as_of(raw[-1],"5m"))
 
-        def fake_scan(sym, lv, bars=None):
-            seen["bars"] = bars
-            return fact, [], None
-
-        with mock.patch.object(server_app, "_market_closed_reason",
-                               return_value=None), \
-                mock.patch.object(server_app, "_watchlist_symbols", return_value=["US.X"]), \
-                mock.patch.object(server_app.read_model, "starred_opend",
-                                  return_value=["US.X"]), \
-                mock.patch.object(server_app, "_poll_periods",
-                                  return_value=["daily"]), \
-                mock.patch.object(server_app._subprocess, "run",
-                                  return_value=Proc()), \
-                mock.patch.object(server_app.scan, "scan_one",
-                                  side_effect=fake_scan):
-            server_app._opend_kline_tick()
-
-        self.assertTrue(seen.get("bars"), "内部 bars 应传给 scan_one")
-        snap = live_state.snapshot()
-        self.assertIn(("US.X", "daily"), snap, "一轮结果要写进 live_state")
-        self.assertEqual(snap[("US.X", "daily")]["fact"].close, 11.0)
+    def test_slow_quote_cannot_overwrite_fast_quote(self):
+        import quote_state
+        try:
+            quote_state.clear()
+            quote_state.merge({"US.X": {"price": 11, "asOf": "2026-12-10T10:00:03-05:00", "source": "futu_push"}})
+            quote_state.merge({"US.X": {"price": 10, "asOf": "2026-12-10T10:00:00-05:00", "source": "futu_snapshot"}})
+            self.assertEqual(quote_state.snapshot()["US.X"]["price"], 11)
+        finally:
+            quote_state.clear()
 
 
 if __name__ == "__main__":

@@ -12,13 +12,12 @@ import * as stock from "./stock.js";
 import { bindTools, opendStatus, polling, dataActions as toolsDataActions, clickActions as toolsClickActions } from "./tools.js";
 const appDataActions = {
   open: d => {
-    if(state.page==="stocks") stocks.selectInlineStock(d.open);
+    if(state.page==="stocks" || state.page==="plans") stocks.selectInlineStock(d.open);
     else openStock(d.open);
   },
   globalOpen: d => {
     $("search-results").hidden=true;$("global-search").value="";openStock(d.globalOpen);
   },
-  peer: d => { openStock(d.peer); },
 };
 const appClickActions = {
   retry: () => retryPage(),
@@ -117,7 +116,7 @@ function bindClickDelegation() {
 }
 function bindKeyboard() {
   document.addEventListener("keydown",e=>{
-    if(!["stock","stocks"].includes(state.page) || $("dialog").open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+    if(!["stocks","plans"].includes(state.page) || $("dialog").open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
        e.target.closest("input,textarea,select,[contenteditable=true]"))return;
     if(e.key==="ArrowUp" || e.key==="ArrowDown") {
       e.preventDefault();
@@ -142,14 +141,19 @@ function boot() {
     market: {load:loadMarket, refresh:refreshMarket},
     concepts: {load:concepts.loadConcepts, refresh:concepts.refreshConcepts},
     stocks: {load:stocks.loadStocks, refresh:stocks.refreshStocks},
-    stock: {load:stock.loadStockPage, refresh:stock.refreshStockPage},
+    plans: {load:stocks.loadStocks, refresh:stocks.refreshStocks},
   });
   opendStatus();
   loadSearch();
   // 只刷新已启用轮询的显示数据，不启动抓取，不打断正在编辑的对话框；刷新不重建页面与图表。
-  setInterval(()=>{
-    if(polling && !$("dialog").open && document.visibilityState==="visible") refreshPage();
-  },60000);
+  let lastRefresh=Date.now();
+  function autoRefresh(force=false) {
+    const now=Date.now();
+    const interval=state.page==="plans"?15000:60000;
+    if((force||now-lastRefresh>=interval) && (polling||state.page==="plans") && !$("dialog").open && document.visibilityState==="visible") {lastRefresh=now;refreshPage(true);}
+  }
+  setInterval(()=>autoRefresh(),5000);
+  document.addEventListener("visibilitychange",()=>autoRefresh(true));
   window.__appBooted=true;
 }
 boot();

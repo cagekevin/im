@@ -82,8 +82,14 @@ class TestContractEnvelope(unittest.TestCase):
             path = os.path.join(tmp, "watchlist.json")
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"测试概念": {"subs": {"子类": ["US.RCAT"]}}}, f)
-            with mock.patch.object(server_app.paths, "watchlist_path", return_value=path):
+            plan_path = os.path.join(tmp, "trade_plans.json")
+            with open(plan_path, "w", encoding="utf-8") as f:
+                json.dump({"US.RCAT": {"enabled": True, "playbook": {"scenes": [1]}}}, f)
+            with mock.patch.object(server_app.paths, "watchlist_path", return_value=path), \
+                 mock.patch.object(server_app.paths, "trade_plans_path", return_value=plan_path):
                 res = asyncio.run(server_app.api_concepts(Req()))
+            with open(plan_path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {})
             self.assertTrue(res["ok"])
             with open(path, encoding="utf-8") as f:
                 doc = json.load(f)
@@ -150,6 +156,31 @@ class TestScanScope(unittest.TestCase):
                      "本机没有 K 线数据")
 class TestReadModelShape(unittest.TestCase):
     """读模型（个股/读模型）剩余的结构契约。"""
+
+    def test_ledger_projects_open_and_closed_pnl_without_inventing_prices(self):
+        ctx = _empty_ctx({})
+        ctx.params = {"commission": {"perOrder": 1}}
+        ctx.quotes = {"US.X": {"price": 110, "asOf": "2026-12-10T12:00:00-05:00"}}
+        ctx.symbol_name.return_value = "测试"
+        ctx.concept_of.return_value = []
+        ctx.state = {
+            "positions": [
+                {"symbol": s, "level": "daily", "openDate": "2026-12-08",
+                 "entry": 100, "qty": 10, "fee": 1} for s in ("US.X", "US.Y")],
+            "ledger": [{"symbol": "US.Z", "level": "daily", "openDate": "2026-12-01",
+                        "closeDate": "2026-12-03", "days": 2, "entry": 10, "exit": 9,
+                        "qty": 5, "pnl": -7, "ret": -13.73, "reason": "break_down"}],
+        }
+        with mock.patch.object(read_model.timeutil, "today", return_value="2026-12-10"):
+            page = read_model.terminal_page("ledger", ctx=ctx)
+        x, y = page["positions"]
+        self.assertEqual((x["days"], x["price"], x["pnl"], x["ret"]), (2, 110, 98, 9.79))
+        self.assertEqual(x["priceSource"], "futu_snapshot")
+        self.assertIsNone(y["price"])
+        self.assertIsNone(y["pnl"])
+        self.assertIsNone(y["ret"])
+        self.assertEqual((page["ledger"][0]["pnl"], page["ledger"][0]["closeDate"]),
+                         (-7, "2026-12-03"))
 
     def test_series_arrays_are_aligned(self):
         """四条梯子必须与 bars 等长；指标数据统一挂 indicators 下（PLAN-31 4.3）。"""
@@ -716,12 +747,20 @@ class TestScannerChanlun(unittest.TestCase):
             "fields": {}, "filterFields": [{"key": "rs_rating"}],
             "columnFields": [{"key": "perf_week"}], "evaluable": 1,
         }
-        kctx = SimpleNamespace(scanner_config=_scanner_cfg())
+        kctx = SimpleNamespace(scanner_config=_scanner_cfg(),
+                               intent={"marketConcept": "大盘"},
+                               members_by_concept=lambda: {
+                                   "大盘": ["US.SPY"], "AI": ["US.A"],
+                                   "半导体": ["US.A", "US.B"]})
+        concept_rows = [{"name": "AI", "rank": 1}, {"name": "半导体", "rank": 2}]
         with mock.patch.object(read_model, "terminal_page", return_value=base), \
-                mock.patch.object(read_model, "scanner_payload", return_value=scan):
+                mock.patch.object(read_model, "scanner_payload", return_value=scan), \
+                mock.patch.object(read_model, "_concept_board",
+                                  return_value=(concept_rows, {}, [])):
             out = read_model.stocks_list(columns=["perf_week"], ctx=kctx)
             empty = read_model.stocks_list(ctx=kctx)
             with_concept = read_model.stocks_list(columns=["concept"], ctx=kctx)
+        self.assertEqual(out["concepts"], ["AI", "半导体"])
         self.assertEqual(out["rows"][0]["extra"], {
             "perf_week": 5,
             "fieldSources": {"perf_week": {"asOf": "2026-12-30"}},
@@ -735,6 +774,43 @@ class TestScannerChanlun(unittest.TestCase):
         self.assertEqual(out["scanner"]["columnFields"], [{"key": "perf_week"}])
         self.assertNotIn("evaluable", out)
         self.assertNotIn("refreshedAt", out)
+
+    def test_stocks_list_concept_scope_filters_base_and_returns_concepts(self):
+        base = {"rows": [{"symbol": "US.A", "name": "A", "price": 1},
+                         {"symbol": "US.B", "name": "B", "price": 2}],
+                "levels": ["daily"], "levelLabels": {}, "buyPointLabels": {}}
+        scan = {"rows": [{"symbol": "US.A"}, {"symbol": "US.B"}],
+                "fields": {}, "filterFields": [], "columnFields": []}
+        kctx = SimpleNamespace(scanner_config=_scanner_cfg(),
+                               intent={"marketConcept": "大盘"},
+                               members_by_concept=lambda: {
+                                   "大盘": ["US.SPY"], "AI": ["US.A"]})
+        with mock.patch.object(read_model, "terminal_page", return_value=base), \
+                mock.patch.object(read_model, "scanner_payload", return_value=scan), \
+                mock.patch.object(read_model, "terminal_scope", return_value=["US.A"]), \
+                mock.patch.object(read_model, "_concept_board",
+                                  return_value=([{"name": "AI", "rank": 1}], {}, [])):
+            out = read_model.stocks_list(scope="concept", concept="AI", ctx=kctx)
+        self.assertEqual([r["symbol"] for r in out["rows"]], ["US.A"])
+        self.assertEqual(out["allCount"], 1)
+        self.assertEqual(out["concepts"], ["AI"])
+
+    def test_stocks_list_orders_concepts_by_board_rank_missing_last(self):
+        base = {"rows": [{"symbol": "US.A", "name": "A", "price": 1}],
+                "levels": ["daily"], "levelLabels": {}, "buyPointLabels": {}}
+        scan = {"rows": [{"symbol": "US.A"}], "fields": {},
+                "filterFields": [], "columnFields": []}
+        concept_rows = [{"name": "C", "rank": None},
+                        {"name": "B", "rank": 2},
+                        {"name": "A", "rank": 1},
+                        {"name": "D", "rank": 2}]
+        kctx = SimpleNamespace(scanner_config=_scanner_cfg())
+        with mock.patch.object(read_model, "terminal_page", return_value=base), \
+                mock.patch.object(read_model, "scanner_payload", return_value=scan), \
+                mock.patch.object(read_model, "_concept_board",
+                                  return_value=(concept_rows, {}, [])):
+            out = read_model.stocks_list(ctx=kctx)
+        self.assertEqual(out["concepts"], ["A", "B", "D", "C"])
 
     def test_data_ctx_snapshot_missing_and_corrupt(self):
         import data_ctx

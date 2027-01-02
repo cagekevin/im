@@ -1,6 +1,6 @@
 "use strict";
 // 顶栏弹窗与数据操作：账本、设置、数据工具、任务进度、OpenD 开关。
-import { $, esc, modal, modalContent, dialogToken, message, table, levelLabel, symbolLabel } from "./ui.js";
+import { $, esc, fmt, pct, tone, displayTime, modal, modalContent, dialogToken, message, table, levelLabel, symbolLabel } from "./ui.js";
 import { fetchOpend, startStopOpend, fetchLedger, fetchSettings, saveSettings, postRun, postFetch, postExternal, fetchJob, fetchLog } from "./api.js";
 import { refreshPage } from "./router.js";
 export let polling=false;
@@ -11,44 +11,49 @@ export async function opendStatus() {
   } catch(e) {$("opend-switch").disabled=true;$("opend-switch").title=e.message;}
 }
 async function showLedger() {
-  const token=modal("账本",'<div class="empty">正在加载…</div>');
+  const token=modal("交易账本",'<div class="empty">正在加载…</div>',"","dialog-ledger","查看当前持仓与已完成交易的盈亏。");
   try {
     const d=await fetchLedger();
     if(token!==dialogToken() || !$("dialog").open)return;
-    const rows=(d.ledger||[]).map(r=>'<tr><td>'+esc(symbolLabel(r.symbol))+'</td><td>'+esc(levelLabel(d.levelLabels||{},r.level))+'</td><td>'+esc(r.openDate??"—")+'</td><td>'+esc(r.entry??"—")+'</td><td>'+esc(r.closeReasonText||"—")+'</td></tr>');
-    modalContent("账本",'<div class="dialog-summary"><div><span>持仓</span><strong>'+d.positionsCount+'</strong></div>'+
-      '<div><span>已完成记录</span><strong>'+d.ledger.length+'</strong></div></div>'+
-      '<h3>交易记录</h3><section class="dialog-workspace">'+table(["股票","周期","日期","价格","说明"],rows)+'</section>',"",token);
+    const pnlCell=v=>'<td class="'+tone(v)+'">'+(v==null?"—":(v>0?"+":"")+fmt(v))+'</td>';
+    const retCell=v=>'<td class="'+tone(v)+'">'+pct(v)+'</td>';
+    const base=r=>'<tr><td>'+esc(symbolLabel(r.symbol))+'</td><td>'+esc(levelLabel(d.levelLabels||{},r.level))+'</td>'+
+      '<td>'+esc(r.openDate??"—")+'</td>';
+    const positions=(d.positions||[]).map(r=>base(r)+'<td>'+esc(r.days??"—")+'</td><td>'+esc(r.qty??"—")+'</td>'+
+      '<td>'+fmt(r.entry)+'</td><td title="'+esc((r.priceSource==="futu_push"?"实时推送":r.priceSource==="futu_snapshot"?"实时快照":"本地行情")+" · "+displayTime(r.priceAsOf))+'">'+fmt(r.price)+
+      '<small class="ledger-price-time">'+esc(r.priceAsOf?displayTime(r.priceAsOf):"无行情")+'</small></td>'+pnlCell(r.pnl)+retCell(r.ret)+'</tr>');
+    const closed=(d.ledger||[]).map(r=>base(r)+'<td>'+esc(r.closeDate??"—")+'</td><td>'+esc(r.days??"—")+'</td>'+
+      '<td>'+esc(r.qty??"—")+'</td><td>'+fmt(r.entry)+'</td><td>'+fmt(r.exit)+'</td>'+pnlCell(r.pnl)+retCell(r.ret)+
+      '<td>'+esc(r.closeReasonText||"—")+'</td></tr>');
+    modalContent("交易账本",'<section class="dialog-section"><div class="section-heading"><h3>当前持仓 · '+positions.length+'</h3>'+
+      '<p>浮动盈亏按最新可用行情估算，含买入及预计卖出佣金。金额单位为美元。</p></div>'+
+      table(["股票","周期","开仓日期","天数","股数","成本价","最新价","预估盈亏","收益率"],positions)+'</section>'+
+      '<section class="dialog-section"><div class="section-heading"><h3>已完成交易 · '+closed.length+'</h3><p>盈亏为账本记录的净收益。</p></div>'+
+      table(["股票","周期","开仓日期","平仓日期","天数","股数","买入价","卖出价","净盈亏","收益率","说明"],closed)+'</section>',"",token);
   }catch(e){
     if(token!==dialogToken())return;
-    modalContent("账本",message(e),"",token);
+    modalContent("交易账本",message(e),'<button class="primary" data-action="retry-ledger">重新加载</button>',token);
   }
 }
 async function openSettings() {
-  const token=modal("设置",'<div class="empty">正在加载…</div>');
+  const token=modal("系统设置",'<div class="empty">正在加载…</div>',"","dialog-settings","管理 Discord 非告警通知连接。");
   try {
     const d=await fetchSettings();
     if(token!==dialogToken() || !$("dialog").open)return;
-    modalContent("设置",'<div class="dialog-form dialog-section"><h3>OpenD 周期</h3>'+
-      '<div class="dialog-fields"><label for="opend-periods">周期名称</label><input id="opend-periods" aria-describedby="periods-hint" value="'+esc((d.opend?.periods||[]).join(","))+'"></div>'+
-      '<p id="periods-hint" class="muted">多个周期用逗号分隔。</p>'+
-      '<div class="dialog-actions"><button class="primary" data-action="save-opend">保存周期</button><span id="opend-result" role="status"></span></div></div>'+
-      '<div class="dialog-form dialog-section"><h3>通知</h3>'+
-      '<label class="switch"><input id="alerts-enabled" type="checkbox" '+(d.alerts?.enabled?"checked":"")+'> 告警总开关</label>'+
-      '<p class="muted">通知凭据'+(d.notify?.tokenConfigured?"已配置":"未配置")+'</p>'+
+    modalContent("系统设置",'<div class="dialog-form dialog-section"><div class="section-heading"><h3>通知</h3></div>'+
+      '<p class="credential-status">通知凭据 <span class="status-badge">'+(d.notify?.tokenConfigured?"已配置":"未配置")+'</span></p>'+
       '<div class="dialog-fields"><label for="notify-token">新 Token</label><input id="notify-token" type="password" autocomplete="new-password" placeholder="留空保持原值">'+
       '<label for="notify-channel">频道 ID</label><input id="notify-channel" value="'+esc(d.notify?.channelId||"")+'"></div>'+
       '<div class="dialog-actions"><button class="primary" data-action="save-notify">保存通知设置</button><span id="settings-result" role="status"></span></div></div>',"",token);
-    $("alerts-enabled").onchange=async e=>{
-      const el=e.target, desired=el.checked, result=$("settings-result");el.disabled=true;
-      try {const r=await saveSettings("alerts",{enabled:desired});el.checked=r.enabled;}
-      catch(err){el.checked=!desired;result.textContent=err.message;}
-      finally{el.disabled=false;}
-    };
+
   }catch(e){
     if(token!==dialogToken())return;
-    modalContent("设置",message(e),"",token);
+    modalContent("系统设置",message(e),'<button class="primary" data-action="retry-settings">重新加载</button>',token);
   }
+}
+function setFeedback(node, text, failed=false) {
+  node.textContent=text;
+  node.dataset.result=failed?"failed":"saved";
 }
 async function saveNotify() {
   const tokenInput=$("notify-token"), result=$("settings-result");
@@ -56,15 +61,8 @@ async function saveNotify() {
     const token=tokenInput.value.trim(), channelId=$("notify-channel").value.trim();
     const payload={};if(token)payload.token=token;if(channelId)payload.channelId=channelId;
     await saveSettings("notify",payload);
-    tokenInput.value="";result.textContent="已保存";
-  } catch(err) {result.textContent=err.message;}
-}
-async function saveOpend() {
-  const result=$("opend-result");
-  try {
-    await saveSettings("opend",{periods:$("opend-periods").value.split(",").map(x=>x.trim()).filter(Boolean)});
-    result.textContent="已保存";
-  } catch(err) {result.textContent=err.message;}
+    tokenInput.value="";setFeedback(result,"已保存");
+  } catch(err) {setFeedback(result,err.message,true);}
 }
 // 拉取、外部同步与扫描共用任务状态；服务端任务以 jobId 为准，刷新后按已保存的 jobId 恢复。
 const STORAGE_KEY="trading-tool-jobs";
@@ -83,19 +81,21 @@ function loadStoredJobs() {
 }
 function persistJobs() {
   try {
-    const list=[...tasks.values()].filter(t=>t.jobId && t.status==="running")
+    const list=[...tasks.values()].filter(t=>t.jobId && ["running","unknown"].includes(t.status))
       .map(t=>({jobId:t.jobId,kind:t.kind}));
     if(list.length)localStorage.setItem(STORAGE_KEY,JSON.stringify(list));
     else localStorage.removeItem(STORAGE_KEY);
   } catch { /* 存储不可用时仅保留内存任务 */ }
 }
+function taskDuration(seconds) {
+  if(seconds==null || !Number.isFinite(seconds))return "";
+  const s=Math.max(0,Math.floor(seconds));
+  return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
+}
+function latestTask(kind) {
+  return [...tasks.entries()].reverse().find(([,t])=>t.kind===kind);
+}
 function updateTaskUI() {
-  document.querySelectorAll("[data-start-task]").forEach(b=>{
-    const kind=b.dataset.startTask;
-    const running=[...tasks.values()].some(t=>t.kind===kind && t.status==="running");
-    b.disabled=running;
-    b.textContent=taskNames[kind]+(running?"…":"");
-  });
   const status=$("task-status");
   const all=[...tasks.values()];
   status.hidden=!all.length;
@@ -103,16 +103,44 @@ function updateTaskUI() {
     const running=all.filter(t=>t.status==="running").length;
     status.textContent=running?"任务运行中 · "+running:"查看任务结果";
   }
-  if(shownTask && $("dialog").open && $("dialog-title").textContent==="数据工具") {
-    const t=tasks.get(shownTask);
-    if(!t)return;
-    $("task-meta").textContent=taskNames[t.kind]+" · "+({running:"运行中",done:"已完成",failed:"失败"}[t.status]||t.status)+(t.summary?" · "+t.summary:"");
-    const progress=$("task-progress");
-    if(t.progress?.total>0) {
-      progress.max=t.progress.total;progress.value=t.progress.done||0;progress.hidden=false;
-    } else if(t.status==="running") {progress.removeAttribute("value");progress.hidden=false;}
-    else progress.hidden=true;
-    $("task-log").textContent=(t.log||[]).join("\n")||"等待输出…";
+  if(!$("dialog").open || $("dialog-title").textContent!=="数据工具")return;
+  for(const row of document.querySelectorAll("[data-task-row]")) {
+    const kind=row.dataset.taskRow, entry=latestTask(kind), t=entry?.[1];
+    const button=row.querySelector("[data-start-task]"), info=row.querySelector(".task-row-status");
+    const progress=row.querySelector("progress"), retry=row.querySelector("[data-check-job]");
+    const running=t?.status==="running", unknown=t?.status==="unknown";
+    button.disabled=running||unknown;
+    button.textContent=running?"运行中":unknown?"待核实":t?"重跑":kind==="run"?"扫描":"开始";
+    retry.hidden=!unknown;
+    if(unknown)retry.dataset.checkJob=entry[0];
+    info.hidden=!t;
+    if(!t){progress.hidden=true;continue;}
+    const elapsed=running && t.startedAt!=null?(Date.now()-t.startedAt)/1000:t.elapsed;
+    const duration=taskDuration(elapsed);
+    const parts=[{running:"运行中",done:"已结束",failed:"失败",unknown:"无法确认任务状态",unconfirmed:"结果未确认，请核对账本"}[t.status]||t.status];
+    if(running && t.progress?.total>0)parts.push((t.progress.done||0)+" / "+t.progress.total+" 项 · "+
+      Math.floor((t.progress.done||0)/t.progress.total*100)+"%");
+    if(duration)parts.push((running?"已运行 ":"耗时 ")+duration);
+    if(!running && t.summary)parts.push(t.summary);
+    const text=parts.join(" · ");
+    if(info.textContent!==text)info.textContent=text;
+    info.dataset.status=t.status;
+    progress.hidden=!running;
+    if(running && t.progress?.total>0) {
+      progress.max=t.progress.total;progress.value=t.progress.done||0;
+    } else progress.removeAttribute("value");
+  }
+  const out=$("task-log");
+  const source=$("task-log-source");
+  if(source) {
+    for(const option of source.options)if(option.value!=="service")option.disabled=!latestTask(option.value);
+    if(shownTask && tasks.has(shownTask) && source.dataset.task!==shownTask) {
+      source.value=tasks.get(shownTask).kind;source.dataset.task=shownTask;
+    }
+  }
+  if(out && shownTask && tasks.has(shownTask)) {
+    const text=(tasks.get(shownTask).log||[]).join("\n")||"等待输出…";
+    if(out.textContent!==text)out.textContent=text;
   }
 }
 function sleep(ms) { return new Promise(resolve=>setTimeout(resolve,ms)); }
@@ -128,6 +156,7 @@ async function pollJob(jobId) {
       if(!current || current.status!=="running")break;
       current.kind=job.kind||current.kind;
       current.status=job.status;current.summary=job.summary;current.log=job.log||[];current.progress=job.progress;
+      current.elapsed=job.elapsed;
       updateTaskUI();
       if(current.status!=="running") {
         persistJobs();
@@ -139,7 +168,7 @@ async function pollJob(jobId) {
   } catch(e) {
     const t=tasks.get(jobId);
     if(t && t.status==="running") {
-      t.status="failed";t.summary=e.message;t.log=[...(t.log||[]),e.message];
+      t.status="unknown";t.summary="状态查询失败 · "+e.message;
     }
     persistJobs();updateTaskUI();
   } finally {
@@ -150,13 +179,17 @@ async function startRunTask() {
   const key="run";
   if(tasks.get(key)?.status==="running"){shownTask=key;updateTaskUI();return;}
   shownTask=key;
-  const t={kind:"run",status:"running",log:[]};tasks.set(key,t);
+  const t={kind:"run",status:"running",log:[],startedAt:Date.now()};tasks.set(key,t);
   updateTaskUI();
   try {
     const r=await postRun();
-    t.log=[r.log||"无日志"];t.summary="耗时 "+r.elapsed+" 秒";
+    t.log=[r.log||"无日志"];t.elapsed=r.elapsed;
     t.status=r.ok===false?"failed":"done";
-  } catch(e) {t.status="failed";t.summary=e.message;t.log.push(e.message);}
+    if(r.ok===false)t.summary="没有可判定的标的";
+  } catch(e) {
+    t.status=e.name==="TimeoutError" || e instanceof TypeError?"unconfirmed":"failed";
+    t.summary=e.message;t.elapsed=(Date.now()-t.startedAt)/1000;t.log.push(e.message);
+  }
   updateTaskUI();
   if(t.status==="done")refreshPage();
 }
@@ -166,7 +199,7 @@ async function startJobTask(kind) {
   const pendingKey="pending:"+kind;
   tasks.delete(pendingKey);
   shownTask=pendingKey;
-  const pending={kind,status:"running",log:[],pending:true};
+  const pending={kind,status:"running",log:[],pending:true,startedAt:Date.now()};
   tasks.set(pendingKey,pending);
   updateTaskUI();
   try {
@@ -175,7 +208,7 @@ async function startJobTask(kind) {
     tasks.delete(pendingKey);
     const jobId=r.jobId;
     if(shownTask===pendingKey)shownTask=jobId;
-    const task={jobId,kind,status:"running",log:[],summary:null,progress:null};
+    const task={jobId,kind,status:"running",log:[],summary:null,progress:null,startedAt:pending.startedAt};
     tasks.set(jobId,task);
     persistJobs();updateTaskUI();
     await pollJob(jobId);
@@ -201,27 +234,51 @@ function restoreJobs() {
   }
   updateTaskUI();
 }
+function checkJob(id) {
+  const t=tasks.get(id);
+  if(!t || t.status!=="unknown" || !t.jobId)return;
+  t.status="running";t.summary=null;
+  updateTaskUI();pollJob(t.jobId);
+}
 function openTools() {
-  modal("数据工具",'<div class="dialog-actions"><button data-start-task="fetch">拉取行情</button>'+
-    '<button data-start-task="external">同步外部数据</button>'+
-    '<button data-start-task="run">执行扫描</button>'+
-    '<button data-tool="log">查看日志</button></div>'+
-    '<p id="task-meta" role="status"></p><progress id="task-progress" hidden></progress>'+
-    '<section class="dialog-workspace dialog-log-area"><h3>输出</h3><pre id="task-log" class="dialog-log">选择操作后显示结果。</pre></section>');
   if(!shownTask || !tasks.has(shownTask))shownTask=[...tasks.keys()].at(-1)||null;
+  const row=(kind,description)=>'<section class="tool-row" data-task-row="'+kind+'">'+
+    '<div class="tool-row-head"><h3>'+taskNames[kind]+'</h3><button data-start-task="'+kind+'">'+(kind==="run"?"扫描":"开始")+'</button></div>'+
+    '<p class="tool-description">'+description+'</p><div class="tool-progress"><progress hidden></progress>'+
+    '<p class="task-row-status" role="status" hidden></p><button class="text-button" data-check-job="" hidden>重新查询</button></div></section>';
+  modal("数据工具",'<div class="tool-list">'+
+    row("fetch","更新清单股票的本地 K 线。")+
+    row("external","更新市场健康、广度及 RS。")+
+    row("run","补充事实表，执行交易判定并写入账本。")+'</div>'+
+    '<details class="task-log-details"><summary>查看日志</summary><label class="filter-inline">日志来源 '+
+    '<select id="task-log-source"><option value="service">服务日志</option><option value="fetch">拉取行情</option>'+
+    '<option value="external">同步外部数据</option><option value="run">执行扫描</option></select></label>'+
+    '<pre id="task-log" class="dialog-log">选择日志来源。</pre></details>');
+  const source=$("task-log-source");
+  source.onchange=()=>{
+    const entry=latestTask(source.value);
+    shownTask=entry?.[0]||null;source.dataset.task=shownTask||"";
+    if(shownTask)updateTaskUI();
+    else showLog();
+  };
+  $("dialog-body").querySelector(".task-log-details").ontoggle=e=>{
+    if(e.target.open && source.value==="service" && !shownTask)showLog();
+  };
   updateTaskUI();
 }
 async function showLog() {
   const out=$("task-log");if(!out)return;
   shownTask=null;
-  $("task-meta").textContent="";$("task-progress").hidden=true;
   try {
     out.textContent="正在读取…";
     const d=await fetchLog();
-    if(shownTask===null && out.isConnected)out.textContent=(d.lines||[]).join("\n")||"暂无日志";
-  }catch(e){if(shownTask===null && out.isConnected)out.textContent=e.message;}
+    if(shownTask===null && out.isConnected && $("task-log-source")?.value==="service")out.textContent=(d.lines||[]).join("\n")||"暂无日志";
+  }catch(e){if(shownTask===null && out.isConnected && $("task-log-source")?.value==="service")out.textContent=e.message;}
 }
 export function bindTools() {
+  setInterval(()=>{
+    if($("dialog").open && $("dialog-title").textContent==="数据工具")updateTaskUI();
+  },1000);
   $("opend-switch").onchange=async e=>{
     const el=e.target, desired=el.checked;el.disabled=true;
     try {
@@ -238,9 +295,10 @@ export function bindTools() {
 }
 export const dataActions = {
   startTask: d => startTask(d.startTask),
-  tool: () => showLog(),
+  checkJob: d => checkJob(d.checkJob),
 };
 export const clickActions = {
+  "retry-ledger": () => showLedger(),
+  "retry-settings": () => openSettings(),
   "save-notify": () => saveNotify(),
-  "save-opend": () => saveOpend(),
 };

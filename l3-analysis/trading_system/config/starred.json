@@ -1,90 +1,68 @@
 [
   {
-    "useOpenD": true,
     "symbol": "US.META"
   },
   {
-    "useOpenD": true,
     "symbol": "US.NVDA"
   },
   {
-    "useOpenD": true,
     "symbol": "US.GOOGL"
   },
   {
-    "useOpenD": true,
     "symbol": "US.PLTR"
   },
   {
-    "useOpenD": true,
     "symbol": "US.PL"
   },
   {
-    "useOpenD": true,
     "symbol": "US.RKLB"
   },
   {
-    "useOpenD": true,
     "symbol": "US.KTOS"
   },
   {
-    "useOpenD": true,
     "symbol": "US.ACHR"
   },
   {
-    "useOpenD": true,
     "symbol": "US.ONDS"
   },
   {
-    "useOpenD": true,
     "symbol": "US.CLSK"
   },
   {
-    "useOpenD": true,
     "symbol": "US.SPCX"
   },
   {
-    "useOpenD": true,
     "symbol": "US.COIN"
   },
   {
-    "useOpenD": true,
     "symbol": "US.MSTR"
   },
   {
-    "useOpenD": true,
     "symbol": "US.HOOD"
   },
   {
-    "useOpenD": true,
     "symbol": "US.DIA"
   },
   {
-    "useOpenD": true,
     "symbol": "US.QQQ"
   },
   {
-    "useOpenD": true,
     "symbol": "US.SPY"
   },
   {
-    "useOpenD": true,
     "symbol": "US.IWM"
   },
   {
-    "useOpenD": true,
     "symbol": "US.NFLX"
   },
   {
-    "useOpenD": true,
     "symbol": "US.ATEN"
   },
   {
-    "useOpenD": true,
     "symbol": "US.AVAV"
   },
   {
-    "useOpenD": true,
     "symbol": "US.RMBS"
   }
 ]

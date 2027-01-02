@@ -176,7 +176,6 @@
         "US.TTD",
         "US.APP",
         "US.SNAP",
-        "US.CRTO",
         "US.MGNI"
       ]
     }
@@ -199,7 +198,13 @@
         "US.ISRG",
         "US.ROK",
         "US.SYM",
-        "US.RR"
+        "US.RR",
+        "US.OUST",
+        "US.AEVA",
+        "US.HSAI",
+        "US.CGNX",
+        "US.NOVT",
+        "US.AGLT"
       ]
     }
   },

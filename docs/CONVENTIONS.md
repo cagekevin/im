@@ -56,10 +56,10 @@
 | --- | --- | --- |
 | 不动项目文件 | 不修改 L1/L2/L3 源码、`config/`、账本、`state/`、`snapshots/`，不写 `l1-base/data/`、`l2-compute/output/`。允许写盘仅限独立 Agent 私有目录：`agents/data/`（显式抓取/下载的原始数据）与 `agents/output/`（离线分析产物），均已 gitignore | 工具变成第二套数据生产者，项目状态被旁路改写 |
 | 只调用，不复制 | 公式复用 `l2-compute/indicators.py`；本地数据走 `l2_in`；运行时路径走 `l1_out`，Agent 私有路径走 `_boot_agents.DATA_DIR` / `_boot_agents.OUTPUT_DIR`；筛选器口径复用 `scanner_expr.py` 与 `config/scanner_fields.json` / `scanner_presets.json` / `scanner_labels.json`。不另抄一份公式/字段映射/预设/清单 | 同一口径两处实现，改一处漏一处 |
-| 依赖单向 | 附属工具可以 import 项目只读模块；L1/L2/L3 运行时不得 import `agents/scripts/`，不进判定/账本/调度/告警 | 运行时依赖离线脚本，链路反向耦合 |
+| 依赖单向 | 附属工具可以 import 项目只读模块；L1/L2/L3 运行时不得 import `agents/scripts/`，不进判定/账本/调度 | 运行时依赖离线脚本，链路反向耦合 |
 | 数据隔离 | 只读项目已落盘数据（本地 kline、`rs-history/`、`rs/` 投影、`market-health/`、`market-breadth/` 等），不联网抓数、不写回源数据；Agent 自有背景数据与回测冻结数据放 `agents/data/`。数据口径与局限写在对应 SOP（回测 → `agents/回测分析师.md`；技术面/选股/赔率主手册 → `agents/技术分析师.md`；筛选器字段口径细节 → `agents/技术分析师-筛选器参考.md`） | 抓数与分析混在一起，真相源被污染 |
 | 只出事实，不下结论 | 输出事实/统计/候选行，买卖判断、仓位、账本归 L3 模型按 SOP 做；工具里不写信号定性或账本写逻辑 | 判断被编译进代码，绕开 SOP |
-| 写类工具不适用 | `fetch_context.py`（抓背景数据落盘 `agents/data/context/`）、`backtest.py --fetch`（下载/校验回测冻结数据落盘 `agents/data/backtest/`）、`alarm.py`（写富途到价提醒）、`watch_prices.py`（盘中 5m 刷数，只走 L1 既有抓数通道 `l1-base/futu-rest/kline.mjs`，非交易时段不拉）、`facts_card.py --fetch`（显式加 `--fetch` 时复用 L3 `executor.fetch` 调 L1 `kline.mjs` 补 K 线，默认不带该参数仍只读）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
+| 写类工具不适用 | `fetch_context.py`（抓背景数据落盘 `agents/data/context/`）、`backtest.py --fetch`（下载/校验回测冻结数据落盘 `agents/data/backtest/`）、`alarm.py`（写富途到价提醒）、`facts_card.py --fetch`（显式加 `--fetch` 时复用 L3 `executor.fetch` 调 L1 `kline.mjs` 补 K 线，默认不带该参数仍只读）、`download_rs_history.py --rebuild`（从真相源重投影 `rs/`）、数据同步适配器是数据/配置写入的正式入口，各有自己的约定 | 把只读约定套到写入入口，责任混乱 |
 
 完成标准：新增或修改 `agents/scripts/` 下工具后，被修改的文件只有独立 Agent 私有目录（`agents/data/` 与 `agents/output/`）；删掉该脚本不会影响任何运行时链路。
 
@@ -82,10 +82,11 @@
 * **盘中数据仅限显示**：盘中实时快照仅可覆盖 `quote()` 投影出的价格/涨跌/位置/距离，**严禁进入判定逻辑与账本记录**。
 * **判定认源与显示驱动**：
   * 判定层恒定认 REST 数据。
-  * 显示层按**实际数据**驱动（`known_levels()` = `KNOWN` ∪ 事实表周期）：有数据则展示，无数据则显示 `"无数据"`。配置（`extraPeriods`）只决定抓哪些，不决定显示哪些——勾了但没抓到就显示"无数据"，不补假数据；抓到了即使没勾也显示。
+  * 显示层按**实际数据**驱动（`known_levels()` = `KNOWN` ∪ 事实表周期（计划 view 明确追加 5m 能力））：有数据则展示，无数据则显示 `"无数据"`。配置（`extraPeriods`）只决定抓哪些，不决定显示哪些——勾了但没抓到就显示"无数据"，不补假数据；抓到了即使没勾也显示。
 
 * **结构隔离而非分支判断**：通过结构隔离实现差异，不在 `quote()` 内部做模式分支。
-* **价格/涨跌/位置/距离走快照，梯子数值/CD 恒 REST**：显示层的价格与涨跌由 `quote()` 从 `RoundContext.quotes` 叠加（`quote_state` 内存快照，全标的、不按周期）；**位置与距离用实时价 + REST 梯沿重算**——但**整段计算归 L2**：L3 调 `scan.project(fact, price)`，把"价"和"事实"递过去、把结果拿回来，**不自己比较梯沿、不选基准、不算百分比**。这样"价落在蓝梯哪一段"的知识只有 L2 一份，L3 只搬运，分层不破。梯子上下沿数值和 CD 是 L2 指标（盘中要变就得 L2 拿盘中 bars 重算），恒走 `ctx.facts()` / `window_hits()`。代价：梯沿本身盘中会漂移，用收盘梯沿 + 现价判出的位置有偏差，收盘归位（2026-12-10 用户确认接受）。动作始终认 REST decision，不随盘中价改。
+* **价格/涨跌/位置/距离走快照，列表/判定梯子数值/CD 恒 REST**：显示层的价格与涨跌由 `quote()` 从 `RoundContext.quotes` 叠加（`quote_state` 内存快照，全标的、不按周期）；**位置与距离用实时价 + REST 梯沿重算**——但**整段计算归 L2**：L3 调 `scan.project(fact, price)`，把"价"和"事实"递过去、把结果拿回来，**不自己比较梯沿、不选基准、不算百分比**。这样"价落在蓝梯哪一段"的知识只有 L2 一份，L3 只搬运，分层不破。列表与正式判定的梯子上下沿数值和 CD 恒走 `ctx.facts()` / `window_hits()`；图表预览另见下条。代价：梯沿本身盘中会漂移，用收盘梯沿 + 现价判出的位置有偏差，收盘归位（2026-12-10 用户确认接受）。动作始终认 REST decision，不随盘中价改。
+* **图表盘中预览（PLAN-42）**：OpenD 订阅需求由 `_opend_subscription_plan()` 仅取已经启用且属于 Watchlist 的注册剧本；L1 常驻 worker 订阅后取最近 60 根、持续推送；L2 `scan.live_facts` 用既有正式原始历史预热，计算临时 facts，绝不写表。`live_state.merge_facts` 只合并正式末根之后的临时 facts（正式优先）；`read_model.stock` 用合并后的 bars 算显示缠论/MACD，复制 AI fact card 仍正式。无正式 5m 时只显示实际临时窗口，盘后 REST 同步仅给计划票追加 5m 正式历史，不改变默认六周期及正式筛选范围。
 * **快照单一访问口**：`ctx.facts()` 恒为纯 REST；`RoundContext.quotes` 是唯一读 `quote_state` 的快照入口，只有 `quote()` 消费它做显示投影，判定/账本/窗口都够不到。`with_quotes` 默认 `False`，只有显示入口显式 `True`；构造时取一次快照，一屏同一时刻。
 
 ### 2.3 过度配置克制原则
@@ -109,13 +110,13 @@
 ### 3.1 `ctx` 请求生命周期（一屏一请求一 ctx）
 
 * **唯一读盘入口**：`trading_system/data_ctx.py` 是交易线读取事实表、事件流、清单、外部快照的唯一入口。其他模块禁止直接调用 `store.read_facts` 或 `events.load_events`。
-* **原始 K 线边界（结构硬约束）**：`l1-base/data/kline/` 的原始 K 线内容只能在两条链路读取：① L1 抓数脚本；② L2 `l2_in.kline_doc → bars.load_bars → scan.fill` 写事实表。`data_ctx.RoundContext` **不提供** `bars()` / `volumes()` / `has_kline()` 等原始 K 线读取口；L3 网页读模型（`server/read_model.py`、`server/app.py`）、`executor.py`、`decide.py` 和前端不得直接调用 `l2_in.kline_doc`、`bars.load_bars` 或任何原始 K 线读取函数。
+* **原始 K 线边界（结构硬约束）**：`l1-base/data/kline/` 的原始 K 线内容只能由 L1 抓数脚本及 L2 `l2_in.kline_doc → bars.load_bars` 读取，用于 `scan.fill` 正式写表及 `scan.live_facts` 的正式历史预热。`data_ctx.RoundContext` **不提供** `bars()` / `volumes()` / `has_kline()` 等原始 K 线读取口；L3 网页读模型（`server/read_model.py`、`server/app.py`）、`executor.py`、`decide.py` 和前端不得直接调用 `l2_in.kline_doc`、`bars.load_bars` 或任何原始 K 线读取函数。
   * 网页/读模型的行情、涨跌、K 线 OHLC、指标、筛选器、判定、账本统计全部来自事实表 `ctx.facts()`；缠论来自落盘快照，实时价来自快照，名称来自外部 RS `company_name`（取不到落 symbol）。
   * facts 落后就显示 facts 的 `asOf`，缺就报缺，**禁止用原始 K 线兜底或拿原始 K 线当新鲜度裁判**。
   * 独立 agent 自己的脚本（`agents/` 目录）若要读原始 K 线，只能在自己的脚本/小圈子内使用，不得被网页读模型、`server/` 或 `data_ctx` 引入；需要进入网页的数字必须先经 L2 写入事实表。
   * 成交量：facts 没有 volume，L3 K 线图不再画量柱、统计栏量显示 `—`；要恢复成交量只能把 volume 加进 L2 `Fact` schema，不在 L3 另读原始 K 线。
 * **单屏单上下文**：一次页面请求对应一个 `ctx` 与一轮 `build`。所需多块数据在单次请求中齐备构建，并将同一 `ctx` 传入各组装函数（如 `read_model.terminal_page`、`read_model.stock_page`、`read_model.stocks_list`、`executor.build_levels`）。
-* **跨屏独立不缓存**：四页 `/api/overview?view=market|concepts|stocks|ledger`、股票列表 `/api/stocks/list`、个股详情 `/api/stock/{symbol}` 为独立请求，各自构造 `ctx`。**跨屏不共享 `ctx`，也不做缓存**；同口径统一走 owner 函数（如列表排序投影走 `read_model.stocks_list`、行投影走 `read_model._terminal_row`）。请求内复用 `ctx` 已消除重复计算，缓存会引入算法分叉风险。
+* **跨屏独立不缓存**：`/api/overview?view=market|concepts|stocks|plans|ledger`、股票列表 `/api/stocks/list`、个股详情 `/api/stock/{symbol}` 为独立请求，各自构造 `ctx`。**跨屏不共享 `ctx`，也不做缓存**；同口径统一走 owner 函数（如列表排序投影走 `read_model.stocks_list`、行投影走 `read_model._terminal_row`）。请求内复用 `ctx` 已消除重复计算，缓存会引入算法分叉风险。
 
 ### 3.2 数据层核心准则
 
@@ -173,7 +174,7 @@
 | 缠论入口（输入桥梁 bars→引擎行 + 裁掉重复 kline 数组） | `l2-compute/chanlun.py::compute(bars, config)`——本仓缠论计算入口，含 `compute_with_zs`（同一次引擎同时出 9 类结构与 MACD 序列 `dif`·`dea`·`hist`，返回 `(struct, macd)` 二元组）与引擎行转换；参数配置 `trading_system/config/chanlun.json`（全量键，改文件生效） |
 | 缠论多周期选股摘要/判据/快照（PLAN-32；照参考仓库 `xg_multiple_xd_bi_mmd` / `xg_multiple_low_level_12mmd`） | `l2-compute/chanlun_screen.py`（`level_state` / `pair_hits` / `triple_hits` / `single_hit` / `build_level`）；快照产物 `l2-compute/output/chanlun-screen/{level}.json`（可重建、不进 git、不在请求里现算）；L3 读取 `data_ctx.chanlun_screen(level)`；字段/胶囊 `config/scanner_fields.json`（`source=derived`）+ `read_model.scanner_payload(...)`；前端 `server/web/stocks.js` 列表胶囊 |
 | 买卖点中文名（表格胶囊/个股导航/复制事实卡） | `l2-compute/chanlun_screen.py::_TAG_CN`（经 `mmd_cn()` 查表）；`read_model.terminal_page(stocks)` 随 `buyPointLabels` 下发，前端查表不内嵌映射 |
-| 缠论纯事实卡片（个股页复制给 AI 分析，单一真源） | `l2-compute/chanlun_screen.py::facts_card(series, symbol, rs, config)`（L2 纯函数，读个股页已算好的 9 类结构投影出 `meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs` 6 块；含纯数值事实 `meta.atr14Abs`、`active_zs.box_atr`（箱宽÷ATR14）、`meta.levels[lv].staleVsDaily`（非周/日线 asOf 早于日线）；给了 config 才逐根回放补 `first_seen_ts`/`lag_bars`/`bars_ago`/`is_done`/`evidence`(当前段 vs 对比段)/`ref_anchor`/DD·GG/`zg_locked`·`zg_cap`·`zd_locked`·`zd_cap`(ZG/ZD 锁死态与半静态封界，纯前三笔算术)/增量 diff；只出确定性事实、零形容词、分币级对齐（仅 ±0.01 噪声、禁 ±1% 共振聚类）、显式截断、原地翻译、`_r2` 拒绝 nan）；L3 `read_model.stock_page` 调一次挂 `StockPage.factsCard`；外部 AI 卡整块保留，不塞「主波段周期推荐」结论；前端 `server/web/chanlun_copy.js::buildChanlunCopyText(card)` 与 `agents/scripts/facts_card.py::render()` 只做固定模板渲染、零计算（输出 ATR14 / 数据完整性 / 箱宽） |
+| 缠论纯事实卡片（股票页复制给 AI 分析，单一真源） | `l2-compute/chanlun_screen.py::facts_card(series, symbol, rs, config)`（L2 纯函数，读个股页已算好的 9 类结构投影出 `meta / anchor_price_map / cross_tf_equalities / timeframe_state / recent_events_diff / rs` 6 块；含纯数值事实 `meta.atr14Abs`、`active_zs.box_atr`（箱宽÷ATR14）、`meta.levels[lv].staleVsDaily`（非周/日线 asOf 早于日线）；给了 config 才逐根回放补 `first_seen_ts`/`lag_bars`/`bars_ago`/`is_done`/`evidence`(当前段 vs 对比段)/`ref_anchor`/DD·GG/`zg_locked`·`zg_cap`·`zd_locked`·`zd_cap`(ZG/ZD 锁死态与半静态封界，纯前三笔算术)/增量 diff；只出确定性事实、零形容词、分币级对齐（仅 ±0.01 噪声、禁 ±1% 共振聚类）、显式截断、原地翻译、`_r2` 拒绝 nan）；L3 `read_model.stock_page` 调一次挂 `StockPage.factsCard`；外部 AI 卡整块保留，不塞「主波段周期推荐」结论；前端 `server/web/chanlun_copy.js::buildChanlunCopyText(card)` 与 `agents/scripts/facts_card.py::render()` 只做固定模板渲染、零计算（输出 ATR14 / 数据完整性 / 箱宽） |
 | 图表渲染器（蜡烛/网格/十字/浮窗 + 通用图元 + 副图 pane + 指标注册表） | `server/web/chart.js`（唯一 owner：`mount/update/destroy/destroyAll/createLink` 与指标注册表；不认识具体指标；副图走 LWC 原生 `addPane`，规格 = 柱 + 线，开关只增删 pane；颜色只写 style.css 的 CSS 变量名） |
 | 指标模块（指标数据 → 通用图元 / 副图规格） | `server/web/indicators/<id>.js`：`ladder.js`（蓝梯+CD）、`chanlun.js`（缠论）出主图图元 `build(series)`；`macd.js`（MACD 副图）出 `pane(series)` 副图规格；经 `LadderChart.registerIndicator` 注册，id 对应 `series[level].indicators[id]` |
 | `Fact` / `Signal` 定义与计算 | `l2-compute/l2_out.py`（`Fact`）+ `l2-compute/scan.py`（计算；逐 Bar 指标逐列一次算并由 `optional_metrics` 写入 `Fact`，L3 不现算） |
@@ -182,7 +183,10 @@
 | 通用本地快照发布深模块（给未来实时行情，当前无业务调用方） | `common/snapshot_store.py`（`SnapshotStore.current()` / `publish(changes)` + `Snapshot` 只读句柄；内部隐藏暂存、跨进程锁、原子切指针、活跃句柄保护与旧版本回收；不接事实表、不接 OpenD、不改 HTTP） |
 | 请求配置/静态文档快照（PLAN-40 I4） | `data_ctx.RoundContext`：`scanner_config`（fields/presets/labels 同请求一次读、同版）、`market_health_labels`（marketHealth 中文词表 dict，供 `_market_health_payload`）、`intent`、`starred_doc`、`company_profile(symbol)`、`chanlun_config`、`facts_card_prompt`、`chanlun_screen(level)`；配置 owner `settings.config_json`/`scanner_expr.load_fields` 只供快照读取，读失败原样抛错、缺失按语义返回空/None；`read_model` 只消费 ctx |
 | 事实表标的名单 | `l2_out.fact_symbols(level)`（只读目录）→ `data_ctx.RoundContext.fact_symbols(level)`；股票列表范围 owner 为 `read_model.terminal_scope()`（仅 Watchlist，事实表不决定成员） |
-| 个股 K 线图序列 | `read_model.stock()`：`bars` 由 `ctx.facts()` 的 `asOf/open/high/low/close` 投影，不含成交量；不得读原始 K 线 |
+| 个股 K 线图序列 | `read_model.stock()`：正式 `ctx.facts()` 与 `live_state.merge_facts` 临时数据合并投影；不含成交量、不读原始 K 线；复制事实卡纯正式 |
+| 盘中计划 | `trade_plans.py` 唯一配置 owner（`config/trade_plans.json`，`RoundContext.trade_plans` 读，`settings.write` 单票发布/启停/清空写）；Agent 通过既有发布接口提交单票完整剧本，注册表是唯一当前真源；移出关注保留，清空或移出 Watchlist 删除整票 |
+| 计划目标 R | `l2-compute/trade_math.py::plan_rr`（由原 Agent 公式移动；Agent 与盘中 `trade_plans.project` 共用） |
+| OpenD 订阅和临时行情 | `adapter.py` 唯一 SDK 通道；`app._opend_subscription_plan` 仅计划关注需求；`scan.live_facts` 计算；`live_state` 临时序列；`quote_state.merge` 快慢价按行情时刻合并 |
 | 标的中文名 | `data_ctx.RoundContext.symbol_name()`：外部 RS `bySymbol[sym].full.company_name` → 空（由调用方落 symbol）；不读 K 线文件 |
 | `Quote` / `Brief` 定义与投影 | `server/read_model.py` |
 | 屏幕读模型（一屏一口） | `server/read_model.py`（`terminal_page(view)` / `stock_page` / `stocks_list` / `scanner_payload`） |
@@ -193,7 +197,7 @@
 | 默认抓取周期 | `l2-compute/periods.py` 的 `KNOWN` |
 | 路径定义 | 各层 `paths*` / `l1_out` / `l2_out`；独立 Agent 私有路径由 `_boot_agents.OUTPUT_DIR` / `_boot_agents.DATA_DIR` 提供；RS 日期枚举由 `l1_out.rs_history_dates` / `rs_dates` 提供 |
 | 账本推导与写入 | `ledger/events.py`（推导）+ `ledger/writer.py`（写入） |
-| 交易成本 | `ledger/money.py` |
+| 交易成本与持仓预估净盈亏 | `ledger/money.py`（`unrealized` 用展示价、已付买入费与预计卖出费估算，缺价返回 None；不写账本） |
 | 清单成员 | `ledger/concepts.py` |
 | 判定逻辑 | `trading_system/decide.py` |
 | CD 事件（这一根有没有，用于入池） | `new_cd_signals()` 取 `latest` 的末根 |
@@ -237,11 +241,11 @@ l1-base/       抓数；data/ 为 L1 原始数据与外部快照（kline/、mark
 l2-compute/    指标/事实计算；output/facts/、output/chanlun-screen/ 为 L2 可重建产物
 l3-analysis/trading_system/
   config/      交易线配置（意图、规则、词表、清单、模板；L3 运行时读取，独立 Agent 只读复用）
-  state/       交易线运行态（events.jsonl、alerts.json、日志、锁；TRADING_STATE_DIR 可隔离）
+  state/       交易线运行态（events.jsonl、日志、锁；TRADING_STATE_DIR 可隔离）
   server/      页面读模型与 server/web
 agents/config/ Agent 专属静态词表/映射
 agents/data/   独立 Agent 私有原始数据（context/、backtest/；可重下，gitignore）
-agents/output/ 独立 Agent 离线分析产物（context/、playbook/、各分析脚本 --out）
+agents/output/ 独立 Agent 离线分析产物（context/、playbook 图及历史归档、各分析脚本 --out）
 agents/thinkScript/ 独立 Agent 的 TOS 脚本与 watchlist
 rules/         业务数据规范与经验教训
 docs/          约定、对照表、审计报告与归档
@@ -250,7 +254,7 @@ governance/    ADR 与债务账本
 
 归属判定顺序：
 
-1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、告警状态、日志与锁放 `l3-analysis/trading_system/state/`；独立 Agent 私有原始数据放 `agents/data/`，离线分析产物放 `agents/output/`。
+1. **事实 / 计算 / 意图 / 运行态四分**：外部事实与源快照放 `l1-base/data/`；L2 计算结果放 `l2-compute/output/`；用户意图、规则、静态词表与资料放读取层的 `config/`；运行中的账本、日志与锁放 `l3-analysis/trading_system/state/`；独立 Agent 私有原始数据放 `agents/data/`，离线分析产物放 `agents/output/`。
 2. **配置跟随读取层**：L3 配置只放 `l3-analysis/trading_system/config/`，Agent 专属配置只放 `agents/config/`；L1/L2 不读 L3 配置，L3 不直接读 `agents/config/`，独立 Agent 工具按 §1.4 只读复用 L3 配置；本地凭据只放仓库根 `.env`，由 `common/envfile.py` 唯一读写。
 3. **真相源与派生分层**：`rs-history/` 是 RS 真相源、`rs/` 是其确定性投影；`events.jsonl` 是账本真相源，`facts/`、`chanlun-screen/` 是可重算产物；派生缓存不得写回成源数据，运行态不得放进 `config/` 或代码目录。
 4. **周期边界**：`l1-base/futu-rest/lib/periods.mjs` 的 `FUTU_KTYPE` 是 L1 数据源能力目录（可大于内部可用周期）；`l2-compute/periods.py` 是内部周期语法、`KNOWN`、中文名与窗口推导的 owner。能进入抓取、配置、展示、判定的周期必须是「L1 能抓 ∩ L2 能识别」；`starred extraPeriods` 按 `periods.minutes()` 过滤无效值，`/api/fetch` 只接受有效周期、无合法周期时返回错误；新增可用周期同步 `periods.py` 并登记 `docs/周期对照表.md`。

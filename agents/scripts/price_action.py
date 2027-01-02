@@ -87,6 +87,8 @@ def load_bars(symbol, level):
         return None, "empty"
     return bars, None
 
+from trade_math import plan_rr
+
 
 def group_of(cfg, symbol):
     return next((group for group, members in
@@ -313,21 +315,6 @@ def static_levels_lines(bars, level="daily"):
         lines.append("    压力收复→下方支撑: " + "  ".join(
             "%g(%s)" % (p, str(d)[4:]) for p, d in flips["reclaimed_resistance"]))
     return lines
-
-
-def plan_rr(entry, stop, target, *, direction="long", stop_buffer=0, min_rr=None):
-    """按方向算单目标赔率。stop_buffer 是失效价外的不利成交缓冲。"""
-    sign = {"long": 1, "short": -1}[direction]
-    if sign * (entry - stop) <= 0:
-        return None
-    effective_stop = stop - sign * stop_buffer
-    risk = sign * (entry - effective_stop)
-    reward = sign * (target - entry)
-    out = {"risk_pct": risk / entry * 100, "reward_pct": reward / entry * 100,
-           "rr": reward / risk, "risk_per_share": risk, "effective_stop": effective_stop}
-    if min_rr is not None:
-        out["entry_limit"] = (target + min_rr * effective_stop) / (1 + min_rr)
-    return out
 
 
 def position_pct(risk_budget_pct, stop_pct):
@@ -575,14 +562,18 @@ def main():
     parsers.append(p_plan)
     p_verify = sub.add_parser("verify", help="验算原剧本条件的本地 K 线证据、背驰路径与赔率")
     p_verify.add_argument("symbol", help="统一标的代码")
-    p_verify.add_argument("--spec", required=True, help="查询条件 JSON 文件，- 表示 stdin")
+    p_verify.add_argument("--spec", help="查询条件 JSON 文件，- 表示 stdin")
+    p_verify.add_argument("--registered", action="store_true", help="从注册剧本读取计划价、失效位、缓冲和目标验算赔率")
     parsers.append(p_verify)
     for p in parsers:
         p.add_argument("--out", help="把完整结果写入文件，屏幕只回显一行路径；长输出用它避免截断")
     args = ap.parse_args()
 
     if args.cmd == "verify":
-        from playbook_verify import verify
+        from playbook_verify import registered_risk, verify
+
+        if not args.spec and not args.registered:
+            p_verify.error("请提供 --spec 或 --registered")
 
         if args.out:
             destination = os.path.realpath(args.out)
@@ -592,10 +583,25 @@ def main():
         try:
             if args.spec == "-":
                 spec = json.load(sys.stdin)
-            else:
+            elif args.spec:
                 with open(args.spec, encoding="utf-8") as source:
                     spec = json.load(source)
-            text = json.dumps(verify(args.symbol, spec, plan_rr), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+            else:
+                spec = {}
+            if not isinstance(spec, dict):
+                raise ValueError("输入须是 JSON 对象")
+            gaps = None
+            if args.registered:
+                import trade_plans
+                if "risk" in spec:
+                    raise ValueError("--registered 与 spec.risk 不能同时使用")
+                spec["risk"], gaps = registered_risk(trade_plans.playbook_for(args.symbol))
+            result = (verify(args.symbol, spec, plan_rr) if any(spec.get(k) for k in
+                      ("checks", "momentum", "risk", "paths")) or not args.registered
+                      else {"symbol": args.symbol})
+            if gaps is not None:
+                result["registered_risk_gaps"] = gaps
+            text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         except (OSError, KeyError, ValueError, TypeError) as exc:
             p_verify.error(str(exc))
     else:

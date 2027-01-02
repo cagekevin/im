@@ -689,18 +689,25 @@ def facts_card(series, symbol, rs=None, config=None, *, source="facts"):
 
         def _paths(items, take):
             shown = items[-take:]
-            return {
-                "shown": len(shown), "total": len(items),
-                "truncated": len(items) > take,
-                "items": [
-                    {"dir": "up" if b["points"][1]["price"] > b["points"][0]["price"] else "down",
-                     "from": _r2(b["points"][0]["price"]), "to": _r2(b["points"][1]["price"]),
-                     "fromDate": _date_of(bars, b["points"][0]["time"]),
-                     "toDate": _date_of(bars, b["points"][1]["time"]),
-                     "done": b.get("linestyle") == "0"}
-                    for b in shown
-                ],
-            }
+            out = []
+            for b in shown:
+                p0, p1 = b["points"]
+                bars_n = int(p1["time"]) - int(p0["time"])
+                p_from, p_to = p0["price"], p1["price"]
+                chg_raw = ((p_to - p_from) / p_from * 100) if p_from else None
+                speed_raw = (chg_raw / bars_n) if (bars_n > 0 and chg_raw is not None) else None
+                out.append({
+                    "dir": "up" if p_to > p_from else "down",
+                    "from": _r2(p_from), "to": _r2(p_to),
+                    "fromDate": _date_of(bars, p0["time"]),
+                    "toDate": _date_of(bars, p1["time"]),
+                    "done": b.get("linestyle") == "0",
+                    "bars": bars_n if bars_n > 0 else None,
+                    "chg_pct": _r2(chg_raw) if chg_raw is not None else None,
+                    "speed_pct_per_bar": _r2(speed_raw) if speed_raw is not None else None,
+                })
+            return {"shown": len(shown), "total": len(items),
+                    "truncated": len(items) > take, "items": out}
 
         strokes = _paths(bis, _TAGS_SHOW["bis"])
         xd_paths = _paths(xds, _TAGS_SHOW["xds"])

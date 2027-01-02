@@ -427,6 +427,27 @@ def scan_history(symbol, level, bars=None):
     return out, None
 
 
+def live_facts(symbol, level, raw_bars):
+    """OpenD seed/push → 临时 facts；正式原始历史只用于预热，不写表。
+
+    只有窗口实际重合，才可衔接正式历史和 seed；缺口不会被当成连续走势。
+    """
+    incoming = {b["ts"]: b for b in bar_io.normalize_bars(raw_bars, level)}
+    if not incoming:
+        return [], "no_live_bars"
+    base, _ = bar_io.load_bars(symbol, level)
+    official = {b["ts"]: b for b in base}
+    if official and official.keys() & incoming.keys():
+        # 正式历史覆盖优先；未收盘 OpenD bar 不进入正式源。
+        merged = {**incoming, **official}
+    else:
+        merged = incoming
+    rows = sorted(merged.values(), key=lambda b: b["ts"])[-370:]
+    facts, gap = scan_history(symbol, level, bars=rows)
+    coverage = gap or ("seed 与正式历史未重合" if official and not official.keys() & incoming.keys() else None)
+    return [f for f in facts if f.asOf in incoming], coverage
+
+
 def scan_fill(symbol, level, existing=None):
     """**缺历史 / 有新 Bar / 缺字段报缺**，自己判断。返回 (facts, mode, gap)。
 

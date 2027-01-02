@@ -56,7 +56,7 @@ export function fetchStocksList(body, options) {
   return api("/api/stocks/list", body, options);
 }
 export function fetchStock(symbol, levels, factsCard=false, chanlun=false, options) {
-  const qs = "levels="+encodeURIComponent(levels.join(","))+(factsCard?"&factsCard=1":"")+(chanlun?"&chanlun=1":"");
+  const qs = "levels="+encodeURIComponent(levels.join(","))+(factsCard?"&factsCard=1":"")+(chanlun?"&chanlun=1":"")+(options?.plans?"&view=plans":"");
   return api("/api/stock/"+encodeURIComponent(symbol)+"?"+qs, undefined, options);
 }
 export function fetchConceptMembers(concept, sub, options) {
