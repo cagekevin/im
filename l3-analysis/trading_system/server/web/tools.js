@@ -1,6 +1,6 @@
 "use strict";
 // 顶栏弹窗与数据操作：账本、设置、数据工具、任务进度、OpenD 开关。
-import { $, esc, fmt, pct, tone, displayTime, modal, modalContent, dialogToken, message, table, levelLabel, symbolLabel } from "./ui.js";
+import { $, esc, fmt, pct, tone, displayTime, modal, modalContent, dialogToken, message, table, levelLabel, priceSourceLabel, symbolLabel } from "./ui.js";
 import { fetchOpend, startStopOpend, fetchLedger, fetchSettings, saveSettings, postRun, postFetch, postExternal, fetchJob, fetchLog } from "./api.js";
 import { refreshPage } from "./router.js";
 export let polling=false;
@@ -20,7 +20,7 @@ async function showLedger() {
     const base=r=>'<tr><td>'+esc(symbolLabel(r.symbol))+'</td><td>'+esc(levelLabel(d.levelLabels||{},r.level))+'</td>'+
       '<td>'+esc(r.openDate??"—")+'</td>';
     const positions=(d.positions||[]).map(r=>base(r)+'<td>'+esc(r.days??"—")+'</td><td>'+esc(r.qty??"—")+'</td>'+
-      '<td>'+fmt(r.entry)+'</td><td title="'+esc((r.priceSource==="futu_push"?"实时推送":r.priceSource==="futu_snapshot"?"实时快照":"本地行情")+" · "+displayTime(r.priceAsOf))+'">'+fmt(r.price)+
+      '<td>'+fmt(r.entry)+'</td><td title="'+esc(priceSourceLabel(r.priceSource)+" · "+displayTime(r.priceAsOf))+'">'+fmt(r.price)+
       '<small class="ledger-price-time">'+esc(r.priceAsOf?displayTime(r.priceAsOf):"无行情")+'</small></td>'+pnlCell(r.pnl)+retCell(r.ret)+'</tr>');
     const closed=(d.ledger||[]).map(r=>base(r)+'<td>'+esc(r.closeDate??"—")+'</td><td>'+esc(r.days??"—")+'</td>'+
       '<td>'+esc(r.qty??"—")+'</td><td>'+fmt(r.entry)+'</td><td>'+fmt(r.exit)+'</td>'+pnlCell(r.pnl)+retCell(r.ret)+
@@ -284,6 +284,7 @@ export function bindTools() {
     try {
       const d=await startStopOpend(desired);
       el.checked=d.running; polling=!!d.running;
+      refreshPage();
     } catch(err){el.checked=!desired;modal("OpenD",message(err));}
     finally {el.disabled=false;}
   };

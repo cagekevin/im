@@ -125,17 +125,19 @@
             ctx.stroke();
             ctx.restore();
           } else if (layer.kind === "rect") {
-            const fill = color(layer.color);
-            if (!fill) continue;
+            const stroke = color(layer.color);
+            const fill = layer.fillColor ? color(layer.fillColor) : stroke;
+            if (!stroke || !fill) continue;
             const x0 = x(layer.i0), x1 = x(layer.i1), y0 = y(layer.priceHigh), y1 = y(layer.priceLow);
             if ([x0, x1, y0, y1].some(v => v == null)) continue;
             const left = Math.min(x0, x1), top = Math.min(y0, y1);
             const w = Math.max(1, Math.abs(x1 - x0)), h = Math.max(1, Math.abs(y1 - y0));
             ctx.save();
-            ctx.fillStyle = ctx.strokeStyle = fill;
+            ctx.fillStyle = fill;
             ctx.globalAlpha = layer.fillAlpha || 0;
             ctx.fillRect(left, top, w, h);
             ctx.globalAlpha = 1;
+            ctx.strokeStyle = stroke;
             ctx.lineWidth = layer.width || 1;
             ctx.setLineDash(dashes[layer.dash] || []);
             ctx.strokeRect(left, top, w, h);
@@ -546,7 +548,14 @@
           const last = times.length - 1;
           const from = Math.max(0, Math.min(last, prevVisible.from));
           const to = Math.max(from + 1, Math.min(last + 4, prevVisible.to));
-          program(() => scale.setVisibleLogicalRange({ from, to }));
+          // setData 后等图表库完成本帧重绘再恢复用户视口，避免被自动回最新 K 线覆盖。
+          if (remoteFrame) cancelAnimationFrame(remoteFrame);
+          remote = true;
+          remoteFrame = requestAnimationFrame(() => {
+            remoteFrame = 0;
+            if (destroyed) return;
+            program(() => scale.setVisibleLogicalRange({ from, to }));
+          });
         } else if (link.range) {
           receive("range", link.range);
         } else {

@@ -44,20 +44,61 @@ def _number(value, name, positive=True):
     return value
 
 
-def _items(obj, key):
-    values = obj.get(key, [])
-    if not isinstance(values, list) or any(not isinstance(x, dict) for x in values):
-        raise ValueError(key + " 必须是对象数组")
-    return values
+ROLES = ("zone_low", "zone_high", "entry", "stop", "target", "level")
+# 页面详情展示的作者原文（核心结论、多周期中枢、锚点、共识、价格行为、结构标签）；出图数组不在此列。
+REPORT_KEYS = ("meta", "verdict", "skipZone", "levels", "dedup", "friction", "pa", "chart_levels")
+
+
+def _level_price(scene, role):
+    for level in scene.get("price_levels") or []:
+        if role in (level.get("roles") or []):
+            return level.get("price")
+    return None
 
 
 def _rr(scene, target_price, entry, buffer):
-    stop = (scene.get("stop") or {}).get("price")
+    stop = _level_price(scene, "stop")
     direction = scene["dir"]
     if not entry or not stop or direction == "watch" or buffer is None:
         return None
     result = plan_rr(entry, stop, target_price, direction=direction, stop_buffer=buffer)
     return result["rr"] if result else None
+
+
+def _validate_levels(scene):
+    """一个价位一条：价格唯一、roles 合法；观察区成对（同一 zone 有上下沿）。"""
+    levels = scene.get("price_levels")
+    if not isinstance(levels, list) or not levels:
+        raise ValueError("场景缺少 price_levels")
+    seen, unique, zones = set(), set(), {}
+    for level in levels:
+        if not isinstance(level, dict):
+            raise ValueError("price_levels 项必须是对象")
+        price = _number(level.get("price"), "价位")
+        if price in seen:
+            raise ValueError("同一场景内价位重复：%s" % price)
+        seen.add(price)
+        roles = level.get("roles")
+        if not isinstance(roles, list) or not roles or any(r not in ROLES for r in roles):
+            raise ValueError("价位 roles 无效")
+        for role in roles:
+            if role in ("entry", "stop") and role in unique:
+                raise ValueError("场景只能有一个 %s 价位" % role)
+            unique.add(role)
+        if ("target" in roles or "level" in roles) and not (
+                isinstance(level.get("label"), str) and level["label"].strip()):
+            raise ValueError("目标或结构位缺少 label")
+        if level.get("high") is not None and _number(level["high"], "目标上沿") < price:
+            raise ValueError("目标区间高低颠倒")
+        zone_roles = [r for r in roles if r in ("zone_low", "zone_high")]
+        if zone_roles:
+            zone = level.get("zone")
+            if type(zone) is not int or zone < 0:
+                raise ValueError("观察区价位缺少 zone 序号")
+            zones.setdefault(zone, set()).update(zone_roles)
+    for zone, got in zones.items():
+        if got != {"zone_low", "zone_high"}:
+            raise ValueError("观察区 %s 必须同时有上下沿" % zone)
 
 
 def _validate(playbook):
@@ -83,32 +124,11 @@ def _validate(playbook):
         ranks.add(rank)
         if not isinstance(scene.get("title"), str) or not scene["title"].strip():
             raise ValueError("场景缺少 title")
-        for zone in _items(scene, "observation"):
-            low = _number(zone.get("low"), "观察区 low")
-            high = _number(zone.get("high"), "观察区 high")
-            if high < low:
-                raise ValueError("观察区高低颠倒")
-        if scene.get("entry") is not None:
-            _number(scene["entry"], "参考入场")
-        if scene.get("stop") is not None:
-            if not isinstance(scene["stop"], dict):
-                raise ValueError("stop 必须为对象")
-            _number(scene["stop"].get("price"), "失效位")
+        if not isinstance(scene.get("why"), str) or not scene["why"].strip():
+            raise ValueError("场景缺少 why")
+        _validate_levels(scene)
         if "stop_buffer" in scene:
             _number(scene["stop_buffer"], "止损缓冲", False)
-        for line in [*_items(scene, "targets"), *_items(scene, "chart_levels")]:
-            price = _number(line.get("price"), "目标/结构线")
-            if line.get("high") is not None and _number(line["high"], "目标上沿") < price:
-                raise ValueError("目标区间高低颠倒")
-            if not isinstance(line.get("label"), str) or not line["label"].strip():
-                raise ValueError("价格线缺少 label")
-        # 原计划固定值在发布时生成；盘中只代入实时价格算剩余 R。
-        for target in scene.get("targets", []):
-            target["planR"] = _rr(scene, target["price"], scene.get("entry"), scene.get("stop_buffer"))
-            target["nominalR"] = _rr(scene, target["price"], scene.get("entry"), 0)
-            if target.get("high") is not None:
-                target["planRHigh"] = _rr(scene, target["high"], scene.get("entry"), scene.get("stop_buffer"))
-                target["nominalRHigh"] = _rr(scene, target["high"], scene.get("entry"), 0)
     return {**playbook, "publishedAt": timeutil.now_iso(), "scenes": sorted(scenes, key=lambda s:s["rank"])}
 
 
@@ -146,7 +166,9 @@ def write(payload, watch_symbols):
             new = None
         elif action == "publish":
             playbook = payload.get("playbook")
-            if not isinstance(playbook, dict) or playbook.get("symbol", symbol) != symbol:
+            if not isinstance(playbook, dict):
+                raise ValueError("缺少 playbook")
+            if playbook.get("symbol", symbol) != symbol:
                 raise ValueError("剧本标的必须和注册股票一致")
             new = {"enabled": bool(old and old.get("enabled")),
                    "playbook": _validate({**playbook, "symbol": symbol})}
@@ -178,19 +200,30 @@ def prune(watch_symbols):
 
 
 def project(playbook, price):
-    """固定原剧本条件，只有当前价格代入同一 L2 R 公式。"""
+    """固定原剧本条件，全部 R 用同一个 L2 公式现算（计划 / 名义 / 剩余）。"""
     if not playbook:
         return None
     scenes = []
     for scene in playbook["scenes"]:
-        targets = []
+        entry = _level_price(scene, "entry")
         buffer = scene.get("stop_buffer")
-        for target in scene.get("targets", []):
-            cost = buffer if buffer is not None else 0
-            projected = {**target, "remainingR": _rr(scene, target["price"], price, cost)}
-            if target.get("high") is not None:
-                projected["remainingRHigh"] = _rr(scene, target["high"], price, cost)
-            targets.append(projected)
-        scenes.append({**scene, "targets": targets})
-    # 原报告元数据仅供作者和离线出图；图表 view 不传整份历史仪表盘。
-    return {"asOf": playbook["asOf"], "scenes": scenes}
+        cost = buffer if buffer is not None else 0
+        levels = []
+        for level in scene.get("price_levels", []):
+            item = {**level}
+            if "target" in level.get("roles", []):
+                item["planR"] = _rr(scene, level["price"], entry, buffer)
+                item["nominalR"] = _rr(scene, level["price"], entry, 0)
+                item["remainingR"] = _rr(scene, level["price"], price, cost)
+                if level.get("high") is not None:
+                    item["planRHigh"] = _rr(scene, level["high"], entry, buffer)
+                    item["nominalRHigh"] = _rr(scene, level["high"], entry, 0)
+                    item["remainingRHigh"] = _rr(scene, level["high"], price, cost)
+            levels.append(item)
+        scenes.append({**scene, "price_levels": levels})
+    # 作者原文里"为什么选这些价位"的文字与结构标签随 view=plans 下发；出图用的大数组不下发。
+    out = {"asOf": playbook["asOf"], "scenes": scenes}
+    for key in REPORT_KEYS:
+        if playbook.get(key) is not None:
+            out[key] = playbook[key]
+    return out

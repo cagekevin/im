@@ -1,11 +1,11 @@
-"""全标的实时快照的**唯一内存 store**。不落盘、不进判定/账本。
+"""计划票实时报价的**唯一内存 store**。不落盘、不进判定/账本。
 
 和 `live_state` 的分工（两者别混）：
-- `quote_state`：价格/涨跌，全标的，**给页面显示**（PLAN-20）
-- `live_state`：K 线 LiveFact（梯子/CD/位置），给图表预览及既有告警求值（PLAN-42）
+- `quote_state`：价格/涨跌，仅 OpenD 订阅的计划票，**给页面显示**
+- `live_state`：K 线 LiveFact（梯子/CD/位置），给图表预览
 
 读写约定：写时整体换 reference（`set_snapshot`），读无锁。
-app.py 广覆盖快照及订阅报价合并写，RoundContext 单请求取快照。
+OpenD worker 的计划票报价推送合并写，RoundContext 单请求取快照。
 """
 import threading
 
@@ -26,12 +26,12 @@ def set_snapshot(next_store):
         _store = next_store
 
 
-def merge(records, symbols=None):
-    """慢快报价共用现有 store，按真实行情时刻更新，拒绝迟到快照覆盖。"""
+def merge(records):
+    """计划票实时报价按真实行情时刻更新，拒绝迟到报价覆盖。"""
     global _store
     from timeutil import parse
     with _lock:
-        nxt = {s: v for s, v in _store.items() if symbols is None or s in symbols}
+        nxt = dict(_store)
         for sym, rec in records.items():
             ts = parse(rec.get("asOf"))
             prev = nxt.get(sym, {})

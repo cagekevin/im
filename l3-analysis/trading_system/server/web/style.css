@@ -1002,6 +1002,9 @@ tbody tr:hover {
 }
 
 .stock-results th .head-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--font-size-sm);
   padding: 0;
   min-height: var(--control-xs);
@@ -2044,8 +2047,9 @@ tr[data-concept] {
 
 .toast-root {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 9999;
   pointer-events: none;
 }

@@ -3,6 +3,7 @@
 
 定位：技术分析师附属工具（CONVENTIONS §1.4），不进 L1/L2/L3 运行时。
 只读已落盘 K 线（l2_in.kline_doc），支持单图或 --split 双图发送（Discord Bot API multipart）。
+每次出图同时在同目录生成电脑端完整剧本 HTML（同名 .html，默认 agents/output/playbook/US_XXX.html），供用户直接打开看全文。
 
 用法：
     python3 agents/scripts/playbook_image.py --data <单票注册剧本JSON>
@@ -12,6 +13,7 @@
     cat <json> | python3 agents/scripts/playbook_image.py --data -
 """
 import argparse
+import base64
 import datetime
 import io
 import json
@@ -25,7 +27,8 @@ import uuid
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(os.path.dirname(_HERE))
 _L2 = os.path.join(_REPO, "l2-compute")
-for _p in (_L2, os.path.join(_REPO, "common")):
+_TRADING = os.path.join(_REPO, "l3-analysis", "trading_system")
+for _p in (_L2, os.path.join(_REPO, "common"), _TRADING):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -41,6 +44,8 @@ try:
     import envfile  # noqa: E402
 except ImportError:
     envfile = None
+
+import playbook_doc  # noqa: E402  电脑端完整剧本 HTML 的唯一 owner（运行时模块，离线脚本只读复用）
 
 # ---------------------------------------------------------------------------
 # 全局设计令牌（1280 宽仪表盘，统一 20px 外边距 / 16px 内边距 / 14px 面板间距）
@@ -781,6 +786,17 @@ def _verdict(d, x, y, w, verdict, skip, do=True):
     return cy - y
 
 
+def _scene_levels(p, *roles):
+    return [lv for lv in (p.get("price_levels") or [])
+            if isinstance(lv, dict) and any(r in (lv.get("roles") or []) for r in roles)]
+
+
+def _scene_stop_text(p):
+    for lv in _scene_levels(p, "stop"):
+        return lv.get("note") or str(lv.get("price", ""))
+    return ""
+
+
 def _target_pills(d, x, y, w, targets, do=True):
     f = _font(11, bold=True)
     if not targets:
@@ -828,12 +844,12 @@ def _plan_card(d, x, y, w, h, p, do=True):
     kv_lh = 18
 
     # 统一行序列：触发 → 目标赔率 → 主防守 → 远端 OCO（先对去哪/赔率，再看错了怎么防守）
-    targets = p.get("targets") or []
+    targets = _scene_levels(p, "target")
     tgt_h = _target_pills(d, 0, 0, vw, targets, False) if targets else 0
     rows = [("触发条件", "text",  p.get("trigger", ""), False)]
     if tgt_h:
         rows.append(("目标赔率", "pills", None, False))
-    rows += [("主防守",   "text", (p.get("stop") or {}).get("note", "") or str((p.get("stop") or {}).get("price", "")), True),
+    rows += [("主防守",   "text", _scene_stop_text(p), True),
              ("远端 OCO", "text", p.get("oco", ""),  False)]
 
     # 若仅测高（h is None），返回精确所需高度
@@ -1815,6 +1831,37 @@ def _load_playbook(data):
     return pb
 
 
+def _chart_png_bytes(pb, images):
+    """HTML 内嵌的 K 线图：--split 时复用 charts 图，否则单独渲一张只含图表的 PNG。"""
+    for tag, img in images:
+        if tag == "charts":
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return buf.getvalue()
+    bars_by_lv, ema_by_lv = _load_bars(pb)
+    if not bars_by_lv:
+        return None
+    charts_h = len(bars_by_lv) * CHART_H + max(0, len(bars_by_lv) - 1) * GAP
+    h2 = PAD + charts_h + PAD
+    img2 = Image.new("RGB", (W * S, int(math.ceil(h2)) * S), BG)
+    d2 = _ScaledDraw(img2)
+    y = PAD
+    for lv, bars in bars_by_lv.items():
+        y += _draw_chart(d2, y, bars, ema_by_lv[lv], lv, pb["chart_levels"], pb["groups"], pb) + GAP
+    img2 = img2.resize((W, int(math.ceil(h2))), Image.LANCZOS)
+    buf = io.BytesIO()
+    img2.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def write_playbook_html(pb, path, chart_pngs=()):
+    text = playbook_doc.build_html(pb, chart_pngs)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return len(text.encode("utf-8"))
+
+
 def main():
     ap = argparse.ArgumentParser(description="剧本 JSON → 结构化卡片图 → Discord")
     source = ap.add_mutually_exclusive_group(required=True)
@@ -1861,6 +1908,12 @@ def main():
             f.write(png)
         print("已出图：%s (%d×%d, %d 字节)" % (path, img.width, img.height, len(png)))
         named_pngs.append((tag, png))
+
+    html_path = (root + ".html") if args.out else os.path.join(
+        os.path.dirname(os.path.abspath(base_out)), pb["symbol"].replace(".", "_") + ".html")
+    chart_png = _chart_png_bytes(pb, images)
+    nbytes = write_playbook_html(pb, html_path, [chart_png] if chart_png else [])
+    print("已生成 HTML：%s (%d 字节)" % (html_path, nbytes))
 
     if not args.no_send:
         ok, detail = _send(named_pngs, pb)

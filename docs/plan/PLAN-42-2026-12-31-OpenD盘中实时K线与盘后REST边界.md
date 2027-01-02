@@ -31,8 +31,8 @@ REST 正式数据 ─ 正式 facts ────合并显示 ──────�
 
 ## 3. 单票数据与 R
 
-- `playbook.asOf` 保留日期或带时区时间；`scenes` 必含 rank/dir/title，可选原文 trigger、entry、stop `{price,period,note}`、stop_buffer、observation `[low,high]`、chart_levels 及 targets `{label,price,high?,proof,good}`；作者的报告元数据同一 playbook 保存给出图。原作者赔率证明保留；价位不从运行时文本猜。观察类/入场或有效止损缺失时 R 不适用。
-- L2 `trade_math.plan_rr` 为唯一方向公式，由原 Agent 公式移来。发布时以原参考入场、固定失效、固定目标和明确缓冲产生 planR/nominalR（区间两端各有值）；盘中只把同一公式的 entry 替换为当前有效报价得到 remainingR。无实时价时剩余 R 不伪装成实时，未知缓冲标名义，价格到/越过目标不伪装正向空间。仅展示，不验策略或发信号；实际成交、盈亏另归账本。
+- `playbook.asOf` 保留日期或带时区时间；`scenes` 必含 rank/dir/title/`why`/`price_levels`（`why` 是作者 1–3 句白话“为什么选这个位置、依据与证伪”，网页悬停卡只展示它）：一个价位一条 `{price,roles,zone?,label?,note?,high?,proof?,good?}`，`roles` 取 `zone_low/zone_high/entry/stop/target/level`（同价多角色写进同一条 roles，不再分 observation/entry/stop/targets/chart_levels 五套字段；观察区上下沿成对并带 zone 序号）；可选原文 trigger、stop_buffer、oco、probTag、note；作者的报告元数据同一 playbook 保存给出图。原作者赔率证明保留；价位不从运行时文本猜。观察类/入场或有效止损缺失时 R 不适用。
+- L2 `trade_math.plan_rr` 为唯一方向公式，由原 Agent 公式移来。读取时由 `project()` 以原参考入场、固定失效、固定目标和明确缓冲现算 planR/nominalR（区间两端各有值），盘中再把同一公式的 entry 替换为当前有效报价得到 remainingR；派生 R 不存进注册表。无实时价时剩余 R 不伪装成实时，未知缓冲标名义，价格到/越过目标不伪装正向空间。仅展示，不验策略或发信号；实际成交、盈亏另归账本。
 
 ## 4. 接口与前后端
 
@@ -43,6 +43,7 @@ HTTP 路由数量不增：
 | `POST /api/settings` | `section=trade_plans` 的 `publish/enable/disable/clear`；同一原子文件锁；旧 `alerts/opend` 专用设置删除，`notify` 非告警通知仍可配置。 |
 | `GET /api/overview?view=plans` | `rows` 为关注股票行情；`registered` 为 Watchlist 内全部已登记剧本的 `{symbol,asOf}[]`；同已有 `levels/levelLabels`。 |
 | `GET /api/stock/{symbol}?view=plans` | 原行情/图表及 playbook（日期/场景与 R）/liveStatus；正常 view 与复制正式 facts card 不变。 |
+| `GET /playbook/{symbol}` | 个股页剧本 Tab 栏「完整剧本 ↗」链接：按注册表原文现场渲染电脑端完整剧本 HTML（不含 K 线图）；`playbook_doc.build_html` 唯一 owner，离线出图脚本复用并内嵌图表。 |
 | `POST /api/concepts` | Watchlist 成员删完时删除其整票注册剧本；从一个概念移出但仍在别的概念时保留。 |
 | `GET /api/opend` / `POST /api/fetch` | 原 OpenD start/stop 与状态；不新增行情接口。 |
 

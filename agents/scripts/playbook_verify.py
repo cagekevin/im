@@ -417,6 +417,13 @@ def _replay(path, checks, session_closes, through):
         last = event
 
 
+def _level_price(scene, role):
+    for level in scene.get("price_levels", []):
+        if role in (level.get("roles") or []):
+            return level.get("price")
+    return None
+
+
 def registered_risk(playbook):
     """只搬注册剧本明确给出的数值，不从触发文字推导条件。"""
     risk, gaps = [], []
@@ -424,16 +431,18 @@ def registered_risk(playbook):
         if scene.get("dir") == "watch":
             continue
         rank = scene["rank"]
-        stop = (scene.get("stop") or {}).get("price")
-        targets = [price for target in scene.get("targets", [])
-                   for price in (target.get("price"), target.get("high")) if price is not None]
-        missing = [name for name, value in (("entry", scene.get("entry")), ("stop.price", stop),
+        entry = _level_price(scene, "entry")
+        stop = _level_price(scene, "stop")
+        targets = [price for level in scene.get("price_levels", [])
+                   if "target" in (level.get("roles") or [])
+                   for price in (level.get("price"), level.get("high")) if price is not None]
+        missing = [name for name, value in (("entry", entry), ("stop.price", stop),
                    ("stop_buffer", scene.get("stop_buffer")), ("targets", targets))
                    if value is None or value == []]
         if missing:
             gaps.append({"rank": rank, "missing": missing})
             continue
-        risk.append({"id": str(rank), "direction": scene["dir"], "entry": scene["entry"],
+        risk.append({"id": str(rank), "direction": scene["dir"], "entry": entry,
                      "entry_source": "注册剧本 entry（计划价）", "stop": stop, "targets": targets,
                      "stop_buffer": scene["stop_buffer"],
                      "cost_source": scene.get("cost_source") or "注册剧本 stop_buffer"})

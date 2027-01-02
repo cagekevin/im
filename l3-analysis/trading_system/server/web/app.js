@@ -145,12 +145,11 @@ function boot() {
   });
   opendStatus();
   loadSearch();
-  // 只刷新已启用轮询的显示数据，不启动抓取，不打断正在编辑的对话框；刷新不重建页面与图表。
+  // 只有剧本中心在 OpenD 开启时每 15 秒刷新；其他页面不做周期自动刷新。
   let lastRefresh=Date.now();
   function autoRefresh(force=false) {
     const now=Date.now();
-    const interval=state.page==="plans"?15000:60000;
-    if((force||now-lastRefresh>=interval) && (polling||state.page==="plans") && !$("dialog").open && document.visibilityState==="visible") {lastRefresh=now;refreshPage(true);}
+    if((force||now-lastRefresh>=15000) && polling && state.page==="plans" && !$("dialog").open && document.visibilityState==="visible") {lastRefresh=now;refreshPage(true);}
   }
   setInterval(()=>autoRefresh(),5000);
   document.addEventListener("visibilitychange",()=>autoRefresh(true));

@@ -159,6 +159,9 @@ button.active {
   border-bottom: 1px solid var(--line);
 }
 #plan-scenarios button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 24px;
   max-width: 100%;
   padding: 3px 8px;
@@ -167,12 +170,48 @@ button.active {
   border-radius: 0;
   background: transparent;
   font-size: var(--font-size-xs);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   text-align: left;
 }
 #plan-scenarios button.active { background: var(--blue-soft); color: var(--blue-strong); }
+.plan-tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--plan-neutral); }
+#plan-scenarios button[data-dir="long"] .plan-tab-dot { background: var(--plan-long); }
+#plan-scenarios button[data-dir="short"] .plan-tab-dot { background: var(--plan-short); }
+#plan-scenarios button[data-dir="watch"] .plan-tab-dot { background: var(--plan-neutral); }
 #plan-scene-info { padding: 3px 8px; font-size: var(--font-size-sm); }
+#plan-scenarios .plan-doc-link {
+  margin-left: 2px;
+  align-self: center;
+  padding: 3px 8px;
+  font-size: var(--font-size-xs);
+  color: var(--blue-strong);
+  text-decoration: none;
+  white-space: nowrap;
+}
+#plan-scenarios .plan-doc-link:hover { text-decoration: underline; }
+
+/* 场景详情浮层：悬停/聚焦 Tab 时显示当前场景的完整文字（触发、价位、OCO、备注）。 */
+.plan-tip {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: min(380px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-xs);
+  line-height: 1.55;
+}
+.plan-tip[hidden] { display: none; }
+.plan-tip-title { font-weight: 600; font-size: var(--font-size-sm); }
+.plan-tip-meta { color: var(--muted); margin-bottom: 2px; }
+.plan-tip-why { margin-top: 4px; }
+.plan-tip-sec { margin-top: 6px; }
+.plan-tip-sec b { display: block; color: var(--muted); font-weight: 500; }
+.plan-tip-sec span { white-space: pre-wrap; }
 
 .stock-results .plan-focus-table { table-layout: fixed; }
 .stock-results .plan-focus-table th:nth-child(1) { width: 26%; }

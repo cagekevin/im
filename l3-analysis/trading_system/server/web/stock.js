@@ -1,7 +1,7 @@
 "use strict";
 // 股票页右侧详情渲染：多周期图、指标开关、复制缠论与截图、公司业务；不再承担独立个股页面壳与导航。
 import { state } from "./state.js";
-import { $, esc, fmt, pct, tone, levelLabel, displayTime, message, modal, symbolLabel, toast, asOfDate, consensusAsOfDate } from "./ui.js";
+import { $, esc, fmt, pct, tone, levelLabel, priceSourceLabel, displayTime, message, modal, symbolLabel, toast, asOfDate, consensusAsOfDate } from "./ui.js";
 import { overview, fetchStock, fetchConceptMembers, isAbortError } from "./api.js";
 import { isCurrentRequest } from "./router.js";
 import { buildChanlunCopyText } from "./chanlun_copy.js";
@@ -13,13 +13,32 @@ let detailContext=null, detailProfile=null;
 let playbook=null, activeScene=null, liveStatus={}, planQuote={};
 let stockActiveLevel="daily";
 let stockChartPreset=null;
-let stockLayers=["chanlun"];
+const LAYER_STORAGE_KEY="stock-layers";
+const STOCK_LAYER_IDS=["ladder","chanlun","macd","relspy","plan"];
+const STOCK_LAYER_DEFAULTS=["chanlun","plan"];
+function loadStockLayers() {
+  try {
+    const raw=localStorage.getItem(LAYER_STORAGE_KEY);
+    if(raw===null)return [...STOCK_LAYER_DEFAULTS];
+    const list=JSON.parse(raw);
+    if(!Array.isArray(list))return [...STOCK_LAYER_DEFAULTS];
+    return STOCK_LAYER_IDS.filter(id=>list.includes(id));
+  } catch { return [...STOCK_LAYER_DEFAULTS]; }
+}
+function saveStockLayers() {
+  try { localStorage.setItem(LAYER_STORAGE_KEY, JSON.stringify(stockLayers)); } catch {}
+}
+let stockLayers=loadStockLayers();
 let detailRequest=0;
 let detailAbort=null;
 let copyRequest=0, copyAbort=null;
 let shotRequest=0, shotAbort=null;
 // 面板元数据（level / DOM / 当前 series）；实例创建、数据更新、销毁统一经 LadderChart.mount/update/destroy。
 const chartEntries=new Map();
+const LAYER_TOGGLES=[["ladder","蓝黄梯 / CD"],["chanlun","缠论"],["macd","MACD"],["relspy","相对SPY"],["plan","剧本"]];
+function layerTogglesHtml(plans) {
+  return LAYER_TOGGLES.filter(([id])=>id!=="plan"||plans).map(([l,text])=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+text+'</label>').join("");
+}
 let chartSeries={}, chartLink=null, chartSymbol=null, chartSwitchRequest=0, chartSwitchAbort=null;
 function linkSignals(controller, signals) {
   const list=Array.isArray(signals)?signals:[signals];
@@ -248,6 +267,7 @@ function bindDetailControls() {
   document.querySelectorAll("[data-layer]").forEach(el=>el.onchange=()=>{
     const set=new Set(stockLayers);el.checked?set.add(el.dataset.layer):set.delete(el.dataset.layer);
     stockLayers=[...set];
+    saveStockLayers();
     for(const entry of chartEntries.values()) {
       if(!entry.host?.isConnected)continue;
       updateChartEntry(entry, chartSeries[entry.level]||entry.series||{}, !!entry.multi);
@@ -320,7 +340,7 @@ export async function loadDetail(id, context, signals=null, options={}) {
       (context.plans?'<div id="plan-scene-info"></div>':'')+
       '<div class="toolbar chart-tools"><div class="tf-picker">'+tfPickerHtml(levels,labels)+'</div>'+
       '<select id="chart-preset" aria-label="多周期"><option value="">多周期</option>'+presetOptionsHtml(labels)+'</select>'+
-      [["ladder","蓝黄梯 / CD"],["chanlun","缠论"],["macd","MACD"],["relspy","相对SPY"]].map(([l,text])=>'<label class="switch"><input type="checkbox" data-layer="'+l+'" '+(stockLayers.includes(l)?"checked":"")+'>'+text+'</label>').join("")+
+      layerTogglesHtml(!!context.plans)+
       '<span id="chart-switch-status" role="status" hidden></span>'+
       '<button type="button" class="icon-button chart-fullscreen" aria-label="全屏" title="全屏">'+FULLSCREEN_ICON+'</button></div>'+
       '<div class="chart-stage"><div class="chart-grid '+(stockChartPreset?"multi":"")+'"></div></div></section></div></div>';
@@ -483,55 +503,135 @@ async function switchCharts() {
 }
 function selectedScene() {return playbook?.scenes?.find(x=>x.rank===activeScene);}
 function rrText(value) {return Number.isFinite(value)?value.toFixed(2)+"R":"—";}
+let planTipEl=null, planTipTimer=0;
+function planTipNode() {
+  if(!planTipEl||!planTipEl.isConnected) {
+    planTipEl=document.createElement("div");
+    planTipEl.className="plan-tip";
+    planTipEl.setAttribute("role","tooltip");
+    planTipEl.hidden=true;
+    document.body.appendChild(planTipEl);
+    planTipEl.addEventListener("mouseenter",()=>clearTimeout(planTipTimer));
+    planTipEl.addEventListener("mouseleave",hidePlanTip);
+  }
+  return planTipEl;
+}
+function hidePlanTip() {
+  clearTimeout(planTipTimer);
+  if(planTipEl)planTipEl.hidden=true;
+}
+function scheduleHidePlanTip() {
+  clearTimeout(planTipTimer);
+  planTipTimer=setTimeout(hidePlanTip,150);
+}
+function sceneTipHtml(scene) {
+  const meta=[scene.logicLevel?"逻辑周期 "+scene.logicLevel:"",scene.probTag||""].filter(Boolean).join(" · ");
+  return '<div class="plan-tip-title">'+esc(planDirectionLabel(scene.dir)+" · "+(scene.title||""))+'</div>'+
+    (meta?'<div class="plan-tip-meta">'+esc(meta)+'</div>':"")+
+    (scene.why?'<div class="plan-tip-why">'+esc(scene.why)+'</div>':"")+
+    (scene.trigger?'<div class="plan-tip-sec"><b>触发条件</b><span>'+esc(scene.trigger)+'</span></div>':"")+
+    (scene.note?'<div class="plan-tip-sec"><b>备注</b><span>'+esc(scene.note)+'</span></div>':"");
+}
+let planTipAnchor=null;
+function showPlanTip(anchor,scene) {
+  clearTimeout(planTipTimer);
+  if(planTipEl&&!planTipEl.hidden&&planTipAnchor===anchor)return;
+  const tip=planTipNode();
+  tip.innerHTML=sceneTipHtml(scene);
+  tip.hidden=false;
+  planTipAnchor=anchor;
+  const r=anchor.getBoundingClientRect();
+  const spaceBelow=window.innerHeight-r.bottom-14, spaceAbove=r.top-14;
+  const below=spaceBelow>=200||spaceBelow>=spaceAbove;
+  tip.style.maxHeight=Math.max(120,Math.min(Math.round(window.innerHeight*0.7),Math.max(below?spaceBelow:spaceAbove,120)))+"px";
+  const w=tip.offsetWidth, h=tip.offsetHeight;
+  const left=Math.max(8,Math.min(r.left,window.innerWidth-w-8));
+  const top=below?r.bottom+6:Math.max(8,r.top-h-6);
+  tip.style.left=left+"px";
+  tip.style.top=top+"px";
+}
+window.addEventListener("scroll",e=>{if(!planTipEl||e.target!==planTipEl)hidePlanTip();},true);
 function renderPlanScenes() {
-  const host=$("plan-scenarios"), info=$("plan-scene-info");if(!host||!info)return;
+  const host=$("plan-scenarios"), info=$("plan-scene-info");if(!host||!info){hidePlanTip();return;}
   const data=liveStatus[stockActiveLevel]||{};
-  const source=planQuote.priceSource==="futu_push"?"OpenD 订阅价":planQuote.priceSource==="futu_snapshot"?"OpenD 快照":"正式收盘价";
+  const source=priceSourceLabel(planQuote.priceSource);
   const status=data.state==="active"?"已订阅"+(data.barsCount?" · 近期 "+data.barsCount+" 根":"")+(data.coverage?" · "+data.coverage:""):data.reason||"未取得实时K线";
-  host.innerHTML=(playbook?.scenes?.map(x=>'<button role="tab" aria-selected="'+(activeScene===x.rank)+'" data-plan-scene="'+x.rank+'" class="'+(activeScene===x.rank?'active':'')+'" title="'+esc([x.title,x.trigger,x.stop?.note].filter(Boolean).join("\n"))+'">'+esc((({long:"多头",short:"空头",watch:"观察"})[x.dir]||"方向未注明")+" · "+x.title)+'</button>').join("")||'<span class="muted">待发布剧本</span>');
+  const scenes=playbook?.scenes||[];
+  const signature=scenes.map(x=>x.rank+"|"+x.dir+"|"+(x.dirLabel||x.title)).join("\u0001");
+  if(!scenes.length) {
+    if(host.dataset.planSig!==""){host.innerHTML='<span class="muted">待发布剧本</span>';host.dataset.planSig="";}
+  } else if(host.dataset.planSig!==signature) {
+    host.dataset.planSig=signature;
+    host.innerHTML=scenes.map(x=>'<button role="tab" aria-selected="'+(activeScene===x.rank)+'" data-plan-scene="'+x.rank+'" data-dir="'+esc(x.dir)+'" aria-label="'+esc(planDirectionLabel(x.dir)+" · "+x.title)+'" class="'+(activeScene===x.rank?'active':'')+'"><span class="plan-tab-dot" aria-hidden="true"></span>'+esc(x.dirLabel||x.title)+'</button>').join("")+(state.symbol?'<a class="plan-doc-link" href="/playbook/'+encodeURIComponent(state.symbol)+'" target="_blank" rel="noopener" title="在新标签页打开完整剧本">完整剧本 ↗</a>':"");
+    host.querySelectorAll("button[data-plan-scene]").forEach(btn=>{
+      const scene=scenes.find(s=>s.rank===Number(btn.dataset.planScene));
+      if(!scene)return;
+      btn.addEventListener("mouseenter",()=>showPlanTip(btn,scene));
+      btn.addEventListener("mouseleave",scheduleHidePlanTip);
+      btn.addEventListener("focus",()=>showPlanTip(btn,scene));
+      btn.addEventListener("blur",hidePlanTip);
+    });
+  }
+  host.querySelectorAll("button[data-plan-scene]").forEach(btn=>{
+    const on=Number(btn.dataset.planScene)===activeScene;
+    btn.classList.toggle("active",on);
+    btn.setAttribute("aria-selected",String(on));
+  });
   info.innerHTML='<span class="muted" title="'+esc(status)+'">'+esc(source)+' · '+esc(displayTime(planQuote.priceAsOf))+' · '+esc(status)+'</span>';
 }
+function sceneZones(scene) {
+  const zones=new Map();
+  for(const level of scene?.price_levels||[]) {
+    const roles=Array.isArray(level.roles)?level.roles:[];
+    const idx=level.zone??0;
+    const zone=zones.get(idx)||{};
+    if(roles.includes("zone_low"))zone.low=level.price;
+    if(roles.includes("zone_high"))zone.high=level.price;
+    zones.set(idx,zone);
+  }
+  return [...zones.values()].filter(z=>Number.isFinite(z.low)&&Number.isFinite(z.high)&&z.high!==z.low);
+}
 function planLines() {
+  if(!stockLayers.includes("plan"))return [];
   const scene=selectedScene();if(!scene)return [];
   const lines=[];
-  const directionColor=planDirectionColor(scene.dir);
-  const add=(id,price,title,lineStyle,color=directionColor,lineWidth=1)=>{
-    if(!Number.isFinite(price))return;
-    const existing=lines.find(x=>x.price===price);
-    if(existing){
-      existing.title+=" / "+title;
-      if(id==="stop")Object.assign(existing,{color,lineStyle,lineWidth});
-      return;
-    }
-    lines.push({id,price,title,color,lineStyle,lineWidth});
-  };
-  for(const [i,z] of (scene.observation||[]).entries()) {
-    add("obs-low-"+i,z.low,(z.label||"观察区")+(z.low===z.high?"":" 下沿"),2);
-    if(z.high!==z.low)add("obs-high-"+i,z.high,(z.label||"观察区")+" 上沿",2);
+  const dir=scene.dir, baseColor=planDirectionColor(dir), targetColor=planDirectionColor(dir,"target");
+  for(const [i,level] of (scene.price_levels||[]).entries()) {
+    if(!Number.isFinite(level.price))continue;
+    const roles=Array.isArray(level.roles)?level.roles:[];
+    const zoneLow=roles.includes("zone_low"),zoneHigh=roles.includes("zone_high");
+    const titles=[];
+    if(zoneLow||zoneHigh)titles.push(zoneLow&&zoneHigh?"观察位":"观察区"+(zoneLow?" 下沿":" 上沿"));
+    if(roles.includes("entry"))titles.push("参考入场");
+    if(roles.includes("stop"))titles.push("结构失效");
+    if(roles.includes("target"))titles.push((level.label||"目标")+" · "+rrText(level.planR??level.nominalR)+" → "+rrText(level.remainingR));
+    else if(roles.includes("level"))titles.push(level.label||"结构位");
+    let color=baseColor,lineStyle=2,lineWidth=1;
+    if(roles.includes("stop")){color=planDirectionColor(dir,"stop");lineStyle=3;lineWidth=2;}
+    else if(roles.includes("entry")){color=planDirectionColor(dir,"entry");lineStyle=3;lineWidth=2;}
+    else if(roles.includes("target"))color=targetColor;
+    lines.push({id:"level-"+i,price:level.price,title:titles.join(" / "),color,lineStyle,lineWidth});
+    if(roles.includes("target")&&Number.isFinite(level.high))
+      lines.push({id:"level-"+i+"-high",price:level.high,title:(level.label||"目标")+" 上沿 · "+rrText(level.planRHigh??level.nominalRHigh)+" → "+rrText(level.remainingRHigh),color:targetColor,lineStyle:2,lineWidth:1});
   }
-  add("entry",scene.entry,"参考入场",3,planDirectionColor(scene.dir,"entry"),2);
-  add("stop",scene.stop?.price,"结构失效",3,planDirectionColor(scene.dir,"stop"),2);
-  const targetColor=planDirectionColor(scene.dir,"target");
-  for(const [i,t] of (scene.targets||[]).entries()) {
-    add("target-"+i,t.price,t.label+" · "+rrText(t.planR??t.nominalR)+" → "+rrText(t.remainingR),2,targetColor);
-    add("target-high-"+i,t.high,t.label+" 上沿 · "+rrText(t.planRHigh??t.nominalRHigh)+" → "+rrText(t.remainingRHigh),2,targetColor);
-  }
-  for(const [i,l] of (scene.chart_levels||[]).entries())add("extra-"+i,l.price,l.label,2);
   return lines;
 }
-const PLAN_DIRECTION_COLORS={
-  long:{line:"--plan-long",entry:"--plan-long-entry",target:"--plan-long-target",stop:"--plan-short"},
-  short:{line:"--plan-short",entry:"--plan-short-entry",target:"--plan-short-target",stop:"--plan-long"},
-  watch:{line:"--plan-neutral",entry:"--plan-neutral",target:"--plan-neutral-target",stop:"--plan-neutral"}
+const PLAN_DIRECTIONS={
+  long:{label:"多头",line:"--plan-long",entry:"--plan-long-entry",target:"--plan-long-target",stop:"--plan-short"},
+  short:{label:"空头",line:"--plan-short",entry:"--plan-short-entry",target:"--plan-short-target",stop:"--plan-long"},
+  watch:{label:"观察",line:"--plan-neutral",entry:"--plan-neutral",target:"--plan-neutral-target",stop:"--plan-neutral"}
 };
+function planDirectionLabel(dir) { return PLAN_DIRECTIONS[dir]?.label || "方向未注明"; }
 function planDirectionColor(dir,role="line") {
-  const colors=PLAN_DIRECTION_COLORS[dir]||PLAN_DIRECTION_COLORS.watch;
+  const colors=PLAN_DIRECTIONS[dir]||PLAN_DIRECTIONS.watch;
   return colors[role]||colors.line;
 }
 function chartLayers(series) {
   const layers=(window.LadderChart?.listIndicators()||[]).filter(x=>stockLayers.includes(x.id)).flatMap(x=>x.build(series));
-  const scene=selectedScene();
-  for(const z of scene?.observation||[])if(z.high!==z.low)layers.push({kind:"rect",stage:"under",i0:0,i1:(series.bars||[]).length-1,priceHigh:z.high,priceLow:z.low,color:planDirectionColor(scene.dir),fillAlpha:0.08,dash:"dotted"});
+  if(stockLayers.includes("plan")) {
+    const scene=selectedScene();
+    for(const z of sceneZones(scene))layers.push({kind:"rect",stage:"under",i0:0,i1:(series.bars||[]).length-1,priceHigh:z.high,priceLow:z.low,color:planDirectionColor(scene.dir),fillColor:"--yellow",fillAlpha:0.07,dash:"dotted"});
+  }
   return layers;
 }
 function chartPanes(series) {

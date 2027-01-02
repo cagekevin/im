@@ -26,7 +26,7 @@ import _boot_trading  # noqa: E402,F401  sys.path 只在这里设一次
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 import atomic_json    # noqa: E402
@@ -35,6 +35,7 @@ import events      # noqa: E402
 import executor    # noqa: E402
 import filelock    # noqa: E402
 import paths_l3 as paths  # noqa: E402
+import playbook_doc  # noqa: E402
 import read_model  # noqa: E402
 import settings    # noqa: E402
 import store       # noqa: E402
@@ -75,6 +76,17 @@ async def _no_cache_ui(request, call_next):
 def index():
     """单页应用。路由靠 query（`/?symbol=US.QQQ`），可直接收藏/分享。"""
     return FileResponse(os.path.join(WEB, "index.html"))
+
+
+@app.get("/playbook/{symbol}", response_class=HTMLResponse)
+def playbook_html(symbol: str):
+    """完整剧本（电脑端 HTML）：按注册表原文现场渲染（不含 K 线图），个股页「完整剧本」链接打开。"""
+    import html as _html
+    try:
+        pb = trade_plans.playbook_for(symbol)
+    except (ValueError, OSError) as exc:
+        return HTMLResponse("<h1>没有该股票的剧本</h1><p>%s</p>" % _html.escape(str(exc)), status_code=404)
+    return HTMLResponse(playbook_doc.build_html(pb))
 
 
 def _err(status, code, message, detail=None):
@@ -583,18 +595,16 @@ def _run_external(jid, symbols):
 # ---------------------------------------------------------------------------
 import json as _json  # noqa: E402
 import subprocess as _subprocess  # noqa: E402
-import tempfile as _tempfile  # noqa: E402
 import queue as _queue  # noqa: E402
 import time as _time  # noqa: E402
 import trade_plans  # noqa: E402
 
 import live_state  # noqa: E402  K 线临时事实内存 store
-import quote_state  # noqa: E402  全标的实时快照 store（页面显示用，PLAN-20）
+import quote_state  # noqa: E402  计划票实时快照 store
 
-_opend_timer = None
+_opend_running = False
 _opend_lock = threading.Lock()
 _opend_worker_lock = threading.Lock()  # a restarted generation waits for old SDK worker cleanup
-OPEND_INTERVAL = 60  # 秒，写死（用户口径：不做多档频率）
 
 
 def _opend_subscription_plan(ctx=None):
@@ -603,73 +613,6 @@ def _opend_subscription_plan(ctx=None):
     extra = read_model.starred_extra_periods(ctx)
     return {(s, lv) for s in trade_plans.enabled(ctx)
             for lv in [*periods_mod.KNOWN, *trade_plans.EXTRA_PERIODS, "quote", *extra.get(s, [])]}
-
-
-def _market_closed_reason():
-    """盘外返回原因，盘内返回 None。周末 + 美东时段外。now_iso() 是美东时刻。"""
-    import datetime as _dt
-    if _dt.datetime.now(timeutil.et_tz()).weekday() >= 5:
-        return "weekend"
-    now_hm = timeutil.now_iso()[11:16]
-    open_hm = "%02d:%02d" % (periods_mod.US_EQUITY_OPEN_MIN // 60,
-                             periods_mod.US_EQUITY_OPEN_MIN % 60)
-    close_hm = "%02d:%02d" % (periods_mod.US_EQUITY_CLOSE_MIN // 60,
-                              periods_mod.US_EQUITY_CLOSE_MIN % 60)
-    if now_hm < open_hm or now_hm > close_hm:
-        return "off_hours"
-    return None
-
-
-def _opend_quotes_tick(gen=None):
-    """全标的快照一轮。失败只记日志；拉到才换，一只都没解析出来就保留上一轮。"""
-    try:
-        syms = _watchlist_symbols()
-        if not syms:
-            return
-        tmpdir = _tempfile.mkdtemp(prefix="opend-quote-")
-        try:
-            lpath = os.path.join(tmpdir, "list.json")
-            with open(lpath, "w", encoding="utf-8") as f:
-                _json.dump({"symbols": [{"code": c} for c in syms]}, f)
-            script = os.path.join(l2_in.adapter_dir("futu-opend"), "adapter.py")
-            cmd = ["uv", "run", "--with", "futu-api", "python", script,
-                   "--mode", "quote", "--list", lpath]
-            proc = _subprocess.run(cmd, capture_output=True, text=True,
-                                   cwd=os.path.dirname(os.path.dirname(os.path.dirname(HERE))),
-                                   timeout=120)
-            if proc.returncode != 0:
-                _log_opend("快照 adapter 失败: " + proc.stderr[-300:])
-                return
-            nxt = {}
-            for line in proc.stdout.splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    rec = _json.loads(line)
-                except ValueError:
-                    continue
-                sym = rec.get("symbol")
-                if sym not in syms or rec.get("price") is None:
-                    continue
-                nxt[sym] = rec
-            if nxt:
-                with _opend_lock:
-                    if gen is None or gen == _opend_gen:
-                        quote_state.merge(nxt, symbols=set(syms))
-        finally:
-            try:
-                import shutil
-                shutil.rmtree(tmpdir, ignore_errors=True)
-            except OSError:
-                pass
-    except Exception as e:
-        _log_opend("快照轮询异常: %s" % e)
-
-
-def _opend_tick(gen=None):
-    """每 60s 广覆盖报价；计划 K 线由常驻 worker 更新。"""
-    if not _market_closed_reason():
-        _opend_quotes_tick(gen)
 
 
 def _read_opend_events(proc, events):
@@ -806,52 +749,32 @@ def _log_opend(msg):
     print("[OpenD盘中] " + str(msg), file=sys.stderr)
 
 
-_opend_gen = 0   # generation：stop / 重新 start 都递增，旧 Timer 回调失效
+_opend_gen = 0   # generation：stop / 重新 start 都递增，旧 worker 回调失效
 
 
 def _opend_start():
-    global _opend_timer, _opend_gen
+    global _opend_running, _opend_gen
     with _opend_lock:
-        if _opend_timer is not None:
+        if _opend_running:
             return
+        _opend_running = True
         _opend_gen += 1
         gen = _opend_gen
-        _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop, args=(gen,))
-        _opend_timer.daemon = True
-        _opend_timer.start()
     threading.Thread(target=_opend_worker_loop, args=(gen,), daemon=True).start()
-    # Start request returns without waiting for broad quote I/O.
-    threading.Thread(target=_opend_tick, args=(gen,), daemon=True).start()
-
-
-def _opend_loop(gen):
-    global _opend_timer
-    with _opend_lock:
-        if gen != _opend_gen or _opend_timer is None:
-            return   # 已被 stop 或重启，旧回调作废
-    _opend_tick(gen)
-    with _opend_lock:
-        if gen != _opend_gen or _opend_timer is None:
-            return
-        _opend_timer = threading.Timer(OPEND_INTERVAL, _opend_loop, args=(gen,))
-        _opend_timer.daemon = True
-        _opend_timer.start()
 
 
 def _opend_stop():
-    global _opend_timer, _opend_gen
+    global _opend_running, _opend_gen
     with _opend_lock:
         _opend_gen += 1
-        if _opend_timer is not None:
-            _opend_timer.cancel()
-            _opend_timer = None
+        _opend_running = False
         live_state.clear()
         quote_state.clear()
 
 
 def _opend_status():
     with _opend_lock:
-        return _opend_timer is not None
+        return _opend_running
 
 
 @app.post("/api/fetch")

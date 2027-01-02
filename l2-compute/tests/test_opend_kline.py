@@ -85,13 +85,16 @@ class TestOpendLive(unittest.TestCase):
         import trade_plans
         import paths_l3
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(paths_l3, "trade_plans_path", return_value=os.path.join(tmp,"plans.json")):
-            payload = {"symbol":"US.X", "action":"publish", "playbook":{"asOf":"2026-12-31T16:00:00-05:00", "scenes":[{"rank":1,"dir":"long","title":"sample","entry":100,"stop":{"price":95},"stop_buffer":1,"targets":[{"label":"T1","price":112}]}]}}
+            payload = {"symbol":"US.X", "action":"publish", "playbook":{"asOf":"2026-12-31T16:00:00-05:00", "scenes":[{"rank":1,"dir":"long","title":"sample","why":"stub","stop_buffer":1,"price_levels":[{"price":100,"roles":["entry"]},{"price":95,"roles":["stop"]},{"price":112,"roles":["target"],"label":"T1"}]}]}}
             trade_plans.write(payload,["US.X"])
             self.assertFalse(trade_plans.read()["US.X"]["enabled"])
             trade_plans.write({"symbol":"US.X","action":"enable"}, ["US.X"])
             trade_plans.write({"symbol":"US.X","action":"disable"}, ["US.X"])
             record=trade_plans.read()["US.X"]
-            target=trade_plans.project(record["playbook"],101)["scenes"][0]["targets"][0]
+            scene=trade_plans.project(record["playbook"],101)["scenes"][0]
+            self.assertNotIn("targets", scene)
+            self.assertNotIn("planR", record["playbook"]["scenes"][0]["price_levels"][2])
+            target=next(lv for lv in scene["price_levels"] if "target" in lv["roles"])
             self.assertAlmostEqual(target["planR"],2)
             self.assertAlmostEqual(target["remainingR"],11/7)
             self.assertFalse(record["enabled"])

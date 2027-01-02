@@ -199,46 +199,54 @@
           "dir": "long",
           "dirLabel": "箱底低吸",
           "title": "分支一：回踩 645.92 区间套（4h/2h 箱底低吸）",
+          "why": "4h/2h 锁死 ZD 645.92 是主箱底承接带，daily ZD 625.25 作证伪；回踩出 30m/60m 底背驰、4h 收回 645.92 上方才算确认。",
           "logicLevel": "4h",
           "trigger": "4h：回踩 645.92 出 30m/60m 底背驰后，4h 收回 645.92 上方，确认价 ~649.00；证伪=4h < 625.25",
           "oco": "596.63–603.78",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 674.29,
-              "good": false,
-              "proof": "(+$25.29, 0.90:1)",
-              "planR": 0.9019258202567759,
-              "nominalR": 1.0648421052631563
-            },
-            {
-              "label": "T2",
-              "price": 698.05,
-              "good": true,
-              "proof": "(+$49.05) 名义 2.07:1 / 含滑点 1.75:1 (4h) (敏感性 1.71–1.79)",
-              "planR": 1.7492867332382318,
-              "nominalR": 2.065263157894735
-            }
-          ],
           "probTag": "36.4% 0.35R",
           "note": "$45.22–$52.37 (-7.0%~-8.1%) 名义 1.90–2.21× / 滑点 1.61–1.87× → 0.35R 下 0.56–0.65R",
-          "stop": {
-            "price": 625.25,
-            "note": "4h < 625.25（名义 $23.75 = 1.66×ATR / 含滑点 $28.04）"
-          },
-          "entry": 649,
           "stop_buffer": 4.29,
-          "observation": [
-            {
-              "low": 645.92,
-              "high": 645.92,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 645.92,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 649,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 625.25,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h < 625.25（名义 $23.75 = 1.66×ATR / 含滑点 $28.04）"
+            },
+            {
+              "price": 674.29,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$25.29, 0.90:1)",
+              "good": false
+            },
+            {
+              "price": 698.05,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$49.05) 名义 2.07:1 / 含滑点 1.75:1 (4h) (敏感性 1.71–1.79)",
+              "good": true
             }
           ]
         },
@@ -247,46 +255,54 @@
           "dir": "long",
           "dirLabel": "反踏空跟随",
           "title": "分支二：放量突破 683.49 解放（化解 daily 段:3S，反踏空跟随）",
+          "why": "683.49 是 daily 段三卖与 2h/60m/30m 笔背驰共振的解放线；放量收上才算化解段:3S 做反踏空，daily 跌回 656.97（4h L2B/30m 3S 破位）证伪。",
           "logicLevel": "daily",
           "trigger": "daily：放量 daily close[1] > 683.49，次日确认价 ~685.50；证伪=daily < 656.97",
           "oco": "628.35–635.50",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 732.54,
-              "good": false,
-              "proof": "(+$47.04, 1.29:1)",
-              "planR": 1.2923076923076922,
-              "nominalR": 1.648790746582545
-            },
-            {
-              "label": "T2",
-              "price": 745.75,
-              "good": true,
-              "proof": "(+$60.25) 名义 2.11:1 / 含滑点 1.66:1 (daily) (敏感性 1.62–1.69)",
-              "planR": 1.6552197802197812,
-              "nominalR": 2.1118121275850004
-            }
-          ],
           "probTag": "37.6% 0.4R",
           "note": "$50.00–$57.15 (-7.3%~-8.3%) 名义 1.75–2.00× / 滑点 1.37–1.57× → 0.4R 下 0.55–0.63R",
-          "stop": {
-            "price": 656.97,
-            "note": "daily < 656.97（名义 $28.53 = 1.99×ATR / 含滑点 $36.40）"
-          },
-          "entry": 685.5,
           "stop_buffer": 7.87,
-          "observation": [
-            {
-              "low": 683.49,
-              "high": 683.49,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 683.49,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 685.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 656.97,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily < 656.97（名义 $28.53 = 1.99×ATR / 含滑点 $36.40）"
+            },
+            {
+              "price": 732.54,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$47.04, 1.29:1)",
+              "good": false
+            },
+            {
+              "price": 745.75,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$60.25) 名义 2.11:1 / 含滑点 1.66:1 (daily) (敏感性 1.62–1.69)",
+              "good": true
             }
           ]
         }
@@ -480,61 +496,87 @@
           "dir": "short",
           "dirLabel": "空/减多",
           "title": "217.57–222.45 缺口台阶/日线 ZG 反抽受阻做空",
+          "why": "217.57–222.45 是 30m 派发平台下沿到 daily 锁死 ZG 的跳空台阶，4h ZG 232.45 之上止损；等反抽滞涨、60m/4h 拒斥阴线收回才做空。",
           "logicLevel": "4h",
           "trigger": "不在 217.57 盲挂限价卖；等反抽刺入 217.57–222.45（容许短暂毛刺至 226.52）滞涨，出 60m/4h 拒斥阴线收回 218–220 下方（按 ~218.50 计）",
           "oco": "249.54–259.88（1.5–2×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 190.75,
-              "good": false,
-              "proof": "~1.99:1 / ~1.31:1",
-              "planR": 1.3095799905615857,
-              "nominalR": 1.9892473118279586
-            },
-            {
-              "label": "T2",
-              "price": 177.61,
-              "good": false,
-              "proof": "~2.93:1 / ~1.93:1",
-              "planR": 1.9296838131193954,
-              "nominalR": 2.931182795698926
-            },
-            {
-              "label": "T3",
-              "price": 167.14,
-              "good": true,
-              "proof": "~3.68:1 / ~2.42:1",
-              "planR": 2.4237848041529033,
-              "nominalR": 3.681720430107531
-            }
-          ],
           "probTag": "综合偏优",
           "note": "T3 打平胜率约 29.2%；顺应 3m RS18、daily BI@244、双缺口台阶及弱广度 34.91%；需防 1m RS73 挤空回补缺口，空单宜压小仓或买 Put",
-          "stop": {
-            "price": 232.45,
-            "note": "4h close[1]>232.45（越过 4h ZG 防扫；名义 $13.95/6.38%，含 ~$7.24 滑点估 ~$21.19/9.70%）"
-          },
-          "entry": 218.5,
           "stop_buffer": 7.24,
-          "observation": [
+          "price_levels": [
             {
-              "low": 217.57,
-              "high": 222.45,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 217.57,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 222.45,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 218.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 232.45,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]>232.45（越过 4h ZG 防扫；名义 $13.95/6.38%，含 ~$7.24 滑点估 ~$21.19/9.70%）"
+            },
+            {
+              "price": 190.75,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~1.99:1 / ~1.31:1",
+              "good": false
+            },
+            {
+              "price": 177.61,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "~2.93:1 / ~1.93:1",
+              "good": false
+            },
+            {
+              "price": 167.14,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~3.68:1 / ~2.42:1",
+              "good": true
+            },
             {
               "price": 226.52,
+              "roles": [
+                "level"
+              ],
               "label": "容许毛刺"
             },
             {
               "price": 218,
+              "roles": [
+                "level"
+              ],
               "label": "收回区下沿"
             },
             {
               "price": 220,
+              "roles": [
+                "level"
+              ],
               "label": "收回区上沿"
             }
           ]
@@ -544,61 +586,82 @@
           "dir": "short",
           "dirLabel": "空/二线",
           "title": "232.45–244.00 箱顶假突破做空（或减多）",
+          "why": "232.45–244.00 是 4h 锁死 ZG 到 GG/折叠极值的箱顶强压，4h 收上 246 才算挤空失效；冲进去出拒斥、收回 237.76 下方才做，赔率与容错优于方案1。",
           "logicLevel": "4h",
           "trigger": "等冲入 232.45–244.00（允许挤空刺过 244.00）出现 60m/4h 拒斥并收回到 237.76 下方（按 ~235.00 计）",
           "oco": "268.38–279.51（1.5–2×ATR14，低于 281.29）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 207.05,
-              "good": false,
-              "proof": "~2.54:1 / ~1.49:1",
-              "planR": 1.4874933475252794,
-              "nominalR": 2.5409090909090897
-            },
-            {
-              "label": "T2",
-              "price": 190.75,
-              "good": true,
-              "proof": "~4.02:1 / ~2.35:1",
-              "planR": 2.3549760510910067,
-              "nominalR": 4.0227272727272725
-            },
-            {
-              "label": "T3",
-              "price": 177.61,
-              "good": true,
-              "proof": "~5.22:1 / ~3.05:1",
-              "planR": 3.0542841937200644,
-              "nominalR": 5.217272727272726
-            },
-            {
-              "label": "T4",
-              "price": 167.14,
-              "good": true,
-              "proof": "~6.17:1 / ~3.61:1",
-              "planR": 3.611495476317192,
-              "nominalR": 6.169090909090911
-            }
-          ],
           "probTag": "赔率与容错优于方案1",
           "note": "T3 打平约 24.7%；退到大箱体天花板外防扫损，信噪比最佳；若放量吞没 246–252 则彻底放弃空头转方案4",
-          "stop": {
-            "price": 246,
-            "note": "4h close[1]>246.00（跨过 244.00/244.61；名义 $11.00/4.68%，含 ~$7.79 滑点估 ~$18.79/8.00%）"
-          },
-          "entry": 235,
           "stop_buffer": 7.79,
-          "observation": [
+          "price_levels": [
             {
-              "low": 232.45,
-              "high": 244,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 232.45,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 244,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 235,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 246,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]>246.00（跨过 244.00/244.61；名义 $11.00/4.68%，含 ~$7.79 滑点估 ~$18.79/8.00%）"
+            },
+            {
+              "price": 207.05,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~2.54:1 / ~1.49:1",
+              "good": false
+            },
+            {
+              "price": 190.75,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "~4.02:1 / ~2.35:1",
+              "good": true
+            },
+            {
+              "price": 177.61,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~5.22:1 / ~3.05:1",
+              "good": true
+            },
+            {
+              "price": 167.14,
+              "roles": [
+                "target"
+              ],
+              "label": "T4",
+              "proof": "~6.17:1 / ~3.61:1",
+              "good": true
+            },
             {
               "price": 237.76,
+              "roles": [
+                "level"
+              ],
               "label": "收回确认"
             }
           ]
@@ -608,66 +671,80 @@
           "dir": "long",
           "dirLabel": "低吸多",
           "title": "167.14–177.61 扫损收回低吸",
+          "why": "167.14–177.61 是 daily/4h 锁死 ZD 箱底到 12/11 2B 总底板的扫损带（避开拥挤的 190.75）；等 60m/30m 底背驰后收回确认，4h 破 167.14 证伪。",
           "logicLevel": "4h（锚定 daily ZD/2B）",
           "trigger": "不在 190.75 盲接；等下探 174.36–177.61（容许洗盘逼近 167.14 不收破）后出 60m/30m 底背驰+强阳收回 177.61–179.00（按 ~179.00 计）",
           "oco": "145.10–153.57（1.5–2×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 207.05,
-              "good": false,
-              "proof": "~2.37:1 / ~1.58:1",
-              "planR": 1.5767284991568284,
-              "nominalR": 2.365092748735243
-            },
-            {
-              "label": "T2",
-              "price": 222.45,
-              "good": true,
-              "proof": "~3.66:1 / ~2.44:1",
-              "planR": 2.442383361439007,
-              "nominalR": 3.6635750421585107
-            },
-            {
-              "label": "T3",
-              "price": 232.45,
-              "good": true,
-              "proof": "~4.51:1 / ~3.00:1",
-              "planR": 3.0044969083754878,
-              "nominalR": 4.506745362563231
-            },
-            {
-              "label": "T4",
-              "price": 244.0,
-              "good": true,
-              "proof": "~5.48:1 / ~3.65:1",
-              "planR": 3.6537380550871235,
-              "nominalR": 5.480607082630685
-            }
-          ],
           "probTag": "中等",
           "note": "T2 打平约 29.1%；11/25 大底与 12/11 2B 共振厚，且避开了拥挤的 190.75；届时须确认 SPY 守住 724.55 且 exposureScore 未急坠",
-          "stop": {
-            "price": 167.14,
-            "note": "4h close[1]<167.14（天然过滤盘中影线刺破；名义 $11.86/6.63%，含 ~$5.93 滑点估 ~$17.79/9.94%）"
-          },
-          "entry": 179,
           "stop_buffer": 5.93,
-          "observation": [
+          "price_levels": [
             {
-              "low": 174.36,
-              "high": 177.61,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 174.36,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
             {
               "price": 177.61,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回下沿"
             },
             {
               "price": 179,
+              "roles": [
+                "entry",
+                "level"
+              ],
               "label": "收回上沿"
+            },
+            {
+              "price": 167.14,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<167.14（天然过滤盘中影线刺破；名义 $11.86/6.63%，含 ~$5.93 滑点估 ~$17.79/9.94%）"
+            },
+            {
+              "price": 207.05,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~2.37:1 / ~1.58:1",
+              "good": false
+            },
+            {
+              "price": 222.45,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "~3.66:1 / ~2.44:1",
+              "good": true
+            },
+            {
+              "price": 232.45,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~4.51:1 / ~3.00:1",
+              "good": true
+            },
+            {
+              "price": 244.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T4",
+              "proof": "~5.48:1 / ~3.65:1",
+              "good": true
             }
           ]
         },
@@ -676,61 +753,81 @@
           "dir": "watch",
           "dirLabel": "突破 3B",
           "title": "放量站稳 244.00 后的 daily 解放 3B",
+          "why": "244.00 是 GG/折叠极值与 daily BI 的箱顶强压；不追第一根刺穿，等放量越过 251.62 拉开后回踩守住 244，daily 收破 240.05（3S 锚点）证伪。",
           "logicLevel": "daily",
           "trigger": "不追第一根刺穿 244.00 的大阳；等放量推升越过 251.62 拉开至 ~255–265，再回踩守住 244.00（按 ~248.00 计）",
           "oco": "201.03–212.77（1.5–2×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 281.29,
-              "good": false,
-              "proof": "~4.19:1 / ~1.51:1",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T2",
-              "price": 300.67,
-              "good": true,
-              "proof": "~6.63:1 / ~2.39:1",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T3",
-              "price": 348.35,
-              "good": true,
-              "proof": "~12.62:1 / ~4.55:1",
-              "planR": null,
-              "nominalR": null
-            }
-          ],
           "probTag": "触发概率偏低",
           "note": "一旦真正化解 244–252，上方修复空间开阔；前提是 SPY 同步过 741.32 且广度显著脱离 34.91% 偏弱态",
-          "stop": {
-            "price": 240.05,
-            "note": "daily close[1]<240.05（3S 锚点；名义 $7.95/3.21%，含 ~$14.09 隔夜缓冲估 ~$22.04/8.89%）"
-          },
-          "entry": 248,
           "stop_buffer": 14.09,
-          "observation": [
+          "price_levels": [
             {
-              "low": 244,
-              "high": 244,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+              "price": 244,
+              "roles": [
+                "zone_low",
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 248,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 240.05,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<240.05（3S 锚点；名义 $7.95/3.21%，含 ~$14.09 隔夜缓冲估 ~$22.04/8.89%）"
+            },
+            {
+              "price": 281.29,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~4.19:1 / ~1.51:1",
+              "good": false
+            },
+            {
+              "price": 300.67,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "~6.63:1 / ~2.39:1",
+              "good": true
+            },
+            {
+              "price": 348.35,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~12.62:1 / ~4.55:1",
+              "good": true
+            },
             {
               "price": 251.62,
+              "roles": [
+                "level"
+              ],
               "label": "放量越过"
             },
             {
               "price": 255,
+              "roles": [
+                "level"
+              ],
               "label": "拉开下沿"
             },
             {
               "price": 265,
+              "roles": [
+                "level"
+              ],
               "label": "拉开上沿"
             }
           ]
@@ -961,46 +1058,55 @@
           "dir": "long",
           "dirLabel": "箱底低吸",
           "title": "分支一：回踩 119.27–123.74 区间套（2h 箱底 + daily 2B 共振）",
+          "why": "119.27–123.74 是 2h 箱底与 daily 2B/2h 3B 的共振带；回踩出 30m/60m 二买、4h 收回 123.74 上方才确认，4h 跌破 119.27 转分支三。",
           "logicLevel": "4h",
           "trigger": "4h：回踩 119.27–123.74 出 30m/60m 二买止跌，4h 收回 123.74 上方，确认价 ~124.50；证伪=4h < 119.27 转分支三",
           "oco": "103.47–107.42",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 134.81,
-              "good": false,
-              "proof": "(+$10.31, 1.36:1)",
-              "planR": 1.3565789473684198,
-              "nominalR": 1.9713193116634788
-            },
-            {
-              "label": "T2",
-              "price": 145.0,
-              "good": true,
-              "proof": "(+$20.50) 3.92:1 / 2.70:1 (4h) (敏感性 2.56–2.84)",
-              "planR": 2.6973684210526288,
-              "nominalR": 3.919694072657741
-            }
-          ],
           "probTag": "27.0% 0.3R",
           "note": "$17.08–$21.03 (-13.7%~-16.9%) 名义 3.27–4.02× / 滑点 2.25–2.77× → 0.3R 下 0.68–0.83R",
-          "stop": {
-            "price": 119.27,
-            "note": "4h < 119.27（名义 $5.23 = 0.66×ATR / 含滑点 $7.60）"
-          },
-          "entry": 124.5,
           "stop_buffer": 2.37,
-          "observation": [
+          "price_levels": [
             {
-              "low": 119.27,
-              "high": 123.74,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 119.27,
+              "roles": [
+                "zone_low",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h < 119.27（名义 $5.23 = 0.66×ATR / 含滑点 $7.60）"
+            },
             {
               "price": 123.74,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 124.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 134.81,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$10.31, 1.36:1)",
+              "good": false
+            },
+            {
+              "price": 145.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$20.50) 3.92:1 / 2.70:1 (4h) (敏感性 2.56–2.84)",
+              "good": true
             }
           ]
         },
@@ -1009,46 +1115,54 @@
           "dir": "long",
           "dirLabel": "突破跟随",
           "title": "分支二：放量突破 147.60 解放（脱离 daily/2h 主箱，反踏空跟随）",
+          "why": "147.60 是 daily ZG 与 2h GG 的解放线，138.31（daily ZD）作证伪；放量 daily 收上 147.60 才算脱离 daily/2h 主箱的突破跟随。",
           "logicLevel": "daily",
           "trigger": "daily：放量 daily close[1] > 147.60，次日确认价 ~149.00；证伪=daily < 138.31",
           "oco": "122.51–126.46",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 168.0,
-              "good": false,
-              "proof": "(+$19.00, 1.26:1)",
-              "planR": 1.2632978723404262,
-              "nominalR": 1.7773620205799816
-            },
-            {
-              "label": "T2",
-              "price": 174.73,
-              "good": true,
-              "proof": "(+$25.73) 2.41:1 / 1.71:1 (daily) (敏感性 1.67–1.76)",
-              "planR": 1.710771276595745,
-              "nominalR": 2.406922357343311
-            }
-          ],
           "probTag": "36.9% 0.35R",
           "note": "$22.54–$26.49 (-15.1%~-17.8%) 名义 2.11–2.48× / 滑点 1.50–1.76× → 0.35R 下 0.53–0.62R",
-          "stop": {
-            "price": 138.31,
-            "note": "daily < 138.31（名义 $10.69 = 1.35×ATR / 含滑点 $15.04）"
-          },
-          "entry": 149,
           "stop_buffer": 4.35,
-          "observation": [
-            {
-              "low": 147.6,
-              "high": 147.6,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 147.6,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 149,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 138.31,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily < 138.31（名义 $10.69 = 1.35×ATR / 含滑点 $15.04）"
+            },
+            {
+              "price": 168.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$19.00, 1.26:1)",
+              "good": false
+            },
+            {
+              "price": 174.73,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$25.73) 2.41:1 / 1.71:1 (daily) (敏感性 1.67–1.76)",
+              "good": true
             }
           ]
         }
@@ -1240,54 +1354,64 @@
           "dir": "long",
           "dirLabel": "分支一低吸多",
           "title": "周线 ZG 区间套（重测 daily/4h 2B 170.91 扫损收回）",
+          "why": "180.90 是 weekly 锁死 ZG 的深蹲区间套低吸带，170.91 是 daily/4h 2B 底盘兼证伪；周线 ZG 区间套做的是下探扫损后收回 180.90 上方。",
           "logicLevel": "4h",
           "trigger": "4h：探 170.91–180.90（容许刺破 170.91 不收破）出 30m/60m 底背驰后，4h 收回 180.90 上方，确认价 ~182.50；证伪 = 4h < 170.91",
           "oco": "138.41–146.53（略高于 DD 136.88）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 198.4,
-              "good": false,
-              "proof": "+$15.90 / 0.97:1",
-              "planR": 0.9653916211293264,
-              "nominalR": 1.371872303710095
-            },
-            {
-              "label": "T2",
-              "price": 220.5,
-              "good": true,
-              "proof": "3.28:1 / ~2.31:1",
-              "planR": 2.30722525804493,
-              "nominalR": 3.278688524590163
-            },
-            {
-              "label": "T3",
-              "price": 234.15,
-              "good": true,
-              "proof": "3.14:1",
-              "planR": 3.1360048573163333,
-              "nominalR": 4.456427955133735
-            }
-          ],
           "probTag": "0.35R",
           "note": "打平胜率 30.2%；含滑点敏感性 2.20–2.43；确认位 ~182.50 距 #3 为 2.22×ATR14",
-          "stop": {
-            "price": 170.91,
-            "note": "4h < 170.91（名义 $11.59 / 含滑点 $16.47；入场→OCO 最坏 $35.97–$44.09 即 -19.7%~-24.2%，0.35R 下 0.76–0.94R）"
-          },
-          "entry": 182.5,
           "stop_buffer": 4.88,
-          "observation": [
+          "price_levels": [
             {
-              "low": 170.91,
-              "high": 180.9,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 170.91,
+              "roles": [
+                "zone_low",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h < 170.91（名义 $11.59 / 含滑点 $16.47；入场→OCO 最坏 $35.97–$44.09 即 -19.7%~-24.2%，0.35R 下 0.76–0.94R）"
+            },
             {
               "price": 180.9,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 182.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 198.4,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$15.90 / 0.97:1",
+              "good": false
+            },
+            {
+              "price": 220.5,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "3.28:1 / ~2.31:1",
+              "good": true
+            },
+            {
+              "price": 234.15,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "3.14:1",
+              "good": true
             }
           ]
         },
@@ -1296,54 +1420,63 @@
           "dir": "long",
           "dirLabel": "突破跟随 · 反踏空",
           "title": "分支二：突破 234.15 解放（daily/4h 脱离 3B）",
+          "why": "234.15 是 daily/4h/60m GG 叠 2h 14 笔锁死 ZG 231.67 的解放门框；放量 daily 收上才算化解 2h 箱体，daily 跌回 220.50（主箱上沿）转震荡。",
           "logicLevel": "daily",
           "trigger": "daily：放量 daily close[1] > 234.15（彻底化解 2h 14 笔箱体），次日确认价 ~236.50；证伪 = daily < 220.50 转震荡",
           "oco": "188.00–196.12",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 251.3,
-              "good": false,
-              "proof": "+$14.80 / 0.59:1 偏紧",
-              "planR": 0.5934242181234969,
-              "nominalR": 0.9250000000000007
-            },
-            {
-              "label": "T2",
-              "price": 283.83,
-              "good": true,
-              "proof": "2.96:1 / ~1.90:1",
-              "planR": 1.8977546110665593,
-              "nominalR": 2.958124999999999
-            },
-            {
-              "label": "T3",
-              "price": 302.35,
-              "good": true,
-              "proof": "2.64:1",
-              "planR": 2.640336808340017,
-              "nominalR": 4.115625000000001
-            }
-          ],
           "probTag": "0.4R",
           "note": "打平胜率 34.5%；含滑点敏感性 1.84–1.96；确认位 ~236.50 距 #3 为 1.11×ATR14，与 #3 防守属互斥分支按冷却纪律",
-          "stop": {
-            "price": 220.5,
-            "note": "daily < 220.50（名义 $16.00 / 含滑点 $24.94；入场→OCO 最坏 $40.38–$48.50 即 -17.1%~-20.5%，0.4R 下 0.65–0.78R）"
-          },
-          "entry": 236.5,
           "stop_buffer": 8.94,
-          "observation": [
-            {
-              "low": 234.15,
-              "high": 234.15,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 234.15,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 236.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 220.5,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily < 220.50（名义 $16.00 / 含滑点 $24.94；入场→OCO 最坏 $40.38–$48.50 即 -17.1%~-20.5%，0.4R 下 0.65–0.78R）"
+            },
+            {
+              "price": 251.3,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$14.80 / 0.59:1 偏紧",
+              "good": false
+            },
+            {
+              "price": 283.83,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.96:1 / ~1.90:1",
+              "good": true
+            },
+            {
+              "price": 302.35,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "2.64:1",
+              "good": true
             }
           ]
         },
@@ -1352,54 +1485,64 @@
           "dir": "short",
           "dirLabel": "减多/Put 对冲为主 · 轻空备选",
           "title": "分支一防守：箱顶假突破收回",
+          "why": "220.50–234.15 是 daily/4h 锁死 ZG 到 GG 箱顶供应带（220.74 为 12-24 拒斥高点）；滞涨收回 220.50 下方才算假突破，4h 破 234.15 转分支二。",
           "logicLevel": "4h",
           "trigger": "4h：反抽刺入 220.50–234.15 滞涨并出 60m/4h 阴线收回 220.50 下方，确认价 ~218.50；证伪 = 4h > 234.15 转分支二",
           "oco": "258.53–266.65",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 197.44,
-              "good": false,
-              "proof": "-$21.06 / 1.03:1",
-              "planR": 1.0258158792011691,
-              "nominalR": 1.3456869009584662
-            },
-            {
-              "label": "T2",
-              "price": 189.0,
-              "good": true,
-              "proof": "1.88:1 / ~1.44:1",
-              "planR": 1.4369215781782756,
-              "nominalR": 1.8849840255591048
-            },
-            {
-              "label": "T3",
-              "price": 170.91,
-              "good": true,
-              "proof": "2.32:1",
-              "planR": 2.3180711154408185,
-              "nominalR": 3.040894568690095
-            }
-          ],
           "probTag": "0.3R（或对冲）",
           "note": "打平胜率 41.0%（T3 30.1%）；含滑点敏感性 1.38–1.50；忌重仓裸空，优先用于持仓减磅或以 Put 锁尾端",
-          "stop": {
-            "price": 234.15,
-            "note": "4h > 234.15（名义 $15.65 / 含滑点 $20.53；入场→OCO 最坏 $40.03–$48.15 即 +18.3%~+22.0%，0.3R 下 0.58–0.70R）"
-          },
-          "entry": 218.5,
           "stop_buffer": 4.88,
-          "observation": [
-            {
-              "low": 220.5,
-              "high": 234.15,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 220.5,
+              "roles": [
+                "zone_low",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 234.15,
+              "roles": [
+                "zone_high",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h > 234.15（名义 $15.65 / 含滑点 $20.53；入场→OCO 最坏 $40.03–$48.15 即 +18.3%~+22.0%，0.3R 下 0.58–0.70R）"
+            },
+            {
+              "price": 218.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 197.44,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "-$21.06 / 1.03:1",
+              "good": false
+            },
+            {
+              "price": 189.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "1.88:1 / ~1.44:1",
+              "good": true
+            },
+            {
+              "price": 170.91,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "2.32:1",
+              "good": true
             }
           ]
         }
@@ -1593,53 +1736,73 @@
           "dir": "long",
           "dirLabel": "分支一低吸多",
           "title": "19.32 区间套三买（daily/4h 标准 3B 确认）",
+          "why": "19.32 是 daily/4h 锁死 ZG 兼分支切换线，60m 箱体下沿 18.55 作证伪；回踩 19.14–19.64 出底背驰、4h 收回 19.32 上方即标准 3B 区间套。",
           "logicLevel": "4h",
           "trigger": "4h：回踩 19.14–19.64 出 30m/60m 下跌完成+底背驰，4h 收回 19.32 上方，确认价 ~19.60；证伪 = 4h < 18.55",
           "oco": "15.83–16.51",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 21.64,
-              "good": false,
-              "proof": "+$2.04 / 1.40:1",
-              "planR": 1.3972602739726014,
-              "nominalR": 1.9428571428571408
-            },
-            {
-              "label": "T2",
-              "price": 22.33,
-              "good": true,
-              "proof": "+$2.73 / 含滑点1.87:1",
-              "planR": 1.869863013698627,
-              "nominalR": 2.599999999999995
-            },
-            {
-              "label": "T3",
-              "price": 25.36,
-              "good": true,
-              "proof": "3.95:1",
-              "planR": 3.945205479452051,
-              "nominalR": 5.48571428571428
-            }
-          ],
           "probTag": "0.35R",
           "note": "入场→OCO 最坏 $3.09–$3.77（-15.8%~-19.2%），名义 2.94–3.59× / 滑点 2.12–2.58× → 0.35R 下 0.74–0.90R；T2 名义 2.60:1 / 含滑点 1.87:1（敏感性 1.78–1.96）；打平胜率 34.8%",
-          "stop": {
-            "price": 18.55,
-            "note": "4h < 18.55（名义 $1.05 / 含滑点 $1.46）"
-          },
-          "entry": 19.6,
           "stop_buffer": 0.41,
-          "observation": [
+          "price_levels": [
             {
-              "low": 19.14,
-              "high": 19.64,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 19.14,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 19.64,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 19.6,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 18.55,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h < 18.55（名义 $1.05 / 含滑点 $1.46）"
+            },
+            {
+              "price": 21.64,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$2.04 / 1.40:1",
+              "good": false
+            },
+            {
+              "price": 22.33,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "+$2.73 / 含滑点1.87:1",
+              "good": true
+            },
+            {
+              "price": 25.36,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "3.95:1",
+              "good": true
+            },
             {
               "price": 19.32,
+              "roles": [
+                "level"
+              ],
               "label": "收回确认"
             }
           ]
@@ -1649,54 +1812,63 @@
           "dir": "long",
           "dirLabel": "突破跟随 · 反踏空",
           "title": "分支二：突破 22.33 解放（daily 级反抽跟随）",
+          "why": "22.33 是 4h last_done ZD 的解放线，需越过 21.64 的 4h/2h/60m/30m 顶背驰；放量 daily 收上 22.33 才跟随，daily 跌破 20.68 证伪。",
           "logicLevel": "daily",
           "trigger": "daily：放量 daily close[1] > 22.33（过 21.64 顶背驰及旧箱下沿），次日确认价 ~22.55；证伪 = daily < 20.68",
           "oco": "17.96–18.64",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 25.36,
-              "good": false,
-              "proof": "+$2.81 / 1.07:1",
-              "planR": 1.0725190839694647,
-              "nominalR": 1.5026737967914423
-            },
-            {
-              "label": "T2",
-              "price": 28.14,
-              "good": true,
-              "proof": "+$5.59 / 含滑点2.13:1",
-              "planR": 2.133587786259541,
-              "nominalR": 2.989304812834223
-            },
-            {
-              "label": "T3",
-              "price": 31.33,
-              "good": true,
-              "proof": "3.35:1",
-              "planR": 3.3511450381679366,
-              "nominalR": 4.695187165775398
-            }
-          ],
           "probTag": "0.4R",
           "note": "入场→OCO 最坏 $3.91–$4.59（-17.3%~-20.4%），名义 2.09–2.45× / 滑点 1.49–1.75× → 0.4R 下 0.60–0.70R；T2 名义 2.99:1 / 含滑点 2.13:1（敏感性 2.08–2.19）；打平胜率 31.9%；距 #1 确认位 $2.95（2.17×ATR14），间距充足无连扫隐患",
-          "stop": {
-            "price": 20.68,
-            "note": "daily < 20.68（名义 $1.87 / 含滑点 $2.62）"
-          },
-          "entry": 22.55,
           "stop_buffer": 0.75,
-          "observation": [
-            {
-              "low": 22.33,
-              "high": 22.33,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 22.33,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 22.55,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 20.68,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily < 20.68（名义 $1.87 / 含滑点 $2.62）"
+            },
+            {
+              "price": 25.36,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$2.81 / 1.07:1",
+              "good": false
+            },
+            {
+              "price": 28.14,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "+$5.59 / 含滑点2.13:1",
+              "good": true
+            },
+            {
+              "price": 31.33,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "3.35:1",
+              "good": true
             }
           ]
         }
@@ -1906,54 +2078,69 @@
           "dir": "short",
           "dirLabel": "空/减磅",
           "title": "301.68–304.97 箱顶拒斥做空",
+          "why": "301.68–304.97 是 4h 锁死 ZG 到 daily/4h/30m 3S 与 GG 的箱顶强供应带；探入后 60m/4h 阴线收回 301.68 下方才做，4h 收上 306.50 失效。",
           "logicLevel": "4h",
           "trigger": "探 301.68–304.97 后 60m/4h 阴线收回 301.68 下方，确认价 ~300.50（容许毛刺扫损→收回确认→按确认价核算）",
           "oco": "320.03–324.54（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 286.72,
-              "good": false,
-              "proof": "-$13.78 / 1.58:1",
-              "planR": 1.5820895522388065,
-              "nominalR": 2.296666666666662
-            },
-            {
-              "label": "T2",
-              "price": 276.92,
-              "good": true,
-              "proof": "3.93:1 / ~2.71:1",
-              "planR": 2.707233065442025,
-              "nominalR": 3.9299999999999975
-            },
-            {
-              "label": "T3",
-              "price": 259.0,
-              "good": true,
-              "proof": "4.76:1",
-              "planR": 4.76463834672791,
-              "nominalR": 6.916666666666667
-            }
-          ],
           "probTag": "0.35R · 首选",
           "note": "打平胜率 27.0%；含滑点敏感性 2.57–2.85:1；弱广度 34.91%/6 派发日/弱 RS 51 推高受阻成功率，但须防 $3.43T 权重短暂毛刺挤空；或减多/买 Put",
-          "stop": {
-            "price": 306.5,
-            "note": "4h close[1]>306.50（名义 $6.00/含滑点 $8.71；入场→OCO 最坏 $19.53–$24.04 即 +6.5%~+8.0%，0.35R 下 0.78–0.97R）"
-          },
-          "entry": 300.5,
           "stop_buffer": 2.71,
-          "observation": [
-            {
-              "low": 301.68,
-              "high": 304.97,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 301.68,
+              "roles": [
+                "zone_low",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 304.97,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 300.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 306.5,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]>306.50（名义 $6.00/含滑点 $8.71；入场→OCO 最坏 $19.53–$24.04 即 +6.5%~+8.0%，0.35R 下 0.78–0.97R）"
+            },
+            {
+              "price": 286.72,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "-$13.78 / 1.58:1",
+              "good": false
+            },
+            {
+              "price": 276.92,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "3.93:1 / ~2.71:1",
+              "good": true
+            },
+            {
+              "price": 259.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "4.76:1",
+              "good": true
             }
           ]
         },
@@ -1962,54 +2149,64 @@
           "dir": "long",
           "dirLabel": "低吸多",
           "title": "259.00–262.73 双底扫损收回低吸",
+          "why": "259.00–262.73 是四周期 DD 到双底总防线上沿的扫损收回区；探到不收破 259、4h 阳线收回 262.73 上方才低吸，4h 收破 259 暂停抄底。",
           "logicLevel": "4h",
           "trigger": "探 259.00–262.73 不收破 259.00，4h 阳线收回 262.73 上方，确认价 ~264.00；若 4h close[1]<259.00 有效失守则暂停抄底、留意破位转空",
           "oco": "240.96–245.47（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 276.92,
-              "good": false,
-              "proof": "+$12.92 / 1.68:1",
-              "planR": 1.6757457846952075,
-              "nominalR": 2.584000000000003
-            },
-            {
-              "label": "T2",
-              "price": 293.52,
-              "good": true,
-              "proof": "5.90:1 / ~3.83:1",
-              "planR": 3.828793774319074,
-              "nominalR": 5.903999999999996
-            },
-            {
-              "label": "T3",
-              "price": 301.68,
-              "good": true,
-              "proof": "4.89:1",
-              "planR": 4.887159533073944,
-              "nominalR": 7.536000000000001
-            }
-          ],
           "probTag": "0.3R · 触发偏低",
           "note": "打平胜率 20.7%；含滑点敏感性 3.62–4.07:1；SPY 守稳 FTD 低点时承接力偏强；通常需大盘二次回撤才触达",
-          "stop": {
-            "price": 259,
-            "note": "4h close[1]<259.00（名义 $5.00/含滑点 $7.71；入场→OCO 最坏 $18.53–$23.04 即 -7.0%~-8.7%，0.3R 下 0.72–0.90R）"
-          },
-          "entry": 264,
           "stop_buffer": 2.71,
-          "observation": [
+          "price_levels": [
             {
-              "low": 259,
-              "high": 262.73,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 259,
+              "roles": [
+                "zone_low",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h close[1]<259.00（名义 $5.00/含滑点 $7.71；入场→OCO 最坏 $18.53–$23.04 即 -7.0%~-8.7%，0.3R 下 0.72–0.90R）"
+            },
             {
               "price": 262.73,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 264,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 276.92,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$12.92 / 1.68:1",
+              "good": false
+            },
+            {
+              "price": 293.52,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "5.90:1 / ~3.83:1",
+              "good": true
+            },
+            {
+              "price": 301.68,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "4.89:1",
+              "good": true
             }
           ]
         },
@@ -2018,54 +2215,63 @@
           "dir": "long",
           "dirLabel": "突破跟随",
           "title": "314.70 周线解放突破跟随",
+          "why": "314.70 是 weekly 锁死 ZD 的突破确认门框，收复它才算缺口回补主导；放量 daily 收上后次日跟随，daily 收破 304.97 证伪。",
           "logicLevel": "daily",
           "trigger": "放量 daily close[1]>314.70（收复周线 ZD、确认缺口回补主导）后次日确认价 ~316.00 介入；不在 301–314 缺口区半山腰追涨",
           "oco": "286.93–291.44（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 329.99,
-              "good": false,
-              "proof": "+$13.99 / 0.87:1",
-              "planR": 0.8749218261413415,
-              "nominalR": 1.268359020852225
-            },
-            {
-              "label": "T2",
-              "price": 348.32,
-              "good": true,
-              "proof": "2.93:1 / ~2.02:1",
-              "planR": 2.021263289555978,
-              "nominalR": 2.9301903898458814
-            },
-            {
-              "label": "T3",
-              "price": 364.17,
-              "good": true,
-              "proof": "3.01:1",
-              "planR": 3.012507817385876,
-              "nominalR": 4.367180417044437
-            }
-          ],
           "probTag": "0.5R · 触发偏低",
           "note": "打平胜率 33.1%；含滑点敏感性 1.97–2.08:1；弱 RS 51 与周线 ZD 下方压低直接突破概率，仅在放量收稳 314.70 后按规则介入",
-          "stop": {
-            "price": 304.97,
-            "note": "daily close[1]<304.97（名义 $11.03/含滑点 $15.99；入场→OCO 最坏 $24.56–$29.07 即 -7.8%~-9.2%，0.5R 下 0.77–0.91R）"
-          },
-          "entry": 316,
           "stop_buffer": 4.96,
-          "observation": [
-            {
-              "low": 314.7,
-              "high": 314.7,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 314.7,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 316,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 304.97,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<304.97（名义 $11.03/含滑点 $15.99；入场→OCO 最坏 $24.56–$29.07 即 -7.8%~-9.2%，0.5R 下 0.77–0.91R）"
+            },
+            {
+              "price": 329.99,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$13.99 / 0.87:1",
+              "good": false
+            },
+            {
+              "price": 348.32,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.93:1 / ~2.02:1",
+              "good": true
+            },
+            {
+              "price": 364.17,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "3.01:1",
+              "good": true
             }
           ]
         }
@@ -2240,61 +2446,82 @@
           "dir": "short",
           "dirLabel": "空/减仓",
           "title": "62.50–64.06 假突破/受阻做空",
+          "why": "63.92–64.06 是 daily/4h 锁死 ZG 到 GG/3S 的假突破区，65.00 之上作废；等反抽刺入后 60m/4h 拒斥收回 63.13 下方才做空，不盲挂限价。",
           "logicLevel": "4h",
           "trigger": "不盲挂限价卖在 63.92；等反抽 62.50–64.06（容许短暂刺穿 64.06 挤空）后 60m/4h 拒斥并收回到 63.13 下方（按 ~62.80 计）",
           "oco": "69.03–71.10（1.5–2× ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 57.61,
-              "good": false,
-              "proof": "~1.48:1",
-              "planR": 1.4828571428571422,
-              "nominalR": 2.359090909090905
-            },
-            {
-              "label": "T2",
-              "price": 55.36,
-              "good": true,
-              "proof": "~2.13:1",
-              "planR": 2.125714285714285,
-              "nominalR": 3.3818181818181765
-            },
-            {
-              "label": "T3",
-              "price": 51.51,
-              "good": true,
-              "proof": "~3.23:1",
-              "planR": 3.2257142857142855,
-              "nominalR": 5.131818181818175
-            },
-            {
-              "label": "T4",
-              "price": 49.16,
-              "good": true,
-              "proof": "~3.90:1",
-              "planR": 3.8971428571428572,
-              "nominalR": 6.199999999999992
-            }
-          ],
           "probTag": "综合较优",
           "note": "T3 打平 ~23.6%；顺 3m RS12、高点下移、弱广度与 6 派发日；防 12m RS89 与 64 上方空头真空挤空，宜小仓或买 Put",
-          "stop": {
-            "price": 65,
-            "note": "4h close[1]>65.00（留 $0.94 防扫；名义 $2.20/3.50%，含滑点按 ~66.30 估 ~$3.50/5.57%）"
-          },
-          "entry": 62.8,
           "stop_buffer": 1.3,
-          "observation": [
+          "price_levels": [
             {
-              "low": 62.5,
-              "high": 64.06,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 62.5,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 64.06,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 62.8,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 65,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]>65.00（留 $0.94 防扫；名义 $2.20/3.50%，含滑点按 ~66.30 估 ~$3.50/5.57%）"
+            },
+            {
+              "price": 57.61,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~1.48:1",
+              "good": false
+            },
+            {
+              "price": 55.36,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "~2.13:1",
+              "good": true
+            },
+            {
+              "price": 51.51,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~3.23:1",
+              "good": true
+            },
+            {
+              "price": 49.16,
+              "roles": [
+                "target"
+              ],
+              "label": "T4",
+              "proof": "~3.90:1",
+              "good": true
+            },
             {
               "price": 63.13,
+              "roles": [
+                "level"
+              ],
               "label": "收回确认"
             }
           ]
@@ -2304,54 +2531,64 @@
           "dir": "long",
           "dirLabel": "低吸多",
           "title": "49.16–51.51 扫损收回低吸",
+          "why": "49.16–51.51 是 daily/4h 锁死 ZD 扫损带到箱体总底板 DD 的低吸带；下探出 60m/30m 底背驰、强阳收回 51.51 上方才接，4h 收破 49.16 证伪。",
           "logicLevel": "4h",
           "trigger": "不在 51.51/51.27 盲接；等再次下探 49.16–51.51（允许盘中刺破 51.27 而不收破 49.16），出 60m/30m 底背驰+强阳收回 51.51 上方（按 ~51.80 计）",
           "oco": "44.95–46.66（1.5–2× ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 57.61,
-              "good": false,
-              "proof": "~1.47:1",
-              "planR": 1.474619289340103,
-              "nominalR": 2.200757575757576
-            },
-            {
-              "label": "T2",
-              "price": 59.32,
-              "good": false,
-              "proof": "~1.91:1",
-              "planR": 1.9086294416243674,
-              "nominalR": 2.848484848484849
-            },
-            {
-              "label": "T3",
-              "price": 63.92,
-              "good": true,
-              "proof": "~3.08:1",
-              "planR": 3.076142131979698,
-              "nominalR": 4.590909090909092
-            }
-          ],
           "probTag": "中等",
           "note": "T3 打平 ~24.5%；11/25 日线大底背驰仍支撑箱体；警惕共识三重底失守，若 SPY 破 724.55 或 exposure<20 则暂缓",
-          "stop": {
-            "price": 49.16,
-            "note": "4h close[1]<49.16（借 close[1] 过滤影线刺破；名义 $2.64/5.10%，含滑点按 ~47.86 估 ~$3.94/7.61%）"
-          },
-          "entry": 51.8,
           "stop_buffer": 1.3,
-          "observation": [
+          "price_levels": [
             {
-              "low": 49.16,
-              "high": 51.51,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 49.16,
+              "roles": [
+                "zone_low",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h close[1]<49.16（借 close[1] 过滤影线刺破；名义 $2.64/5.10%，含滑点按 ~47.86 估 ~$3.94/7.61%）"
+            },
             {
               "price": 51.51,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 51.8,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 57.61,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~1.47:1",
+              "good": false
+            },
+            {
+              "price": 59.32,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "~1.91:1",
+              "good": false
+            },
+            {
+              "price": 63.92,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~3.08:1",
+              "good": true
             }
           ]
         },
@@ -2360,57 +2597,69 @@
           "dir": "watch",
           "dirLabel": "突破 3B",
           "title": "放量站稳 64.06 后缺口解放 3B",
+          "why": "64.06 是 GG 与 3S 的假突破做空区，放量站稳才算打开 64→85 缺口真空；等拉开到 66–68 后回踩守住 63.92 才做，daily 收破 63.92 证伪。",
           "logicLevel": "daily",
           "trigger": "不追第一根刺穿 64.06 的阳线；等放量收稳并带跟随棒拉开至 ~66–68 后，次级别回踩守住 63.92（按 ~65.50 计）",
           "oco": "56.84–59.01（1.5–2× ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 74.5,
-              "good": true,
-              "approximate": true,
-              "proof": "半缺口 ~2.38:1",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T2",
-              "price": 84.64,
-              "good": true,
-              "high": 85.14,
-              "proof": "~5.06–5.20:1",
-              "planR": null,
-              "nominalR": null,
-              "planRHigh": null,
-              "nominalRHigh": null
-            }
-          ],
           "probTag": "低概率高质量",
           "note": "上方 64→85 缺口真空极少套牢盘；需放量/基本面催化且 SPY 过 741.32、广度脱离 34.91% 偏弱区",
-          "stop": {
-            "price": 63.92,
-            "note": "daily close[1]<63.92（名义仅 $1.58/2.41%，含隔夜按 ~61.72 估 ~$3.78/5.77%）"
-          },
-          "entry": 65.5,
           "stop_buffer": 2.2,
-          "observation": [
+          "price_levels": [
             {
-              "low": 63.92,
-              "high": 63.92,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+              "price": 63.92,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "daily close[1]<63.92（名义仅 $1.58/2.41%，含隔夜按 ~61.72 估 ~$3.78/5.77%）"
+            },
+            {
+              "price": 65.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 74.5,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "approximate": true,
+              "proof": "半缺口 ~2.38:1",
+              "good": true
+            },
+            {
+              "price": 84.64,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "high": 85.14,
+              "proof": "~5.06–5.20:1",
+              "good": true
+            },
             {
               "price": 64.06,
+              "roles": [
+                "level"
+              ],
               "label": "站稳"
             },
             {
               "price": 66,
+              "roles": [
+                "level"
+              ],
               "label": "拉开下沿"
             },
             {
               "price": 68,
+              "roles": [
+                "level"
+              ],
               "label": "拉开上沿"
             }
           ]
@@ -2420,38 +2669,51 @@
           "dir": "short",
           "dirLabel": "破位 3S",
           "title": "破 49.16 后反抽不过 51.51 的 3S",
+          "why": "49.16 是箱体总底板 DD 破位线，51.51 是 daily/4h 锁死 ZD 反压；4h 收破 49.16 后反抽被压在 49.16–50.50 遇阻再做 3S，4h 收上 51.51 失效。",
           "logicLevel": "4h",
           "trigger": "不追第一根破位急杀棒；等 4h close[1]<49.16 后，次级别反抽被压在 49.16–50.50 遇阻再进（按 ~48.80 计）",
           "oco": "53.64–55.25（1.5–2× ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 40.63,
-              "good": true,
-              "proof": "~2.04:1",
-              "planR": 2.0374064837905235,
-              "nominalR": 3.014760147601473
-            }
-          ],
           "probTag": "偏低至中等",
           "note": "证实熊旗破位后滑向 40.63 速度可能偏快；但 12m RS89 且离 49.16 仍有 -13.86%，仅作破位后备选",
-          "stop": {
-            "price": 51.51,
-            "note": "4h close[1]>51.51（名义 $2.71/5.55%，含滑点按 ~52.81 估 ~$4.01/8.22%）"
-          },
-          "entry": 48.8,
           "stop_buffer": 1.3,
-          "observation": [
-            {
-              "low": 49.16,
-              "high": 50.5,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 49.16,
+              "roles": [
+                "zone_low",
+                "level"
+              ],
+              "zone": 0,
               "label": "破位关口"
+            },
+            {
+              "price": 50.5,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 48.8,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 51.51,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]>51.51（名义 $2.71/5.55%，含滑点按 ~52.81 估 ~$4.01/8.22%）"
+            },
+            {
+              "price": 40.63,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "~2.04:1",
+              "good": true
             }
           ]
         }
@@ -2669,58 +2931,70 @@
           "dir": "long",
           "dirLabel": "顺势多 · B级",
           "title": "分类一：60m 旗形脱离试探",
+          "why": "60m 三中枢同向推动后的高位旗形，守住 735.86 上方是分类一的顺势试探；4h 收破 718.81（last_done ZD）转分类二，747.60 是旧中枢压制与加仓线。",
           "logicLevel": "4h（下沉 60m 寻位）",
           "trigger": "周一开盘守 ≥735.86 且未高开过 744.64，按 ~736.89 轻仓进；证伪 = 4h<718.81 转分类二；加仓分支：放量 daily close[1]>747.60（确认价 ~750.00）以 4h close[1]<735.86（含滑点 $21.10）加 +0.3R，至 787.60 含滑点 1.78:1（累计风险 ~0.6R）",
           "oco": "672.39–683.99（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 747.6,
-              "good": false,
-              "proof": "+$10.71 / 0.43:1",
-              "planR": 0.4277156549520768,
-              "nominalR": 0.5923672566371688
-            },
-            {
-              "label": "T2",
-              "price": 779.82,
-              "good": true,
-              "proof": "2.37:1 / ~1.71:1",
-              "planR": 1.7144568690095818,
-              "nominalR": 2.3744469026548654
-            },
-            {
-              "label": "T3",
-              "price": 787.6,
-              "good": true,
-              "proof": "2.03:1",
-              "planR": 2.025159744408941,
-              "nominalR": 2.804756637168137
-            }
-          ],
           "probTag": "B级 · 0.3R",
           "note": "打平胜率 36.8%；含滑点敏感性 1.64–1.80:1；FTD/RS 88 推高但 34.91% 广度与 weekly 第8笔升级引力压低无回调逼空；勿把止损贴 728.74(0.35×ATR窄分母)",
-          "stop": {
-            "price": 718.81,
-            "note": "4h close[1]<718.81（名义 $18.08/含滑点 $25.04；入场→OCO 最坏 $52.90–$64.50 即 -7.2%~-8.8%，0.3R 下 0.63–0.77R）"
-          },
-          "entry": 736.89,
           "stop_buffer": 6.96,
-          "observation": [
-            {
-              "low": 735.86,
-              "high": 744.64,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
-            {
-              "price": 747.6,
-              "label": "原文加仓分支突破"
-            },
+          "price_levels": [
             {
               "price": 735.86,
+              "roles": [
+                "zone_low",
+                "level"
+              ],
+              "zone": 0,
               "label": "加仓分支失效"
+            },
+            {
+              "price": 744.64,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 736.89,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 718.81,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<718.81（名义 $18.08/含滑点 $25.04；入场→OCO 最坏 $52.90–$64.50 即 -7.2%~-8.8%，0.3R 下 0.63–0.77R）"
+            },
+            {
+              "price": 747.6,
+              "roles": [
+                "target",
+                "level"
+              ],
+              "label": "T1 / 原文加仓分支突破",
+              "proof": "+$10.71 / 0.43:1",
+              "good": false
+            },
+            {
+              "price": 779.82,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.37:1 / ~1.71:1",
+              "good": true
+            },
+            {
+              "price": 787.6,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "2.03:1",
+              "good": true
             }
           ]
         },
@@ -2729,54 +3003,69 @@
           "dir": "long",
           "dirLabel": "区间套多",
           "title": "分类二：周线 ZG 区间套（4h 首次标准 3B）",
+          "why": "685.54 是 weekly 锁死 ZG 的区间套带、692.65 是 2h/60m 前峰承接；跌入后出底背驰、4h 收回 692.65 上方才做首次标准 3B，4h 收破 657.71 转分类三。",
           "logicLevel": "4h",
           "trigger": "跌入 685.54–692.65 后出 30m/60m 下跌完成+底背驰，4h 收回 692.65 上方（确认价 ~696.00）；证伪 = 4h<657.71 转分类三；不提前在横线盲接，以区间套确认规避惯性下杀",
           "oco": "611.29–622.89（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 744.64,
-              "good": false,
-              "proof": "+$48.64 / 1.07:1",
-              "planR": 1.074917127071823,
-              "nominalR": 1.270305562810134
-            },
-            {
-              "label": "T2",
-              "price": 779.82,
-              "good": true,
-              "proof": "2.19:1 / ~1.85:1",
-              "planR": 1.852375690607736,
-              "nominalR": 2.189083311569604
-            },
-            {
-              "label": "T3",
-              "price": 787.6,
-              "good": true,
-              "proof": "2.02:1",
-              "planR": 2.024309392265194,
-              "nominalR": 2.3922695220684282
-            }
-          ],
           "probTag": "区间套 · 0.5R",
           "note": "打平胜率 35.1%；含滑点敏感性 1.81–1.90:1；距 #1 入场 1.76×ATR、距 #1 防守 718.81 为 0.98×ATR，靠区间套等待天然隔离冷却",
-          "stop": {
-            "price": 657.71,
-            "note": "4h close[1]<657.71（名义 $38.29/含滑点 $45.25；入场→OCO 最坏 $73.11–$84.71 即 -10.5%~-12.2%，0.5R 下 0.81–0.94R）"
-          },
-          "entry": 696,
           "stop_buffer": 6.96,
-          "observation": [
+          "price_levels": [
             {
-              "low": 685.54,
-              "high": 692.65,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 685.54,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
             {
               "price": 692.65,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 696,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 657.71,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<657.71（名义 $38.29/含滑点 $45.25；入场→OCO 最坏 $73.11–$84.71 即 -10.5%~-12.2%，0.5R 下 0.81–0.94R）"
+            },
+            {
+              "price": 744.64,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$48.64 / 1.07:1",
+              "good": false
+            },
+            {
+              "price": 779.82,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.19:1 / ~1.85:1",
+              "good": true
+            },
+            {
+              "price": 787.6,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "2.02:1",
+              "good": true
             }
           ]
         },
@@ -2785,46 +3074,54 @@
           "dir": "long",
           "dirLabel": "突破跟随 · 反踏空",
           "title": "分类一延伸：大顶解放突破",
+          "why": "793.02 是 daily 段顶的突破关口（779.82 是 weekly/daily GG 主止盈）；放量 daily 收上 793.02 才跟随，daily 跌回 779.82 证伪。",
           "logicLevel": "daily",
           "trigger": "放量 daily close[1]>793.02（过 779.82/787.60 及段顶），次日确认价 ~795.00；证伪 = daily<779.82",
           "oco": "733.40–745.00（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 822.0,
-              "good": false,
-              "proof": "+$27.00",
-              "planR": 0.9660107334525962,
-              "nominalR": 1.7786561264822194
-            },
-            {
-              "label": "T2",
-              "price": 856.39,
-              "good": true,
-              "proof": "4.04:1 / ~2.20:1",
-              "planR": 2.196422182468699,
-              "nominalR": 4.044137022397904
-            }
-          ],
           "probTag": "中等 · 0.4R",
           "note": "打平胜率 31.3%；含滑点敏感性 2.11–2.29:1；T1 按半箱高、T2 按箱高 $68.79 投射；距 #1 入场 2.50×ATR，间距达标",
-          "stop": {
-            "price": 779.82,
-            "note": "daily close[1]<779.82（名义 $15.18/含滑点 $27.95；入场→OCO 最坏 $50.00–$61.60 即 -6.3%~-7.8%，0.4R 下 0.72–0.88R）"
-          },
-          "entry": 795,
           "stop_buffer": 12.77,
-          "observation": [
-            {
-              "low": 793.02,
-              "high": 793.02,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 793.02,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 795,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 779.82,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<779.82（名义 $15.18/含滑点 $27.95；入场→OCO 最坏 $50.00–$61.60 即 -6.3%~-7.8%，0.4R 下 0.72–0.88R）"
+            },
+            {
+              "price": 822.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$27.00",
+              "good": false
+            },
+            {
+              "price": 856.39,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "4.04:1 / ~2.20:1",
+              "good": true
             }
           ]
         }
@@ -3057,54 +3354,73 @@
           "dir": "long",
           "dirLabel": "做多修复",
           "title": "剧本一：4h二买防守成功，做多修复",
+          "why": "4h/日线双锁下沿 61.39 上方、4h 二买极值 61.47 刚守住；需 30m 破 62.88、60m 收复 63.02 再回踩出更高低点，才做 4h 二买的修复多。",
           "logicLevel": "4h",
           "trigger": "优先观察，当前尚未触发完整条件。观察位置 61.90 附近，极限观察 61.47；30m 反向突破 62.88、60m 收复 63.02，随后缩量回踩形成更高低点和次级别二买；假设回踩确认入场 62.34。",
           "oco": "59.78",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 64.24,
-              "good": false,
-              "proof": "，60m中枢上沿 2.00R／1.30R",
-              "planR": 1.301369863013692,
-              "nominalR": 1.9999999999999851
-            },
-            {
-              "label": "T2",
-              "price": 65.75,
-              "good": true,
-              "proof": "，4h中枢上沿 3.59R／2.34R",
-              "planR": 2.3356164383561606,
-              "nominalR": 3.589473684210512
-            }
-          ],
           "probTag": "T2打平 29.98% · 当前0R",
           "note": "名义每股风险 0.95；含滑点每股风险 1.46；OCO风险 含滑点计划风险的1.75倍；当前仓位 0R；条件完成后：重新评级，底部小转大确认后最多先按0.3R试错；若以0.3R风险定仓，直接触及远端OCO的测算损失约为0.53R。注意，62.34是未来回踩确认后的假设成交价。今天收盘恰好在62.34，并不代表上述路径已经完成。",
-          "stop": {
-            "price": 61.39,
-            "note": "4h close[1] < 61.39"
-          },
-          "entry": 62.34,
           "stop_buffer": 0.51,
-          "observation": [
+          "price_levels": [
             {
-              "low": 61.9,
-              "high": 61.9,
-              "label": "观察位"
+              "price": 61.9,
+              "roles": [
+                "zone_low",
+                "zone_high"
+              ],
+              "zone": 0
             },
             {
-              "low": 61.47,
-              "high": 61.47,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+              "price": 61.47,
+              "roles": [
+                "zone_low",
+                "zone_high"
+              ],
+              "zone": 1
+            },
+            {
+              "price": 62.34,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 61.39,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1] < 61.39"
+            },
+            {
+              "price": 64.24,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "，60m中枢上沿 2.00R／1.30R",
+              "good": false
+            },
+            {
+              "price": 65.75,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "，4h中枢上沿 3.59R／2.34R",
+              "good": true
+            },
             {
               "price": 62.88,
+              "roles": [
+                "level"
+              ],
               "label": "30m 反向突破"
             },
             {
               "price": 63.02,
+              "roles": [
+                "level"
+              ],
               "label": "60m 收复"
             }
           ]
@@ -3114,43 +3430,55 @@
           "dir": "short",
           "dirLabel": "反弹做空",
           "title": "剧本二：反弹失败，做空中枢上部",
+          "why": "64.24–65.75 是 60m 中枢上沿到 4h/日线双锁上沿（反弹前高）的压力区；反弹进区后 30m/60m 出二卖或三卖才做空，4h 收上 65.75 失效。",
           "logicLevel": "4h",
           "trigger": "这是独立的反向观察剧本；观察位置 64.24–65.75；进入压力区后上涨力度衰减，30m/60m形成二卖或三卖，反抽失败；假设确认入场 64.50。",
           "oco": "67.06",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 63.02,
-              "good": false,
-              "proof": "1.18R／0.84R",
-              "planR": 0.8409090909090867,
-              "nominalR": 1.1839999999999975
-            },
-            {
-              "label": "T2",
-              "price": 61.39,
-              "good": true,
-              "proof": "2.49R／1.77R",
-              "planR": 1.767045454545449,
-              "nominalR": 2.4879999999999995
-            }
-          ],
           "probTag": "T2打平 36.14% · 当前0R",
           "note": "与第一档假设入场相隔2.16美元，约1.26 ATR。仓库的 plan 命令只支持多头，此档按相同风险公式反向计算。名义每股风险 1.25；含滑点每股风险 1.76；OCO风险 含滑点计划风险的1.45倍；当前仓位 0R；该档虽然顺应长期下降趋势，但需要与日线56.56的趋势底背驰对抗，且T1空间偏小，暂时只保留观察。若后续完成反向结构确认，按0.3R风险试错测算，远端OCO对应约0.44R。",
-          "stop": {
-            "price": 65.75,
-            "note": "4h close[1] > 65.75"
-          },
-          "entry": 64.5,
           "stop_buffer": 0.51,
-          "observation": [
+          "price_levels": [
             {
-              "low": 64.24,
-              "high": 65.75,
-              "label": "观察区"
+              "price": 64.24,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 65.75,
+              "roles": [
+                "zone_high",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h close[1] > 65.75"
+            },
+            {
+              "price": 64.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 63.02,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "1.18R／0.84R",
+              "good": false
+            },
+            {
+              "price": 61.39,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.49R／1.77R",
+              "good": true
             }
-          ],
-          "chart_levels": []
+          ]
         }
       ],
       "publishedAt": "2027-01-02T00:13:54.546647-05:00"
@@ -3364,102 +3692,126 @@
           "dir": "long",
           "dirLabel": "顺势多 · B级",
           "title": "206.18 顺势试错（可拆半限价 202.56）",
+          "why": "202.56 是 daily/4h 锁死 ZD 兼 3B 的承接锚点，194.37 是 3B 逻辑防守；开盘守在 206 附近不破 202.56 小仓试错，4h 收破 194.37 证伪。",
           "logicLevel": "4h",
           "trigger": "节后（12-28 常规放量）开盘落在 206.18 一带且未低开跌破 202.56，可上 0.3R–0.4R 底仓（亦可拆半限价挂 202.56 提高赔率，二者同属一笔计划）；入场价按触发方式一致核算",
           "oco": "176.93–181.29（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 208.59,
-              "good": false,
-              "proof": "+$2.41",
-              "planR": 0.1670131670131667,
-              "nominalR": 0.2040643522438608
-            },
-            {
-              "label": "T2",
-              "price": 231.56,
-              "good": true,
-              "proof": "2.15:1 / ~1.76:1",
-              "planR": 1.7588357588357577,
-              "nominalR": 2.149026248941574
-            },
-            {
-              "label": "T3",
-              "price": 240.87,
-              "good": true,
-              "proof": "~2.40:1",
-              "planR": 2.4040194040194027,
-              "nominalR": 2.9373412362404734
-            }
-          ],
           "probTag": "B级 · 0.3R–0.4R",
           "note": "打平胜率 36.2%；含滑点敏感性 1.71–1.81:1；FTD/RS 94 推高倾向但 34.91% 广度与 6 派发日制约；若遇放量 daily/4h close>208.59（确认价 ~209.50）退守 202.56 补 0.3R–0.4R（含滑点至 231.56 R:R 2.31:1）",
-          "stop": {
-            "price": 194.37,
-            "note": "4h close[1]<194.37（名义 $11.81/5.73%，1.35×ATR；含 4h 滑点 $2.62 后 $14.43/7.00%；入场→OCO 最坏 $24.89–$29.25 即 0.3–0.4R 下 0.52–0.81R）"
-          },
-          "entry": 206.18,
           "stop_buffer": 2.62,
-          "observation": [
+          "price_levels": [
             {
-              "low": 206.18,
-              "high": 206.18,
-              "label": "观察位"
+              "price": 206.18,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "entry"
+              ],
+              "zone": 0
             },
             {
-              "low": 202.56,
-              "high": 202.56,
-              "label": "观察位"
+              "price": 202.56,
+              "roles": [
+                "zone_low",
+                "zone_high"
+              ],
+              "zone": 1
+            },
+            {
+              "price": 194.37,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<194.37（名义 $11.81/5.73%，1.35×ATR；含 4h 滑点 $2.62 后 $14.43/7.00%；入场→OCO 最坏 $24.89–$29.25 即 0.3–0.4R 下 0.52–0.81R）"
+            },
+            {
+              "price": 208.59,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$2.41",
+              "good": false
+            },
+            {
+              "price": 231.56,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.15:1 / ~1.76:1",
+              "good": true
+            },
+            {
+              "price": 240.87,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "~2.40:1",
+              "good": true
             }
-          ],
-          "chart_levels": []
+          ]
         },
         {
           "rank": 2,
           "dir": "long",
           "dirLabel": "深蹲多",
           "title": "179.66–183.46 起涨台收回（4h）",
+          "why": "179.66–183.46 是 4h/2h ZG–GG 起涨台的重接带，168.21 是起涨台下沿；探到后 4h 收回 183.46 上方才做，4h 收破 168.21 证伪。",
           "logicLevel": "4h",
           "trigger": "探 179.66–183.46 后 4h 收回 183.46 上方（按 ~184.00 计）；通常伴随大盘二次回调，须确认 SPY 未失守 12-17 FTD 低点才出手",
           "oco": "150.77–155.13（避 154.32 宜下偏）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 202.56,
-              "good": false,
-              "proof": "+$18.56",
-              "planR": 1.0081477457903316,
-              "nominalR": 1.1754274857504756
-            },
-            {
-              "label": "T2",
-              "price": 231.56,
-              "good": true,
-              "proof": "3.01:1 / ~2.58:1",
-              "planR": 2.5833785985877245,
-              "nominalR": 3.0120329322355937
-            }
-          ],
           "probTag": "赔率佳/触发偏低",
           "note": "打平胜率 27.9%；含滑点敏感性 2.52–2.65:1；距 #1 入场 2.54×ATR、距 #1 防守 194.37 为 1.19×ATR，间距达标",
-          "stop": {
-            "price": 168.21,
-            "note": "4h close[1]<168.21（名义 $15.79/含滑点 $18.41；入场→OCO 最坏 $28.87–$33.23 即 0.5R 下 0.78–0.90R）"
-          },
-          "entry": 184,
           "stop_buffer": 2.62,
-          "observation": [
+          "price_levels": [
             {
-              "low": 179.66,
-              "high": 183.46,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 179.66,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
             {
               "price": 183.46,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 184,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 168.21,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<168.21（名义 $15.79/含滑点 $18.41；入场→OCO 最坏 $28.87–$33.23 即 0.5R 下 0.78–0.90R）"
+            },
+            {
+              "price": 202.56,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$18.56",
+              "good": false
+            },
+            {
+              "price": 231.56,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "3.01:1 / ~2.58:1",
+              "good": true
             }
           ]
         },
@@ -3468,46 +3820,54 @@
           "dir": "long",
           "dirLabel": "突破跟随",
           "title": "放量破 240.87 后次日确认跟随",
+          "why": "240.87 是折叠极值 GG 兼 52 周盘中高的突破关口，231.56 是 daily ZG 兼 2S 分界；放量 daily 收上后次日确认跟随，daily 跌回 231.56 证伪。",
           "logicLevel": "daily",
           "trigger": "放量 daily close[1]>240.87 后次日确认价 ~241.50 介入；不在 208.59–240.87 夹层半山腰追涨",
           "oco": "214.12–218.48",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 269.87,
-              "good": false,
-              "proof": "+$28.37 / 名义2.10:1",
-              "planR": 1.924694708276797,
-              "nominalR": 2.8541247484909467
-            },
-            {
-              "label": "T2",
-              "price": 284.15,
-              "good": true,
-              "proof": "4.29:1 / ~2.89:1",
-              "planR": 2.893487109905017,
-              "nominalR": 4.2907444668008035
-            }
-          ],
           "probTag": "中等 · 0.5R",
           "note": "打平胜率 25.7%；T1 按箱高 $29 投射(1.92:1)，T2 按跌段半幅投射；距 #1 入场 4.05×ATR，间距达标；FTD+RS 94 推高但弱广度制约无回调逼空",
-          "stop": {
-            "price": 231.56,
-            "note": "daily close[1]<231.56（名义 $9.94/含滑点 $14.74；入场→OCO 最坏 $23.02–$27.38 即 0.5R 下 0.78–0.93R）"
-          },
-          "entry": 241.5,
           "stop_buffer": 4.8,
-          "observation": [
-            {
-              "low": 240.87,
-              "high": 240.87,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 240.87,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 241.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 231.56,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<231.56（名义 $9.94/含滑点 $14.74；入场→OCO 最坏 $23.02–$27.38 即 0.5R 下 0.78–0.93R）"
+            },
+            {
+              "price": 269.87,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$28.37 / 名义2.10:1",
+              "good": false
+            },
+            {
+              "price": 284.15,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "4.29:1 / ~2.89:1",
+              "good": true
             }
           ]
         }
@@ -3725,58 +4085,76 @@
           "dir": "long",
           "dirLabel": "低吸多",
           "title": "72.81–74.86 浅回踩扫损收回（顺势延续）",
+          "why": "72.81–74.86 是 60m/30m 中枢上沿到 3B、紧贴 weekly 锁死 ZG 75.74 的脚下第一防线；真领涨股回踩浅，等刺入扫损、强阳收回确认，4h 收破 71.61 证伪。",
           "logicLevel": "4h",
           "trigger": "不在 75.74 / 74.86 盲挂限价；等刺入 72.81–74.86（守住 71.61）洗完贴身止损，出 30m/60m 强阳收回 74.86–75.74（按 ~75.20 计）",
           "oco": "68.25–69.99（6.93%–9.24%）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 79.62,
-              "good": false,
-              "proof": "1.23:1 / ~0.92:1",
-              "planR": 0.9189189189189189,
-              "nominalR": 1.2311977715877431
-            },
-            {
-              "label": "T2",
-              "price": 87.28,
-              "good": true,
-              "approximate": true,
-              "proof": "3.36:1 / ~2.51:1",
-              "planR": 2.51143451143451,
-              "nominalR": 3.3649025069637846
-            },
-            {
-              "label": "T3",
-              "price": 91.09,
-              "good": true,
-              "proof": "4.43:1 / ~3.30:1",
-              "planR": 3.303534303534302,
-              "nominalR": 4.426183844011138
-            }
-          ],
           "probTag": "综合偏优",
           "note": "T2 打平胜率约 28.5%；RS 96/97 领涨票回踩往往较浅；需博弈突破 79.62 冲向 87.28–91.09 才划算（深插 67.69 低于 OCO 下沿）",
-          "stop": {
-            "price": 71.61,
-            "note": "4h close[1]<71.61（名义 $3.59/4.77%；含 $1.22 滑点估 ~$4.81/6.40%）"
-          },
-          "entry": 75.2,
           "stop_buffer": 1.22,
-          "observation": [
+          "price_levels": [
             {
-              "low": 72.81,
-              "high": 74.86,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 72.81,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
             {
               "price": 74.86,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回区下沿"
             },
             {
+              "price": 75.2,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 71.61,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<71.61（名义 $3.59/4.77%；含 $1.22 滑点估 ~$4.81/6.40%）"
+            },
+            {
+              "price": 79.62,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "1.23:1 / ~0.92:1",
+              "good": false
+            },
+            {
+              "price": 87.28,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "approximate": true,
+              "proof": "3.36:1 / ~2.51:1",
+              "good": true
+            },
+            {
+              "price": 91.09,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "proof": "4.43:1 / ~3.30:1",
+              "good": true
+            },
+            {
               "price": 75.74,
+              "roles": [
+                "level"
+              ],
               "label": "收回区上沿"
             }
           ]
@@ -3786,67 +4164,86 @@
           "dir": "long",
           "dirLabel": "波段多",
           "title": "67.25–69.61 深回踩扫损收回低吸",
+          "why": "67.25–69.61 是 60m 锁死 ZD 到 12-04 跳空起点、2h DD 的深底板；通常要大盘回撤才给到，出底背驰收回 69.40–69.61 才接，4h 收破 67.25 证伪。",
           "logicLevel": "4h",
           "trigger": "若 71.61 失守回落旧箱，不在 72.81 半途接刀；等刺入 67.69–69.61（允许毛刺 67.25），60m/30m 底背驰+强阳收回 69.40–69.61（按 ~69.80 计）",
           "oco": "63.35–64.96（护在 60m 3B 62.85 上方）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 75.74,
-              "good": false,
-              "proof": "2.33:1 / ~1.61:1",
-              "planR": 1.6141304347826113,
-              "nominalR": 2.329411764705884
-            },
-            {
-              "label": "T2",
-              "price": 79.62,
-              "good": true,
-              "proof": "3.85:1 / ~2.67:1",
-              "planR": 2.6684782608695725,
-              "nominalR": 3.85098039215687
-            },
-            {
-              "label": "T3",
-              "price": 87.28,
-              "good": true,
-              "approximate": true,
-              "proof": "6.85:1 / ~4.75:1",
-              "planR": 4.750000000000011,
-              "nominalR": 6.854901960784323
-            },
-            {
-              "label": "T4",
-              "price": 91.09,
-              "good": true,
-              "proof": "8.35:1 / ~5.79:1",
-              "planR": 5.785326086956535,
-              "nominalR": 8.349019607843148
-            }
-          ],
           "probTag": "赔率最佳/触发偏低",
           "note": "T2 打平约 27.3%；通常需大盘同步回撤（SPY 测 724.55 而不破）才会给到；一旦出现且出背驰非常划算",
-          "stop": {
-            "price": 67.25,
-            "note": "4h close[1]<67.25（名义 $2.55/3.65%；含 $1.13 滑点估 ~$3.68/5.27%）"
-          },
-          "entry": 69.8,
           "stop_buffer": 1.13,
-          "observation": [
+          "price_levels": [
             {
-              "low": 67.69,
-              "high": 69.61,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
-            {
-              "price": 69.4,
-              "label": "收回区下沿"
+              "price": 67.69,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
             },
             {
               "price": 69.61,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回区上沿"
+            },
+            {
+              "price": 69.8,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 67.25,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<67.25（名义 $2.55/3.65%；含 $1.13 滑点估 ~$3.68/5.27%）"
+            },
+            {
+              "price": 75.74,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "2.33:1 / ~1.61:1",
+              "good": false
+            },
+            {
+              "price": 79.62,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "3.85:1 / ~2.67:1",
+              "good": true
+            },
+            {
+              "price": 87.28,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "approximate": true,
+              "proof": "6.85:1 / ~4.75:1",
+              "good": true
+            },
+            {
+              "price": 91.09,
+              "roles": [
+                "target"
+              ],
+              "label": "T4",
+              "proof": "8.35:1 / ~5.79:1",
+              "good": true
+            },
+            {
+              "price": 69.4,
+              "roles": [
+                "level"
+              ],
+              "label": "收回区下沿"
             }
           ]
         },
@@ -3855,71 +4252,93 @@
           "dir": "watch",
           "dirLabel": "突破 3B",
           "title": "放量站稳 79.62 后「周线解放 3B」",
+          "why": "79.62 是全级别新高兼顶背驰 1S/2S 与 80 整数关的压制；放量站稳后等回踩守住 78.28–79.62 才做周线解放 3B，daily 收破 75.74（weekly ZG）证伪。",
           "logicLevel": "daily（联动 weekly ZG）",
           "trigger": "不追首根冲破 79.62/80 阳线；等放量推至 ~82–84+ 再回踩守住 78.28–79.62（不破 75.74）（按 ~80.20 计）",
           "oco": "72.79–74.64（贴 72.81 上沿）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 87.28,
-              "good": false,
-              "approximate": true,
-              "proof": "1.59:1 / ~1.06:1",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T2",
-              "price": 91.09,
-              "good": true,
-              "proof": "2.44:1 / ~1.63:1",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T3",
-              "price": 97.72,
-              "good": true,
-              "approximate": true,
-              "proof": "3.93:1 / ~2.62:1",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T4",
-              "price": 150.59,
-              "good": true,
-              "proof": "15.78:1 / ~10.54:1",
-              "planR": null,
-              "nominalR": null
-            }
-          ],
           "probTag": "确定性高/天花板近",
           "note": "必须看清突破 87.28–91.09 的空间才达 >2:1；需 SPY 同步过 741.32 与广度改善配合",
-          "stop": {
-            "price": 75.74,
-            "note": "daily close[1]<75.74（名义 $4.46/5.56%；含 $2.22 隔夜滑点估 ~$6.68/8.33%）"
-          },
-          "entry": 80.2,
           "stop_buffer": 2.22,
-          "observation": [
+          "price_levels": [
             {
-              "low": 78.28,
-              "high": 79.62,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 78.28,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
             {
               "price": 79.62,
+              "roles": [
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "放量突破"
             },
             {
+              "price": 80.2,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 75.74,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<75.74（名义 $4.46/5.56%；含 $2.22 隔夜滑点估 ~$6.68/8.33%）"
+            },
+            {
+              "price": 87.28,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "approximate": true,
+              "proof": "1.59:1 / ~1.06:1",
+              "good": false
+            },
+            {
+              "price": 91.09,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.44:1 / ~1.63:1",
+              "good": true
+            },
+            {
+              "price": 97.72,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "approximate": true,
+              "proof": "3.93:1 / ~2.62:1",
+              "good": true
+            },
+            {
+              "price": 150.59,
+              "roles": [
+                "target"
+              ],
+              "label": "T4",
+              "proof": "15.78:1 / ~10.54:1",
+              "good": true
+            },
+            {
               "price": 82,
+              "roles": [
+                "level"
+              ],
               "label": "推升下沿"
             },
             {
               "price": 84,
+              "roles": [
+                "level"
+              ],
               "label": "推升上沿"
             }
           ]
@@ -3929,74 +4348,87 @@
           "dir": "short",
           "dirLabel": "空/减多",
           "title": "79.62–81.50 假突破拒斥收回（减多/对冲/轻空）",
+          "why": "79.62–81.50 是顶背驰双顶门框上沿的挤空区，78.28 是门框下沿；严禁盲挂空，等刺过后长上影/大阴收回 78.28 下方才轻空，4h 收上 81.50 证伪；逆 RS96，仅减多/对冲。",
           "logicLevel": "4h",
           "trigger": "严禁在 78.28/79.62 盲挂限价空；等挤空刺过 79.62（至 80–81.50）后 60m/4h 长上影/大阴收回 78.28 下方（按 ~78.00 计）",
           "oco": "83.41–85.21（低于 ~87.28）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 74.86,
-              "good": false,
-              "proof": "0.90:1 / ~0.66:1",
-              "planR": 0.6596638655462179,
-              "nominalR": 0.8971428571428574
-            },
-            {
-              "label": "T2",
-              "price": 71.71,
-              "good": false,
-              "high": 72.81,
-              "proof": "1.48–1.80:1 / ~1.09–1.32:1",
-              "planR": 1.3214285714285714,
-              "nominalR": 1.797142857142859,
-              "planRHigh": 1.0903361344537799,
-              "nominalRHigh": 1.4828571428571422
-            },
-            {
-              "label": "T3",
-              "price": 67.69,
-              "good": true,
-              "high": 68.33,
-              "proof": "2.76–2.95:1 / ~2.03–2.17:1",
-              "planR": 2.16596638655462,
-              "nominalR": 2.945714285714286,
-              "planRHigh": 2.031512605042015,
-              "nominalRHigh": 2.7628571428571433
-            },
-            {
-              "label": "T4",
-              "price": 56.14,
-              "good": true,
-              "high": 59.06,
-              "proof": "5.41–6.25:1 / ~3.98–4.59:1",
-              "planR": 4.592436974789911,
-              "nominalR": 6.2457142857142856,
-              "planRHigh": 3.9789915966386507,
-              "nominalRHigh": 5.411428571428571
-            }
-          ],
           "probTag": "逆RS96 降权",
           "note": "逆着 RS 96/3m 97 真领涨股裸空易被持续逼空；更建议持多者在此分批兑现，或仅以小仓 Put 对冲",
-          "stop": {
-            "price": 81.5,
-            "note": "4h close[1]>81.50（名义 $3.50/4.49%；含 $1.26 滑点估 ~$4.76/6.10%）"
-          },
-          "entry": 78,
           "stop_buffer": 1.26,
-          "observation": [
+          "price_levels": [
             {
-              "low": 80,
-              "high": 81.5,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 80,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 81.5,
+              "roles": [
+                "zone_high",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h close[1]>81.50（名义 $3.50/4.49%；含 $1.26 滑点估 ~$4.76/6.10%）"
+            },
+            {
+              "price": 78,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 74.86,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "0.90:1 / ~0.66:1",
+              "good": false
+            },
+            {
+              "price": 71.71,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "high": 72.81,
+              "proof": "1.48–1.80:1 / ~1.09–1.32:1",
+              "good": false
+            },
+            {
+              "price": 67.69,
+              "roles": [
+                "target"
+              ],
+              "label": "T3",
+              "high": 68.33,
+              "proof": "2.76–2.95:1 / ~2.03–2.17:1",
+              "good": true
+            },
+            {
+              "price": 56.14,
+              "roles": [
+                "target"
+              ],
+              "label": "T4",
+              "high": 59.06,
+              "proof": "5.41–6.25:1 / ~3.98–4.59:1",
+              "good": true
+            },
             {
               "price": 79.62,
+              "roles": [
+                "level"
+              ],
               "label": "假突破关口"
             },
             {
               "price": 78.28,
+              "roles": [
+                "level"
+              ],
               "label": "收回确认"
             }
           ]
@@ -4210,46 +4642,54 @@
           "dir": "long",
           "dirLabel": "放量收复",
           "title": "分支一：放量收复 11.11（化解 2h 3S，重回 daily 中枢）",
+          "why": "11.11 是 daily/4h 锁死 ZD 的收复确认，收复即化解头顶 2h 3S 重回 daily 中枢；放量 4h 收上 11.11 才做，4h 收破 9.76（2h/60m 底背驰低点）证伪。",
           "logicLevel": "4h",
           "trigger": "4h：放量 4h close[1] > 11.11，确认价 ~11.25；证伪=4h < 9.76",
           "oco": "7.76–8.26",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 12.35,
-              "good": false,
-              "proof": "(+$1.10, 0.61:1)",
-              "planR": 0.6145251396648039,
-              "nominalR": 0.7382550335570466
-            },
-            {
-              "label": "T2",
-              "price": 13.68,
-              "good": true,
-              "proof": "(+$2.43) 1.63:1 / 1.36:1 (4h) (敏感性 1.32–1.40)",
-              "planR": 1.35754189944134,
-              "nominalR": 1.630872483221476
-            }
-          ],
           "probTag": "42.4% 0.25R",
           "note": "$2.99–$3.49 (-26.6%~-31.0%) 名义 2.01–2.34× / 滑点 1.67–1.95× → 0.25R 下 0.42–0.49R",
-          "stop": {
-            "price": 9.76,
-            "note": "4h < 9.76（名义 $1.49 = 1.49×ATR / 含滑点 $1.79）"
-          },
-          "entry": 11.25,
           "stop_buffer": 0.3,
-          "observation": [
-            {
-              "low": 11.11,
-              "high": 11.11,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 11.11,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收复确认"
+            },
+            {
+              "price": 11.25,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 9.76,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h < 9.76（名义 $1.49 = 1.49×ATR / 含滑点 $1.79）"
+            },
+            {
+              "price": 12.35,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$1.10, 0.61:1)",
+              "good": false
+            },
+            {
+              "price": 13.68,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$2.43) 1.63:1 / 1.36:1 (4h) (敏感性 1.32–1.40)",
+              "good": true
             }
           ]
         },
@@ -4258,50 +4698,61 @@
           "dir": "long",
           "dirLabel": "扫损收回",
           "title": "分支二：下探 9.19 扫损收回（回测 4h 1B，左侧偏轻）",
+          "why": "9.19 是 4h 1B 与 2h PZ 的回测位（先破 9.76 前低扫损）；回探 9.19 出 30m/60m 底背驰、4h 收回 9.19 上方才做，4h 收破 8.23 证伪。",
           "logicLevel": "4h",
           "trigger": "4h：跌破 9.76 回探 9.19 出 30m/60m 底背驰后，4h 收回 9.19 上方，确认价 ~9.30；证伪=4h < 8.23",
           "oco": "6.23–6.73",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 10.58,
-              "good": false,
-              "proof": "(+$1.28, 0.93:1)",
-              "planR": 0.9343065693430651,
-              "nominalR": 1.1962616822429897
-            },
-            {
-              "label": "T2",
-              "price": 11.11,
-              "good": true,
-              "proof": "(+$1.81) 1.69:1 / 1.32:1 (4h) (敏感性 1.27–1.37)",
-              "planR": 1.3211678832116778,
-              "nominalR": 1.6915887850467273
-            }
-          ],
           "probTag": "43.1% 0.25R",
           "note": "$2.57–$3.07 (-27.6%~-33.0%) 名义 2.40–2.87× / 滑点 1.88–2.24× → 0.25R 下 0.47–0.56R",
-          "stop": {
-            "price": 8.23,
-            "note": "4h < 8.23（名义 $1.07 = 1.07×ATR / 含滑点 $1.37）"
-          },
-          "entry": 9.3,
           "stop_buffer": 0.3,
-          "observation": [
-            {
-              "low": 9.19,
-              "high": 9.19,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
-            {
-              "price": 9.76,
-              "label": "回探前破位"
-            },
+          "price_levels": [
             {
               "price": 9.19,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "收回确认"
+            },
+            {
+              "price": 9.3,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 8.23,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h < 8.23（名义 $1.07 = 1.07×ATR / 含滑点 $1.37）"
+            },
+            {
+              "price": 10.58,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$1.28, 0.93:1)",
+              "good": false
+            },
+            {
+              "price": 11.11,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$1.81) 1.69:1 / 1.32:1 (4h) (敏感性 1.27–1.37)",
+              "good": true
+            },
+            {
+              "price": 9.76,
+              "roles": [
+                "level"
+              ],
+              "label": "回探前破位"
             }
           ]
         }
@@ -4523,88 +4974,113 @@
           "dir": "long",
           "dirLabel": "低吸多 · B级",
           "title": "172.05 浅回踩限价承接（0.4R）",
+          "why": "172.05 是 12-15 的 60m/30m GG 前高承接位，163.25 是 4h ZD/3B 逻辑防守；挂 172.05 浅回踩限价承接，4h 收破 163.25 证伪。",
           "logicLevel": "4h",
           "trigger": "节后（12-28 恢复全天常规量）限价挂 172.05 承接（12-15 前高 60m/30m GG；若改等 60m 收回确认则按 ~173.50 计，含滑点风险 $12.78、T2 含滑点 2.49:1、打平胜率 28.7%）",
           "oco": "146.37–150.59（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 184.5,
-              "good": false,
-              "proof": "+$12.45 / 1.10:1",
-              "planR": 1.0988526037069704,
-              "nominalR": 1.4147727272727242
-            },
-            {
-              "label": "T2",
-              "price": 205.27,
-              "good": true,
-              "proof": "3.78:1 / ~2.93:1",
-              "planR": 2.932038834951453,
-              "nominalR": 3.774999999999995
-            }
-          ],
           "probTag": "B级 · 0.4R",
           "note": "打平胜率 25.4%；含滑点敏感性 2.83–3.04:1；中间关 200.00 = 2.47:1；FTD/RS 95 推高但 34.91% 广度与 6 派发日制约；进场后遇放量 daily close>184.50 且回踩 184.00–186.00 守稳，可按 #3 补 0.3R–0.4R（累计不超 0.8R）",
-          "stop": {
-            "price": 163.25,
-            "note": "4h close[1]<163.25（名义 $8.80/含 4h 滑点 $11.33；入场→OCO 最坏 $21.46–$25.68 即 -12.5%~-14.9%，0.4R 下 0.76–0.91R）"
-          },
-          "entry": 172.05,
           "stop_buffer": 2.53,
-          "observation": [
+          "price_levels": [
             {
-              "low": 172.05,
-              "high": 172.05,
-              "label": "观察位"
+              "price": 172.05,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "entry"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 163.25,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<163.25（名义 $8.80/含 4h 滑点 $11.33；入场→OCO 最坏 $21.46–$25.68 即 -12.5%~-14.9%，0.4R 下 0.76–0.91R）"
+            },
+            {
+              "price": 184.5,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$12.45 / 1.10:1",
+              "good": false
+            },
+            {
+              "price": 205.27,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "3.78:1 / ~2.93:1",
+              "good": true
             }
-          ],
-          "chart_levels": []
+          ]
         },
         {
           "rank": 2,
           "dir": "long",
           "dirLabel": "深蹲多",
           "title": "155.88–157.27 主箱顶收回（4h/daily）",
+          "why": "155.88–157.27 是 daily ZG 156.49 与 2h 3B、12-17 长下影的主箱顶支撑带；4h/daily 收回 156.49 才接，daily 收破 144.12 证伪。",
           "logicLevel": "daily",
           "trigger": "探 155.88–157.27 带后 4h/daily 收回 156.49 上方（按 ~157.50 计）；通常只在指数二次回撤时触达，须确认 SPY 未有效跌穿 12-17 FTD 低点",
           "oco": "127.24–131.46",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 172.05,
-              "good": false,
-              "proof": "+$14.55",
-              "planR": 0.8074361820199792,
-              "nominalR": 1.087443946188342
-            },
-            {
-              "label": "T2",
-              "price": 184.5,
-              "good": true,
-              "proof": "2.02:1 / ~1.50:1",
-              "planR": 1.4983351831298573,
-              "nominalR": 2.017937219730942
-            }
-          ],
           "probTag": "赔率中/触发偏低",
           "note": "打平胜率 40.0%；含滑点敏感性 1.46–1.53:1；延伸 205.27 = 2.65:1；距 #1 入场 1.72×ATR，但 #1 防守 163.25 距 #2 入场仅 0.68×ATR，故 #1 止损出局后须冷却待收回确认，不宜同日反手接 #2",
-          "stop": {
-            "price": 144.12,
-            "note": "daily close[1]<144.12（名义 $13.38/含滑点 $18.02；入场→OCO 最坏 $26.04–$30.26 即 -16.5%~-19.2%，0.5R 下 0.73–0.84R）"
-          },
-          "entry": 157.5,
           "stop_buffer": 4.64,
-          "observation": [
+          "price_levels": [
             {
-              "low": 155.88,
-              "high": 157.27,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 155.88,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 157.27,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 157.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 144.12,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<144.12（名义 $13.38/含滑点 $18.02；入场→OCO 最坏 $26.04–$30.26 即 -16.5%~-19.2%，0.5R 下 0.73–0.84R）"
+            },
+            {
+              "price": 172.05,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$14.55",
+              "good": false
+            },
+            {
+              "price": 184.5,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.02:1 / ~1.50:1",
+              "good": true
+            },
             {
               "price": 156.49,
+              "roles": [
+                "level"
+              ],
               "label": "收回确认"
             }
           ]
@@ -4614,46 +5090,54 @@
           "dir": "long",
           "dirLabel": "突破跟随 · 反踏空",
           "title": "放量破 184.50 后次日回踩确认跟随",
+          "why": "184.50 是多周期背驰的 12-24 高点兼 #3 突破门框；放量 daily 收上后次日回踩确认才跟随，daily 收破 178.28 证伪。",
           "logicLevel": "daily",
           "trigger": "放量 daily close[1]>184.50 后次日回踩确认价 ~185.50 介入；不在 180.00–184.50 窄缝内追高",
           "oco": "161.40–165.62",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 200.0,
-              "good": false,
-              "proof": "+$14.50",
-              "planR": 1.222596964586848,
-              "nominalR": 2.0083102493074794
-            },
-            {
-              "label": "T2",
-              "price": 213.12,
-              "good": true,
-              "proof": "3.83:1 / ~2.33:1",
-              "planR": 2.328836424957845,
-              "nominalR": 3.8254847645429377
-            }
-          ],
           "probTag": "中等 · 0.4R",
           "note": "打平胜率 30.0%；含滑点敏感性 2.25–2.41:1；T2 按 184.50+12-17→12-24 涨段 $28.62 投射；激进 0.5R 最坏 1.02R；距 #1 入场 1.59×ATR，间距达标",
-          "stop": {
-            "price": 178.28,
-            "note": "daily close[1]<178.28（名义 $7.22/含滑点 $11.86；入场→OCO 最坏 $19.88–$24.10 即 -10.7%~-13.0%，0.4R 下 0.67–0.81R）"
-          },
-          "entry": 185.5,
           "stop_buffer": 4.64,
-          "observation": [
-            {
-              "low": 184.5,
-              "high": 184.5,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 184.5,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 185.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 178.28,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<178.28（名义 $7.22/含滑点 $11.86；入场→OCO 最坏 $19.88–$24.10 即 -10.7%~-13.0%，0.4R 下 0.67–0.81R）"
+            },
+            {
+              "price": 200.0,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$14.50",
+              "good": false
+            },
+            {
+              "price": 213.12,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "3.83:1 / ~2.33:1",
+              "good": true
             }
           ]
         }
@@ -4872,89 +5356,108 @@
           "dir": "long",
           "dirLabel": "箱底低吸",
           "title": "分支一：回踩 685.53 区间套（daily/4h 箱底低吸）",
+          "why": "685.53 是 daily/4h 锁死 ZD 的箱底低吸带（4h 段:3S@740.47 之后），680.12 作证伪；回踩出 30m/60m 底背驰、4h 收回 685.53 上方才做。",
           "logicLevel": "4h",
           "trigger": "4h：回踩 685.53 附近出 30m/60m 底背驰，4h 收回确认价 ~690.00；证伪=4h < 680.12",
           "oco": "658.42–663.84",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 724.55,
-              "good": false,
-              "proof": "(+$34.55, 2.63:1)",
-              "planR": 2.629375951293759,
-              "nominalR": 3.4969635627530335
-            },
-            {
-              "label": "T2",
-              "price": 738.91,
-              "good": true,
-              "proof": "(+$48.91) 4.95:1 / 3.72:1 (4h) (敏感性 3.58–3.88)",
-              "planR": 3.7222222222222237,
-              "nominalR": 4.950404858299594
-            }
-          ],
           "probTag": "21.2% 0.35R",
           "note": "$26.16–$31.58 (-3.8%~-4.6%) 名义 2.65–3.20× / 滑点 1.99–2.40× → 0.35R 下 0.70–0.84R",
-          "stop": {
-            "price": 680.12,
-            "note": "4h < 680.12（名义 $9.88 = 0.91×ATR / 含滑点 $13.14）"
-          },
-          "entry": 690,
           "stop_buffer": 3.26,
-          "observation": [
+          "price_levels": [
             {
-              "low": 685.53,
-              "high": 685.53,
-              "label": "观察位"
+              "price": 685.53,
+              "roles": [
+                "zone_low",
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 690,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 680.12,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h < 680.12（名义 $9.88 = 0.91×ATR / 含滑点 $13.14）"
+            },
+            {
+              "price": 724.55,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$34.55, 2.63:1)",
+              "good": false
+            },
+            {
+              "price": 738.91,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$48.91) 4.95:1 / 3.72:1 (4h) (敏感性 3.58–3.88)",
+              "good": true
             }
-          ],
-          "chart_levels": []
+          ]
         },
         {
           "rank": 2,
           "dir": "long",
           "dirLabel": "反踏空跟随",
           "title": "分支二：放量突破 740.47 解放（化解 4h 段:3S，反踏空跟随）",
+          "why": "740.47 是 4h 段:3S 兼 daily/4h 箱顶，放量收上才化解段:3S；跌回 724.55（2h/60m ZD）证伪，周线 ZD 724.93 就在其旁。",
           "logicLevel": "daily",
           "trigger": "daily：放量 daily close[1] > 740.47，次日确认价 ~742.50；证伪=daily < 724.55",
           "oco": "702.85–708.27",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 757.68,
-              "good": false,
-              "proof": "(+$15.18, 0.63:1)",
-              "planR": 0.6346153846153806,
-              "nominalR": 0.845682451253477
-            },
-            {
-              "label": "T2",
-              "price": 779.08,
-              "good": true,
-              "proof": "(+$36.58) 2.04:1 / 1.53:1 (daily) (敏感性 1.50–1.56)",
-              "planR": 1.5292642140468198,
-              "nominalR": 2.037883008356543
-            }
-          ],
           "probTag": "39.5% 0.4R",
           "note": "$34.23–$39.65 (-4.6%~-5.3%) 名义 1.91–2.21× / 滑点 1.43–1.66× → 0.4R 下 0.57–0.66R",
-          "stop": {
-            "price": 724.55,
-            "note": "daily < 724.55（名义 $17.95 = 1.65×ATR / 含滑点 $23.92）"
-          },
-          "entry": 742.5,
           "stop_buffer": 5.97,
-          "observation": [
-            {
-              "low": 740.47,
-              "high": 740.47,
-              "label": "观察位"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 740.47,
+              "roles": [
+                "zone_low",
+                "zone_high",
+                "level"
+              ],
+              "zone": 0,
               "label": "突破确认"
+            },
+            {
+              "price": 742.5,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 724.55,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily < 724.55（名义 $17.95 = 1.65×ATR / 含滑点 $23.92）"
+            },
+            {
+              "price": 757.68,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "(+$15.18, 0.63:1)",
+              "good": false
+            },
+            {
+              "price": 779.08,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "(+$36.58) 2.04:1 / 1.53:1 (daily) (敏感性 1.50–1.56)",
+              "good": true
             }
           ]
         }
@@ -5165,46 +5668,60 @@
           "dir": "long",
           "dirLabel": "低吸多 · B级",
           "title": "52.15–52.50 浅回踩承接试错（0.3R–0.4R）",
+          "why": "52.36 是 60m/30m 锁死 ZG 兼周线 GG 52.15 的浅回踩承接，头顶 53.78 是 4h/2h 锁死 ZG；回踩不放量灌穿、出下影或止跌阳线才接，4h 收破 50.47 证伪。",
           "logicLevel": "60m / 4h",
           "trigger": "节后（12-28 恢复全天正常量）回踩 52.36 一带不放量长阴灌穿，出现 60m 下影线收回或小级别止跌阳线后分批进场；基准 52.36 承接",
           "oco": "44.52–46.01（1.5–2.0×ATR14 外侧）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 54.27,
-              "good": false,
-              "proof": "+$1.91",
-              "planR": 0.6870503597122313,
-              "nominalR": 1.0105820105820122
-            },
-            {
-              "label": "T2",
-              "price": 56.21,
-              "good": true,
-              "proof": "2.04:1 / ~1.38:1",
-              "planR": 1.3848920863309353,
-              "nominalR": 2.037037037037037
-            }
-          ],
           "probTag": "B级 · 中偏上",
           "note": "T1 54.27 前还有 53.78(+$1.42) 贴脸阻力，抵达 53.78–54.27 减仓 1/3–1/2 并上移保护；放量站稳 53.96–54.27 且回踩不破 53.78 可补至 0.7R–0.8R，延伸位 59.47（含滑点 2.56:1）；成功概率 50%–55%",
-          "stop": {
-            "price": 50.47,
-            "note": "4h close[1]<50.47（基准风险 $1.89/-3.61%；含 4h 滑点 $0.89 后含滑点风险 $2.78，即 0.25–0.35×ATR 下 $2.63–$2.93）"
-          },
-          "entry": 52.36,
           "stop_buffer": 0.89,
-          "observation": [
+          "price_levels": [
             {
-              "low": 52.15,
-              "high": 52.5,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 52.15,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 52.5,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
             {
               "price": 52.36,
+              "roles": [
+                "entry",
+                "level"
+              ],
               "label": "基准承接"
+            },
+            {
+              "price": 50.47,
+              "roles": [
+                "stop"
+              ],
+              "note": "4h close[1]<50.47（基准风险 $1.89/-3.61%；含 4h 滑点 $0.89 后含滑点风险 $2.78，即 0.25–0.35×ATR 下 $2.63–$2.93）"
+            },
+            {
+              "price": 54.27,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$1.91",
+              "good": false
+            },
+            {
+              "price": 56.21,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.04:1 / ~1.38:1",
+              "good": true
             }
           ]
         },
@@ -5213,45 +5730,59 @@
           "dir": "long",
           "dirLabel": "波段多",
           "title": "48.09–48.95 深回踩（周线 ZG 48.46）扫损收回",
+          "why": "48.09–48.46 是 4h/2h ZD 到周线锁死 ZG 48.46 的深蹲带，48.95 是 60m/30m ZD 收回确认；4h 收回 48.95 才做，daily 破 45.50 证伪。",
           "logicLevel": "daily / weekly",
           "trigger": "仅在大盘二次回调或派发日增至 7–8 个引发回洗时触发；不左侧死接飞刀，等盘中探及 48.09–48.46（或假破 48.09）后 4h 收回 48.95 上方介入，基准 48.46 收回",
           "oco": "39.55–41.04（贴日线前中枢下沿 40.22）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 53.78,
-              "good": false,
-              "proof": "+$5.32 / +10.98%",
-              "planR": 1.1565217391304345,
-              "nominalR": 1.797297297297297
-            },
-            {
-              "label": "T2",
-              "price": 56.21,
-              "good": true,
-              "proof": "2.62:1 / ~1.68:1",
-              "planR": 1.6847826086956517,
-              "nominalR": 2.6182432432432425
-            }
-          ],
           "probTag": "赔率最佳/触发偏低",
           "note": "若破顶看 59.47（含日线滑点 2.39:1）；真给到此位多伴随大盘转弱，触发概率较低，若大盘守住 12-17 FTD 低点则机构承接胜率 50%–55%",
-          "stop": {
-            "price": 45.5,
-            "note": "daily close[1]<45.50（名义风险 $2.96/-6.11%，含日线滑点 $1.64 后 $4.60；若按 4h 收回并以 4h close[1]<45.50 执行，含滑点 T2 升至 2.01:1，可升格 A 级）"
-          },
-          "entry": 48.46,
           "stop_buffer": 1.64,
-          "observation": [
+          "price_levels": [
             {
-              "low": 48.09,
-              "high": 48.46,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 48.09,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 48.46,
+              "roles": [
+                "zone_high",
+                "entry"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 45.5,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<45.50（名义风险 $2.96/-6.11%，含日线滑点 $1.64 后 $4.60；若按 4h 收回并以 4h close[1]<45.50 执行，含滑点 T2 升至 2.01:1，可升格 A 级）"
+            },
+            {
+              "price": 53.78,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$5.32 / +10.98%",
+              "good": false
+            },
+            {
+              "price": 56.21,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "2.62:1 / ~1.68:1",
+              "good": true
+            },
             {
               "price": 48.95,
+              "roles": [
+                "level"
+              ],
               "label": "收回确认"
             }
           ]
@@ -5261,45 +5792,64 @@
           "dir": "long",
           "dirLabel": "突破跟随 · 反踏空",
           "title": "放量有效突破 56.21 后回踩跟随（0.5R）",
+          "why": "56.21 是 12-10 六周期同源的箱体顶 GG，放量有效突破后上方无套牢；次日回踩 56–56.5 不破才跟随，daily 跌回 53.78（4h/2h ZG）证伪。",
           "logicLevel": "daily",
           "trigger": "daily close[1]>56.21 且量能高于近 20 日均量约 1.3–1.5 倍（剔除节假日缩量假突破），次日回踩 56.00–56.50 不破（基准 56.40）介入；不在 53.78–56.21 夹层提前半山腰追涨",
           "oco": "47.83–49.32（贴 48.09–48.46 下沿）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 61.9,
-              "good": false,
-              "proof": "+$5.50 / 名义2.10:1",
-              "planR": 1.2910798122065734,
-              "nominalR": 2.099236641221376
-            },
-            {
-              "label": "T2",
-              "price": 67.87,
-              "good": true,
-              "proof": "4.38:1 / ~2.69:1",
-              "planR": 2.6924882629108007,
-              "nominalR": 4.377862595419854
-            }
-          ],
           "probTag": "中等 · 首仓0.5R",
           "note": "上方无历史套牢筹码，T1 按核心箱体 $5.69 投射、T2 按大箱体 [44.55,56.21] 幅度 $11.66 投射；当前广度偏弱下直接突破成功率约 40%–45%，故首仓限 0.5R",
-          "stop": {
-            "price": 53.78,
-            "note": "daily close[1]<53.78（名义风险 $2.62/-4.65%，含日线滑点 $1.64 后 $4.26；4h 滑点口径则 $3.51）"
-          },
-          "entry": 56.4,
           "stop_buffer": 1.64,
-          "observation": [
+          "price_levels": [
             {
-              "low": 56,
-              "high": 56.5,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+              "price": 56,
+              "roles": [
+                "zone_low"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 56.5,
+              "roles": [
+                "zone_high"
+              ],
+              "zone": 0
+            },
+            {
+              "price": 56.4,
+              "roles": [
+                "entry"
+              ]
+            },
+            {
+              "price": 53.78,
+              "roles": [
+                "stop"
+              ],
+              "note": "daily close[1]<53.78（名义风险 $2.62/-4.65%，含日线滑点 $1.64 后 $4.26；4h 滑点口径则 $3.51）"
+            },
+            {
+              "price": 61.9,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$5.50 / 名义2.10:1",
+              "good": false
+            },
+            {
+              "price": 67.87,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "4.38:1 / ~2.69:1",
+              "good": true
+            },
             {
               "price": 56.21,
+              "roles": [
+                "level"
+              ],
               "label": "突破确认"
             }
           ]
@@ -5309,46 +5859,49 @@
           "dir": "short",
           "dirLabel": "减多/高空",
           "title": "54.27 / 55.34–56.21 冲高滞涨（多单止盈为主）",
+          "why": "55.34–56.21 是箱体顶 GG 的冲高区（54.27 前高在其下方）；首要用途是多单止盈，只有扫高后 4h 收跌回 55.34 下方、收长上影才极轻仓试空，4h 收上 56.21 证伪。",
           "logicLevel": "4h",
           "trigger": "首要用途是指导多单兑现与放弃追高；仅价格扫高 55.34–56.21 收长上影且 4h close[1] 跌回 55.34 下方时，激进者可 0.25R 极轻仓试空，切忌与大盘放量反弹对抗",
           "oco": "60.67–62.16（1.5–2.0×ATR14）",
-          "targets": [
-            {
-              "label": "T1",
-              "price": 52.36,
-              "good": false,
-              "proof": "+$2.98",
-              "planR": null,
-              "nominalR": null
-            },
-            {
-              "label": "T2",
-              "price": 48.46,
-              "good": true,
-              "proof": "7.91:1 / ~3.91:1",
-              "planR": null,
-              "nominalR": null
-            }
-          ],
           "probTag": "逆RS95 · 仅减磅",
           "note": "对 RS 95 强势股逆势摸顶极易遭轧空，持仓减磅为主，激进试空上限 0.25R",
-          "stop": {
-            "price": 56.21,
-            "note": "4h close[1]>56.21（名义风险 $0.87，含 4h 滑点 $1.76）"
-          },
-          "entry": null,
           "stop_buffer": 0.89,
-          "observation": [
-            {
-              "low": 55.34,
-              "high": 56.21,
-              "label": "观察区"
-            }
-          ],
-          "chart_levels": [
+          "price_levels": [
             {
               "price": 55.34,
+              "roles": [
+                "zone_low",
+                "level"
+              ],
+              "zone": 0,
               "label": "跌回确认"
+            },
+            {
+              "price": 56.21,
+              "roles": [
+                "zone_high",
+                "stop"
+              ],
+              "zone": 0,
+              "note": "4h close[1]>56.21（名义风险 $0.87，含 4h 滑点 $1.76）"
+            },
+            {
+              "price": 52.36,
+              "roles": [
+                "target"
+              ],
+              "label": "T1",
+              "proof": "+$2.98",
+              "good": false
+            },
+            {
+              "price": 48.46,
+              "roles": [
+                "target"
+              ],
+              "label": "T2",
+              "proof": "7.91:1 / ~3.91:1",
+              "good": true
             }
           ]
         }

@@ -44,6 +44,7 @@ export async function loadStocks(id, {signal, context}={}) {
     if(!isCurrentRequest(id))return;
     applyPlanList(d);
     renderStocks();
+    if(planManagerOpen())renderPlanManager();
     return;
   }
   if(context?.resetFilters) {

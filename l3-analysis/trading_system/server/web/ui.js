@@ -13,6 +13,9 @@ export const symbolLabel = v => {
 };
 // 周期中文名 / 买点中文名不在这里定义：分别由服务端 periods.cn() / chanlun_screen.mmd_cn() 下发。
 export const levelLabel = (labels, l) => labels?.[l] || l;
+// 实时报价来源（quote.priceSource）唯一文案表：futu_push / futu_snapshot 来自 OpenD，local 来自 REST 正式收盘。
+const PRICE_SOURCE_LABELS = {futu_push:"OpenD 订阅价", futu_snapshot:"OpenD 快照", local:"正式收盘价"};
+export const priceSourceLabel = v => PRICE_SOURCE_LABELS[v] || "正式收盘价";
 export function displayTime(value) {
   if(!value)return "无行情";
   const s=String(value);
